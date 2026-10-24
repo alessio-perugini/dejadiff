@@ -138,6 +138,12 @@ func (p PR) moved(head string, forcePushes int) bool {
 	return p.head() != head || p.ForcePushes != forcePushes
 }
 
+// updatedSinceSeen tells whether the branch got pushed to since the user last
+// opened the pull request; never opened is not updated.
+func (p PR) updatedSinceSeen(head string, forcePushes int) bool {
+	return p.Seen.Head != "" && (p.Seen.Head != head || p.Seen.ForcePushes != forcePushes)
+}
+
 func (p *PR) setInfo(info PRInfo) {
 	p.Title, p.URL, p.State, p.Draft, p.Author = info.Title, info.URL, info.State, info.Draft, info.Author
 	p.Labels = info.Labels

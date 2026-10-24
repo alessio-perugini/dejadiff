@@ -969,11 +969,14 @@ function engineOptions(page) {
   document.body.append(probe);
   const charWidth = probe.getBoundingClientRect().width / 100 || 7.2;
   probe.remove();
+  const theme = diffTheme();
   return {
     engine: prefs.engine,
     split: prefs.split,
     width: Math.max(60, Math.min(400, Math.floor((page.content.clientWidth - 60) / charWidth))),
-    dark: DARK_THEMES.has(diffTheme()),
+    dark: DARK_THEMES.has(theme),
+    // delta colours syntax with a theme of its own, one that goes with the diff's.
+    theme: prefs.engine === 'delta' ? theme : undefined,
   };
 }
 

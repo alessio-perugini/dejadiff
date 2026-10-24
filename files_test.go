@@ -27,18 +27,18 @@ func TestParseChanges(t *testing.T) {
 				":000000 100644 0000000 d5f7fc3 A\x00sp ace\x00" +
 				"-\t-\tbin\x000\t1\tgone\x001\t1\tkeep\x000\t0\t\x00old\x00new\x001\t0\tsp ace\x00",
 			want: []FileChange{
-				{Status: "M", Old: "bin", New: "bin", Binary: true},
-				{Status: "D", Old: "gone", New: "gone", Deletions: 1},
-				{Status: "M", Old: "keep", New: "keep", Additions: 1, Deletions: 1},
-				{Status: "R", Old: "old", New: "new"},
-				{Status: "A", Old: "sp ace", New: "sp ace", Additions: 1},
+				{Status: "M", Old: "bin", New: "bin", Binary: true, oldBlob: "bdc955b", newBlob: "8835708"},
+				{Status: "D", Old: "gone", New: "gone", Deletions: 1, oldBlob: "587be6b", newBlob: "0000000"},
+				{Status: "M", Old: "keep", New: "keep", Additions: 1, Deletions: 1, oldBlob: "71ac1b5", newBlob: "007f726"},
+				{Status: "R", Old: "old", New: "new", oldBlob: "ebc3a7c", newBlob: "ebc3a7c"},
+				{Status: "A", Old: "sp ace", New: "sp ace", Additions: 1, oldBlob: "0000000", newBlob: "d5f7fc3"},
 			},
 		},
 		{name: "no changes", out: "", want: []FileChange{}},
 		{
 			name: "name that is not UTF-8 travels quoted",
 			out:  ":100644 100644 a b M\x00caf\xe9.txt\x001\t1\tcaf\xe9.txt\x00",
-			want: []FileChange{{Status: "M", Old: `"caf\xe9.txt"`, New: `"caf\xe9.txt"`, Additions: 1, Deletions: 1}},
+			want: []FileChange{{Status: "M", Old: `"caf\xe9.txt"`, New: `"caf\xe9.txt"`, Additions: 1, Deletions: 1, oldBlob: "a", newBlob: "b"}},
 		},
 		{name: "numstat missing", out: ":100644 100644 a b M\x00f\x00", wantErr: true},
 	}
@@ -102,11 +102,13 @@ func fileDiffsFixture(t *testing.T) (handler http.Handler, base, head string) {
 func TestDiffList(t *testing.T) {
 	handler, _, _ := fileDiffsFixture(t)
 	tests := []struct {
-		name      string
-		query     string
-		wantFiles int
+		name          string
+		query         string
+		wantFiles     int
+		wantGenerated []string
 	}{
-		{name: "pull request against its base", query: "from=base&to=1", wantFiles: 13},
+		{name: "pull request against its base", query: "from=base&to=1", wantFiles: 13, wantGenerated: []string{"vendor/f1.go", "vendor/f2.go"}},
+		{name: "ignoring whitespace", query: "from=base&to=1&ws=1", wantFiles: 13, wantGenerated: []string{"vendor/f1.go", "vendor/f2.go"}},
 		{name: "a revision against itself is an empty list, not null", query: "from=1&to=1", wantFiles: 0},
 	}
 	for _, tt := range tests {
@@ -122,6 +124,15 @@ func TestDiffList(t *testing.T) {
 			}
 			if got.Files == nil || len(got.Files) != tt.wantFiles {
 				t.Errorf("files = %+v, want %d", got.Files, tt.wantFiles)
+			}
+			var generated []string
+			for _, f := range got.Files {
+				if f.Generated != nil {
+					generated = append(generated, f.New)
+				}
+			}
+			if !reflect.DeepEqual(generated, tt.wantGenerated) {
+				t.Errorf("generated files = %q, want %q", generated, tt.wantGenerated)
 			}
 		})
 	}

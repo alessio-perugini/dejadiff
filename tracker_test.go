@@ -400,16 +400,26 @@ func TestPRUpdatedSinceSeen(t *testing.T) {
 func TestBuildKeepsMarks(t *testing.T) {
 	g := newTestRepo(t)
 	base := g.commit(map[string]string{"f": "a\n"})
-	head := g.commit(map[string]string{"f": "b\n"})
+	mid := g.commit(map[string]string{"f": "a\nb\n"})
+	head := g.commit(map[string]string{"f": "a\nb\nc\n"})
 	seen := Seen{Head: "older", ForcePushes: 1, At: time.Date(2026, 10, 24, 10, 0, 0, 0, time.UTC)}
+	stale := SinceReview{From: "older", To: mid, Effort: Effort{Level: "XL"}}
 	tests := []struct {
 		name         string
 		before       *PR
 		wantReviewed string
 		wantSeen     Seen
+		wantSince    SinceReview
 	}{
 		{name: "first build has no marks"},
-		{name: "rebuild keeps what the user marked", before: &PR{Reviewed: "older", Seen: seen, Title: "stale"}, wantReviewed: "older", wantSeen: seen},
+		{
+			name:   "rebuild keeps what the user marked",
+			before: &PR{Reviewed: "older", SinceReview: stale, Seen: seen, Title: "stale"}, wantReviewed: "older", wantSeen: seen,
+		},
+		{
+			name: "rebuild estimates what changed since the review", before: &PR{Reviewed: mid}, wantReviewed: mid,
+			wantSince: SinceReview{From: mid, To: head, Effort: Effort{Level: "XS", Minutes: 1, Additions: 1, Files: 1}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -426,7 +436,8 @@ func TestBuildKeepsMarks(t *testing.T) {
 			tracker := &Tracker{store: store}
 
 			info := PRInfo{Number: 1, Title: "fresh", State: "OPEN", BaseOID: base, HeadOID: head}
-			update, err := tracker.build(context.Background(), g.repo, "o", "r", info, headSequence(nil, head), nil, nil)
+			seeds := headSequence([]ForcePush{{Before: mid, After: head, Actor: "alice"}}, head)
+			update, err := tracker.build(context.Background(), g.repo, "o", "r", info, seeds, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -437,6 +448,9 @@ func TestBuildKeepsMarks(t *testing.T) {
 			if got.Title != "fresh" || got.head() != head || got.Reviewed != tt.wantReviewed || got.Seen != tt.wantSeen {
 				t.Errorf("got title %q, head %s, reviewed %q, seen %+v; want fresh, %s, %q, %+v",
 					got.Title, got.head(), got.Reviewed, got.Seen, head, tt.wantReviewed, tt.wantSeen)
+			}
+			if got.SinceReview != tt.wantSince {
+				t.Errorf("since review %+v, want %+v", got.SinceReview, tt.wantSince)
 			}
 		})
 	}

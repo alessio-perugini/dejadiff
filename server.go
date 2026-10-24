@@ -388,7 +388,18 @@ func (s *Server) markReviewed(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("%s is not a revision of %s", body.SHA, pr.Key()))
 		return
 	}
-	updated, err := s.store.Update(pr.Key(), func(p *PR) { p.Reviewed = body.SHA })
+	var since SinceReview
+	if body.SHA != "" && body.SHA != pr.head() {
+		repo, err := s.tracker.Repo(r.Context(), pr.PRRef)
+		if err == nil {
+			since, err = sinceReview(r.Context(), repo, pr.Revisions, body.SHA)
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	updated, err := s.store.Update(pr.Key(), func(p *PR) { p.Reviewed, p.SinceReview = body.SHA, since })
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

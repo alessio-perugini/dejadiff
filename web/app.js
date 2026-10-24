@@ -557,6 +557,9 @@ function repoTable(owner, repo, rows, onLabel) {
     const reviewedAt = tracked?.reviewed ? revs.findLastIndex((r) => r.sha === tracked.reviewed) : -1;
     const unreviewed = latest && tracked.reviewed && latest.sha !== tracked.reviewed;
     const fresh = reviewedAt >= 0 ? revs.length - 1 - reviewedAt : 0;
+    // The estimate since the review holds for the review and the head it was made with.
+    const since = unreviewed && reviewedAt >= 0 && tracked.sinceReview?.from === tracked.reviewed
+      && tracked.sinceReview.to === latest.sha && tracked.sinceReview;
     const syncing = status === 'syncing';
     const failed = status?.error || tracked?.syncError;
     const sub = (...children) => el('span', { class: 'sub' }, children);
@@ -576,7 +579,8 @@ function repoTable(owner, repo, rows, onLabel) {
           sub(plural(sized.files, 'file'))]
         : el('span', { class: 'muted' }, '—')),
       el('td', { class: 'num' }, sized?.effort
-        ? [effortChip(sized.effort, `r${sized.n} against its base`),]
+        ? [effortChip(sized.effort, `r${sized.n} against its base`),
+          since && sub(effortChip(since, `what changed since your review, r${revs[reviewedAt].n} → r${latest.n}`), ' since review')]
         : el('span', { class: 'muted', title: sized ? NO_ESTIMATE : null }, '—')),
       el('td', { class: 'num' }, tracked
         ? [plural(revs.length, 'revision'), forced > 0 && sub(el('span', { class: 'forced' }, plural(forced, 'force push', 'force pushes')))]

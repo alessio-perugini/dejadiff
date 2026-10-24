@@ -86,6 +86,9 @@ type PR struct {
 	// branch, oldest first, kept so that a sync only asks GitHub for newer ones.
 	Pushes     []ForcePush `json:"pushes,omitempty"`
 	BasePushes []ForcePush `json:"basePushes,omitempty"`
+	// SinceReview is the review effort of what changed since Reviewed. It
+	// holds only while Reviewed and the head are the ones it names.
+	SinceReview SinceReview `json:"sinceReview,omitzero"`
 }
 
 // Seen is the head the branch had, as the pair moved compares, when the user
@@ -537,10 +540,16 @@ func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, i
 		return nil, err
 	}
 	ref := PRRef{Owner: owner, Repo: repo, Number: info.Number}
+	old, _ := t.store.Get(ref.Key())
+	since, err := sinceReview(ctx, mirror, revs, old.Reviewed)
+	if err != nil {
+		return nil, err
+	}
 	return func(p *PR) {
 		p.PRRef = ref
 		p.setInfo(info)
 		p.Revisions, p.ForcePushes = revs, len(info.ForcePushes)
+		p.SinceReview = since
 	}, nil
 }
 

@@ -229,9 +229,12 @@ function repoHash(owner, repo, f, pageNo) {
 
 const filtering = (f) => Boolean(f.q || f.labels.length || f.author || f.draft || f.forced || f.unseen);
 
-// labelName drops GitHub's :emoji: codes, which only GitHub renders.
-const labelName = (name) => name.replace(/\s*:[\w+-]+:/g, '').trim() || name;
-const labelText = (name) => el('span', { class: 'label-name' }, labelName(name));
+// emoji maps GitHub's :emoji: codes to text. Until it arrives, or without
+// GitHub, label names drop the codes.
+let emoji = {};
+
+const labelName = (name) => name.replace(/\s*:([\w+-]+):/g, (_, code) => (emoji[code] ? ` ${emoji[code]}` : '')).trim() || name;
+const labelText = (name) => el('span', { class: 'label-name', 'data-name': name }, labelName(name));
 const labelColor = (label) => `--label: #${/^[0-9a-f]{6}$/i.test(label.color) ? label.color : '8c959f'}`;
 
 // labelChip shows a label tinted with its GitHub colour.
@@ -1303,6 +1306,10 @@ function onKey(e) {
   scrollToFile(files[next]);
 }
 
+api('/emojis').then((found) => {
+  emoji = found;
+  for (const name of document.querySelectorAll('.label-name')) name.textContent = labelName(name.dataset.name);
+}).catch(() => {});
 api('/engines').then((found) => {
   engines = found;
   if (current?.sel) renderBar(current);

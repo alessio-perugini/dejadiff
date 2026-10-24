@@ -41,6 +41,7 @@ func NewServer(tracker *Tracker, store *Store) *Server {
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/engines", s.engines)
 	mux.HandleFunc("GET /api/repos", s.listRepos)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/open", s.openPRs)
 	mux.HandleFunc("POST /api/repos/{owner}/{repo}/sync", s.syncNumbers)
@@ -361,6 +362,10 @@ func (s *Server) markReviewed(w http.ResponseWriter, r *http.Request) {
 
 type diffResponse struct {
 	Diff string `json:"diff"`
+	// Rendered is an external engine's output, per file of Diff in order;
+	// null for a file left to the built-in renderer.
+	Rendered    []*string `json:"rendered,omitempty"`
+	EngineError string    `json:"engineError,omitempty"`
 	// Rebased is set when the "from" revision was replayed onto the base of
 	// the "to" revision, hiding the changes that came from the base branch.
 	Rebased   bool     `json:"rebased"`
@@ -381,6 +386,11 @@ func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	opts, err := diffOptions(q)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	ro, external, err := renderOptions(q)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -409,6 +419,9 @@ func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
 	if resp.Diff, err = repo.Diff(r.Context(), from, to.SHA, opts); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
+	}
+	if external {
+		resp.Rendered, resp.EngineError = render(r.Context(), repo, from, to.SHA, resp.Diff, ro)
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -457,6 +470,11 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	ro, external, err := renderOptions(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
 	repo, err := s.tracker.Repo(r.Context(), pr.PRRef)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
@@ -471,15 +489,18 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) {
 	if parent == "" {
 		parent = emptyTree
 	}
-	diff, err := repo.Diff(r.Context(), parent, sha, opts)
-	if err != nil {
+	resp := struct {
+		CommitDetail
+		diffResponse
+	}{CommitDetail: c}
+	if resp.Diff, err = repo.Diff(r.Context(), parent, sha, opts); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, struct {
-		CommitDetail
-		Diff string `json:"diff"`
-	}{c, diff})
+	if external {
+		resp.Rendered, resp.EngineError = render(r.Context(), repo, parent, sha, resp.Diff, ro)
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) lookup(w http.ResponseWriter, r *http.Request) (PR, bool) {
@@ -495,6 +516,42 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request) (PR, bool) {
 		return PR{}, false
 	}
 	return pr, true
+}
+
+func (s *Server) engines(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, Engines())
+}
+
+// renderOptions reads which diff engine to use and how it lays the diff out;
+// external is false for the built-in renderer.
+func renderOptions(q url.Values) (o RenderOptions, external bool, err error) {
+	engine := q.Get("engine")
+	if engine == "" || engine == EngineBuiltin {
+		return RenderOptions{}, false, nil
+	}
+	if _, known := engineCommands[engine]; !known {
+		return RenderOptions{}, false, fmt.Errorf("unknown diff engine %q", engine)
+	}
+	o = RenderOptions{Engine: engine, Split: q.Get("split") == "1", Width: 160, Dark: q.Get("theme") == "dark"}
+	if v := q.Get("width"); v != "" {
+		if o.Width, err = strconv.Atoi(v); err != nil || o.Width < 40 || o.Width > 1000 {
+			return RenderOptions{}, false, fmt.Errorf("invalid width %q", v)
+		}
+	}
+	return o, true, nil
+}
+
+// render runs an external engine over a diff. When the engine is missing or
+// fails, the page shows the built-in view and the reason.
+func render(ctx context.Context, repo *Repo, from, to, diff string, o RenderOptions) ([]*string, string) {
+	if !Engines()[o.Engine] {
+		return nil, fmt.Sprintf("%s is not installed", engineCommands[o.Engine])
+	}
+	rendered, err := repo.Render(ctx, from, to, diff, o)
+	if err != nil {
+		return rendered, err.Error()
+	}
+	return rendered, ""
 }
 
 func diffOptions(q url.Values) (DiffOptions, error) {

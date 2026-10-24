@@ -506,6 +506,47 @@ function seenTitle(tracked, seen) {
 const seenTag = (tracked, seen) => seen === 'updated'
   && el('span', { class: 'tag updated', title: seenTitle(tracked, seen) }, 'updated');
 
+// ---------- review effort ----------
+//
+// The server estimates how long reviewing a diff takes and its level; the
+// page says what the level means.
+
+const EFFORT_MEANING = {
+  XS: 'a quick look',
+  S: 'one short sitting',
+  M: 'one full sitting, the most one review covers well',
+  L: 'several sittings, up to half a day',
+  XL: 'more than half a day: review it in parts, or ask to split it',
+};
+const NO_ESTIMATE = 'No review effort estimate yet: dejadiff synced this revision before it estimated effort. '
+  + 'The next push brings one, or Sync on the pull request page.';
+
+const lines = (n) => `${n.toLocaleString()} ${n === 1 ? 'line' : 'lines'}`;
+
+function readingTime(minutes) {
+  if (minutes < 15) return plural(minutes, 'minute');
+  if (minutes < 60) return `${Math.round(minutes / 5) * 5} minutes`;
+  const hours = Math.round(minutes / 30) / 2;
+  return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+}
+
+// effortChip shows the review effort of what, like "r5 against its base".
+function effortChip(e, what) {
+  const left = [
+    e.generated > 0 && `${plural(e.generated, 'generated, vendored or lock file')} (${lines(e.generatedLines)})`,
+    e.renames > 0 && plural(e.renames, 'pure rename'),
+    e.deletedLines > 0 && `${lines(e.deletedLines)} of deleted files`,
+  ].filter(Boolean);
+  const title = [
+    `Review effort ${e.level}: ${EFFORT_MEANING[e.level]}`,
+    e.minutes > 0 ? `About ${readingTime(e.minutes)} to review ${what}` : `Nothing to read line by line in ${what}`,
+    `Counted ${lines(e.additions)} added and ${e.deletions.toLocaleString()} removed in ${plural(e.files, 'file')}: `
+      + 'a removed line counts half, a file a minute',
+    left.length > 0 && `Left out ${left.join(', ')}`,
+  ].filter(Boolean).join('\n');
+  return el('span', { class: `tag effort effort-${e.level.toLowerCase()}`, title }, e.level);
+}
+
 function repoTable(owner, repo, rows, onLabel) {
   if (!rows.size) return el('div', { class: 'empty' }, `No open pull requests in ${owner}/${repo} match.`);
   const trs = [...rows.values()].map(({ sum, tracked, status }) => {
@@ -516,6 +557,9 @@ function repoTable(owner, repo, rows, onLabel) {
     const reviewedAt = tracked?.reviewed ? revs.findLastIndex((r) => r.sha === tracked.reviewed) : -1;
     const unreviewed = latest && tracked.reviewed && latest.sha !== tracked.reviewed;
     const fresh = reviewedAt >= 0 ? revs.length - 1 - reviewedAt : 0;
+    // The estimate since the review holds for the review and the head it was made with.
+    const since = unreviewed && reviewedAt >= 0 && tracked.sinceReview?.from === tracked.reviewed
+      && tracked.sinceReview.to === latest.sha && tracked.sinceReview;
     const syncing = status === 'syncing';
     const failed = status?.error || tracked?.syncError;
     const sub = (...children) => el('span', { class: 'sub' }, children);
@@ -534,6 +578,10 @@ function repoTable(owner, repo, rows, onLabel) {
         ? [el('span', { class: 'add' }, `+${sized.additions}`), ' ', el('span', { class: 'del' }, `−${sized.deletions}`),
           sub(plural(sized.files, 'file'))]
         : el('span', { class: 'muted' }, '—')),
+      el('td', { class: 'num' }, sized?.effort
+        ? [effortChip(sized.effort, `r${sized.n} against its base`),
+          since && sub(effortChip(since, `what changed since your review, r${revs[reviewedAt].n} → r${latest.n}`), ' since review')]
+        : el('span', { class: 'muted', title: sized ? NO_ESTIMATE : null }, '—')),
       el('td', { class: 'num' }, tracked
         ? [plural(revs.length, 'revision'), forced > 0 && sub(el('span', { class: 'forced' }, plural(forced, 'force push', 'force pushes')))]
         : el('span', { class: 'muted' }, '—')),
@@ -543,7 +591,7 @@ function repoTable(owner, repo, rows, onLabel) {
           fresh > 0 ? `${fresh} new since review` : 'new since review'))));
   });
   return el('table', { class: 'prs' },
-    el('thead', {}, el('tr', {}, ['Pull request', 'Size', 'Revisions', 'Last push'].map((h) => el('th', {}, h)))),
+    el('thead', {}, el('tr', {}, ['Pull request', 'Size', 'Effort', 'Revisions', 'Last push'].map((h) => el('th', {}, h)))),
     el('tbody', {}, trs));
 }
 
@@ -945,7 +993,7 @@ async function load(page, rerender = false) {
   let render;
   if (sel.commit) {
     url = `${prPath(pr)}/commits/${sel.commit}?${params}`;
-    render = (d, previous) => [commitHead(d), diffView(page, d, { key: `${page.key}@${sel.commit}`, previous })];
+    render = (d, previous) => [commitHead(d), diffView(page, d, { key: `${page.key}@${sel.commit}`, previous, what: 'this commit' })];
   } else {
     params.set('from', sel.from);
     params.set('to', sel.to);
@@ -960,6 +1008,7 @@ async function load(page, rerender = false) {
       render = (d, previous) => [diffNote(pr, from, to, d), diffView(page, d, {
         key,
         previous,
+        what: from ? `what changed from r${from.n} to r${to.n}` : `r${to.n} against its base`,
         conflicts: d.conflicts,
         empty: d.rebased ? `No changes: going from r${from.n} to r${to.n} only rebased the branch.` : undefined,
       })];
@@ -1083,7 +1132,7 @@ function lazyBox(near, height, draw) {
   return box;
 }
 
-function diffView(page, d, { key, previous = [], conflicts = [], empty = 'No changes.' }) {
+function diffView(page, d, { key, previous = [], what, conflicts = [], empty = 'No changes.' }) {
   const near = nearObserver(page);
   if (!d.files?.length) return el('div', { class: 'empty' }, empty);
   const loader = bodyLoader(page, d);
@@ -1102,7 +1151,8 @@ function diffView(page, d, { key, previous = [], conflicts = [], empty = 'No cha
   const ul = el('ul');
   const list = el('details', { class: 'filelist', open: d.files.length > 1 },
     el('summary', {}, `${plural(d.files.length, 'file')} changed `,
-      el('span', { class: 'add' }, `+${add}`), ' ', el('span', { class: 'del' }, `−${del}`)),
+      el('span', { class: 'add' }, `+${add}`), ' ', el('span', { class: 'del' }, `−${del}`),
+      d.effort && [' ', effortChip(d.effort, what)]),
     ul);
   // A long list is built a slice per task, so the page shows at once.
   let next = 0;

@@ -87,6 +87,9 @@ type PR struct {
 	// branch, oldest first, kept so that a sync only asks GitHub for newer ones.
 	Pushes     []ForcePush `json:"pushes,omitempty"`
 	BasePushes []ForcePush `json:"basePushes,omitempty"`
+	// SinceReview is the review effort of what changed since Reviewed. It
+	// holds only while Reviewed and the head are the ones it names.
+	SinceReview SinceReview `json:"sinceReview,omitzero"`
 }
 
 // Seen is the head the branch had, as the pair moved compares, when the user
@@ -109,6 +112,7 @@ type Revision struct {
 	Missing bool      `json:"missing,omitempty"` // GitHub no longer has the commit
 	Commits []Commit  `json:"commits"`
 	Stat
+	Effort Effort `json:"effort,omitzero"` // against Base; none when built before dejadiff estimated effort
 }
 
 func (p PR) revision(arg string) (Revision, error) {
@@ -559,10 +563,16 @@ func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, i
 		return nil, err
 	}
 	ref := PRRef{Owner: owner, Repo: repo, Number: info.Number}
+	old, _ := t.store.Get(ref.Key())
+	since, err := sinceReview(ctx, mirror, revs, old.Reviewed)
+	if err != nil {
+		return nil, err
+	}
 	return func(p *PR) {
 		p.PRRef = ref
 		p.setInfo(info)
 		p.Revisions, p.ForcePushes = revs, len(info.ForcePushes)
+		p.SinceReview = since
 	}, nil
 }
 
@@ -833,9 +843,11 @@ func buildRevisions(ctx context.Context, repo *Repo, bases []string, seeds []rev
 		if rev.Commits, err = repo.Log(ctx, base, s.SHA); err != nil {
 			return nil, err
 		}
-		if rev.Stat, err = repo.ShortStat(ctx, base, s.SHA); err != nil {
+		files, err := repo.Changes(ctx, base, s.SHA, DiffOptions{})
+		if err != nil {
 			return nil, err
 		}
+		rev.Stat, rev.Effort = statOf(files), EstimateEffort(files)
 		if prev >= 0 {
 			rev.Rebased = revs[prev].Base != base
 			if rev.Kind == KindPush {

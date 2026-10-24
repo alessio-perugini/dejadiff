@@ -23,7 +23,7 @@ It needs git 2.40 or newer (`git merge-tree --merge-base`) and authenticates
 with `GH_TOKEN`/`GITHUB_TOKEN`, or with `gh auth token`.
 
 Open a repository (`owner/repo`) or a single pull request (its URL or
-`owner/repo#123`) from the home page, or swap `github.com` for
+`owner/repo#123`) from the box in the top bar, or swap `github.com` for
 `localhost:7777` in a repository or pull request URL.
 
 ## What you get

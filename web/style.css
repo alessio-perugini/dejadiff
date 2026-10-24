@@ -119,6 +119,10 @@ kbd {
 .brand:hover { text-decoration: none; }
 .crumb { color: var(--muted); font-family: var(--mono); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hint { color: var(--muted); font-size: 12px; white-space: nowrap; }
+body:not([data-page="pr"]) .hint { display: none; }
+.topbar .track-form { flex: 0 1 280px; min-width: 140px; margin: 0; }
+body:has(main .track-form) .topbar .track-form { display: none; }
+.track-form.compact input { height: 28px; font-size: 12px; }
 
 /* ---------- buttons, tags ---------- */
 
@@ -207,9 +211,10 @@ kbd {
 .home { max-width: 1100px; margin: 0 auto; padding: 24px 16px; }
 .home h1 { font-size: 24px; margin-bottom: 4px; }
 .lead { margin: 0 0 20px; }
-.track-form { display: flex; gap: 8px; }
+.track-form { display: flex; gap: 8px; margin-bottom: 16px; }
 .track-form input {
   flex: 1;
+  min-width: 0;
   height: 34px;
   padding: 0 10px;
   border: 1px solid var(--border);
@@ -220,7 +225,6 @@ kbd {
 }
 .track-form input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .track-form .btn { height: 34px; padding: 0 16px; }
-.form-msg { min-height: 24px; margin: 6px 0 16px; font-size: 13px; }
 
 table.prs { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--border); border-radius: 8px; }
 table.prs th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 500; padding: 8px 12px; background: var(--bg-subtle); border-bottom: 1px solid var(--border); }

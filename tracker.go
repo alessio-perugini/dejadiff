@@ -187,8 +187,18 @@ func (p PR) timelineSince() time.Time {
 
 // mergePushes adds the force pushes GitHub listed to the known ones, oldest
 // first. GitHub lists the newest known one again, maybe without a commit it
-// dropped since: the known one keeps it.
-func mergePushes(known, listed []ForcePush) []ForcePush {
+// dropped since: the known one keeps it. A full listing, which a forced sync
+// asks for, replaces the known ones instead; they only fill in such commits.
+func mergePushes(known, listed []ForcePush, full bool) []ForcePush {
+	if full {
+		merged := slices.Clone(listed)
+		for i, p := range merged {
+			if k := slices.IndexFunc(known, p.sameEvent); k >= 0 {
+				merged[i] = known[k]
+			}
+		}
+		return merged
+	}
 	merged := slices.Clone(known)
 	for _, p := range listed {
 		if !slices.ContainsFunc(known, p.sameEvent) {
@@ -271,7 +281,7 @@ func (t *Tracker) Repo(ctx context.Context, ref PRRef) (*Repo, error) {
 func (t *Tracker) Sync(ctx context.Context, ref PRRef, force bool) (PR, error) {
 	// GitHub is asked before taking the lock, which a sync in progress may
 	// hold for seconds.
-	info, asked, err := t.pullRequest(ctx, ref)
+	info, asked, err := t.pullRequest(ctx, ref, force)
 	if err != nil {
 		t.recordError(ref, err)
 		return PR{}, err
@@ -281,7 +291,7 @@ func (t *Tracker) Sync(ctx context.Context, ref PRRef, force bool) (PR, error) {
 	if old, ok := t.store.Get(ref.Key()); ok && force && old.syncedSince(asked) {
 		// What another sync stored meanwhile is newer than info, which
 		// would be skipped: a rebuild asks again, now that nothing else syncs.
-		if info, asked, err = t.pullRequest(ctx, ref); err != nil {
+		if info, asked, err = t.pullRequest(ctx, ref, force); err != nil {
 			t.recordError(ref, err)
 			return PR{}, err
 		}
@@ -294,11 +304,15 @@ func (t *Tracker) Sync(ctx context.Context, ref PRRef, force bool) (PR, error) {
 }
 
 // pullRequest asks GitHub for a pull request with the force pushes since the
-// known ones, and tells when it asked.
-func (t *Tracker) pullRequest(ctx context.Context, ref PRRef) (PRInfo, time.Time, error) {
+// known ones, or all of them with force, and tells when it asked.
+func (t *Tracker) pullRequest(ctx context.Context, ref PRRef, force bool) (PRInfo, time.Time, error) {
 	old, _ := t.store.Get(ref.Key())
+	since := old.timelineSince()
+	if force {
+		since = time.Time{}
+	}
 	asked := time.Now()
-	info, err := t.gh.PullRequest(ctx, ref, old.timelineSince())
+	info, err := t.gh.PullRequest(ctx, ref, since)
 	return info, asked, err
 }
 
@@ -347,8 +361,8 @@ func (t *Tracker) pullRequests(ctx context.Context, owner, repo string, numbers 
 }
 
 // syncInfos stores pull requests of one repository, all in one write. Their
-// infos hold the force pushes GitHub listed since the known ones, when it was
-// asked. One a sync stored since keeps what that sync stored: its data is
+// infos hold the force pushes GitHub listed since the known ones, or all of
+// them with force, when it was asked. One a sync stored since keeps what that sync stored: its data is
 // newer. One without new revisions keeps the ones it has unless force is set.
 func (t *Tracker) syncInfos(ctx context.Context, owner, repo string, infos []PRInfo, asked time.Time, force bool) ([]PR, map[int]error) {
 	errs := map[int]error{}
@@ -366,8 +380,8 @@ func (t *Tracker) syncInfos(ctx context.Context, owner, repo string, infos []PRI
 			newer[key] = old
 			continue
 		}
-		info.ForcePushes = mergePushes(old.Pushes, info.ForcePushes)
-		info.BasePushes = mergePushes(old.BasePushes, info.BasePushes)
+		info.ForcePushes = mergePushes(old.Pushes, info.ForcePushes, force)
+		info.BasePushes = mergePushes(old.BasePushes, info.BasePushes, force)
 		if force || !ok || old.moved(info.HeadOID, len(info.ForcePushes)) {
 			stale = append(stale, info)
 			continue

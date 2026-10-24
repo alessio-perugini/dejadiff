@@ -154,6 +154,7 @@ func TestMergePushes(t *testing.T) {
 	tests := []struct {
 		name          string
 		known, listed []ForcePush
+		full          bool
 		want          []ForcePush
 	}{
 		{name: "nothing known or listed", want: nil},
@@ -182,10 +183,17 @@ func TestMergePushes(t *testing.T) {
 			listed: []ForcePush{{Before: "a", After: "b", At: t1}},
 			want:   []ForcePush{push("a", "b", t1)},
 		},
+		{
+			name:   "full listing replaces the known ones, which fill in a dropped commit",
+			known:  []ForcePush{push("b", "c", t1), {Before: "b", After: "c", Actor: "renamed", At: t1}},
+			listed: []ForcePush{push("a", "b", t0), push("", "c", t1)},
+			full:   true,
+			want:   []ForcePush{push("a", "b", t0), push("b", "c", t1)},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := mergePushes(tt.known, tt.listed); !reflect.DeepEqual(got, tt.want) {
+			if got := mergePushes(tt.known, tt.listed, tt.full); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("got  %+v\nwant %+v", got, tt.want)
 			}
 		})
@@ -509,9 +517,10 @@ func TestSyncAsksGitHubOutsideTheLock(t *testing.T) {
 		force       bool
 		wantQueries int
 		wantTitle   string
+		wantSince   bool // asks only for the force pushes since the known ones
 	}{
-		{name: "a sync keeps what another one stored while it asked GitHub", wantQueries: 1, wantTitle: "stored meanwhile"},
-		{name: "a forced sync asks again under the lock", force: true, wantQueries: 2, wantTitle: "asked again"},
+		{name: "a sync keeps what another one stored while it asked GitHub", wantQueries: 1, wantTitle: "stored meanwhile", wantSince: true},
+		{name: "a forced sync asks again under the lock, for every force push", force: true, wantQueries: 2, wantTitle: "asked again"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -522,13 +531,17 @@ func TestSyncAsksGitHubOutsideTheLock(t *testing.T) {
 			}
 			if _, err := store.Upsert(ref.Key(), func(p *PR) {
 				p.PRRef, p.Title, p.State, p.Revisions = ref, "old", "OPEN", []Revision{{N: 1, SHA: head, Kind: KindInitial}}
+				p.Pushes = []ForcePush{{Before: base, After: head, Actor: "alice", At: time.Date(2026, 10, 20, 10, 0, 0, 0, time.UTC)}}
 			}); err != nil {
 				t.Fatal(err)
 			}
 			tracker := &Tracker{store: store, reposDir: t.TempDir()}
 			queries := 0
-			tracker.gh = fakeGitHub(t, func(string, map[string]any) string {
+			tracker.gh = fakeGitHub(t, func(_ string, vars map[string]any) string {
 				queries++
+				if (vars["since"] != nil) != tt.wantSince {
+					t.Errorf("query %d asked for force pushes since %v", queries, vars["since"])
+				}
 				if queries > 1 {
 					return answer("asked again")
 				}

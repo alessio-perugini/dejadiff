@@ -626,6 +626,13 @@ func TestSyncLeavesRemovedOut(t *testing.T) {
 			wantErrs: map[int]error{7: errRemoved, 8: errRemoved},
 		},
 		{name: "pull request opened while its repository got unwatched is left out", single: 8, meanwhile: unwatch, wantErrs: map[int]error{8: errRemoved}},
+		{
+			name: "pull request opened while the last tracked one of its repository got removed is tracked", single: 8,
+			meanwhile: func(tr *Tracker) error {
+				return errors.Join(tr.Remove(PRRef{Owner: "o", Repo: "r", Number: 7}), tr.Remove(PRRef{Owner: "o", Repo: "r", Number: 9}))
+			},
+			wantErrs: map[int]error{}, wantKeys: []string{"o/r#8"},
+		},
 		{name: "page sync of a watched repository tracks its new pull request", numbers: []int{7, 8}, wantErrs: map[int]error{}, wantKeys: []string{"o/r#7", "o/r#8", "o/r#9"}},
 	}
 	for _, tt := range tests {

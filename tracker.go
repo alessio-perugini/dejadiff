@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -262,6 +263,9 @@ type Tracker struct {
 	syncMu   sync.Mutex // one sync at a time keeps concurrent fetches off the same mirror; GitHub is asked outside it
 	listMu   sync.Mutex
 	lists    map[RepoRef]openList // the latest listing of each repository
+	// unwatches counts the Unwatch calls: a sync that asked GitHub before
+	// one leaves out the repositories no longer watched.
+	unwatches atomic.Uint64
 }
 
 // openList is a listing of the open pull requests of a repository.
@@ -286,9 +290,9 @@ var errRemoved = errors.New("stopped tracking it while it synced")
 
 // ask is what a sync knew when it asked GitHub, outside the sync lock.
 type ask struct {
-	at      time.Time
-	watched bool         // the repository was watched
-	tracked map[int]bool // the pull requests asked for that were tracked
+	at        time.Time
+	unwatches uint64       // Unwatch calls so far, counted before anything else was read
+	tracked   map[int]bool // the pull requests asked for that were tracked
 }
 
 // Sync refreshes one pull request, starting to track it if needed. Its
@@ -321,12 +325,13 @@ func (t *Tracker) Sync(ctx context.Context, ref PRRef, force bool) (PR, error) {
 // pullRequest asks GitHub for a pull request with the force pushes since the
 // known ones, or all of them with force.
 func (t *Tracker) pullRequest(ctx context.Context, ref PRRef, force bool) (PRInfo, ask, error) {
+	unwatches := t.unwatches.Load()
 	old, tracked := t.store.Get(ref.Key())
 	since := old.timelineSince()
 	if force {
 		since = time.Time{}
 	}
-	a := ask{at: time.Now(), watched: t.watched(ref.Owner, ref.Repo), tracked: map[int]bool{ref.Number: tracked}}
+	a := ask{at: time.Now(), unwatches: unwatches, tracked: map[int]bool{ref.Number: tracked}}
 	info, err := t.gh.PullRequest(ctx, ref, since)
 	return info, a, err
 }
@@ -350,7 +355,7 @@ func (t *Tracker) pullRequests(ctx context.Context, owner, repo string, numbers 
 	numbers = slices.Compact(slices.Sorted(slices.Values(numbers)))
 	errs := map[int]error{}
 	since := map[int]time.Time{}
-	a := ask{watched: t.watched(owner, repo), tracked: map[int]bool{}}
+	a := ask{unwatches: t.unwatches.Load(), tracked: map[int]bool{}}
 	for _, n := range numbers {
 		if pr, ok := t.store.Get(PRRef{Owner: owner, Repo: repo, Number: n}.Key()); ok {
 			since[n] = pr.timelineSince()
@@ -392,7 +397,9 @@ func (t *Tracker) syncInfos(ctx context.Context, owner, repo string, infos []PRI
 	newer := map[string]PR{}
 	updates := map[string]func(*PR){}
 	var stale []PRInfo
-	unwatched := a.watched && !t.watched(owner, repo)
+	// Removing the last tracked pull request also leaves a repository
+	// unwatched; only Stop watching means its other pull requests stay out.
+	unwatched := a.unwatches != t.unwatches.Load() && !t.watched(owner, repo)
 	for _, info := range infos {
 		key := PRRef{Owner: owner, Repo: repo, Number: info.Number}.Key()
 		old, ok := t.store.Get(key)
@@ -685,7 +692,9 @@ func mergeOpen(open, updated []PRSummary) []PRSummary {
 func (t *Tracker) Unwatch(r RepoRef) error {
 	t.syncMu.Lock()
 	defer t.syncMu.Unlock()
-	return t.store.DeleteRepo(r)
+	err := t.store.DeleteRepo(r)
+	t.unwatches.Add(1)
+	return err
 }
 
 // Remove stops tracking a pull request. Like Unwatch, it waits for a sync in

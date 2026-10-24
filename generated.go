@@ -58,29 +58,34 @@ type pathPattern struct {
 
 // generatedPatterns are paths of generated and vendored files, after GitHub
 // Linguist's generated.rb and vendor.yml. The first match names the reason.
+// Mocks are left to their "Code generated" header: mock_*.go and mocks/
+// hold hand-written fakes as often as generated ones.
 var generatedPatterns = []pathPattern{
 	{"vendor/", regexp.MustCompile(`(^|/)vendor/`)},
 	{"node_modules/", regexp.MustCompile(`(^|/)node_modules/`)},
+	{"generated/", regexp.MustCompile(`(^|/)generated/`)},
+	{"__snapshots__/", regexp.MustCompile(`(^|/)__snapshots__/`)},
 	{"*_grpc.pb.go", regexp.MustCompile(`_grpc\.pb\.go$`)},
 	{"*.pb.go", regexp.MustCompile(`\.pb\.go$`)},
 	{"*.pb.gw.go", regexp.MustCompile(`\.pb\.gw\.go$`)},
-	{"*.pb.validate.go", regexp.MustCompile(`\.pb\.validate\.go$`)},
+	{"*.pb.*.go", regexp.MustCompile(`\.pb(\.\w+)+\.go$`)},
 	{"*_pb2.py", regexp.MustCompile(`_pb2(_grpc)?\.pyi?$`)},
 	{"*.pb.cc", regexp.MustCompile(`\.pb\.(cc|h)$`)},
 	{"*_pb.js", regexp.MustCompile(`_pb\.(js|ts|d\.ts)$`)},
-	{"*.swagger.json", regexp.MustCompile(`\.swagger\.json$`)},
-	{"*.openapi.json", regexp.MustCompile(`\.openapi\.json$`)},
+	{"*.sql.go", regexp.MustCompile(`\.sql\.go$`)},
+	{"*.swagger.*", regexp.MustCompile(`\.swagger\.(json|ya?ml)$`)},
+	{"*.openapi.*", regexp.MustCompile(`\.openapi\.(json|ya?ml)$`)},
 	{"zz_generated.*", regexp.MustCompile(`(^|/)zz_generated\.[^/]*$`)},
-	{"*.gen.*", regexp.MustCompile(`\.gen\.[^/.]+$`)},
 	{"*.generated.*", regexp.MustCompile(`\.generated\.[^/.]+$`)},
-	{"mock_*.go", regexp.MustCompile(`(^|/)mock_[^/]*\.go$`)},
-	{"*_mock.go", regexp.MustCompile(`_mock\.go$`)},
-	{"mocks/", regexp.MustCompile(`(^|/)mocks/`)},
+	{"generated.*", regexp.MustCompile(`(^|/|[_-])generated\.[^/]*$`)},
+	{"*.gen.*", regexp.MustCompile(`\.gen\.[^/.]+$`)},
+	{"*_gen.go", regexp.MustCompile(`_gen\.go$`)},
+	{"*.lock", regexp.MustCompile(`(^|/|[._-])lock(\.(json|ya?ml|hcl))?$`)},
 	{"*.min.js", regexp.MustCompile(`\.min\.js$`)},
 	{"*.min.css", regexp.MustCompile(`\.min\.css$`)},
 	{"*.map", regexp.MustCompile(`\.map$`)},
-	{"__snapshots__/", regexp.MustCompile(`(^|/)__snapshots__/`)},
 	{"*.snap", regexp.MustCompile(`\.snap$`)},
+	{"*.golden", regexp.MustCompile(`\.golden$`)},
 }
 
 // generatedPath tells from its path alone whether a file is generated, and

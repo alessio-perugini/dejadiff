@@ -35,7 +35,10 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   only asks GitHub for the pull requests that are new or got pushed to, all
   of a page in one query and one fetch. The list itself is shared by the
   poller and the pages: asked for again within 15 seconds it stands as it
-  is, later GitHub is asked only for the pull requests updated since. The
+  is, unless a sync found one of its pull requests moved or no longer open,
+  and later GitHub is asked only for the pull requests updated since. Every
+  poll lists them all again, which also picks up labels renamed, recoloured
+  or deleted. The
   tracked pull requests it shows unmoved count as synced, so opening one
   from the list does not ask GitHub again. "Stop watching" forgets a
   repository. Each row shows the size of the latest revision, its revisions

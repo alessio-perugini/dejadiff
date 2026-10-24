@@ -242,8 +242,7 @@ const PageSize = 25
 
 const (
 	// listFresh is how long a listing of open pull requests stands without
-	// asking GitHub: long enough for the pages and filters of a list, and
-	// for a poll right after a page was shown.
+	// asking GitHub: long enough for the pages and filters of a list.
 	listFresh = 15 * time.Second
 	// listOverlap is how much earlier than the last update it saw a listing
 	// asks GitHub for updates from, in case GitHub shows one late.
@@ -419,6 +418,9 @@ func (t *Tracker) syncInfos(ctx context.Context, owner, repo string, infos []PRI
 		}
 	}
 	stored, err := t.store.UpsertAll(updates)
+	if err == nil {
+		t.listSynced(owner, repo, stored)
+	}
 	var prs []PR
 	for _, info := range infos {
 		key := PRRef{Owner: owner, Repo: repo, Number: info.Number}.Key()
@@ -570,24 +572,28 @@ func (t *Tracker) recordError(ref PRRef, err error) {
 
 // OpenPullRequests lists the open pull requests of a repository, most recently
 // updated first. The poller and the pages share the latest listing: younger
-// than listFresh it stands, and after that GitHub is asked only for the pull
-// requests updated since. The tracked pull requests it shows unmoved count
-// as synced: a sync would only take the same metadata.
-func (t *Tracker) OpenPullRequests(ctx context.Context, owner, repo string) ([]PRSummary, error) {
+// than listFresh it stands, unless a sync found one of its pull requests
+// moved or no longer open, and after that GitHub is asked only for the pull
+// requests updated since. With full, as every poll does, it lists them all
+// again, which also sees labels renamed, recoloured or deleted: those update
+// no pull request. The tracked pull requests it shows unmoved count as
+// synced: a sync would only take the same metadata.
+func (t *Tracker) OpenPullRequests(ctx context.Context, owner, repo string, full bool) ([]PRSummary, error) {
 	r := RepoRef{Owner: owner, Repo: repo}
 	t.listMu.Lock()
 	last, ok := t.lists[r]
 	t.listMu.Unlock()
-	if ok && time.Since(last.at) < listFresh {
+	if ok && !full && time.Since(last.at) < listFresh {
 		return last.prs, nil
 	}
-	next := openList{at: time.Now(), upTo: last.upTo}
+	next := openList{at: time.Now()}
 	var listed []PRSummary
 	var err error
-	if last.upTo.IsZero() {
+	if full || last.upTo.IsZero() {
 		listed, err = t.gh.OpenPullRequests(ctx, owner, repo)
 		next.prs = listed
 	} else {
+		next.upTo = last.upTo
 		listed, err = t.gh.UpdatedPullRequests(ctx, owner, repo, last.upTo.Add(-listOverlap))
 		next.prs = mergeOpen(last.prs, listed)
 	}
@@ -621,6 +627,27 @@ func (t *Tracker) OpenPullRequests(ctx context.Context, owner, repo string) ([]P
 		log.Printf("store %s/%s listing: %v", owner, repo, err)
 	}
 	return next.prs, nil
+}
+
+// listSynced makes the next listing of a repository ask GitHub again when a
+// sync stored one of the pull requests it shows at another head, with other
+// force pushes or no longer open: the listing is older than that sync.
+func (t *Tracker) listSynced(owner, repo string, stored map[string]PR) {
+	r := RepoRef{Owner: owner, Repo: repo}
+	t.listMu.Lock()
+	defer t.listMu.Unlock()
+	l, ok := t.lists[r]
+	if !ok {
+		return
+	}
+	for _, s := range l.prs {
+		pr, ok := stored[PRRef{Owner: owner, Repo: repo, Number: s.Number}.Key()]
+		if ok && (pr.State != "OPEN" || pr.moved(s.HeadOID, s.ForcePushes)) {
+			l.at = time.Time{}
+			t.lists[r] = l
+			return
+		}
+	}
 }
 
 // mergeOpen brings a listing of open pull requests up to date with the pull
@@ -672,8 +699,9 @@ func (t *Tracker) SyncRepo(ctx context.Context, owner, repo string) error {
 	if !t.watched(owner, repo) {
 		return nil
 	}
-	// Asking GitHub needs no lock; the page syncs of the UI go on meanwhile.
-	open, err := t.OpenPullRequests(ctx, owner, repo)
+	// Asking GitHub needs no lock; the page syncs of the UI go on meanwhile,
+	// with the listing they share until this full one replaces it.
+	open, err := t.OpenPullRequests(ctx, owner, repo, true)
 	if err != nil {
 		return err
 	}

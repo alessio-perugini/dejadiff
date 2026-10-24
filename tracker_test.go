@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -332,7 +335,7 @@ func TestSyncInfosRebuild(t *testing.T) {
 			}
 			info := PRInfo{Number: 7, State: "OPEN", BaseOID: base, HeadOID: r2, ForcePushes: tt.pushes}
 
-			prs, errs := tracker.syncInfos(ctx, "o", "r", []PRInfo{info}, time.Now(), tt.force)
+			prs, errs := tracker.syncInfos(ctx, "o", "r", []PRInfo{info}, ask{at: time.Now()}, tt.force)
 
 			if len(errs) != 0 || len(prs) != 1 {
 				t.Fatalf("prs %v, errs %v", prs, errs)
@@ -486,7 +489,7 @@ func TestSyncInfosUnmovedHead(t *testing.T) {
 			tracker := &Tracker{store: store, reposDir: filepath.Join(t.TempDir(), "unused")}
 			info := PRInfo{Number: 7, Title: "new title", State: "OPEN", Draft: true, HeadOID: tt.head}
 
-			prs, errs := tracker.syncInfos(context.Background(), "o", "r", []PRInfo{info}, asked, false)
+			prs, errs := tracker.syncInfos(context.Background(), "o", "r", []PRInfo{info}, ask{at: asked}, false)
 
 			if len(errs) != 0 || len(prs) != 1 {
 				t.Fatalf("prs %v, errs %v", prs, errs)
@@ -567,6 +570,146 @@ func TestSyncAsksGitHubOutsideTheLock(t *testing.T) {
 			}
 			if queries != tt.wantQueries || pr.Title != tt.wantTitle {
 				t.Errorf("%d queries, title %q; want %d, %q", queries, pr.Title, tt.wantQueries, tt.wantTitle)
+			}
+		})
+	}
+}
+
+func TestSyncLeavesRemovedOut(t *testing.T) {
+	src := newTestRepo(t)
+	src.git("config", "uploadpack.allowAnySHA1InWant", "true")
+	base := src.commit(map[string]string{"f": "base\n"})
+	head := src.commit(map[string]string{"f": "head\n"})
+	prJSON := func(n int) string {
+		return fmt.Sprintf(`{"number":%d,"title":"PR %d","state":"OPEN","baseRefOid":%q,"headRefOid":%q,`+
+			`"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]}}`, n, n, base, head)
+	}
+	remove := func(tr *Tracker) error { return tr.Remove(PRRef{Owner: "o", Repo: "r", Number: 7}) }
+	unwatch := func(tr *Tracker) error { return tr.Unwatch(RepoRef{Owner: "o", Repo: "r"}) }
+	tests := []struct {
+		name      string
+		single    int   // a sync of this pull request alone
+		numbers   []int // otherwise a page sync of these
+		meanwhile func(*Tracker) error
+		wantErrs  map[int]error
+		wantKeys  []string
+	}{
+		{name: "pull request removed while its sync asked GitHub stays removed", single: 7, meanwhile: remove, wantErrs: map[int]error{7: errRemoved}, wantKeys: []string{"o/r#9"}},
+		{
+			name: "pull request removed while a page sync asked GitHub stays removed", numbers: []int{7, 8}, meanwhile: remove,
+			wantErrs: map[int]error{7: errRemoved}, wantKeys: []string{"o/r#8", "o/r#9"},
+		},
+		{
+			name: "repository unwatched while a page sync asked GitHub stays unwatched", numbers: []int{7, 8}, meanwhile: unwatch,
+			wantErrs: map[int]error{7: errRemoved, 8: errRemoved},
+		},
+		{name: "pull request opened while its repository got unwatched is left out", single: 8, meanwhile: unwatch, wantErrs: map[int]error{8: errRemoved}},
+		{name: "page sync of a watched repository tracks its new pull request", numbers: []int{7, 8}, wantErrs: map[int]error{}, wantKeys: []string{"o/r#7", "o/r#8", "o/r#9"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			// #9 keeps the repository watched when #7 goes.
+			for _, n := range []int{7, 9} {
+				ref := PRRef{Owner: "o", Repo: "r", Number: n}
+				if _, err := store.Upsert(ref.Key(), func(p *PR) {
+					p.PRRef, p.State, p.Revisions = ref, "OPEN", []Revision{{N: 1, SHA: head, Base: base, Kind: KindInitial}}
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tracker := &Tracker{store: store, reposDir: t.TempDir()}
+			asked := false
+			tracker.gh = fakeGitHub(t, func(query string, vars map[string]any) string {
+				if !asked && tt.meanwhile != nil {
+					if err := tt.meanwhile(tracker); err != nil {
+						t.Error(err)
+					}
+				}
+				asked = true
+				if n, ok := vars["number"].(float64); ok {
+					return `{"data":{"repository":{"pullRequest":` + prJSON(int(n)) + `}}}`
+				}
+				return `{"data":{"repository":{"pr7":` + prJSON(7) + `,"pr8":` + prJSON(8) + `}}}`
+			})
+			if _, err := OpenRepo(ctx, filepath.Join(tracker.reposDir, "o", "r.git"), src.dir, nil); err != nil {
+				t.Fatal(err)
+			}
+
+			errs := map[int]error{}
+			if tt.single != 0 {
+				if _, err := tracker.Sync(ctx, PRRef{Owner: "o", Repo: "r", Number: tt.single}, false); err != nil {
+					errs[tt.single] = err
+				}
+			} else {
+				_, errs = tracker.SyncNumbers(ctx, "o", "r", tt.numbers)
+			}
+
+			var keys []string
+			for _, pr := range store.List() {
+				keys = append(keys, pr.Key())
+			}
+			slices.Sort(keys)
+			if !reflect.DeepEqual(errs, tt.wantErrs) || !reflect.DeepEqual(keys, tt.wantKeys) {
+				t.Errorf("errors %v, tracked %v; want %v, %v", errs, keys, tt.wantErrs, tt.wantKeys)
+			}
+		})
+	}
+}
+
+func TestRemoveWaitsForSync(t *testing.T) {
+	ref := PRRef{Owner: "o", Repo: "r", Number: 7}
+	tests := []struct {
+		name   string
+		remove func(*Tracker, *Store) error
+	}{
+		{name: "remove a pull request", remove: func(tr *Tracker, _ *Store) error { return tr.Remove(ref) }},
+		{name: "stop watching its repository", remove: func(tr *Tracker, _ *Store) error { return tr.Unwatch(RepoRef{Owner: "o", Repo: "r"}) }},
+		{
+			name: "remove button",
+			remove: func(tr *Tracker, s *Store) error {
+				req := httptest.NewRequest(http.MethodDelete, "http://localhost/api/prs/o/r/7", nil)
+				req.Header.Set("Content-Type", "application/json")
+				rec := httptest.NewRecorder()
+				NewServer(tr, s).Handler().ServeHTTP(rec, req)
+				if rec.Code != http.StatusNoContent {
+					return fmt.Errorf("status %d: %s", rec.Code, rec.Body)
+				}
+				return nil
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.Upsert(ref.Key(), func(p *PR) { p.PRRef, p.State = ref, "OPEN" }); err != nil {
+				t.Fatal(err)
+			}
+			tracker := &Tracker{store: store}
+			tracker.syncMu.Lock()
+			done := make(chan error, 1)
+			go func() { done <- tt.remove(tracker, store) }()
+			select {
+			case err := <-done:
+				t.Fatalf("returned while a sync held the lock: %v", err)
+			case <-time.After(50 * time.Millisecond):
+			}
+			if _, ok := store.Get(ref.Key()); !ok {
+				t.Error("removed while a sync held the lock")
+			}
+			tracker.syncMu.Unlock()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := store.Get(ref.Key()); ok {
+				t.Error("still tracked once the sync let go")
 			}
 		})
 	}

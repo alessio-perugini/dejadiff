@@ -34,10 +34,12 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   open it, and after that the poller keeps its pull requests current. A sync
   only asks GitHub for the pull requests that are new or got pushed to, all
   of a page in one query and one fetch. "Stop watching" forgets a repository.
-  Filter them by text, author, labels (a searchable picker), drafts, force
-  pushes or pushes since your review; clicking a label on a row filters by
-  it too. Labels are tinted with their GitHub colour, and their `:emoji:`
-  codes show as emoji.
+  Each row shows the size of the latest revision, its revisions and force
+  pushes, the last push, and how many revisions came after the one you
+  marked reviewed. Filter by text, author, labels (a searchable picker),
+  drafts, force pushes or pushes since your review; clicking a label on a
+  row filters by it too. Labels are tinted with their GitHub colour, and
+  their `:emoji:` codes show as emoji.
 - **Revisions**: every head the branch pointed to, from GitHub's
   force-push events plus the current head. Each one is marked *initial*,
   *pushed* (fast-forward) or *force-pushed*, with who and when, and a *rebased*
@@ -54,7 +56,7 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   Commits that are new or rewritten since the previous revision are marked.
 - **Mark reviewed**: next time, the pull request opens on the changes since
   the revision you marked. The pull request list flags the ones with newer
-  pushes.
+  pushes and counts them.
 - **Diff engines**: next to Unified/Split, pick the built-in view,
   [difftastic](https://difftastic.wilfred.me.uk/) (`difft`, syntax-aware) or
   [delta](https://dandavison.github.io/delta/) (`delta`, syntax highlighting).

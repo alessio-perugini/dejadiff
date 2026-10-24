@@ -141,6 +141,10 @@ kbd {
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.primary:hover { filter: brightness(1.08); }
 .btn.small { height: 24px; padding: 0 8px; }
+.btn.quiet { background: transparent; color: var(--muted); }
+.btn.quiet:hover { color: var(--fg); }
+.btn.toggle { color: var(--muted); font-weight: 400; }
+.btn.toggle.on { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); font-weight: 500; }
 
 .seg { display: inline-flex; }
 .seg .btn { border-radius: 0; }
@@ -162,7 +166,8 @@ kbd {
 }
 .tag.rebased { color: var(--accent); border-color: var(--accent); }
 .tag.reviewed { color: var(--add-fg); border-color: var(--add-fg); }
-.tag.new { color: #fff; background: var(--force); border-color: var(--force); margin-left: 6px; }
+.tag.new { color: var(--bg); background: var(--force); border-color: var(--force); }
+.tag.draft { background: var(--bg-subtle); }
 .tag.conflict { color: var(--warn-fg); background: var(--warn-bg); border-color: var(--warn-border); }
 
 .state {
@@ -175,6 +180,7 @@ kbd {
   color: #fff;
   text-transform: capitalize;
 }
+.state.small { padding: 0 6px; font-size: 11px; line-height: 18px; }
 .state-open { background: #1f883d; }
 .state-draft { background: #59636e; }
 .state-merged { background: #8250df; }
@@ -198,7 +204,7 @@ kbd {
 
 /* ---------- home ---------- */
 
-.home { max-width: 1100px; margin: 0 auto; padding: 32px 16px; }
+.home { max-width: 1100px; margin: 0 auto; padding: 24px 16px; }
 .home h1 { font-size: 24px; margin-bottom: 4px; }
 .lead { margin: 0 0 20px; }
 .track-form { display: flex; gap: 8px; }
@@ -216,12 +222,20 @@ kbd {
 .track-form .btn { height: 34px; padding: 0 16px; }
 .form-msg { min-height: 24px; margin: 6px 0 16px; font-size: 13px; }
 
-table.prs { width: 100%; border-collapse: collapse; border: 1px solid var(--border); border-radius: 6px; }
-table.prs th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 8px 12px; background: var(--bg-subtle); border-bottom: 1px solid var(--border); }
+table.prs { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--border); border-radius: 8px; }
+table.prs th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 500; padding: 8px 12px; background: var(--bg-subtle); border-bottom: 1px solid var(--border); }
+table.prs th:first-child { border-radius: 8px 0 0 0; }
+table.prs th:last-child { border-radius: 0 8px 0 0; }
+table.prs th + th, table.prs td.num { text-align: right; white-space: nowrap; }
 table.prs td { padding: 10px 12px; border-bottom: 1px solid var(--border-muted); vertical-align: top; }
+table.prs td.num { font-variant-numeric: tabular-nums; }
 table.prs tr:last-child td { border-bottom: 0; }
-.pr-cell a { font-weight: 600; color: var(--fg); }
-.pr-cell a:hover { color: var(--accent); }
+table.prs tbody tr:hover { background: var(--bg-subtle); }
+.pr-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.pr-title { font-weight: 600; color: var(--fg); }
+.pr-title:hover { color: var(--accent); }
+.sub { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.forced { color: var(--force); }
 
 /* ---------- pull request page ---------- */
 
@@ -428,12 +442,15 @@ table.diff .del .x { background: var(--del-x); border-radius: 2px; }
 /* ---------- repository pages ---------- */
 
 .repo-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.repo-tabs:empty { display: none; }
 .repo-tabs .btn.on, .pager .btn.on { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
 .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 12px 0; }
 .closed { margin-top: 32px; }
 .closed h2 { font-size: 14px; color: var(--muted); margin-bottom: 8px; }
 .syncing::after { content: ""; animation: dots 1.2s steps(4, end) infinite; }
-.home-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.home-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 16px; }
+.home-head h1 { margin: 0; font-size: 20px; }
+.home-head .btn { align-self: center; }
 
 /* ---------- filters and labels ---------- */
 
@@ -452,16 +469,15 @@ table.diff .del .x { background: var(--del-x); border-radius: 2px; }
 }
 .filter-text:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .filters select {
+  max-width: 180px;
   height: 30px;
   padding: 0 6px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg-subtle);
   color: var(--fg);
-  font: 12px var(--sans);
+  font: 500 12px var(--sans);
 }
-.filter-row > label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; cursor: pointer; }
-.filter-count { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .filters .btn { height: 30px; }
 .active-filters { gap: 6px; font-size: 12px; }
 
@@ -494,7 +510,6 @@ table.diff .del .x { background: var(--del-x); border-radius: 2px; }
 
 /* Labels take their GitHub colour as a tint, at the same strength in either theme. */
 .labels { display: inline-flex; flex-wrap: wrap; gap: 4px; }
-.pr-cell .labels { display: flex; margin-top: 4px; }
 .pr-labels { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .label {
   display: inline-flex;
@@ -522,6 +537,17 @@ button.label:hover { border-color: currentColor; }
     background: hsl(from var(--label) h s 50% / 0.15);
     color: hsl(from var(--label) h min(s, 70) 78%);
   }
+}
+
+@media (max-width: 720px) {
+  table.prs thead { display: none; }
+  table.prs, table.prs tbody { display: block; }
+  table.prs tr { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 10px 12px; border-bottom: 1px solid var(--border-muted); }
+  table.prs tr:last-child { border-bottom: 0; }
+  table.prs td { display: block; padding: 0; border: 0; }
+  table.prs td.num { text-align: left; font-size: 12px; color: var(--muted); }
+  table.prs td.pr-cell { flex: 1 0 100%; }
+  table.prs td.num .sub { display: inline; margin-left: 4px; }
 }
 
 /* ---------- external diff engines ---------- */

@@ -51,6 +51,12 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
 - **Mark reviewed**: next time, the pull request opens on the changes since
   the revision you marked. The pull request list flags the ones with newer
   pushes.
+- **Diff engines**: next to Unified/Split, pick the built-in view,
+  [difftastic](https://difftastic.wilfred.me.uk/) (`difft`, syntax-aware) or
+  [delta](https://dandavison.github.io/delta/) (`delta`, syntax highlighting).
+  An external engine renders each file on the server, laid out for the
+  page's width and theme; files over 256 KB and binaries keep the built-in
+  view. Engines that are not on `PATH` show as not installed.
 - Unified/split view, word-level highlights, hide whitespace, per-file
   "Viewed", `j`/`k` to jump between files.
 

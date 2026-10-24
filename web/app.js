@@ -24,7 +24,17 @@ const local = {
   },
 };
 
-const prefs = { split: local.get('dejadiff:split', false), ws: local.get('dejadiff:ws', false) };
+const prefs = {
+  split: local.get('dejadiff:split', false),
+  ws: local.get('dejadiff:ws', false),
+  engine: local.get('dejadiff:engine', 'builtin'),
+};
+
+// ENGINES are the diff engines; the external ones render each file on the
+// server. engines says which ones are installed.
+const ENGINES = [['builtin', 'Built-in'], ['difftastic', 'difftastic'], ['delta', 'delta']];
+const ENGINE_COMMANDS = { difftastic: 'difft', delta: 'delta' };
+let engines = { builtin: true };
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
@@ -694,6 +704,13 @@ function renderBar(page) {
     el('div', { class: 'seg' },
       el('button', { class: `btn${prefs.split ? '' : ' on'}`, onclick: () => setSplit(page, false) }, 'Unified'),
       el('button', { class: `btn${prefs.split ? ' on' : ''}`, onclick: () => setSplit(page, true) }, 'Split')),
+    el('select', { title: 'Diff engine', onchange: (e) => setEngine(page, e.target.value) },
+      ENGINES.map(([name, text]) => el('option', {
+        value: name,
+        selected: prefs.engine === name,
+        disabled: !engines[name],
+        title: engines[name] ? null : `${ENGINE_COMMANDS[name]} is not installed`,
+      }, engines[name] ? text : `${text} (not installed)`))),
   ];
   if (sel.empty) {
     page.bar.replaceChildren(el('span', { class: 'spacer' }), ...toggles);
@@ -749,6 +766,27 @@ function setSplit(page, split) {
   load(page, true);
 }
 
+function setEngine(page, engine) {
+  prefs.engine = engine;
+  local.set('dejadiff:engine', engine);
+  renderBar(page);
+  load(page, true);
+}
+
+// engineParams asks the server for an external engine's rendering, laid out
+// for the room the diff has on screen.
+function engineParams(page, params) {
+  if (prefs.engine === 'builtin') return;
+  const probe = el('span', { class: 'mono-probe' }, '0'.repeat(100));
+  document.body.append(probe);
+  const charWidth = probe.getBoundingClientRect().width / 100 || 7.2;
+  probe.remove();
+  params.set('engine', prefs.engine);
+  params.set('width', String(Math.max(60, Math.min(400, Math.floor((page.content.clientWidth - 60) / charWidth)))));
+  if (prefs.split) params.set('split', '1');
+  if (matchMedia('(prefers-color-scheme: dark)').matches) params.set('theme', 'dark');
+}
+
 async function load(page, rerender = false) {
   const { pr, sel } = page;
   if (sel.empty) {
@@ -761,8 +799,9 @@ async function load(page, rerender = false) {
   let url;
   let render;
   if (sel.commit) {
+    engineParams(page, params);
     url = `${prPath(pr)}/commits/${sel.commit}?${params}`;
-    render = (d) => [commitHead(d), diffView(d.diff, { key: `${page.key}@${sel.commit}` })];
+    render = (d) => [commitHead(d), engineNote(d), diffView(d.diff, { key: `${page.key}@${sel.commit}`, rendered: d.rendered })];
   } else {
     params.set('from', sel.from);
     params.set('to', sel.to);
@@ -772,11 +811,13 @@ async function load(page, rerender = false) {
       url = `${prPath(pr)}/rangediff?${params}`;
       render = (d) => [rangeDiffView(pr, d.text, from, to)];
     } else {
+      engineParams(page, params);
       url = `${prPath(pr)}/diff?${params}`;
       const key = `${page.key}@${from ? from.sha : 'base'}..${to.sha}`;
-      render = (d) => [diffNote(pr, from, to, d), diffView(d.diff, {
+      render = (d) => [diffNote(pr, from, to, d), engineNote(d), diffView(d.diff, {
         key,
         conflicts: d.conflicts,
+        rendered: d.rendered,
         empty: d.rebased ? `No changes: going from r${from.n} to r${to.n} only rebased the branch.` : undefined,
       })];
     }
@@ -801,7 +842,7 @@ async function load(page, rerender = false) {
     if (page.cache.size > 20) page.cache.delete(page.cache.keys().next().value);
   }
   if (seq !== loadSeq || current !== page) return;
-  page.content.replaceChildren(...render(data));
+  page.content.replaceChildren(...render(data).filter(Boolean));
   if (!rerender) window.scrollTo({ top: 0 });
 }
 
@@ -936,18 +977,23 @@ function pathFromGitLine(line) {
 
 const STATUS = { A: 'added', D: 'deleted', M: 'modified', R: 'renamed', C: 'copied' };
 
-function diffView(text, { key, conflicts = [], empty = 'No changes.' }) {
+// engineNote says when the external engine could not render the diff.
+function engineNote(d) {
+  return d.engineError ? el('div', { class: 'warn' }, `${prefs.engine} could not render it, so it is shown with the built-in view: ${d.engineError}`) : null;
+}
+
+function diffView(text, { key, conflicts = [], empty = 'No changes.', rendered = null }) {
   const files = parseDiff(text);
   if (!files.length) return el('div', { class: 'empty' }, empty);
   const conflicted = new Set(conflicts);
   const add = files.reduce((n, f) => n + f.add, 0);
   const del = files.reduce((n, f) => n + f.del, 0);
   let budget = 8000; // lines rendered right away; the rest waits for a click
-  const sections = files.map((f) => {
+  const sections = files.map((f, i) => {
     const lines = f.hunks.reduce((n, h) => n + h.lines.length, 0);
     const autoOpen = lines <= 2000 && budget > 0;
     if (autoOpen) budget -= lines;
-    return fileSection(f, key, autoOpen, conflicted.has(f.path));
+    return fileSection(f, key, autoOpen, conflicted.has(f.path), rendered?.[i] ?? null);
   });
   const list = el('details', { class: 'filelist', open: files.length > 1 },
     el('summary', {}, `${plural(files.length, 'file')} changed `,
@@ -956,7 +1002,9 @@ function diffView(text, { key, conflicts = [], empty = 'No changes.' }) {
   return el('div', {}, list, sections);
 }
 
-function fileSection(f, key, autoOpen, conflict) {
+// fileSection shows one file of a diff: html is an external engine's
+// rendering of it, or null for the built-in view.
+function fileSection(f, key, autoOpen, conflict, html) {
   const storeKey = `dejadiff:viewed:${key}:${f.path}`;
   const section = el('section', { class: 'file collapsed' });
   const body = el('div', { class: 'file-body' });
@@ -964,7 +1012,7 @@ function fileSection(f, key, autoOpen, conflict) {
   const setOpen = (open) => {
     section.classList.toggle('collapsed', !open);
     if (open && !rendered) {
-      body.innerHTML = fileBody(f);
+      body.innerHTML = html == null ? fileBody(f) : `<pre class="ansi">${html}</pre>`;
       rendered = true;
     }
   };
@@ -1202,6 +1250,10 @@ function onKey(e) {
   scrollToFile(files[next]);
 }
 
+api('/engines').then((found) => {
+  engines = found;
+  if (current?.sel) renderBar(current);
+}).catch(() => {});
 window.addEventListener('hashchange', route);
 document.addEventListener('keydown', onKey);
 route();

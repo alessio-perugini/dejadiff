@@ -137,10 +137,15 @@ func OpenRepo(ctx context.Context, dir, remote string, env []string) (*Repo, err
 	return r, nil
 }
 
-func (r *Repo) run(ctx context.Context, env []string, stdin io.Reader, args ...string) ([]byte, error) {
+func (r *Repo) command(ctx context.Context, env []string, args ...string) *exec.Cmd {
 	full := append([]string{"--git-dir", r.dir, "-c", "core.quotePath=false"}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...) // #nosec G204 G702 -- arguments are assembled by this package (revisions are validated SHAs) and never reach a shell.
 	cmd.Env = append(append(os.Environ(), r.env...), env...)
+	return cmd
+}
+
+func (r *Repo) run(ctx context.Context, env []string, stdin io.Reader, args ...string) ([]byte, error) {
+	cmd := r.command(ctx, env, args...)
 	cmd.Stdin = stdin
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -332,49 +337,41 @@ type FileChange struct {
 	Additions int    `json:"add"`
 	Deletions int    `json:"del"`
 	Binary    bool   `json:"binary,omitempty"`
+	// Generated is set by ChangesMarked for a generated file.
+	Generated *Generated `json:"generated,omitempty"`
+	// oldBlob and newBlob are the file's blobs on either side, the null id
+	// on the side where it does not exist.
+	oldBlob, newBlob string
 }
 
 // Changes lists the files that differ between from and to with their line
 // counts. It is cheap however big the diff is: the patches are left out.
 func (r *Repo) Changes(ctx context.Context, from, to string, o DiffOptions) ([]FileChange, error) {
-	args := []string{"diff", "--no-ext-diff", "--find-renames", "-z", "--raw", "--numstat"}
-	if o.IgnoreSpace {
-		args = append(args, "--ignore-all-space")
-	}
-	out, err := r.run(ctx, nil, nil, append(args, from, to)...)
+	out, err := r.run(ctx, nil, nil, append(changesArgs(o, "--numstat"), from, to)...)
 	if err != nil {
 		return nil, err
 	}
 	return parseChanges(string(out))
 }
 
-// parseChanges reads "git diff -z --raw --numstat": a raw record per file,
-// ":modes shas STATUS\0path\0" with a second path for renames, then a
+// changesArgs is the git diff that lists the files between two revisions,
+// in raw format and the given other formats.
+func changesArgs(o DiffOptions, formats ...string) []string {
+	args := append([]string{"diff", "--no-ext-diff", "--find-renames", "--no-abbrev", "-z", "--raw"}, formats...)
+	if o.IgnoreSpace {
+		args = append(args, "--ignore-all-space")
+	}
+	return args
+}
+
+// parseChanges reads "git diff -z --raw --numstat": the raw records, then a
 // numstat record per file in the same order, "add\tdel\tpath\0" or
 // "add\tdel\t\0old\0new\0", with "-" counts for binary files.
 func parseChanges(out string) ([]FileChange, error) {
 	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
-	changes := []FileChange{}
-	if out == "" {
-		return changes, nil
-	}
-	i := 0
-	for ; i < len(fields) && strings.HasPrefix(fields[i], ":"); i++ {
-		meta := strings.Fields(fields[i])
-		if len(meta) != 5 || i+1 >= len(fields) {
-			return nil, fmt.Errorf("unexpected git diff --raw record %q", fields[i])
-		}
-		c := FileChange{Status: meta[4][:1], Old: fields[i+1], New: fields[i+1]}
-		i++
-		if c.Status == "R" || c.Status == "C" {
-			if i+1 >= len(fields) {
-				return nil, fmt.Errorf("rename without a new path in %q", out)
-			}
-			i++
-			c.New = fields[i]
-		}
-		c.Old, c.New = jsonPath(c.Old), jsonPath(c.New)
-		changes = append(changes, c)
+	changes, i, err := parseRaw(fields)
+	if err != nil {
+		return nil, err
 	}
 	for n := 0; n < len(changes); n++ {
 		if i >= len(fields) {
@@ -391,6 +388,32 @@ func parseChanges(out string) ([]FileChange, error) {
 		changes[n].Deletions, _ = strconv.Atoi(del)
 	}
 	return changes, nil
+}
+
+// parseRaw reads the raw records that start the fields of "git diff -z
+// --raw", ":modes blobs STATUS\0path\0" with a second path for renames,
+// and returns the files and the index of the first field after them.
+func parseRaw(fields []string) ([]FileChange, int, error) {
+	changes := []FileChange{}
+	i := 0
+	for ; i < len(fields) && strings.HasPrefix(fields[i], ":"); i++ {
+		meta := strings.Fields(fields[i])
+		if len(meta) != 5 || i+1 >= len(fields) {
+			return nil, 0, fmt.Errorf("unexpected git diff --raw record %q", fields[i])
+		}
+		c := FileChange{Status: meta[4][:1], Old: fields[i+1], New: fields[i+1], oldBlob: meta[2], newBlob: meta[3]}
+		i++
+		if c.Status == "R" || c.Status == "C" {
+			if i+1 >= len(fields) {
+				return nil, 0, fmt.Errorf("rename of %q without a new path", fields[i])
+			}
+			i++
+			c.New = fields[i]
+		}
+		c.Old, c.New = jsonPath(c.Old), jsonPath(c.New)
+		changes = append(changes, c)
+	}
+	return changes, i, nil
 }
 
 // DiffPaths is Diff limited to the given paths, taken literally. Both paths

@@ -872,3 +872,37 @@ section.file { content-visibility: auto; contain-intrinsic-size: auto 40px; }
   color: var(--fg);
   font: 500 12px var(--sans);
 }
+
+/* ---------- generated files ---------- */
+
+/* Generated files wear a dashed tag and border, start closed, and by default
+   come last in the file list, in their own group, and in the diff. */
+.tag.generated { flex: none; border-style: dashed; font-family: var(--sans); font-weight: 500; }
+.filelist .tag.generated { line-height: 14px; }
+.filelist summary .gen-count { color: var(--muted); font-weight: 500; }
+.filelist summary .gen-toggle { float: right; margin: -3px 0 -3px 8px; }
+.filelist li.gen-group { content-visibility: visible; }
+.filelist .gen-group > details > summary {
+  padding: 4px 12px;
+  border: 0;
+  border-top: 1px solid var(--border-muted);
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 600 12px var(--sans);
+}
+.filelist .gen-group > details > summary:hover { color: var(--fg); }
+.filelist .gen-group ul { max-height: none; overflow: visible; padding: 0 0 4px; }
+.file.generated { border-style: dashed; }
+.load-diff { flex: none; font-size: 12px; }
+.gen-divider { display: flex; align-items: center; gap: 8px; margin: 20px 0 12px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.gen-divider::after { content: ""; flex: 1; border-top: 1px dashed var(--border); }
+
+@media (max-width: 720px) {
+  /* The path keeps the first row; the tag, Load diff, counts and Viewed go under it. */
+  .file.generated .file-head { flex-wrap: wrap; }
+  .file.generated .file-head .fpath { flex-basis: calc(100% - 40px); }
+  .file.generated .file-head .tag.generated { margin-left: auto; }
+  /* In their group the heading says it already, and the paths need the room. */
+  .filelist .gen-group .tag.generated { display: none; }
+}

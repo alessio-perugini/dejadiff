@@ -30,6 +30,7 @@ const prefs = {
   engine: local.get('dejadiff:engine', 'builtin'),
   theme: local.get('dejadiff:theme', 'system'),
   diffTheme: local.get('dejadiff:diff-theme', 'auto'),
+  genInPlace: local.get('dejadiff:generated-in-place', false),
 };
 
 // ENGINES are the diff engines; the external ones render each file on the
@@ -1009,6 +1010,12 @@ function setEngine(page, engine) {
   load(page, true);
 }
 
+function setGenInPlace(page, inPlace) {
+  prefs.genInPlace = inPlace;
+  local.set('dejadiff:generated-in-place', inPlace);
+  load(page, true);
+}
+
 // engineOptions is how the server renders files with an external engine,
 // laid out for the room the diff has on screen; null for the built-in view.
 function engineOptions(page) {
@@ -1064,12 +1071,13 @@ async function load(page, rerender = false) {
   }
   if (!rerender && page.shown === url) return;
   page.shown = url;
-  // Drawing the same diff again (split, engine) keeps each file open or
-  // closed as it was and starts it at the height it had, so the reader stays
-  // on the file they were reading.
+  // Drawing the same diff again (split, engine, grouping) keeps each file
+  // open or closed as it was and starts it at the height it had, so the
+  // reader stays on the file they were reading.
   const sections = rerender ? [...page.content.querySelectorAll('section.file')] : [];
-  const previous = sections.map((sec) => ({ height: sec.offsetHeight, open: !sec.classList.contains('collapsed') }));
+  const previous = new Map(sections.map((sec) => [sec.fileKey, { height: sec.offsetHeight, open: !sec.classList.contains('collapsed') }]));
   const reading = sections.findIndex((sec) => sec.getBoundingClientRect().bottom > stickyOffset());
+  const readingKey = reading > 0 ? sections[reading].fileKey : null;
   const seq = ++loadSeq;
   page.cache ||= new Map();
   let data = page.cache.get(url);
@@ -1091,7 +1099,7 @@ async function load(page, rerender = false) {
   page.observer?.disconnect(); // the previous diff's lazy loading stops with it
   page.content.replaceChildren(...render(data, previous).filter(Boolean));
   if (!rerender) window.scrollTo({ top: 0 });
-  else if (reading > 0) scrollToFile(page.content.querySelectorAll('section.file')[reading]);
+  else if (readingKey) scrollToFile([...page.content.querySelectorAll('section.file')].find((sec) => sec.fileKey === readingKey));
 }
 
 function diffNote(pr, from, to, d) {
@@ -1149,6 +1157,8 @@ const AUTO_OPEN_TOTAL = 100000; // changed lines opened before the rest start cl
 const BODY_CACHE = 64 << 20; // characters of patches kept per pull request page
 const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 
+const fileKey = (f) => `${f.old}\0${f.new}`;
+
 // nearObserver tells elements, through their onNear, when they come within
 // a few screens of the viewport and when they leave it.
 function nearObserver(page) {
@@ -1180,39 +1190,70 @@ function lazyBox(near, height, draw) {
   return box;
 }
 
-function diffView(page, d, { key, previous = [], what, conflicts = [], empty = 'No changes.' }) {
+function diffView(page, d, { key, previous = new Map(), what, conflicts = [], empty = 'No changes.' }) {
   const near = nearObserver(page);
   if (!d.files?.length) return el('div', { class: 'empty' }, empty);
   const loader = bodyLoader(page, d);
   const conflicted = new Set(conflicts);
-  let add = 0;
-  let del = 0;
+  const written = d.files.filter((f) => !f.generated);
+  const generated = d.files.filter((f) => f.generated);
+  // Grouped, the generated files come last, in the file list and in the diff.
+  const grouped = generated.length > 0 && !prefs.genInPlace;
+  const files = grouped ? [...written, ...generated] : d.files;
   let budget = AUTO_OPEN_TOTAL;
-  const sections = d.files.map((f, i) => {
-    add += f.add;
-    del += f.del;
+  const sections = files.map((f) => {
     const lines = f.add + f.del;
-    const autoOpen = lines <= AUTO_OPEN_FILE && budget > 0;
+    // Generated files start closed and are fetched once opened, like GitHub's "Load diff".
+    const autoOpen = !f.generated && lines <= AUTO_OPEN_FILE && budget > 0;
     if (autoOpen) budget -= lines;
-    return fileSection(f, { key, autoOpen, conflict: conflicted.has(f.new), near, loader, previous: previous[i] });
+    return fileSection(f, { key, autoOpen, conflict: conflicted.has(f.new), near, loader, previous: previous.get(fileKey(f)) });
   });
+  const stat = (fs) => [el('span', { class: 'add' }, `+${fs.reduce((n, f) => n + f.add, 0)}`), ' ',
+    el('span', { class: 'del' }, `−${fs.reduce((n, f) => n + f.del, 0)}`)];
   const ul = el('ul');
+  const genUl = el('ul');
+  const genGroup = grouped && el('li', { class: 'gen-group' }, el('details', {
+    open: page.genListOpen,
+    ontoggle: (e) => {
+      page.genListOpen = e.target.open;
+    },
+  }, el('summary', {}, `Generated (${generated.length}) `, stat(generated)), genUl));
+  const groupToggle = generated.length > 0 && el('button', {
+    class: `btn small toggle gen-toggle${grouped ? ' on' : ''}`,
+    type: 'button',
+    'aria-pressed': String(grouped),
+    title: grouped ? 'Generated files come last, in the list and in the diff; click to leave them in place'
+      : 'Click to list generated files last, in the list and in the diff',
+    onclick: (e) => {
+      e.preventDefault(); // a click in the summary would close the list
+      setGenInPlace(page, grouped);
+    },
+  }, 'Group generated');
   const list = el('details', { class: 'filelist', open: d.files.length > 1 },
-    el('summary', {}, `${plural(d.files.length, 'file')} changed `,
-      el('span', { class: 'add' }, `+${add}`), ' ', el('span', { class: 'del' }, `−${del}`),
-      d.effort && [' ', effortChip(d.effort, what)]),
+    el('summary', {},
+      written.length > 0 && [`${plural(written.length, 'file')} changed `, stat(written)],
+      generated.length > 0 && el('span', { class: 'gen-count' }, written.length > 0 ? ' · ' : '',
+        `${plural(generated.length, 'generated file')}${written.length > 0 ? '' : ' changed'} `, stat(generated)),
+      d.effort && [' ', effortChip(d.effort, what)],
+      groupToggle),
     ul);
   // A long list is built a slice per task, so the page shows at once.
   let next = 0;
   const fill = () => {
     if (page.observer !== near) return; // the view was replaced
     const end = Math.min(next + LIST_SLICE, sections.length);
-    ul.append(...sections.slice(next, end).map((sec) => sec.listItem()));
-    next = end;
+    for (; next < end; next++) {
+      if (genGroup && next === written.length) ul.append(genGroup);
+      (genGroup && next >= written.length ? genUl : ul).append(sections[next].listItem());
+    }
     if (next < sections.length) setTimeout(fill, 0);
   };
   fill();
-  const box = el('div', {}, list, sections);
+  const box = el('div', {}, list, grouped
+    ? [sections.slice(0, written.length),
+      el('div', { class: 'gen-divider' }, `Generated (${generated.length}), closed until you open them`),
+      sections.slice(written.length)]
+    : sections);
   pinKeeper.disconnect();
   pinKeeper.observe(box);
   return box;
@@ -1229,14 +1270,17 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous }) {
   const estimate = previous?.open && previous.height > 60 ? previous.height - 40
     : Math.min(LINE_HEIGHT * Math.ceil((f.add + f.del) * 1.3 + 4), 200000);
   const name = f.old !== f.new ? `${f.old} → ${f.new}` : f.new;
-  const section = el('section', { class: 'file collapsed' });
+  const section = el('section', { class: f.generated ? 'file collapsed generated' : 'file collapsed' });
+  section.fileKey = fileKey(f);
   let body = null;
   let li = null;
+  let loadHint = null;
   let state = 'idle'; // idle, loading, shown
   let isNear = false;
   const isOpen = () => !section.classList.contains('collapsed');
   const show = async () => {
     if (!body || state !== 'idle' || !isOpen()) return;
+    loadHint?.remove();
     if (f.binary) {
       body.innerHTML = '<div class="file-note">Binary file changed.</div>';
       state = 'shown';
@@ -1269,6 +1313,10 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous }) {
   };
   const badge = () => el('span', { class: `fstatus s-${f.status}`, title: STATUS[f.status] }, f.status);
   const conflictTag = () => conflict && el('span', { class: 'tag conflict', title: 'Did not replay cleanly onto the new base' }, 'conflict');
+  const genTag = () => f.generated && el('span', {
+    class: 'tag generated',
+    title: `${f.generated.detail}\nGenerated files start closed; open one to load it.`,
+  }, 'generated');
   const stat = () => el('span', { class: 'fstat' }, el('span', { class: 'add' }, `+${f.add}`), ' ', el('span', { class: 'del' }, `−${f.del}`));
   section.prepare = () => {
     if (body) return;
@@ -1282,13 +1330,15 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous }) {
       setOpen(!viewed.checked);
       if (viewed.checked && section.getBoundingClientRect().top < stickyOffset()) scrollToFile(section);
     });
-    const big = f.add + f.del > AUTO_OPEN_FILE && el('span', { class: 'tag', title: 'Big diffs start closed; open it to load it' }, 'large');
+    const big = !f.generated && f.add + f.del > AUTO_OPEN_FILE && el('span', { class: 'tag', title: 'Big diffs start closed; open it to load it' }, 'large');
+    // A click anywhere on the header opens the file; the button says so.
+    loadHint = f.generated ? el('button', { class: 'linkish load-diff', type: 'button' }, 'Load diff') : null;
     const head = el('header', {
       class: 'file-head',
       onclick: (e) => {
         if (!e.target.closest('label')) setOpen(!isOpen());
       },
-    }, el('span', { class: 'chevron' }), badge(), el('span', { class: 'fpath' }, name), conflictTag(), big, stat(),
+    }, el('span', { class: 'chevron' }), badge(), el('span', { class: 'fpath' }, name), conflictTag(), genTag(), big, loadHint, stat(),
     el('label', { class: 'viewed' }, viewed, 'Viewed'));
     section.append(head, body);
   };
@@ -1307,7 +1357,7 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous }) {
       setOpen(true);
       scrollToFile(section);
     },
-  }, badge(), el('span', { class: 'fpath' }, name), conflictTag(), stat())));
+  }, badge(), el('span', { class: 'fpath' }, name), conflictTag(), genTag(), stat())));
   setOpen(previous ? previous.open : autoOpen && !wasViewed);
   near.observe(section);
   return section;

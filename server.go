@@ -140,19 +140,20 @@ type labelCount struct {
 // prFilter narrows the open pull request list, like GitHub's filters: every
 // condition must hold, every label must be on the pull request.
 type prFilter struct {
-	text, author, draft string
-	labels              []string
-	forced, unseen      bool
+	text, author, draft         string
+	labels                      []string
+	forced, updated, unreviewed bool
 }
 
 func filterFrom(q url.Values) prFilter {
 	return prFilter{
-		text:   strings.ToLower(strings.TrimSpace(q.Get("q"))),
-		author: q.Get("author"),
-		draft:  q.Get("draft"),
-		labels: q["label"],
-		forced: q.Get("forced") == "1",
-		unseen: q.Get("unseen") == "1",
+		text:       strings.ToLower(strings.TrimSpace(q.Get("q"))),
+		author:     q.Get("author"),
+		draft:      q.Get("draft"),
+		labels:     q["label"],
+		forced:     q.Get("forced") == "1",
+		updated:    q.Get("updated") == "1",
+		unreviewed: q.Get("unreviewed") == "1",
 	}
 }
 
@@ -168,8 +169,10 @@ func (f prFilter) match(sum PRSummary, tracked *PR) bool {
 		f.draft == "ready" && sum.Draft,
 		slices.ContainsFunc(f.labels, func(name string) bool { return !hasLabel(name) }),
 		f.forced && sum.ForcePushes == 0,
+		// Updated since I looked: pushed since the user last opened it.
+		f.updated && (tracked == nil || !tracked.updatedSinceSeen(sum.HeadOID, sum.ForcePushes)),
 		// New since my review: pushed after the revision marked as reviewed.
-		f.unseen && (tracked == nil || tracked.Reviewed == "" || tracked.Reviewed == sum.HeadOID):
+		f.unreviewed && (tracked == nil || tracked.Reviewed == "" || tracked.Reviewed == sum.HeadOID):
 		return false
 	}
 	return true

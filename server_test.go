@@ -36,10 +36,23 @@ func TestOpenPRsPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// #3 was reviewed at an older head, #6 at its current one; #999 is closed.
-	for n, reviewed := range map[int]string{3: "old", 6: "h6", 999: ""} {
-		ref := PRRef{Owner: "o", Repo: "r", Number: n}
-		if _, err := store.Upsert(ref.Key(), func(p *PR) { p.PRRef, p.State, p.Reviewed = ref, "OPEN", reviewed }); err != nil {
+	// #3 was reviewed at an older head, #6 at its current one; #999 is
+	// closed. #6 was last opened at its current head, #9 before a force push
+	// back to the same head and #12 before a push.
+	tracked := []struct {
+		n        int
+		reviewed string
+		seen     Seen
+	}{
+		{n: 3, reviewed: "old"},
+		{n: 6, reviewed: "h6", seen: Seen{Head: "h6", ForcePushes: 2}},
+		{n: 9, seen: Seen{Head: "h9", ForcePushes: 0}},
+		{n: 12, seen: Seen{Head: "h11", ForcePushes: 0}},
+		{n: 999},
+	}
+	for _, tr := range tracked {
+		ref := PRRef{Owner: "o", Repo: "r", Number: tr.n}
+		if _, err := store.Upsert(ref.Key(), func(p *PR) { p.PRRef, p.State, p.Reviewed, p.Seen = ref, "OPEN", tr.reviewed, tr.seen }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -64,7 +77,8 @@ func TestOpenPRsPage(t *testing.T) {
 		{name: "drafts", path: "o/r/open?draft=draft", wantPage: 1, wantPages: 1, wantTotal: 6, wantFirst: 30, wantRows: 6},
 		{name: "ready for review", path: "o/r/open?draft=ready", wantPage: 1, wantPages: 1, wantTotal: 24, wantFirst: 29, wantRows: 24},
 		{name: "force-pushed", path: "o/r/open?forced=1", wantPage: 1, wantPages: 1, wantTotal: 23, wantFirst: 30, wantRows: 23},
-		{name: "new since my review", path: "o/r/open?unseen=1", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 3, wantRows: 1},
+		{name: "updated since I looked", path: "o/r/open?updated=1", wantPage: 1, wantPages: 1, wantTotal: 2, wantFirst: 12, wantRows: 2},
+		{name: "new since my review", path: "o/r/open?unreviewed=1", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 3, wantRows: 1},
 		{name: "text in the title", path: "o/r/open?q=pr+1", wantPage: 1, wantPages: 1, wantTotal: 11, wantFirst: 19, wantRows: 11},
 		{name: "number and branch", path: "o/r/open?q=branch-27", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 27, wantRows: 1},
 		{name: "nothing matches", path: "o/r/open?q=nope", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0},

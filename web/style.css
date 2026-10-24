@@ -435,6 +435,13 @@ table.diff .del .x { background: var(--del-x); border-radius: 2px; }
 .syncing::after { content: ""; animation: dots 1.2s steps(4, end) infinite; }
 .home-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 
+/* Pull requests pushed to since you last opened them stand out; the ones you
+   opened since their last push step back. */
+table.prs tr.seen-updated td { background: var(--accent-bg); }
+table.prs tr.seen-updated td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+table.prs tr.seen-seen .pr-cell > a { font-weight: 400; color: var(--muted); }
+.tag.updated { color: #fff; background: var(--accent); border-color: var(--accent); margin-left: 6px; }
+
 /* ---------- filters and labels ---------- */
 
 .filters { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }

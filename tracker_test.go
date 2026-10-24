@@ -164,6 +164,28 @@ func TestPRMoved(t *testing.T) {
 	}
 }
 
+func TestPRUpdatedSinceSeen(t *testing.T) {
+	tests := []struct {
+		name        string
+		seen        Seen
+		head        string
+		forcePushes int
+		want        bool
+	}{
+		{name: "never opened", head: "b", forcePushes: 1, want: false},
+		{name: "opened at the current head", seen: Seen{Head: "b", ForcePushes: 1}, head: "b", forcePushes: 1, want: false},
+		{name: "pushed since", seen: Seen{Head: "a", ForcePushes: 1}, head: "b", forcePushes: 1, want: true},
+		{name: "force-pushed away and back to the same head since", seen: Seen{Head: "b", ForcePushes: 1}, head: "b", forcePushes: 3, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := (PR{Seen: tt.seen}).updatedSinceSeen(tt.head, tt.forcePushes); got != tt.want {
+				t.Errorf("updatedSinceSeen = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestBuildKeepsMarks(t *testing.T) {
 	g := newTestRepo(t)
 	base := g.commit(map[string]string{"f": "a\n"})

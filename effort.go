@@ -1,0 +1,113 @@
+package main
+
+import (
+	"regexp"
+	"strings"
+)
+
+// The review effort of a diff is how long a careful review of it takes,
+// estimated from its file list and told in five levels. It rests on
+// published code review research:
+//
+//   - SmartBear's study of a Cisco team (Cohen, Best Kept Secrets of Peer
+//     Code Review, 2006): review at most 200 to 400 lines at a time, slower
+//     than 500 lines an hour, in sittings of no more than 60 to 90 minutes.
+//   - Kemerer and Paulk, The Impact of Design and Code Reviews on Software
+//     Quality (IEEE TSE, 2009): reviews at 200 lines an hour or less find most
+//     defects; faster ones miss more.
+//   - Sadowski et al., Modern Code Review: A Case Study at Google (ICSE SEIP
+//     2018): the median change has 24 lines, and 90% touch fewer than 10 files.
+//   - Bosu, Greiler and Bird, Characteristics of Useful Code Reviews (MSR
+//     2015): the more files a change has, the fewer useful comments its review
+//     gets.
+//
+// The reviewer reads 300 lines an hour, between those two rates: 5 lines a
+// minute. A removed line counts half an added one: it is read to check that
+// nothing needed goes, not for how it works, and a changed line, a removed
+// and an added one, reads like one and a half. Each file adds 5 lines, a
+// minute to open it and see where it sits. What nobody reads line by line is
+// left out: generated, vendored and lock files, pure renames and the lines
+// of deleted files, which count as files only.
+const (
+	linesPerMinute = 5
+	fileLines      = 5
+)
+
+// effortLevels are the levels by the lines a review reads, at most; past the
+// last one it is XL, more than half a day: review it in parts, or split it.
+var effortLevels = []struct {
+	name  string
+	lines int
+}{
+	{"XS", 50},  // about 10 minutes: a typical small change at Google
+	{"S", 200},  // about 40 minutes: SmartBear's low end of one review
+	{"M", 400},  // about 80 minutes: the most one review, in one sitting, covers well
+	{"L", 1200}, // about 4 hours: three such sittings, half a day
+}
+
+// leftOut tells by its path alone whether nobody reads a file line by line:
+// generated code, vendored dependencies, lock files, minified assets and test
+// snapshots. It is the one rule the estimate skips files by.
+func leftOut(path string) bool { return leftOutRe.MatchString(path) }
+
+var leftOutRe = regexp.MustCompile(strings.Join([]string{
+	`(^|/)(vendor|node_modules|generated|__snapshots__)/`,
+	`\.pb(\.\w+)*\.go$`,                     // protoc: .pb.go, _grpc.pb.go, .pb.gw.go
+	`[._]gen\.go$`,                          // go generate
+	`\.sql\.go$`,                            // sqlc
+	`(^|/|[._-])generated\.[^/]*$`,          // generated.go, client.generated.go, zz_generated.deepcopy.go
+	`\.(swagger|openapi)\.(json|ya?ml)$`,    // OpenAPI generated from protos
+	`(^|/)go(\.work)?\.sum$`,                // Go module checksums
+	`(^|/|[._-])lock(\.(json|ya?ml|hcl))?$`, // yarn.lock, package-lock.json, pnpm-lock.yaml, *.lock.yml
+	`\.min\.(js|css)$`,                      // minified
+	`\.(snap|golden)$`,                      // test snapshots
+}, "|"))
+
+// Effort is the review effort of a diff and what it counted.
+type Effort struct {
+	Level   string `json:"level"`   // XS, S, M, L or XL
+	Minutes int    `json:"minutes"` // rough reading time
+	// Additions and Deletions are the lines counted, Files the files,
+	// binary and deleted ones included.
+	Additions int `json:"additions"`
+	Deletions int `json:"deletions"`
+	Files     int `json:"files"`
+	// Left out: generated, vendored and lock files with their changed lines,
+	// pure renames, and the lines of deleted files.
+	Generated      int `json:"generated,omitempty"`
+	GeneratedLines int `json:"generatedLines,omitempty"`
+	Renames        int `json:"renames,omitempty"`
+	DeletedLines   int `json:"deletedLines,omitempty"`
+}
+
+// EstimateEffort estimates the review effort of a diff from its file list.
+func EstimateEffort(files []FileChange) Effort {
+	var e Effort
+	for _, f := range files {
+		switch {
+		case leftOut(f.New):
+			e.Generated++
+			e.GeneratedLines += f.Additions + f.Deletions
+		case f.Status == "R" && f.Additions == 0 && f.Deletions == 0:
+			// A binary file renamed shows no lines either: changed or not, there is nothing to read.
+			e.Renames++
+		case f.Status == "D":
+			e.Files++
+			e.DeletedLines += f.Deletions
+		default:
+			e.Files++
+			e.Additions += f.Additions
+			e.Deletions += f.Deletions
+		}
+	}
+	halfLines := 2*e.Additions + e.Deletions + 2*fileLines*e.Files
+	e.Minutes = (halfLines + linesPerMinute) / (2 * linesPerMinute)
+	e.Level = "XL"
+	for _, l := range effortLevels {
+		if halfLines <= 2*l.lines {
+			e.Level = l.name
+			break
+		}
+	}
+	return e
+}

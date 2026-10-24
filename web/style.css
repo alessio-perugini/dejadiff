@@ -7,13 +7,13 @@
   --border-muted: #e4e8ec;
   --fg: #1f2328;
   --muted: #59636e;
-  --accent: #0969da;
+  --accent: #005ec6;
   --accent-bg: #ddf4ff;
-  --add-fg: #1a7f37;
+  --add-fg: #00712b;
   --add-bg: #e6ffec;
   --add-ln: #ccffd8;
   --add-x: #abf2bc;
-  --del-fg: #d1242f;
+  --del-fg: #c30c25;
   --del-bg: #ffebe9;
   --del-ln: #ffd7d5;
   --del-x: #ff818266;
@@ -21,11 +21,14 @@
   --warn-fg: #7d4e00;
   --warn-bg: #fff8c5;
   --warn-border: #d4a72c66;
-  --force: #bc4c00;
+  --force: #a64200;
   --force-bg: #fff1e5;
-  --push: #1a7f37;
+  --push: #00712b;
   --initial: #8250df;
   --initial-bg: #fbefff;
+  --selection: #0969da33;
+  --label-fg: 35;
+  --label-bg: 96;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
   --topbar-h: 44px;
@@ -47,7 +50,7 @@
     --add-bg: #12261e;
     --add-ln: #1b4721;
     --add-x: #2ea04366;
-    --del-fg: #f85149;
+    --del-fg: #fe564d;
     --del-bg: #25171c;
     --del-ln: #542426;
     --del-x: #f8514966;
@@ -60,6 +63,9 @@
     --push: #3fb950;
     --initial: #ab7df8;
     --initial-bg: #231a35;
+    --selection: #1f6feb40;
+    --label-fg: 80;
+    --label-bg: 20;
   }
 }
 
@@ -74,6 +80,7 @@ body {
 }
 
 a { color: var(--accent); text-decoration: none; }
+::selection { background: var(--selection); }
 a:hover { text-decoration: underline; }
 code, kbd, pre { font-family: var(--mono); font-size: 12px; }
 h1, h2 { margin: 0; }
@@ -142,7 +149,7 @@ body:has(main .track-form) .topbar .track-form { display: none; }
 }
 .btn:hover { background: var(--bg-inset); text-decoration: none; }
 .btn:disabled, .btn.disabled { opacity: 0.5; cursor: default; pointer-events: none; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 .btn.primary:hover { filter: brightness(1.08); }
 .btn.small { height: 24px; padding: 0 8px; }
 .btn.quiet { background: transparent; color: var(--muted); }
@@ -293,7 +300,7 @@ table.prs tbody tr:hover { background: var(--bg-subtle); }
 .rev.is-to .rev-card { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .rev.is-from .rev-card { border-color: var(--accent); border-style: dashed; }
 .side { margin-left: auto; padding: 0 6px; border: 1px dashed var(--accent); border-radius: 10px; color: var(--accent); font-size: 11px; font-weight: 600; line-height: 16px; }
-.is-to .side { border-style: solid; background: var(--accent); color: #fff; }
+.is-to .side { border-style: solid; background: var(--accent); color: var(--bg); }
 .rev.missing .rev-card { opacity: 0.7; background: transparent; }
 
 .rev-main { display: block; padding: 8px 10px; color: var(--fg); }
@@ -443,9 +450,9 @@ table.diff td.code { padding: 0 10px 0 22px; white-space: pre-wrap; overflow-wra
 table.diff td.code::before { content: attr(data-s); position: absolute; left: 8px; user-select: none; color: var(--muted); }
 table.diff tr.hunk td { background: var(--hunk-bg); color: var(--muted); }
 table.diff tr.hunk td.code { padding-left: 10px; }
-table.diff td.add { background: var(--add-bg); }
+table.diff td.add { background: var(--add-bg); color: inherit; }
 table.diff td.ln.add { background: var(--add-ln); color: var(--fg); }
-table.diff td.del { background: var(--del-bg); }
+table.diff td.del { background: var(--del-bg); color: inherit; }
 table.diff td.ln.del { background: var(--del-ln); color: var(--fg); }
 table.diff td.add::before { color: var(--add-fg); }
 table.diff td.del::before { color: var(--del-fg); }
@@ -497,7 +504,7 @@ table.prs tr.seen-updated { background: var(--accent-bg); }
 table.prs tbody tr.seen-updated:hover { background: color-mix(in srgb, var(--accent-bg), var(--accent) 10%); }
 table.prs tr.seen-updated td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 table.prs tr.seen-seen .pr-title { font-weight: 400; color: var(--muted); }
-.tag.updated { color: #fff; background: var(--accent); border-color: var(--accent); }
+.tag.updated { color: var(--bg); background: var(--accent); border-color: var(--accent); }
 
 /* ---------- filters and labels ---------- */
 
@@ -532,7 +539,7 @@ table.prs tr.seen-seen .pr-title { font-weight: 400; color: var(--muted); }
 .picker summary { list-style: none; }
 .picker summary::-webkit-details-marker { display: none; }
 .picker summary::after { content: ""; margin-top: 2px; border: 4px solid transparent; border-top-color: currentColor; border-bottom: 0; }
-.picker summary .count { padding: 0 6px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 11px; line-height: 16px; }
+.picker summary .count { padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--bg); font-size: 11px; line-height: 16px; }
 .picker-panel {
   position: absolute;
   z-index: 25;
@@ -555,7 +562,8 @@ table.prs tr.seen-seen .pr-title { font-weight: 400; color: var(--muted); }
 .picker-list .count { color: var(--muted); font-size: 12px; }
 .label-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--label); box-shadow: inset 0 0 0 1px rgb(128 128 128 / 0.4); }
 
-/* Labels take their GitHub colour as a tint, at the same strength in either theme. */
+/* Labels take the hue of their GitHub colour at the CIE lightness the theme
+   sets (--label-fg, --label-bg), which keeps every label readable. */
 .labels { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .label {
   display: inline-flex;
@@ -563,10 +571,10 @@ table.prs tr.seen-seen .pr-title { font-weight: 400; color: var(--muted); }
   gap: 4px;
   max-width: 100%;
   padding: 0 7px;
-  border: 1px solid hsl(from var(--label) h s 80%);
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
   border-radius: 10px;
-  background: hsl(from var(--label) h s 95%);
-  color: hsl(from var(--label) h min(s, 80) 30%);
+  background: lch(from var(--label) var(--label-bg) min(c, 20) h);
+  color: lch(from var(--label) var(--label-fg) min(c, 60) h);
   font: 500 12px/18px var(--sans);
   white-space: nowrap;
 }
@@ -576,14 +584,6 @@ button.label:hover { border-color: currentColor; }
 .label.more { border-color: var(--border); background: transparent; color: var(--muted); cursor: default; }
 .label .x { font-size: 14px; line-height: 1; opacity: 0.7; }
 .stale { opacity: 0.55; transition: opacity 0.15s; }
-
-@media (prefers-color-scheme: dark) {
-  .label {
-    border-color: hsl(from var(--label) h s 60% / 0.45);
-    background: hsl(from var(--label) h s 50% / 0.15);
-    color: hsl(from var(--label) h min(s, 70) 78%);
-  }
-}
 
 @media (max-width: 720px) {
   table.prs thead { display: none; }
@@ -605,6 +605,7 @@ button.label:hover { border-color: currentColor; }
   --ansi-4: #0969da; --ansi-5: #8250df; --ansi-6: #1b7c83; --ansi-7: #6e7781;
   --ansi-8: #57606a; --ansi-9: #a40e26; --ansi-10: #1a7f37; --ansi-11: #633c01;
   --ansi-12: #218bff; --ansi-13: #a475f9; --ansi-14: #3192aa; --ansi-15: #8c959f;
+  --ansi-dim: 0.7;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -613,12 +614,13 @@ button.label:hover { border-color: currentColor; }
     --ansi-4: #58a6ff; --ansi-5: #bc8cff; --ansi-6: #39c5cf; --ansi-7: #b1bac4;
     --ansi-8: #6e7681; --ansi-9: #ffa198; --ansi-10: #56d364; --ansi-11: #e3b341;
     --ansi-12: #79c0ff; --ansi-13: #d2a8ff; --ansi-14: #56d4dd; --ansi-15: #f0f6fc;
+    --ansi-dim: 0.6;
   }
 }
 
 pre.ansi { margin: 0; padding: 8px 12px; overflow-x: auto; font: 12px/18px var(--mono); white-space: pre; tab-size: 4; }
 .ansi .b { font-weight: 700; }
-.ansi .d { opacity: 0.6; }
+.ansi .d { opacity: var(--ansi-dim); }
 .ansi .i { font-style: italic; }
 .ansi .u { text-decoration: underline; }
 .ansi .rc { color: var(--bg); }

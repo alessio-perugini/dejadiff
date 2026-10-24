@@ -226,15 +226,15 @@ func (t *Tracker) syncNumbers(ctx context.Context, owner, repo string, numbers [
 	return prs, errs
 }
 
-// syncInfos stores pull requests of one repository. One without new
-// revisions keeps the ones it has unless force is set.
+// syncInfos stores pull requests of one repository, all in one write. One
+// without new revisions keeps the ones it has unless force is set.
 func (t *Tracker) syncInfos(ctx context.Context, owner, repo string, infos []PRInfo, force bool) ([]PR, map[int]error) {
-	var prs []PR
 	errs := map[int]error{}
 	fail := func(n int, err error) {
 		errs[n] = err
 		t.recordError(PRRef{Owner: owner, Repo: repo, Number: n}, err)
 	}
+	updates := map[string]func(*PR){}
 	var stale []PRInfo
 	for _, info := range infos {
 		key := PRRef{Owner: owner, Repo: repo, Number: info.Number}.Key()
@@ -242,25 +242,38 @@ func (t *Tracker) syncInfos(ctx context.Context, owner, repo string, infos []PRI
 			stale = append(stale, info)
 			continue
 		}
-		pr, err := t.store.Update(key, func(p *PR) {
+		updates[key] = func(p *PR) {
 			p.setInfo(info)
 			p.SyncedAt, p.SyncError = time.Now(), ""
-		})
-		if err != nil {
-			fail(info.Number, err)
-			continue
 		}
-		prs = append(prs, pr)
 	}
-	if len(stale) == 0 {
-		return prs, errs
+	if len(stale) > 0 {
+		maps.Copy(updates, t.rebuild(ctx, owner, repo, stale, fail))
 	}
+	stored, err := t.store.UpsertAll(updates)
+	var prs []PR
+	for _, info := range infos {
+		pr, ok := stored[PRRef{Owner: owner, Repo: repo, Number: info.Number}.Key()]
+		switch {
+		case err != nil && ok:
+			fail(info.Number, err)
+		case ok:
+			prs = append(prs, pr)
+		}
+	}
+	return prs, errs
+}
+
+// rebuild fetches the commits of pull requests that got new revisions and
+// computes their revisions. It returns how to store each one it could build
+// and reports the others to fail.
+func (t *Tracker) rebuild(ctx context.Context, owner, repo string, stale []PRInfo, fail func(int, error)) map[string]func(*PR) {
 	mirror, err := t.Repo(ctx, PRRef{Owner: owner, Repo: repo})
 	if err != nil {
 		for _, info := range stale {
 			fail(info.Number, err)
 		}
-		return prs, errs
+		return nil
 	}
 	// Bases and heads exist on GitHub: fetch them in one go, and one pull
 	// request at a time only to single out the one that fails.
@@ -294,21 +307,23 @@ func (t *Tracker) syncInfos(ctx context.Context, owner, repo string, infos []PRI
 		for _, info := range stale {
 			fail(info.Number, err)
 		}
-		return prs, errs
+		return nil
 	}
+	updates := map[string]func(*PR){}
 	for i, info := range stale {
-		pr, err := t.build(ctx, mirror, owner, repo, info, seeds[i], missing)
+		update, err := t.build(ctx, mirror, owner, repo, info, seeds[i], missing)
 		if err != nil {
 			fail(info.Number, err)
 			continue
 		}
-		prs = append(prs, pr)
+		updates[PRRef{Owner: owner, Repo: repo, Number: info.Number}.Key()] = update
 	}
-	return prs, errs
+	return updates
 }
 
-// build pins the commits of a pull request, computes its revisions and stores it.
-func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, info PRInfo, seeds []revSeed, missing map[string]bool) (PR, error) {
+// build pins the commits of a pull request and computes its revisions. It
+// returns how to store them, keeping what the user set on the pull request.
+func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, info PRInfo, seeds []revSeed, missing map[string]bool) (func(*PR), error) {
 	shas := append([]string{info.BaseOID}, info.BaseTips...)
 	for _, s := range seeds {
 		shas = append(shas, s.SHA)
@@ -320,7 +335,7 @@ func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, i
 		}
 	}
 	if err := mirror.Pin(ctx, info.Number, pinned); err != nil {
-		return PR{}, err
+		return nil, err
 	}
 	bases := []string{info.BaseOID}
 	for _, sha := range info.BaseTips {
@@ -330,15 +345,15 @@ func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, i
 	}
 	revs, err := buildRevisions(ctx, mirror, bases, seeds, missing)
 	if err != nil {
-		return PR{}, err
+		return nil, err
 	}
-	ref := PRRef{Owner: owner, Repo: repo, Number: info.Number}
-	fresh := PR{PRRef: ref, Revisions: revs, ForcePushes: len(info.ForcePushes), SyncedAt: time.Now()}
-	fresh.setInfo(info)
-	return t.store.Upsert(ref.Key(), func(p *PR) {
-		fresh.Reviewed = p.Reviewed
-		*p = fresh
-	})
+	ref, syncedAt := PRRef{Owner: owner, Repo: repo, Number: info.Number}, time.Now()
+	return func(p *PR) {
+		p.PRRef = ref
+		p.setInfo(info)
+		p.Revisions, p.ForcePushes = revs, len(info.ForcePushes)
+		p.SyncedAt, p.SyncError = syncedAt, ""
+	}, nil
 }
 
 func (t *Tracker) recordError(ref PRRef, err error) {

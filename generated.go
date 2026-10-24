@@ -54,6 +54,12 @@ var generatedNames = map[string]bool{
 type pathPattern struct {
 	glob string
 	re   *regexp.Regexp
+	// vendored is a pattern of vendored code, which -linguist-vendored in
+	// .gitattributes turns off.
+	vendored bool
+	// notGo leaves out Go files: one by that name is as often hand-written,
+	// and a generated one says so in its "Code generated" header.
+	notGo bool
 }
 
 // generatedPatterns are paths of generated and vendored files, after GitHub
@@ -61,40 +67,44 @@ type pathPattern struct {
 // Mocks are left to their "Code generated" header: mock_*.go and mocks/
 // hold hand-written fakes as often as generated ones.
 var generatedPatterns = []pathPattern{
-	{"vendor/", regexp.MustCompile(`(^|/)vendor/`)},
-	{"node_modules/", regexp.MustCompile(`(^|/)node_modules/`)},
-	{"generated/", regexp.MustCompile(`(^|/)generated/`)},
-	{"__snapshots__/", regexp.MustCompile(`(^|/)__snapshots__/`)},
-	{"*_grpc.pb.go", regexp.MustCompile(`_grpc\.pb\.go$`)},
-	{"*.pb.go", regexp.MustCompile(`\.pb\.go$`)},
-	{"*.pb.gw.go", regexp.MustCompile(`\.pb\.gw\.go$`)},
-	{"*.pb.*.go", regexp.MustCompile(`\.pb(\.\w+)+\.go$`)},
-	{"*_pb2.py", regexp.MustCompile(`_pb2(_grpc)?\.pyi?$`)},
-	{"*.pb.cc", regexp.MustCompile(`\.pb\.(cc|h)$`)},
-	{"*_pb.js", regexp.MustCompile(`_pb\.(js|ts|d\.ts)$`)},
-	{"*.sql.go", regexp.MustCompile(`\.sql\.go$`)},
-	{"*.swagger.*", regexp.MustCompile(`\.swagger\.(json|ya?ml)$`)},
-	{"*.openapi.*", regexp.MustCompile(`\.openapi\.(json|ya?ml)$`)},
-	{"zz_generated.*", regexp.MustCompile(`(^|/)zz_generated\.[^/]*$`)},
-	{"*.generated.*", regexp.MustCompile(`\.generated\.[^/.]+$`)},
-	{"generated.*", regexp.MustCompile(`(^|/|[_-])generated\.[^/]*$`)},
-	{"*.gen.*", regexp.MustCompile(`\.gen\.[^/.]+$`)},
-	{"*_gen.go", regexp.MustCompile(`_gen\.go$`)},
-	{"*.lock", regexp.MustCompile(`(^|/|[._-])lock(\.(json|ya?ml|hcl))?$`)},
-	{"*.min.js", regexp.MustCompile(`\.min\.js$`)},
-	{"*.min.css", regexp.MustCompile(`\.min\.css$`)},
-	{"*.map", regexp.MustCompile(`\.map$`)},
-	{"*.snap", regexp.MustCompile(`\.snap$`)},
-	{"*.golden", regexp.MustCompile(`\.golden$`)},
+	{glob: "vendor/", re: regexp.MustCompile(`(^|/)vendor/`), vendored: true},
+	{glob: "node_modules/", re: regexp.MustCompile(`(^|/)node_modules/`), vendored: true},
+	{glob: "generated/", re: regexp.MustCompile(`(^|/)generated/`)},
+	{glob: "__snapshots__/", re: regexp.MustCompile(`(^|/)__snapshots__/`)},
+	{glob: "*_grpc.pb.go", re: regexp.MustCompile(`_grpc\.pb\.go$`)},
+	{glob: "*.pb.go", re: regexp.MustCompile(`\.pb\.go$`)},
+	{glob: "*.pb.gw.go", re: regexp.MustCompile(`\.pb\.gw\.go$`)},
+	{glob: "*.pb.*.go", re: regexp.MustCompile(`\.pb(\.\w+)+\.go$`)},
+	{glob: "*_pb2.py", re: regexp.MustCompile(`_pb2(_grpc)?\.pyi?$`)},
+	{glob: "*.pb.cc", re: regexp.MustCompile(`\.pb\.(cc|h)$`)},
+	{glob: "*_pb.js", re: regexp.MustCompile(`_pb\.(js|ts|d\.ts)$`)},
+	{glob: "*.sql.go", re: regexp.MustCompile(`\.sql\.go$`)},
+	{glob: "*.swagger.*", re: regexp.MustCompile(`\.swagger\.(json|ya?ml)$`)},
+	{glob: "*.openapi.*", re: regexp.MustCompile(`\.openapi\.(json|ya?ml)$`)},
+	{glob: "zz_generated.*", re: regexp.MustCompile(`(^|/)zz_generated\.[^/]*$`)},
+	{glob: "*.generated.*", re: regexp.MustCompile(`\.generated\.[^/]*$`), notGo: true},
+	{glob: "generated.*", re: regexp.MustCompile(`(^|/|[_-])generated\.[^/]*$`), notGo: true},
+	{glob: "*.gen.*", re: regexp.MustCompile(`\.gen\.[^/.]+$`)},
+	{glob: "*_gen.go", re: regexp.MustCompile(`_gen\.go$`)},
+	{glob: "*.lock", re: regexp.MustCompile(`(^|/|[._-])lock(\.(json|ya?ml|hcl))?$`)},
+	{glob: "*.min.js", re: regexp.MustCompile(`\.min\.js$`), vendored: true},
+	{glob: "*.min.css", re: regexp.MustCompile(`\.min\.css$`), vendored: true},
+	{glob: "*.map", re: regexp.MustCompile(`\.map$`)},
+	{glob: "*.snap", re: regexp.MustCompile(`\.snap$`)},
+	{glob: "*.golden", re: regexp.MustCompile(`\.golden$`)},
 }
 
 // generatedPath tells from its path alone whether a file is generated, and
-// by which pattern.
-func generatedPath(p string) (reason string, ok bool) {
+// by which pattern. With notVendored, as .gitattributes may say, the patterns
+// of vendored code do not count.
+func generatedPath(p string, notVendored bool) (reason string, ok bool) {
 	if name := path.Base(p); generatedNames[name] {
 		return name, true
 	}
 	for _, pat := range generatedPatterns {
+		if pat.vendored && notVendored || pat.notGo && strings.HasSuffix(p, ".go") {
+			continue
+		}
 		if pat.re.MatchString(p) {
 			return pat.glob, true
 		}
@@ -105,7 +115,7 @@ func generatedPath(p string) (reason string, ok bool) {
 // headerMarker finds the line by which the start of a file says it was generated.
 func headerMarker(head []byte) (line string, ok bool) {
 	if m := goGeneratedRe.FindSubmatch(head); m != nil {
-		return string(m[1]), true
+		return strings.ToValidUTF8(string(m[1]), ""), true
 	}
 	loc := generatedMarkerRe.FindIndex(head)
 	if loc == nil {
@@ -116,7 +126,7 @@ func headerMarker(head []byte) (line string, ok bool) {
 	if i := bytes.IndexByte(head[loc[0]:], '\n'); i >= 0 {
 		end = loc[0] + i
 	}
-	line = strings.TrimLeft(strings.TrimSpace(string(head[start:end])), "/*#;- \t")
+	line = strings.ToValidUTF8(strings.TrimLeft(strings.TrimSpace(string(head[start:end])), "/*#;- \t"), "")
 	if len(line) > 120 {
 		line = strings.ToValidUTF8(line[:120], "") + "…"
 	}
@@ -184,9 +194,11 @@ func (r *Repo) markGenerated(ctx context.Context, rev string, files []FileChange
 	}
 	var undecided []int
 	var blobs []string
+	notVendored := make([]bool, len(files))
 	for i, f := range files {
 		generated, handWritten := linguist(attrs[paths[i]]["linguist-generated"])
-		vendored, _ := linguist(attrs[paths[i]]["linguist-vendored"])
+		var vendored bool
+		vendored, notVendored[i] = linguist(attrs[paths[i]]["linguist-vendored"])
 		switch {
 		case generated:
 			files[i].Generated = &Generated{Reason: "gitattributes", Detail: "linguist-generated in .gitattributes"}
@@ -205,9 +217,11 @@ func (r *Repo) markGenerated(ctx context.Context, rev string, files []FileChange
 		return err
 	}
 	for _, i := range undecided {
-		if line, ok := headerMarker(heads[blob(files[i])]); ok {
+		// A NUL byte makes it binary, as for git: its start says nothing.
+		head := heads[blob(files[i])]
+		if line, ok := headerMarker(head); ok && bytes.IndexByte(head, 0) < 0 {
 			files[i].Generated = &Generated{Reason: "header", Detail: "header: " + line}
-		} else if glob, ok := generatedPath(paths[i]); ok {
+		} else if glob, ok := generatedPath(paths[i], notVendored[i]); ok {
 			files[i].Generated = &Generated{Reason: "path", Detail: "path: " + glob}
 		}
 	}

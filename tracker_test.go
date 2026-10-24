@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -419,6 +421,96 @@ func TestSyncRepo(t *testing.T) {
 			}
 			if queries != tt.wantQueries || len(store.Repos()) != tt.wantRepos {
 				t.Errorf("ran %d queries, watched repos %v; want %d queries, %d repos", queries, store.Repos(), tt.wantQueries, tt.wantRepos)
+			}
+		})
+	}
+}
+
+func TestMergeOpen(t *testing.T) {
+	at := func(minute int) time.Time { return time.Date(2026, 10, 24, 10, minute, 0, 0, time.UTC) }
+	open := []PRSummary{{Number: 3, State: "OPEN", UpdatedAt: at(3)}, {Number: 2, State: "OPEN", UpdatedAt: at(2)}, {Number: 1, State: "OPEN", UpdatedAt: at(1)}}
+	tests := []struct {
+		name    string
+		updated []PRSummary
+		want    []int
+	}{
+		{name: "nothing updated", want: []int{3, 2, 1}},
+		{name: "updated one moves first", updated: []PRSummary{{Number: 1, State: "OPEN", UpdatedAt: at(9)}}, want: []int{1, 3, 2}},
+		{name: "closed and merged ones leave", updated: []PRSummary{{Number: 2, State: "MERGED", UpdatedAt: at(9)}, {Number: 3, State: "CLOSED", UpdatedAt: at(8)}}, want: []int{1}},
+		{name: "new one joins", updated: []PRSummary{{Number: 4, State: "OPEN", UpdatedAt: at(9)}}, want: []int{4, 3, 2, 1}},
+		{name: "closed one that was not open stays out", updated: []PRSummary{{Number: 5, State: "CLOSED", UpdatedAt: at(9)}}, want: []int{3, 2, 1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []int
+			for _, s := range mergeOpen(open, tt.updated) {
+				got = append(got, s.Number)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTrackerOpenPullRequests(t *testing.T) {
+	at := func(minute int) time.Time { return time.Date(2026, 10, 24, 10, minute, 0, 0, time.UTC) }
+	row := func(n int, state string, minute int) string {
+		return fmt.Sprintf(`{"number":%d,"title":"PR %d","state":%q,"updatedAt":%q,"headRefOid":"h%d","timelineItems":{"filteredCount":0}}`,
+			n, n, state, at(minute).Format(time.RFC3339), n)
+	}
+	page := func(rows ...string) string {
+		return `{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[` + strings.Join(rows, ",") + `]}}}}`
+	}
+	listed := openList{prs: []PRSummary{{Number: 2, State: "OPEN", HeadOID: "h2", UpdatedAt: at(2)}, {Number: 1, State: "OPEN", HeadOID: "h1", UpdatedAt: at(1)}}, upTo: at(2)}
+	tests := []struct {
+		name      string
+		last      *openList
+		lastAge   time.Duration
+		wantQuery string // "states: OPEN" for a whole listing, "UPDATED_AT" for the updates only, "" for none
+		want      []int
+	}{
+		{name: "first listing asks for every open pull request", wantQuery: "states: OPEN", want: []int{2, 1}},
+		{name: "fresh listing stands", last: &listed, lastAge: time.Second, want: []int{2, 1}},
+		{
+			name: "older listing asks only for the updates since", last: &listed, lastAge: time.Minute,
+			wantQuery: "UPDATED_AT", want: []int{3, 1},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var queries []string
+			g := fakeGitHub(t, func(query string, vars map[string]any) string {
+				queries = append(queries, query)
+				if strings.Contains(query, "UPDATED_AT") {
+					if got := vars["cursor"]; got != nil {
+						t.Errorf("cursor %v", got)
+					}
+					return page(row(3, "OPEN", 5), row(2, "MERGED", 4), row(1, "OPEN", 1))
+				}
+				return page(row(1, "OPEN", 1), row(2, "OPEN", 2))
+			})
+			tracker := &Tracker{gh: g}
+			if tt.last != nil {
+				last := *tt.last
+				last.at = time.Now().Add(-tt.lastAge)
+				tracker.lists = map[RepoRef]openList{{Owner: "o", Repo: "r"}: last}
+			}
+
+			prs, err := tracker.OpenPullRequests(context.Background(), "o", "r")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var got []int
+			for _, s := range prs {
+				got = append(got, s.Number)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("listed %v, want %v", got, tt.want)
+			}
+			if tt.wantQuery == "" && len(queries) > 0 || tt.wantQuery != "" && (len(queries) != 1 || !strings.Contains(queries[0], tt.wantQuery)) {
+				t.Errorf("asked %d queries, want one with %q", len(queries), tt.wantQuery)
 			}
 		})
 	}

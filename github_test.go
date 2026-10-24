@@ -247,3 +247,51 @@ func TestOpenPullRequests(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdatedPullRequests(t *testing.T) {
+	// 30 pull requests, #n last updated at 10:n.
+	at := func(minute int) time.Time { return time.Date(2026, 10, 24, 10, minute, 0, 0, time.UTC) }
+	tests := []struct {
+		name        string
+		since       time.Time
+		wantQueries int
+		wantFirst   int
+		wantCount   int
+	}{
+		{name: "first page reaches back past since", since: at(25), wantQueries: 1, wantFirst: 30, wantCount: 10},
+		{name: "update at since asks for the next page", since: at(21), wantQueries: 2, wantFirst: 30, wantCount: 30},
+		{name: "every page newer than since", since: at(0), wantQueries: 2, wantFirst: 30, wantCount: 30},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			queries := 0
+			g := fakeGitHub(t, func(query string, vars map[string]any) string {
+				queries++
+				if !strings.Contains(query, "UPDATED_AT") {
+					t.Errorf("query does not list by last update: %s", query)
+				}
+				start := 0
+				if c, ok := vars["cursor"].(string); ok {
+					start, _ = strconv.Atoi(c)
+				}
+				end := min(start+int(vars["first"].(float64)), 30)
+				var nodes []string
+				for i := start; i < end; i++ {
+					nodes = append(nodes, fmt.Sprintf(`{"number":%d,"state":"OPEN","updatedAt":%q}`, 30-i, at(30-i).Format(time.RFC3339)))
+				}
+				return fmt.Sprintf(`{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":%t,"endCursor":"%d"},"nodes":[%s]}}}}`,
+					end < 30, end, strings.Join(nodes, ","))
+			})
+
+			prs, err := g.UpdatedPullRequests(context.Background(), "o", "r", tt.since)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if queries != tt.wantQueries || len(prs) != tt.wantCount || prs[0].Number != tt.wantFirst {
+				t.Errorf("%d queries, %d pull requests from #%d; want %d, %d from #%d",
+					queries, len(prs), prs[0].Number, tt.wantQueries, tt.wantCount, tt.wantFirst)
+			}
+		})
+	}
+}

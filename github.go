@@ -26,6 +26,9 @@ const (
 	// over fewer pull requests. Real results that big only cost one more query.
 	timelineLimit = 250
 	listPageSize  = 100
+	// updatedPageSize is the first page of a listing of updated pull
+	// requests, which is mostly asked for a few of them.
+	updatedPageSize = 10
 )
 
 // GitHub is a minimal GraphQL client for the pull request data dejadiff needs.
@@ -87,6 +90,7 @@ type PRSummary struct {
 	Number    int       `json:"number"`
 	Title     string    `json:"title"`
 	URL       string    `json:"url"`
+	State     string    `json:"state"`
 	Draft     bool      `json:"draft"`
 	Author    string    `json:"author"`
 	UpdatedAt time.Time `json:"updatedAt"`
@@ -138,18 +142,31 @@ var pullRequestQuery = `query($owner: String!, $repo: String!, $number: Int!, $c
   }
 }` + prFragment
 
+// summaryFragment selects a row of the pull request lists.
+const summaryFragment = `
+fragment Summary on PullRequest {
+  number title url state isDraft updatedAt author { login } headRefName headRefOid
+  labels(first: 50) { nodes { name color } }
+  timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { filteredCount }
+}`
+
 const openPullRequestsQuery = `query($owner: String!, $repo: String!, $first: Int!, $cursor: String) {
   repository(owner: $owner, name: $repo) {
     pullRequests(states: OPEN, first: $first, after: $cursor, orderBy: {field: CREATED_AT, direction: ASC}) {
       pageInfo { hasNextPage endCursor }
-      nodes {
-        number title url isDraft updatedAt author { login } headRefName headRefOid
-        labels(first: 50) { nodes { name color } }
-        timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { filteredCount }
-      }
+      nodes { ...Summary }
     }
   }
-}`
+}` + summaryFragment
+
+const updatedPullRequestsQuery = `query($owner: String!, $repo: String!, $first: Int!, $cursor: String) {
+  repository(owner: $owner, name: $repo) {
+    pullRequests(first: $first, after: $cursor, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ...Summary }
+    }
+  }
+}` + summaryFragment
 
 type gqlLogin struct{ Login string }
 
@@ -339,32 +356,52 @@ func dateTime(t time.Time) any {
 
 // OpenPullRequests lists the open pull requests of a repository, most recently
 // updated first. It pages in creation order, which stays put while pull
-// requests get updated, and sorts afterwards. A page whose force push counts
-// reach the timeline limit is read again in smaller pages.
+// requests get updated, and sorts afterwards.
 func (g *GitHub) OpenPullRequests(ctx context.Context, owner, repo string) ([]PRSummary, error) {
+	prs, err := g.listPullRequests(ctx, openPullRequestsQuery, owner, repo, listPageSize, func([]PRSummary) bool { return true })
+	if err != nil {
+		return nil, err
+	}
+	slices.SortStableFunc(prs, func(a, b PRSummary) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	return prs, nil
+}
+
+// UpdatedPullRequests lists the pull requests of a repository updated since
+// the given time, in any state, most recently updated first, and maybe a few
+// updated before.
+func (g *GitHub) UpdatedPullRequests(ctx context.Context, owner, repo string, since time.Time) ([]PRSummary, error) {
+	return g.listPullRequests(ctx, updatedPullRequestsQuery, owner, repo, updatedPageSize, func(page []PRSummary) bool {
+		return len(page) > 0 && !page[len(page)-1].UpdatedAt.Before(since)
+	})
+}
+
+// listPullRequests pages through a listing of pull requests, starting with
+// pages of pageSize and doubling up to listPageSize, while more says so of
+// the last page. A page whose force push counts reach the timeline limit is
+// read again in smaller pages.
+func (g *GitHub) listPullRequests(ctx context.Context, query, owner, repo string, pageSize int, more func(page []PRSummary) bool) ([]PRSummary, error) {
 	var prs []PRSummary
 	seen := map[int]bool{}
-	vars := map[string]any{"owner": owner, "repo": repo, "first": listPageSize}
+	vars := map[string]any{"owner": owner, "repo": repo, "first": pageSize}
 	for {
 		var data struct {
 			Repository *struct {
 				PullRequests struct {
 					PageInfo gqlPageInfo
 					Nodes    []struct {
-						Number        int
-						Title, URL    string
-						IsDraft       bool
-						UpdatedAt     time.Time
-						Author        *gqlLogin
-						Labels        gqlLabels
-						HeadRefName   string
-						HeadRefOid    string
-						TimelineItems struct{ FilteredCount int }
+						Number                  int
+						Title, URL, State       string
+						IsDraft                 bool
+						UpdatedAt               time.Time
+						Author                  *gqlLogin
+						Labels                  gqlLabels
+						HeadRefName, HeadRefOid string
+						TimelineItems           struct{ FilteredCount int }
 					}
 				}
 			}
 		}
-		if err := g.graphql(ctx, openPullRequestsQuery, vars, &data); err != nil {
+		if err := g.graphql(ctx, query, vars, &data); err != nil {
 			return nil, err
 		}
 		if data.Repository == nil {
@@ -381,20 +418,20 @@ func (g *GitHub) OpenPullRequests(ctx context.Context, owner, repo string) ([]PR
 			continue
 		}
 		vars["first"] = min(first*2, listPageSize)
+		var page []PRSummary
 		for _, n := range list.Nodes {
-			// A pull request opened while paging can shift a page and show up twice.
-			if seen[n.Number] {
-				continue
-			}
-			seen[n.Number] = true
-			prs = append(prs, PRSummary{
-				Number: n.Number, Title: n.Title, URL: n.URL, Draft: n.IsDraft,
+			page = append(page, PRSummary{
+				Number: n.Number, Title: n.Title, URL: n.URL, State: n.State, Draft: n.IsDraft,
 				Author: login(n.Author), UpdatedAt: n.UpdatedAt, HeadRef: n.HeadRefName, HeadOID: n.HeadRefOid,
 				Labels: n.Labels.Nodes, ForcePushes: n.TimelineItems.FilteredCount,
 			})
+			// A pull request opened or updated while paging can shift a page and show up twice.
+			if !seen[n.Number] {
+				seen[n.Number] = true
+				prs = append(prs, page[len(page)-1])
+			}
 		}
-		if !list.PageInfo.HasNextPage {
-			slices.SortStableFunc(prs, func(a, b PRSummary) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+		if !list.PageInfo.HasNextPage || !more(page) {
 			return prs, nil
 		}
 		vars["cursor"] = list.PageInfo.EndCursor

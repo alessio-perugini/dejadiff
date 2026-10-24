@@ -126,6 +126,7 @@ function route() {
   if (view?.page) view.page.scroll = window.scrollY;
   view = null;
   const parts = location.hash.replace(/^#/, '').split('?')[0].split('/').filter(Boolean);
+  document.body.dataset.page = parts[0] === 'pr' ? 'pr' : 'list';
   // GitHub ignores case in names; the server keeps them in lower case.
   const [owner, repo] = [parts[1]?.toLowerCase(), parts[2]?.toLowerCase()];
   if (parts[0] === 'pr' && parts.length === 4 && /^\d+$/.test(parts[3])) {
@@ -142,28 +143,31 @@ function route() {
 // TRACK_INPUT reads a pull request (owner/repo#123, a GitHub URL) or a repository (owner/repo).
 const TRACK_INPUT = /^(?:(?:https?:\/\/)?github\.com\/)?([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:(?:\/pulls?\/|#)(\d+))?(?:[/?#].*)?$/;
 
-function trackForm() {
+// trackForm opens what it is given; the compact one in the top bar has no button.
+function trackForm(placeholder, { compact = false } = {}) {
   const input = el('input', {
     type: 'text',
-    placeholder: 'Open a pull request or a repository: owner/repo#123, owner/repo or a GitHub URL',
+    placeholder,
+    'aria-label': 'Open a pull request or a repository',
     autocomplete: 'off',
     spellcheck: 'false',
   });
-  const msg = el('div', { class: 'form-msg' });
-  const form = el('form', {
-    class: 'track-form',
+  input.addEventListener('input', () => input.setCustomValidity(''));
+  return el('form', {
+    class: compact ? 'track-form compact' : 'track-form',
     onsubmit: (e) => {
       e.preventDefault();
       const m = TRACK_INPUT.exec(input.value.trim());
       if (!m) {
-        msg.className = 'form-msg error';
-        msg.textContent = 'Expected a pull request or a repository, like owner/repo#123 or owner/repo.';
+        input.setCustomValidity('Expected a pull request or a repository, like owner/repo#123 or owner/repo.');
+        input.reportValidity();
         return;
       }
+      input.value = '';
+      input.blur();
       location.hash = m[3] ? `#/pr/${m[1]}/${m[2]}/${m[3]}` : `#/r/${m[1]}/${m[2]}`;
     },
-  }, input, el('button', { class: 'btn primary', type: 'submit' }, 'Open'));
-  return [form, msg];
+  }, input, !compact && el('button', { class: 'btn primary', type: 'submit' }, 'Open'));
 }
 
 // showHome goes back to the last repository page, or opens the first
@@ -193,7 +197,7 @@ async function showHome() {
     el('p', { class: 'muted lead' },
       'dejadiff records every push to a pull request, force pushes included, and shows what changed between any two of them. ',
       'Tip: swap ', el('code', {}, 'github.com'), ' for ', el('code', {}, location.host), ' in a pull request or repository URL to open it here.'),
-    ...trackForm(),
+    trackForm('Open a pull request or a repository: owner/repo#123, owner/repo or a GitHub URL'),
     el('div', { class: 'empty' }, 'Nothing tracked yet. Open a repository to list its pull requests, or a single pull request.')));
 }
 
@@ -327,7 +331,7 @@ async function showRepo(owner, repo, filters, pageNo) {
   }, 'Stop watching');
   app.replaceChildren(el('section', { class: 'home' },
     el('div', { class: 'home-head' }, el('h1', {}, key), count, el('span', { class: 'spacer' }), unwatch),
-    ...trackForm(), tabs, bar, body));
+    tabs, bar, body));
   api('/repos').then((repos) => view === v && renderRepoTabs(tabs, repos, owner, repo)).catch(() => {});
 
   // The search box lives across reloads, so typing in it keeps its focus.
@@ -1318,6 +1322,7 @@ function onKey(e) {
   scrollToFile(files[next]);
 }
 
+document.querySelector('.topbar .hint').before(trackForm('Open owner/repo#123 or a GitHub URL', { compact: true }));
 api('/emojis').then((found) => {
   emoji = found;
   for (const name of document.querySelectorAll('.label-name')) name.textContent = labelName(name.dataset.name);

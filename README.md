@@ -48,6 +48,12 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   commits and shows how each patch changed.
 - **Commit-by-commit diffs** of any revision, with prev/next navigation.
   Commits that are new or rewritten since the previous revision are marked.
+- **Updated since you looked**: opening a pull request remembers the head
+  its branch had, force pushes included. The pull request list highlights
+  the ones pushed to since you last opened them and mutes the ones nothing
+  was pushed to since; the *Updated since I looked* filter keeps only the
+  highlighted ones, and *New since my review* the ones pushed to since the
+  revision you marked as reviewed.
 - **Mark reviewed**: next time, the pull request opens on the changes since
   the revision you marked. The pull request list flags the ones with newer
   pushes.

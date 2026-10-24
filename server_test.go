@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -35,10 +36,23 @@ func TestOpenPRsPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// #3 was reviewed at an older head, #6 at its current one; #999 is closed.
-	for n, reviewed := range map[int]string{3: "old", 6: "h6", 999: ""} {
-		ref := PRRef{Owner: "o", Repo: "r", Number: n}
-		if _, err := store.Upsert(ref.Key(), func(p *PR) { p.PRRef, p.State, p.Reviewed = ref, "OPEN", reviewed }); err != nil {
+	// #3 was reviewed at an older head, #6 at its current one; #999 is
+	// closed. #6 was last opened at its current head, #9 before a force push
+	// back to the same head and #12 before a push.
+	tracked := []struct {
+		n        int
+		reviewed string
+		seen     Seen
+	}{
+		{n: 3, reviewed: "old"},
+		{n: 6, reviewed: "h6", seen: Seen{Head: "h6", ForcePushes: 2}},
+		{n: 9, seen: Seen{Head: "h9", ForcePushes: 0}},
+		{n: 12, seen: Seen{Head: "h11", ForcePushes: 0}},
+		{n: 999},
+	}
+	for _, tr := range tracked {
+		ref := PRRef{Owner: "o", Repo: "r", Number: tr.n}
+		if _, err := store.Upsert(ref.Key(), func(p *PR) { p.PRRef, p.State, p.Reviewed, p.Seen = ref, "OPEN", tr.reviewed, tr.seen }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -63,7 +77,8 @@ func TestOpenPRsPage(t *testing.T) {
 		{name: "drafts", path: "o/r/open?draft=draft", wantPage: 1, wantPages: 1, wantTotal: 6, wantFirst: 30, wantRows: 6},
 		{name: "ready for review", path: "o/r/open?draft=ready", wantPage: 1, wantPages: 1, wantTotal: 24, wantFirst: 29, wantRows: 24},
 		{name: "force-pushed", path: "o/r/open?forced=1", wantPage: 1, wantPages: 1, wantTotal: 23, wantFirst: 30, wantRows: 23},
-		{name: "new since my review", path: "o/r/open?unseen=1", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 3, wantRows: 1},
+		{name: "updated since I looked", path: "o/r/open?updated=1", wantPage: 1, wantPages: 1, wantTotal: 2, wantFirst: 12, wantRows: 2},
+		{name: "new since my review", path: "o/r/open?unreviewed=1", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 3, wantRows: 1},
 		{name: "text in the title", path: "o/r/open?q=pr+1", wantPage: 1, wantPages: 1, wantTotal: 11, wantFirst: 19, wantRows: 11},
 		{name: "number and branch", path: "o/r/open?q=branch-27", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 27, wantRows: 1},
 		{name: "nothing matches", path: "o/r/open?q=nope", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0},
@@ -95,6 +110,59 @@ func TestOpenPRsPage(t *testing.T) {
 			labels := fmt.Sprint(got.Labels)
 			if labels != "[{{bug :bug: d73a4a} 15} {{feature 0e8a16} 10}]" || fmt.Sprint(got.Authors) != "[alice bob]" {
 				t.Errorf("labels %s, authors %v", labels, got.Authors)
+			}
+		})
+	}
+}
+
+func TestMarkSeen(t *testing.T) {
+	tests := []struct {
+		name        string
+		path        string
+		contentType string
+		body        string
+		wantCode    int
+		wantSeen    Seen
+	}{
+		{name: "current head", path: "o/r/1", body: `{"head":"b","forcePushes":1}`, wantCode: http.StatusOK, wantSeen: Seen{Head: "b", ForcePushes: 1}},
+		{name: "older revision the page still shows", path: "o/r/1", body: `{"head":"a","forcePushes":0}`, wantCode: http.StatusOK, wantSeen: Seen{Head: "a"}},
+		{name: "names in another case", path: "O/R/1", body: `{"head":"b","forcePushes":1}`, wantCode: http.StatusOK, wantSeen: Seen{Head: "b", ForcePushes: 1}},
+		{name: "not a revision", path: "o/r/1", body: `{"head":"c","forcePushes":1}`, wantCode: http.StatusBadRequest},
+		{name: "revision GitHub dropped", path: "o/r/1", body: `{"head":"gone","forcePushes":1}`, wantCode: http.StatusBadRequest},
+		{name: "no head", path: "o/r/1", body: `{}`, wantCode: http.StatusBadRequest},
+		{name: "untracked pull request", path: "o/r/2", body: `{"head":"b","forcePushes":1}`, wantCode: http.StatusNotFound},
+		{name: "cross-site form post", path: "o/r/1", contentType: "text/plain", body: `{"head":"b","forcePushes":1}`, wantCode: http.StatusUnsupportedMediaType},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "state.json")
+			store, err := LoadStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref := PRRef{Owner: "o", Repo: "r", Number: 1}
+			revs := []Revision{{N: 1, SHA: "gone", Missing: true}, {N: 2, SHA: "a"}, {N: 3, SHA: "b"}}
+			if _, err := store.Upsert(ref.Key(), func(p *PR) { *p = PR{PRRef: ref, Revisions: revs, ForcePushes: 1, Reviewed: "a"} }); err != nil {
+				t.Fatal(err)
+			}
+			handler := NewServer(&Tracker{store: store}, store).Handler()
+
+			req := httptest.NewRequest(http.MethodPost, "http://localhost/api/prs/"+tt.path+"/seen", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", cmp.Or(tt.contentType, "application/json"))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tt.wantCode, rec.Body)
+			}
+			reloaded, err := LoadStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _ := reloaded.Get(ref.Key())
+			if got.Seen.Head != tt.wantSeen.Head || got.Seen.ForcePushes != tt.wantSeen.ForcePushes ||
+				got.Seen.At.IsZero() != (tt.wantSeen.Head == "") || got.Reviewed != "a" {
+				t.Errorf("stored seen %+v, reviewed %q; want %+v, reviewed a", got.Seen, got.Reviewed, tt.wantSeen)
 			}
 		})
 	}

@@ -106,6 +106,34 @@ func TestPin(t *testing.T) {
 	}
 }
 
+func TestAbsent(t *testing.T) {
+	g := newTestRepo(t)
+	a := g.commit(map[string]string{"f": "a\n"})
+	b := g.commit(map[string]string{"f": "b\n"})
+	blob := g.git("rev-parse", "HEAD:f")
+	g.git("tag", "--annotate", "--message", "v1", "v1", a)
+	tag := g.git("rev-parse", "v1")
+	const gone = "1111111111111111111111111111111111111111"
+	tests := []struct {
+		name string
+		shas []string
+		want []string
+	}{
+		{name: "nothing to check", shas: nil, want: nil},
+		{name: "all there", shas: []string{a, b}, want: nil},
+		{name: "missing commit, asked twice, reported once", shas: []string{gone, a, gone}, want: []string{gone}},
+		{name: "a blob is not a commit", shas: []string{blob, b}, want: []string{blob}},
+		{name: "an annotated tag stands for its commit", shas: []string{tag}, want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := g.repo.absent(context.Background(), tt.shas); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("absent = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestFetchAvailable(t *testing.T) {
 	src := newTestRepo(t)
 	src.git("config", "uploadpack.allowAnySHA1InWant", "true")

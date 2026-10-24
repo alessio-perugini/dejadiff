@@ -48,6 +48,13 @@ const DIFF_THEMES = [['auto', 'Auto'], ['light', 'GitHub light'], ['dark', 'GitH
   ['light-hc', 'Light high contrast'], ['dark-hc', 'Dark high contrast'], ['solarized-light', 'Solarized light'],
   ['solarized-dark', 'Solarized dark'], ['dracula', 'Dracula']];
 const DARK_THEMES = new Set(['dark', 'dark-dimmed', 'dark-hc', 'solarized-dark', 'dracula']);
+// DELTA_SYNTAX is the syntax theme delta colours code with in each diff theme.
+// The Coldark ones keep the most code readable; ansi has delta use the
+// terminal's colours, which the theme sets for contrast (--ansi-*).
+const DELTA_SYNTAX = {
+  light: 'Coldark-Cold', 'light-hc': 'Coldark-Cold', dark: 'Coldark-Dark', 'dark-dimmed': 'Coldark-Dark', 'dark-hc': 'Coldark-Dark',
+  'solarized-light': 'ansi', 'solarized-dark': 'ansi', dracula: 'ansi',
+};
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
@@ -1030,8 +1037,9 @@ function engineOptions(page) {
     split: prefs.split,
     width: Math.max(60, Math.min(400, Math.floor((page.content.clientWidth - 60) / charWidth))),
     dark: DARK_THEMES.has(theme),
-    // delta colours syntax with a theme of its own, one that goes with the diff's.
-    theme: prefs.engine === 'delta' ? theme : undefined,
+    // delta colours syntax with a theme of its own, one that goes with the
+    // diff's; diff themes that share it share its files too.
+    syntax: prefs.engine === 'delta' ? DELTA_SYNTAX[theme] : undefined,
   };
 }
 

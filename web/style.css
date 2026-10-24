@@ -174,6 +174,22 @@ body:has(main .track-form) .topbar .track-form { display: none; }
 .tag.draft { background: var(--bg-subtle); }
 .tag.conflict { color: var(--warn-fg); background: var(--warn-bg); border-color: var(--warn-border); }
 
+/* Review effort, from a quick look in green to more than half a day in red. */
+.tag.effort {
+  min-width: 28px;
+  text-align: center;
+  color: var(--effort);
+  border-color: color-mix(in srgb, var(--effort) 45%, transparent);
+  background: color-mix(in srgb, var(--effort) 12%, transparent);
+  cursor: help;
+}
+.effort-xs { --effort: var(--add-fg); }
+.effort-s { --effort: color-mix(in oklch, var(--add-fg), var(--warn-fg)); }
+.effort-m { --effort: var(--warn-fg); }
+.effort-l { --effort: var(--force); }
+.effort-xl { --effort: var(--del-fg); }
+.filelist summary .tag.effort { margin-left: 4px; vertical-align: 1px; }
+
 .state {
   display: inline-block;
   padding: 0 8px;

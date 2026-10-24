@@ -8,9 +8,12 @@
 /* ---------- themes ----------
 
    A theme sets every colour token on <html data-theme>, which index.html
-   sets before the first paint ("system" becomes light or dark there). */
+   sets before the first paint ("system" becomes light or dark there). A diff
+   theme sets the same tokens on the diff bodies only (<html data-diff-theme>),
+   so the built-in renderer changes colours without drawing again; without
+   one, the diff takes the colours of the theme. */
 
-:root {
+:root, [data-diff-theme="light"] :is(.file-body, .rd-body) {
   color-scheme: light;
   --bg: #ffffff;
   --bg-subtle: #f6f8fa;
@@ -48,7 +51,7 @@
   --ansi-12: #218bff; --ansi-13: #a475f9; --ansi-14: #3192aa; --ansi-15: #8c959f;
 }
 
-:root[data-theme="light-hc"] {
+:root[data-theme="light-hc"], [data-diff-theme="light-hc"] :is(.file-body, .rd-body) {
   color-scheme: light;
   --bg: #ffffff;
   --bg-subtle: #e6eaef;
@@ -86,7 +89,7 @@
   --ansi-12: #1168e3; --ansi-13: #844ae7; --ansi-14: #3192aa; --ansi-15: #88929d;
 }
 
-:root[data-theme="dark"] {
+:root[data-theme="dark"], [data-diff-theme="dark"] :is(.file-body, .rd-body) {
   color-scheme: dark;
   --bg: #0d1117;
   --bg-subtle: #151b23;
@@ -124,7 +127,7 @@
   --ansi-12: #79c0ff; --ansi-13: #d2a8ff; --ansi-14: #56d4dd; --ansi-15: #f0f6fc;
 }
 
-:root[data-theme="dark-dimmed"] {
+:root[data-theme="dark-dimmed"], [data-diff-theme="dark-dimmed"] :is(.file-body, .rd-body) {
   color-scheme: dark;
   --bg: #22272e;
   --bg-subtle: #2d333b;
@@ -162,7 +165,7 @@
   --ansi-12: #6cb6ff; --ansi-13: #dcbdfb; --ansi-14: #56d4dd; --ansi-15: #cdd9e5;
 }
 
-:root[data-theme="dark-hc"] {
+:root[data-theme="dark-hc"], [data-diff-theme="dark-hc"] :is(.file-body, .rd-body) {
   color-scheme: dark;
   --bg: #0a0c10;
   --bg-subtle: #272b33;
@@ -198,6 +201,87 @@
   --ansi-4: #71b7ff; --ansi-5: #cb9eff; --ansi-6: #39c5cf; --ansi-7: #d9dee3;
   --ansi-8: #9ea7b3; --ansi-9: #ffb1af; --ansi-10: #4ae168; --ansi-11: #f7c843;
   --ansi-12: #91cbff; --ansi-13: #dbb7ff; --ansi-14: #56d4dd; --ansi-15: #ffffff;
+}
+
+/* Diff themes of their own set the tokens the diff bodies use. Their
+   accents are a little lighter or darker than the originals, for contrast. */
+
+[data-diff-theme="solarized-light"] :is(.file-body, .rd-body) {
+  color-scheme: light;
+  --bg: #fdf6e3;
+  --bg-subtle: #eee8d5;
+  --border: #d6cfb9;
+  --border-muted: #e6dfc9;
+  --fg: #073642;
+  --muted: #546a71;
+  --accent: #1e6aa3;
+  --add-fg: #5b6a00;
+  --add-bg: #ebe8c1;
+  --add-ln: #dcdca6;
+  --add-x: #85990059;
+  --del-fg: #b52a27;
+  --del-bg: #f9decd;
+  --del-ln: #f3c8b8;
+  --del-x: #dc322f40;
+  --hunk-bg: #eee8d5;
+  --selection: #268bd233;
+  --ansi-dim: 0.75;
+  --ansi-0: #073642; --ansi-1: #b52a27; --ansi-2: #5b6a00; --ansi-3: #7d5e00;
+  --ansi-4: #1e6aa3; --ansi-5: #a8296a; --ansi-6: #1a7068; --ansi-7: #eee8d5;
+  --ansi-8: #002b36; --ansi-9: #cb4b16; --ansi-10: #586e75; --ansi-11: #657b83;
+  --ansi-12: #839496; --ansi-13: #6c71c4; --ansi-14: #93a1a1; --ansi-15: #fdf6e3;
+}
+
+[data-diff-theme="solarized-dark"] :is(.file-body, .rd-body) {
+  color-scheme: dark;
+  --bg: #002b36;
+  --bg-subtle: #073642;
+  --border: #2a4f58;
+  --border-muted: #0d3f4b;
+  --fg: #bfcece;
+  --muted: #8c9d9f;
+  --accent: #4ea4e8;
+  --add-fg: #95a81d;
+  --add-bg: #143c2e;
+  --add-ln: #1b3e26;
+  --add-x: #85990040;
+  --del-fg: #ff736a;
+  --del-bg: #302c34;
+  --del-ln: #462d34;
+  --del-x: #dc322f4d;
+  --hunk-bg: #073642;
+  --selection: #268bd233;
+  --ansi-dim: 0.75;
+  --ansi-0: #073642; --ansi-1: #f2605a; --ansi-2: #859900; --ansi-3: #b58900;
+  --ansi-4: #4ea4e8; --ansi-5: #e6609f; --ansi-6: #2aa198; --ansi-7: #eee8d5;
+  --ansi-8: #586e75; --ansi-9: #f2605a; --ansi-10: #9cb300; --ansi-11: #d4a200;
+  --ansi-12: #4ea4e8; --ansi-13: #e6609f; --ansi-14: #35c0b5; --ansi-15: #fdf6e3;
+}
+
+[data-diff-theme="dracula"] :is(.file-body, .rd-body) {
+  color-scheme: dark;
+  --bg: #282a36;
+  --bg-subtle: #21222c;
+  --border: #44475a;
+  --border-muted: #343746;
+  --fg: #f8f8f2;
+  --muted: #a4aed4;
+  --accent: #8be9fd;
+  --add-fg: #50fa7b;
+  --add-bg: #2e4940;
+  --add-ln: #325e47;
+  --add-x: #50fa7b4d;
+  --del-fg: #ff6e6e;
+  --del-bg: #412e39;
+  --del-ln: #5e353e;
+  --del-x: #ff555566;
+  --hunk-bg: #343746;
+  --selection: #44475a;
+  --ansi-dim: 0.65;
+  --ansi-0: #21222c; --ansi-1: #ff5555; --ansi-2: #50fa7b; --ansi-3: #f1fa8c;
+  --ansi-4: #bd93f9; --ansi-5: #ff79c6; --ansi-6: #8be9fd; --ansi-7: #f8f8f2;
+  --ansi-8: #6272a4; --ansi-9: #ff6e6e; --ansi-10: #69ff94; --ansi-11: #ffffa5;
+  --ansi-12: #d6acff; --ansi-13: #ff92df; --ansi-14: #a4ffff; --ansi-15: #ffffff;
 }
 
 * { box-sizing: border-box; }
@@ -564,7 +648,7 @@ label.viewed {
 }
 label.viewed:has(input:checked) { color: var(--add-fg); border-color: color-mix(in srgb, var(--add-fg) 40%, transparent); background: var(--add-bg); }
 label.viewed input { margin: 0; }
-.file-body { overflow-x: auto; border-radius: 0 0 8px 8px; }
+.file-body { overflow-x: auto; border-radius: 0 0 8px 8px; background: var(--bg); color: var(--fg); }
 .file-note { padding: 10px 12px; color: var(--muted); font-size: 12px; }
 
 table.diff { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px/20px var(--mono); tab-size: 4; }
@@ -603,7 +687,7 @@ table.diff .del .x { background: var(--del-x); border-radius: 2px; }
 .tag.rd-changed { color: var(--force); border-color: var(--force); }
 .tag.rd-dropped { color: var(--del-fg); border-color: var(--del-fg); }
 .tag.rd-added { color: var(--add-fg); border-color: var(--add-fg); }
-.rd-body { margin: 0; padding: 6px 0; border-top: 1px solid var(--border); overflow-x: auto; font: 12px/18px var(--mono); }
+.rd-body { margin: 0; padding: 6px 0; border-top: 1px solid var(--border); overflow-x: auto; background: var(--bg); color: var(--fg); font: 12px/18px var(--mono); }
 .rd-body span { display: block; padding: 0 12px; white-space: pre; }
 .rd-body .add { background: var(--add-bg); color: inherit; }
 .rd-body .del { background: var(--del-bg); color: inherit; }

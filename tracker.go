@@ -79,8 +79,17 @@ type PR struct {
 	// ForcePushes is how many head force pushes GitHub listed at the last rebuild.
 	ForcePushes int       `json:"forcePushes"`
 	Reviewed    string    `json:"reviewed,omitempty"` // head SHA the user last marked as reviewed
+	Seen        Seen      `json:"seen,omitzero"`      // the branch when the user last opened the pull request
 	SyncedAt    time.Time `json:"syncedAt"`
 	SyncError   string    `json:"syncError,omitempty"`
+}
+
+// Seen is the head the branch had, as the pair moved compares, when the user
+// last opened the pull request.
+type Seen struct {
+	Head        string    `json:"head"`
+	ForcePushes int       `json:"forcePushes"`
+	At          time.Time `json:"at"`
 }
 
 // Revision is one state of the pull request branch, like a Reviewable revision.
@@ -127,6 +136,12 @@ func (p PR) head() string {
 // commit, so the number of force pushes counts too.
 func (p PR) moved(head string, forcePushes int) bool {
 	return p.head() != head || p.ForcePushes != forcePushes
+}
+
+// updatedSinceSeen tells whether the branch got pushed to since the user last
+// opened the pull request; never opened is not updated.
+func (p PR) updatedSinceSeen(head string, forcePushes int) bool {
+	return p.Seen.Head != "" && (p.Seen.Head != head || p.Seen.ForcePushes != forcePushes)
 }
 
 func (p *PR) setInfo(info PRInfo) {
@@ -336,7 +351,7 @@ func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, i
 	fresh := PR{PRRef: ref, Revisions: revs, ForcePushes: len(info.ForcePushes), SyncedAt: time.Now()}
 	fresh.setInfo(info)
 	return t.store.Upsert(ref.Key(), func(p *PR) {
-		fresh.Reviewed = p.Reviewed
+		fresh.Reviewed, fresh.Seen = p.Reviewed, p.Seen
 		*p = fresh
 	})
 }

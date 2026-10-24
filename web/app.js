@@ -221,7 +221,8 @@ function filtersFrom(q) {
     author: q.get('author') || '',
     draft: q.get('draft') || '',
     forced: q.get('forced') === '1',
-    unseen: q.get('unseen') === '1',
+    updated: q.get('updated') === '1',
+    unreviewed: q.get('unreviewed') === '1',
   };
 }
 
@@ -233,7 +234,8 @@ function filterParams(f, pageNo) {
   if (f.author) qs.set('author', f.author);
   if (f.draft) qs.set('draft', f.draft);
   if (f.forced) qs.set('forced', '1');
-  if (f.unseen) qs.set('unseen', '1');
+  if (f.updated) qs.set('updated', '1');
+  if (f.unreviewed) qs.set('unreviewed', '1');
   return qs;
 }
 
@@ -242,7 +244,7 @@ function repoHash(owner, repo, f, pageNo) {
   return `#/r/${owner}/${repo}${qs ? '?' + qs : ''}`;
 }
 
-const filtering = (f) => Boolean(f.q || f.labels.length || f.author || f.draft || f.forced || f.unseen);
+const filtering = (f) => Boolean(f.q || f.labels.length || f.author || f.draft || f.forced || f.updated || f.unreviewed);
 
 // labelName drops GitHub's :emoji: codes, which only GitHub renders.
 const labelName = (name) => name.replace(/\s*:[\w+-]+:/g, '').trim() || name;
@@ -322,7 +324,8 @@ async function showRepo(owner, repo, filters, pageNo) {
         select(f.author, [['', 'Any author'], ...data.authors.map((a) => [a, a])], (author) => apply({ ...f, author })),
         select(f.draft, [['', 'Drafts and ready'], ['ready', 'Ready for review'], ['draft', 'Drafts']], (draft) => apply({ ...f, draft })),
         check(f.forced, 'Force-pushed', 'Only pull requests that were force-pushed', (forced) => apply({ ...f, forced })),
-        check(f.unseen, 'New since my review', 'Pushed after the revision you marked as reviewed', (unseen) => apply({ ...f, unseen })),
+        check(f.updated, 'Updated since I looked', 'Pushed since you last opened it', (updated) => apply({ ...f, updated })),
+        check(f.unreviewed, 'New since my review', 'Pushed after the revision you marked as reviewed', (unreviewed) => apply({ ...f, unreviewed })),
         el('span', { class: 'filter-count' }, filtering(f) ? `${data.total} of ${data.open}` : `${data.open} open`),
         filtering(f) && el('button', { class: 'linkish', onclick: () => apply(filtersFrom(new URLSearchParams())) }, 'Clear filters')),
       data.labels.length > 0 && el('div', { class: 'label-row' }, data.labels.map((l) =>
@@ -418,20 +421,41 @@ function renderRepoTabs(nav, repos, owner, repo) {
     el('a', { class: `btn small${here(r) ? ' on' : ''}`, href: `#/r/${r.owner}/${r.repo}` }, `${r.owner}/${r.repo}`))));
 }
 
+// seenState tells how a pull request stands since the user last opened it:
+// 'updated' when its branch got pushed to since, 'seen' when it did not and
+// 'unopened' when it was never opened. head and forcePushes are the branch
+// as last known.
+function seenState(tracked, head, forcePushes) {
+  const seen = tracked?.seen;
+  if (!seen) return 'unopened';
+  return seen.head !== head || seen.forcePushes !== forcePushes ? 'updated' : 'seen';
+}
+
+function seenTitle(tracked, seen) {
+  if (seen === 'updated') return `Pushed to since you opened it ${ago(tracked.seen.at)}`;
+  if (seen === 'seen') return `You opened it ${ago(tracked.seen.at)}, nothing pushed since`;
+  return null;
+}
+
+const seenTag = (tracked, seen) => seen === 'updated'
+  && el('span', { class: 'tag updated', title: seenTitle(tracked, seen) }, 'updated');
+
 function repoTable(owner, repo, rows, onLabel) {
   if (!rows.size) return el('div', { class: 'empty' }, `No open pull requests in ${owner}/${repo} match.`);
   const trs = [...rows.values()].map(({ sum, tracked, status }) => {
     const revs = tracked?.revisions || [];
     const latest = revs[revs.length - 1];
     const forced = revs.filter((r) => r.kind === 'force-push').length;
-    const unseen = latest && tracked.reviewed && latest.sha !== tracked.reviewed;
+    const unreviewed = latest && tracked.reviewed && latest.sha !== tracked.reviewed;
     const state = sum.draft ? 'draft' : 'open';
     const syncing = status === 'syncing';
     const failed = status?.error || tracked?.syncError;
-    return el('tr', {},
+    const seen = seenState(tracked, sum.headOid, sum.forcePushes);
+    return el('tr', { class: `seen-${seen}` },
       el('td', {}, el('span', { class: `state state-${state}` }, state)),
       el('td', { class: 'pr-cell' },
-        el('a', { href: prHash({ owner, repo, number: sum.number }) }, sum.title),
+        el('a', { href: prHash({ owner, repo, number: sum.number }), title: seenTitle(tracked, seen) }, sum.title),
+        seenTag(tracked, seen),
         el('div', { class: 'muted small' }, `#${sum.number} · ${sum.author || 'ghost'} · updated `,
           el('span', { title: when(sum.updatedAt) }, ago(sum.updatedAt))),
         sum.labels?.length > 0 && el('div', { class: 'labels' }, sum.labels.map((l) =>
@@ -440,7 +464,7 @@ function repoTable(owner, repo, rows, onLabel) {
         ? [plural(revs.length, 'revision'), forced > 0 && el('div', { class: 'muted small' }, plural(forced, 'force push', 'force pushes'))]
         : el('span', { class: syncing ? 'muted syncing' : 'muted' }, syncing ? 'syncing' : '—')),
       el('td', { title: latest ? when(latest.at) : '' }, latest ? ago(latest.at) : '',
-        unseen && el('span', { class: 'tag new', title: 'Pushed after the revision you marked as reviewed' }, 'new')),
+        unreviewed && el('span', { class: 'tag new', title: 'Pushed after the revision you marked as reviewed' }, 'new')),
       el('td', { class: 'small' }, syncing
         ? el('span', { class: 'muted syncing' }, 'syncing')
         : failed
@@ -479,10 +503,12 @@ function closedTable(closed, title) {
         }
       },
     }, 'Remove');
-    return el('tr', {},
+    const seen = seenState(pr, headOf(pr), pr.forcePushes);
+    return el('tr', { class: `seen-${seen}` },
       el('td', {}, el('span', { class: `state state-${stateOf(pr)}` }, stateOf(pr))),
       el('td', { class: 'pr-cell' },
-        el('a', { href: prHash(pr) }, pr.title || '(untitled)'),
+        el('a', { href: prHash(pr), title: seenTitle(pr, seen) }, pr.title || '(untitled)'),
+        seenTag(pr, seen),
         el('div', { class: 'muted small' }, `#${pr.number} · ${pr.author || 'ghost'}`)),
       el('td', {}, plural((pr.revisions || []).length, 'revision')),
       el('td', {}, remove));
@@ -525,7 +551,28 @@ async function openPR(owner, repo, number) {
   if (current !== page) return;
   renderPage(page);
   showSelection();
+  markSeen(page.pr);
   if (Date.now() - Date.parse(page.pr.syncedAt) > 60_000) syncNow(page, false);
+}
+
+// markSeen records the head the page shows as seen, in the repository pages
+// kept in memory too, so going back to the list shows it at once.
+async function markSeen(pr) {
+  const head = headOf(pr);
+  if (!head) return;
+  let marked;
+  try {
+    marked = await api(prPath(pr) + '/seen', { method: 'POST', body: { head, forcePushes: pr.forcePushes } });
+  } catch {
+    return; // the list keeps flagging it until the next time
+  }
+  for (const [k, page] of repoPages) {
+    if (!k.startsWith(`${marked.owner}/${marked.repo}?`)) continue;
+    const row = page.rows.get(marked.number);
+    if (row) row.tracked = marked;
+    const i = page.data.closed.findIndex((c) => c.number === marked.number);
+    if (i >= 0) page.data.closed[i] = marked;
+  }
 }
 
 function renderPage(page) {
@@ -568,7 +615,9 @@ async function syncNow(page, force) {
   try {
     const pr = await api(prPath(page.pr) + '/sync' + (force ? '?force=1' : ''), { method: 'POST' });
     if (revKey(pr) !== revKey(page.pr)) page.cache = null;
+    const moved = headOf(pr) !== headOf(page.pr) || pr.forcePushes !== page.pr.forcePushes;
     page.pr = pr;
+    if (moved && current === page) markSeen(pr);
   } catch (err) {
     page.pr = { ...page.pr, syncError: err.message };
   }

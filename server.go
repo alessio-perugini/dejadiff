@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 //go:embed web
@@ -52,6 +53,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/prs/{owner}/{repo}/{number}", s.deletePR)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/sync", s.syncPR)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/reviewed", s.markReviewed)
+	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/seen", s.markSeen)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/diff", s.diff)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/files", s.fileDiffs)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/rangediff", s.rangeDiff)
@@ -139,19 +141,20 @@ type labelCount struct {
 // prFilter narrows the open pull request list, like GitHub's filters: every
 // condition must hold, every label must be on the pull request.
 type prFilter struct {
-	text, author, draft string
-	labels              []string
-	forced, unseen      bool
+	text, author, draft         string
+	labels                      []string
+	forced, updated, unreviewed bool
 }
 
 func filterFrom(q url.Values) prFilter {
 	return prFilter{
-		text:   strings.ToLower(strings.TrimSpace(q.Get("q"))),
-		author: q.Get("author"),
-		draft:  q.Get("draft"),
-		labels: q["label"],
-		forced: q.Get("forced") == "1",
-		unseen: q.Get("unseen") == "1",
+		text:       strings.ToLower(strings.TrimSpace(q.Get("q"))),
+		author:     q.Get("author"),
+		draft:      q.Get("draft"),
+		labels:     q["label"],
+		forced:     q.Get("forced") == "1",
+		updated:    q.Get("updated") == "1",
+		unreviewed: q.Get("unreviewed") == "1",
 	}
 }
 
@@ -167,8 +170,10 @@ func (f prFilter) match(sum PRSummary, tracked *PR) bool {
 		f.draft == "ready" && sum.Draft,
 		slices.ContainsFunc(f.labels, func(name string) bool { return !hasLabel(name) }),
 		f.forced && sum.ForcePushes == 0,
+		// Updated since I looked: pushed since the user last opened it.
+		f.updated && (tracked == nil || !tracked.updatedSinceSeen(sum.HeadOID, sum.ForcePushes)),
 		// New since my review: pushed after the revision marked as reviewed.
-		f.unseen && (tracked == nil || tracked.Reviewed == "" || tracked.Reviewed == sum.HeadOID):
+		f.unreviewed && (tracked == nil || tracked.Reviewed == "" || tracked.Reviewed == sum.HeadOID):
 		return false
 	}
 	return true
@@ -335,6 +340,35 @@ func (s *Server) sync(w http.ResponseWriter, r *http.Request, ref PRRef, force b
 		return
 	}
 	writeJSON(w, http.StatusOK, pr)
+}
+
+// markSeen records the head the pull request page shows, so the list can
+// tell which pull requests got pushed to since the user last opened them.
+func (s *Server) markSeen(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Head        string `json:"head"`
+		ForcePushes int    `json:"forcePushes"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if !pr.hasRevision(body.Head) {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("%q is not a revision of %s", body.Head, pr.Key()))
+		return
+	}
+	updated, err := s.store.Update(pr.Key(), func(p *PR) {
+		p.Seen = Seen{Head: body.Head, ForcePushes: body.ForcePushes, At: time.Now()}
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
 }
 
 func (s *Server) markReviewed(w http.ResponseWriter, r *http.Request) {

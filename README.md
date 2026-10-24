@@ -43,7 +43,8 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
 - **Revisions**: every head the branch pointed to, from GitHub's
   force-push events plus the current head. Each one is marked *initial*,
   *pushed* (fast-forward) or *force-pushed*, with who and when, and a *rebased*
-  tag when its merge base moved.
+  tag when its merge base moved. The two revisions being compared are marked
+  *from* and *to*, joined on the timeline.
 - **Diff between any two revisions** (`r2 → r5`) or of a revision against its
   merge base (`base → r5`). When the base moved, the left revision is replayed
   onto the right one's base with `git merge-tree`, without touching a work

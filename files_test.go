@@ -102,12 +102,16 @@ func fileDiffsFixture(t *testing.T) (handler http.Handler, base, head string) {
 func TestDiffList(t *testing.T) {
 	handler, _, _ := fileDiffsFixture(t)
 	tests := []struct {
-		name      string
-		query     string
-		wantFiles int
+		name       string
+		query      string
+		wantFiles  int
+		wantEffort Effort
 	}{
-		{name: "pull request against its base", query: "from=base&to=1", wantFiles: 13},
-		{name: "a revision against itself is an empty list, not null", query: "from=1&to=1", wantFiles: 0},
+		{
+			name: "pull request against its base", query: "from=base&to=1", wantFiles: 13,
+			wantEffort: Effort{Level: "S", Minutes: 12, Additions: 8, Deletions: 8, Files: 10, Generated: 2, GeneratedLines: 2, Renames: 1, DeletedLines: 2},
+		},
+		{name: "a revision against itself is an empty list, not null", query: "from=1&to=1", wantEffort: Effort{Level: "XS"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -116,12 +120,15 @@ func TestDiffList(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status %d: %s", rec.Code, rec.Body)
 			}
-			var got struct{ Files []FileChange }
+			var got diffResponse
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 				t.Fatal(err)
 			}
 			if got.Files == nil || len(got.Files) != tt.wantFiles {
 				t.Errorf("files = %+v, want %d", got.Files, tt.wantFiles)
+			}
+			if got.Effort != tt.wantEffort {
+				t.Errorf("effort = %+v, want %+v", got.Effort, tt.wantEffort)
 			}
 		})
 	}

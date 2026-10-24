@@ -406,6 +406,7 @@ type diffResponse struct {
 	// the "to" revision, hiding the changes that came from the base branch.
 	Rebased   bool     `json:"rebased"`
 	Conflicts []string `json:"conflicts"`
+	Effort    Effort   `json:"effort"`
 }
 
 // diff shows revision "to" against revision "from", or against its merge base
@@ -421,6 +422,15 @@ func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	var from *Revision
+	if f := q.Get("from"); f != "" && f != "base" {
+		old, err := pr.revision(f)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		from = &old
+	}
 	opts, err := diffOptions(q)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -431,30 +441,35 @@ func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	resp := diffResponse{Conflicts: []string{}}
-	from := to.Base
-	if f := q.Get("from"); f != "" && f != "base" {
-		old, err := pr.revision(f)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, err)
-			return
-		}
-		var conflicts []string
-		if from, conflicts, err = repo.RebaseTree(r.Context(), old.Base, to.Base, old.SHA); err != nil {
-			writeError(w, http.StatusInternalServerError, err)
-			return
-		}
-		resp.Rebased = old.Base != to.Base
-		for _, c := range conflicts {
-			resp.Conflicts = append(resp.Conflicts, jsonPath(c))
-		}
-	}
-	resp.From, resp.To = from, to.SHA
-	if resp.Files, err = repo.Changes(r.Context(), from, to.SHA, opts); err != nil {
+	resp, err := compare(r.Context(), repo, from, to, opts)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// compare lists the files that changed from revision from to revision to,
+// or from to's merge base when from is nil, with the effort of reviewing
+// them. A from revision on another base is replayed onto to's base first.
+func compare(ctx context.Context, repo *Repo, from *Revision, to Revision, o DiffOptions) (diffResponse, error) {
+	resp := diffResponse{From: to.Base, To: to.SHA, Conflicts: []string{}}
+	if from != nil {
+		tree, conflicts, err := repo.RebaseTree(ctx, from.Base, to.Base, from.SHA)
+		if err != nil {
+			return diffResponse{}, err
+		}
+		resp.From, resp.Rebased = tree, from.Base != to.Base
+		for _, c := range conflicts {
+			resp.Conflicts = append(resp.Conflicts, jsonPath(c))
+		}
+	}
+	files, err := repo.Changes(ctx, resp.From, resp.To, o)
+	if err != nil {
+		return diffResponse{}, err
+	}
+	resp.Files, resp.Effort = files, EstimateEffort(files)
+	return resp, nil
 }
 
 func (s *Server) rangeDiff(w http.ResponseWriter, r *http.Request) {
@@ -523,6 +538,7 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	resp.Effort = EstimateEffort(resp.Files)
 	writeJSON(w, http.StatusOK, resp)
 }
 

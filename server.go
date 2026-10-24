@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"embed"
 	"encoding/json"
@@ -115,16 +116,65 @@ type openRow struct {
 
 type openPage struct {
 	RepoRef
-	Page  int       `json:"page"`
-	Pages int       `json:"pages"`
+	Page  int `json:"page"`
+	Pages int `json:"pages"`
+	// Total counts the open pull requests that pass the filter, Open all of them.
 	Total int       `json:"total"`
+	Open  int       `json:"open"`
 	PRs   []openRow `json:"prs"`
 	// Closed holds the tracked pull requests that are no longer open.
 	Closed []PR `json:"closed"`
+	// Labels and Authors of the open pull requests, to filter on.
+	Labels  []labelCount `json:"labels"`
+	Authors []string     `json:"authors"`
 }
 
-// openPRs lists one page of the open pull requests of a repository, as GitHub
-// has them now, with what rediff tracked of each. It does not sync anything.
+type labelCount struct {
+	Label
+	Count int `json:"count"`
+}
+
+// prFilter narrows the open pull request list, like GitHub's filters: every
+// condition must hold, every label must be on the pull request.
+type prFilter struct {
+	text, author, draft string
+	labels              []string
+	forced, unseen      bool
+}
+
+func filterFrom(q url.Values) prFilter {
+	return prFilter{
+		text:   strings.ToLower(strings.TrimSpace(q.Get("q"))),
+		author: q.Get("author"),
+		draft:  q.Get("draft"),
+		labels: q["label"],
+		forced: q.Get("forced") == "1",
+		unseen: q.Get("unseen") == "1",
+	}
+}
+
+func (f prFilter) match(sum PRSummary, tracked *PR) bool {
+	haystack := strings.ToLower(fmt.Sprintf("#%d %s %s %s", sum.Number, sum.Title, sum.Author, sum.HeadRef))
+	hasLabel := func(name string) bool {
+		return slices.ContainsFunc(sum.Labels, func(l Label) bool { return strings.EqualFold(l.Name, name) })
+	}
+	switch {
+	case f.text != "" && !strings.Contains(haystack, f.text),
+		f.author != "" && !strings.EqualFold(sum.Author, f.author),
+		f.draft == "draft" && !sum.Draft,
+		f.draft == "ready" && sum.Draft,
+		slices.ContainsFunc(f.labels, func(name string) bool { return !hasLabel(name) }),
+		f.forced && sum.ForcePushes == 0,
+		// New since my review: pushed after the revision marked as reviewed.
+		f.unseen && (tracked == nil || tracked.Reviewed == "" || tracked.Reviewed == sum.HeadOID):
+		return false
+	}
+	return true
+}
+
+// openPRs lists one page of the open pull requests of a repository that pass
+// the filter, as GitHub has them now, with what rediff tracked of each. It
+// does not sync anything.
 func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 	repo, ok := repoFromPath(w, r)
 	if !ok {
@@ -135,21 +185,41 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
-	resp := openPage{RepoRef: repo, Total: len(open), Pages: max(1, (len(open)+PageSize-1)/PageSize), PRs: []openRow{}, Closed: []PR{}}
-	resp.Page, _ = strconv.Atoi(r.URL.Query().Get("page"))
-	resp.Page = min(max(resp.Page, 1), resp.Pages)
+	q := r.URL.Query()
+	filter := filterFrom(q)
+	resp := openPage{RepoRef: repo, Open: len(open), PRs: []openRow{}, Closed: []PR{}, Labels: []labelCount{}, Authors: []string{}}
 	isOpen := map[int]bool{}
-	for i, sum := range open {
+	labels := map[string]*labelCount{}
+	var rows []openRow
+	for _, sum := range open {
 		isOpen[sum.Number] = true
-		if i/PageSize != resp.Page-1 {
-			continue
+		for _, l := range sum.Labels {
+			if labels[l.Name] == nil {
+				labels[l.Name] = &labelCount{Label: l}
+			}
+			labels[l.Name].Count++
+		}
+		if sum.Author != "" && !slices.Contains(resp.Authors, sum.Author) {
+			resp.Authors = append(resp.Authors, sum.Author)
 		}
 		row := openRow{PRSummary: sum}
 		if pr, ok := s.store.Get(PRRef{Owner: repo.Owner, Repo: repo.Repo, Number: sum.Number}.Key()); ok {
 			row.Tracked = &pr
 		}
-		resp.PRs = append(resp.PRs, row)
+		if filter.match(sum, row.Tracked) {
+			rows = append(rows, row)
+		}
 	}
+	resp.Total = len(rows)
+	resp.Pages = max(1, (len(rows)+PageSize-1)/PageSize)
+	resp.Page, _ = strconv.Atoi(q.Get("page"))
+	resp.Page = min(max(resp.Page, 1), resp.Pages)
+	resp.PRs = append(resp.PRs, rows[min((resp.Page-1)*PageSize, len(rows)):min(resp.Page*PageSize, len(rows))]...)
+	for _, l := range labels {
+		resp.Labels = append(resp.Labels, *l)
+	}
+	slices.SortFunc(resp.Labels, func(a, b labelCount) int { return cmp.Or(b.Count-a.Count, strings.Compare(a.Name, b.Name)) })
+	slices.SortFunc(resp.Authors, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
 	for _, pr := range s.store.List() {
 		if pr.Owner == repo.Owner && pr.Repo == repo.Repo && !isOpen[pr.Number] {
 			resp.Closed = append(resp.Closed, pr)

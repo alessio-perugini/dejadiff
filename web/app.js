@@ -121,7 +121,7 @@ function route() {
   if (parts[0] === 'pr' && parts.length === 4 && /^\d+$/.test(parts[3])) {
     openPR(owner, repo, Number(parts[3]));
   } else if (parts[0] === 'r' && parts.length === 3) {
-    showRepo(owner, repo, Number(hashQuery().get('page')) || 1);
+    showRepo(owner, repo, filtersFrom(hashQuery()), Number(hashQuery().get('page')) || 1);
   } else {
     showHome();
   }
@@ -187,18 +187,67 @@ async function showHome() {
     el('div', { class: 'empty' }, 'Nothing tracked yet. Open a repository to list its pull requests, or a single pull request.')));
 }
 
-// showRepo lists a page of the open pull requests of a repository: at once
-// from memory when it was shown before, then as GitHub has it now, and last
-// syncs the pull requests of the page that changed.
-async function showRepo(owner, repo, pageNo) {
+// ---------- filters and labels ----------
+
+function filtersFrom(q) {
+  return {
+    q: q.get('q') || '',
+    labels: q.getAll('label'),
+    author: q.get('author') || '',
+    draft: q.get('draft') || '',
+    forced: q.get('forced') === '1',
+    unseen: q.get('unseen') === '1',
+  };
+}
+
+function filterParams(f, pageNo) {
+  const qs = new URLSearchParams();
+  if (pageNo > 1) qs.set('page', pageNo);
+  if (f.q) qs.set('q', f.q);
+  for (const l of f.labels) qs.append('label', l);
+  if (f.author) qs.set('author', f.author);
+  if (f.draft) qs.set('draft', f.draft);
+  if (f.forced) qs.set('forced', '1');
+  if (f.unseen) qs.set('unseen', '1');
+  return qs;
+}
+
+function repoHash(owner, repo, f, pageNo) {
+  const qs = filterParams(f, pageNo).toString();
+  return `#/r/${owner}/${repo}${qs ? '?' + qs : ''}`;
+}
+
+const filtering = (f) => Boolean(f.q || f.labels.length || f.author || f.draft || f.forced || f.unseen);
+
+// labelName drops GitHub's :emoji: codes, which only GitHub renders.
+const labelName = (name) => name.replace(/\s*:[\w+-]+:/g, '').trim() || name;
+
+function labelChip(label, { pick = false, active = false, onclick } = {}) {
+  const color = /^[0-9a-f]{6}$/i.test(label.color) ? label.color : '8c959f';
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(color.slice(i, i + 2), 16));
+  const light = (r * 299 + g * 587 + b * 114) / 1000 > 150;
+  return el(onclick ? 'button' : 'span', {
+    class: ['label', pick && 'pick', active && 'active'].filter(Boolean).join(' '),
+    type: onclick ? 'button' : null,
+    title: label.name,
+    style: `--label: #${color}; --label-fg: ${light ? '#1f2328' : '#ffffff'}`,
+    onclick,
+  }, labelName(label.name), label.count != null && el('span', { class: 'count' }, label.count));
+}
+
+// showRepo lists a page of the open pull requests of a repository that pass
+// the filters: at once from memory when it was shown before, then as GitHub
+// has it now, and last it syncs the pull requests of the page that changed.
+// Changing a filter reloads the list in place.
+async function showRepo(owner, repo, filters, pageNo) {
   current = null;
+  const v = (view = {});
   const key = `${owner}/${repo}`;
-  const pageKey = `${key}?${pageNo}`;
-  lastRepoPage = `#/r/${key}${pageNo > 1 ? `?page=${pageNo}` : ''}`;
-  const v = (view = { page: repoPages.get(pageKey) });
+  let f = filters;
   crumb.textContent = key;
   document.title = `${key} · rediff`;
   const tabs = el('nav', { class: 'repo-tabs' });
+  const bar = el('div', { class: 'filters' });
   const body = el('div', {}, el('div', { class: 'loading' }, 'Loading the open pull requests'));
   const unwatch = el('button', {
     class: 'btn small',
@@ -217,68 +266,124 @@ async function showRepo(owner, repo, pageNo) {
   }, 'Stop watching');
   app.replaceChildren(el('section', { class: 'home' },
     el('div', { class: 'home-head' }, el('h1', {}, 'Open pull requests'), unwatch),
-    ...trackForm(), tabs, body));
+    ...trackForm(), tabs, bar, body));
   api('/repos').then((repos) => view === v && renderRepoTabs(tabs, repos, owner, repo)).catch(() => {});
-  const render = (page) => body.replaceChildren(...[pager(owner, repo, page.data), repoTable(owner, repo, page.rows),
-    pager(owner, repo, page.data), closedTable(page.data.closed, 'Tracked, no longer open')].filter(Boolean));
-  if (v.page) {
-    render(v.page);
-    window.scrollTo(0, v.page.scroll || 0);
-  }
 
-  let data;
-  try {
-    data = await api(`/repos/${owner}/${repo}/open?page=${pageNo}`);
-  } catch (err) {
-    if (view !== v) return;
+  // The search box lives across reloads, so typing in it keeps its focus.
+  let typing;
+  const search = el('input', { type: 'search', class: 'filter-text', placeholder: 'Filter by title, #number, author or branch', value: f.q });
+  search.addEventListener('input', () => {
+    clearTimeout(typing);
+    typing = setTimeout(() => apply({ ...f, q: search.value.trim() }), 250);
+  });
+  const apply = (next) => {
+    f = next;
+    pageNo = 1;
+    history.replaceState(null, '', repoHash(owner, repo, f, pageNo));
+    load(false);
+  };
+  const toggleLabel = (name) => apply({ ...f, labels: f.labels.includes(name) ? f.labels.filter((l) => l !== name) : [...f.labels, name] });
+
+  const renderFilters = (data) => {
+    const select = (value, options, onchange) => el('select', { onchange: (e) => onchange(e.target.value) },
+      options.map(([val, text]) => el('option', { value: val, selected: val === value }, text)));
+    const check = (on, text, title, onchange) => el('label', { title },
+      el('input', { type: 'checkbox', checked: on, onchange: (e) => onchange(e.target.checked) }), text);
+    // Moving the search box in the DOM drops its focus: give it back.
+    const typingIn = document.activeElement === search && [search.selectionStart, search.selectionEnd];
+    bar.replaceChildren(
+      el('div', { class: 'filter-row' },
+        search,
+        select(f.author, [['', 'Any author'], ...data.authors.map((a) => [a, a])], (author) => apply({ ...f, author })),
+        select(f.draft, [['', 'Drafts and ready'], ['ready', 'Ready for review'], ['draft', 'Drafts']], (draft) => apply({ ...f, draft })),
+        check(f.forced, 'Force-pushed', 'Only pull requests that were force-pushed', (forced) => apply({ ...f, forced })),
+        check(f.unseen, 'New since my review', 'Pushed after the revision you marked as reviewed', (unseen) => apply({ ...f, unseen })),
+        el('span', { class: 'filter-count' }, filtering(f) ? `${data.total} of ${data.open}` : `${data.open} open`),
+        filtering(f) && el('button', { class: 'linkish', onclick: () => apply(filtersFrom(new URLSearchParams())) }, 'Clear filters')),
+      data.labels.length > 0 && el('div', { class: 'label-row' }, data.labels.map((l) =>
+        labelChip(l, { pick: true, active: f.labels.includes(l.name), onclick: () => toggleLabel(l.name) }))));
+    if (typingIn) {
+      search.focus();
+      search.setSelectionRange(...typingIn);
+    }
+  };
+  const render = (page) => {
+    renderFilters(page.data);
+    body.classList.remove('stale');
+    body.replaceChildren(...[pager(owner, repo, page.data, f), repoTable(owner, repo, page.rows, toggleLabel),
+      pager(owner, repo, page.data, f), closedTable(page.data.closed, 'Tracked, no longer open')].filter(Boolean));
+  };
+
+  let seq = 0;
+  const load = async (restoreScroll) => {
+    const mine = ++seq;
+    const live = () => view === v && mine === seq;
+    const pageKey = `${key}?${filterParams(f, pageNo)}`;
+    lastRepoPage = repoHash(owner, repo, f, pageNo);
+    v.page = repoPages.get(pageKey);
     if (v.page) {
-      body.prepend(errorBox(`Could not refresh the list from GitHub: ${err.message}`));
+      render(v.page);
+      if (restoreScroll) window.scrollTo(0, v.page.scroll || 0);
+    } else {
+      body.classList.add('stale');
+    }
+
+    let data;
+    try {
+      data = await api(`/repos/${owner}/${repo}/open?${filterParams(f, pageNo)}`);
+    } catch (err) {
+      if (!live()) return;
+      body.classList.remove('stale');
+      if (v.page) {
+        body.prepend(errorBox(`Could not refresh the list from GitHub: ${err.message}`));
+        return;
+      }
+      // Without GitHub the tracked pull requests are still on disk.
+      const tracked = await api('/prs').catch(() => []);
+      if (live()) {
+        body.replaceChildren(...[errorBox(err.message),
+          closedTable(tracked.filter((p) => p.owner === owner && p.repo === repo), 'Tracked pull requests')].filter(Boolean));
+      }
       return;
     }
-    // Without GitHub the tracked pull requests are still on disk.
-    const tracked = await api('/prs').catch(() => []);
-    if (view === v) {
-      body.replaceChildren(...[errorBox(err.message),
-        closedTable(tracked.filter((p) => p.owner === owner && p.repo === repo), 'Tracked pull requests')].filter(Boolean));
+    if (!live()) return;
+    // Only pull requests that are new, moved or failed last time need GitHub's details.
+    const stale = (p) => !p.tracked || p.tracked.syncError || headOf(p.tracked) !== p.headOid
+      || p.tracked.forcePushes !== p.forcePushes;
+    const page = {
+      data,
+      rows: new Map(data.prs.map((p) => [p.number, { sum: p, tracked: p.tracked || null, status: stale(p) ? 'syncing' : null }])),
+      scroll: window.scrollY,
+    };
+    v.page = page;
+    repoPages.set(pageKey, page);
+    render(page);
+    // Tracked pull requests that left the open list but still say OPEN got merged or closed.
+    const numbers = [
+      ...data.prs.filter(stale).map((p) => p.number),
+      ...data.closed.filter((p) => p.state === 'OPEN').map((p) => p.number),
+    ].slice(0, 4 * 25);
+    if (!numbers.length) return;
+    const sent = new Set(numbers);
+    try {
+      const res = await api(`/repos/${owner}/${repo}/sync`, { method: 'POST', body: { numbers } });
+      for (const pr of res.prs) {
+        const row = page.rows.get(pr.number);
+        if (row) Object.assign(row, { tracked: pr, status: null });
+        const i = data.closed.findIndex((c) => c.number === pr.number);
+        if (i >= 0) data.closed[i] = pr;
+      }
+      for (const [n, msg] of Object.entries(res.errors)) {
+        const row = page.rows.get(Number(n));
+        if (row) row.status = { error: msg };
+      }
+    } catch (err) {
+      for (const [n, row] of page.rows) if (sent.has(n)) row.status = { error: err.message };
     }
-    return;
-  }
-  if (view !== v) return;
-  // Only pull requests that are new, moved or failed last time need GitHub's details.
-  const stale = (p) => !p.tracked || p.tracked.syncError || headOf(p.tracked) !== p.headOid
-    || p.tracked.forcePushes !== p.forcePushes;
-  const page = {
-    data,
-    rows: new Map(data.prs.map((p) => [p.number, { sum: p, tracked: p.tracked || null, status: stale(p) ? 'syncing' : null }])),
-    scroll: window.scrollY,
+    for (const row of page.rows.values()) if (row.status === 'syncing') row.status = null;
+    if (live()) render(page);
   };
-  v.page = page;
-  repoPages.set(pageKey, page);
-  render(page);
-  // Tracked pull requests that left the open list but still say OPEN got merged or closed.
-  const numbers = [
-    ...data.prs.filter(stale).map((p) => p.number),
-    ...data.closed.filter((p) => p.state === 'OPEN').map((p) => p.number),
-  ].slice(0, 4 * 25);
-  if (!numbers.length) return;
-  const sent = new Set(numbers);
-  try {
-    const res = await api(`/repos/${owner}/${repo}/sync`, { method: 'POST', body: { numbers } });
-    for (const pr of res.prs) {
-      const row = page.rows.get(pr.number);
-      if (row) Object.assign(row, { tracked: pr, status: null });
-      const i = data.closed.findIndex((c) => c.number === pr.number);
-      if (i >= 0) data.closed[i] = pr;
-    }
-    for (const [n, msg] of Object.entries(res.errors)) {
-      const row = page.rows.get(Number(n));
-      if (row) row.status = { error: msg };
-    }
-  } catch (err) {
-    for (const [n, row] of page.rows) if (sent.has(n)) row.status = { error: err.message };
-  }
-  for (const row of page.rows.values()) if (row.status === 'syncing') row.status = null;
-  if (view === v) render(page);
+  await load(true);
 }
 
 function renderRepoTabs(nav, repos, owner, repo) {
@@ -288,8 +393,8 @@ function renderRepoTabs(nav, repos, owner, repo) {
     el('a', { class: `btn small${here(r) ? ' on' : ''}`, href: `#/r/${r.owner}/${r.repo}` }, `${r.owner}/${r.repo}`))));
 }
 
-function repoTable(owner, repo, rows) {
-  if (!rows.size) return el('div', { class: 'empty' }, `No open pull requests in ${owner}/${repo}.`);
+function repoTable(owner, repo, rows, onLabel) {
+  if (!rows.size) return el('div', { class: 'empty' }, `No open pull requests in ${owner}/${repo} match.`);
   const trs = [...rows.values()].map(({ sum, tracked, status }) => {
     const revs = tracked?.revisions || [];
     const latest = revs[revs.length - 1];
@@ -303,7 +408,9 @@ function repoTable(owner, repo, rows) {
       el('td', { class: 'pr-cell' },
         el('a', { href: prHash({ owner, repo, number: sum.number }) }, sum.title),
         el('div', { class: 'muted small' }, `#${sum.number} · ${sum.author || 'ghost'} · updated `,
-          el('span', { title: when(sum.updatedAt) }, ago(sum.updatedAt)))),
+          el('span', { title: when(sum.updatedAt) }, ago(sum.updatedAt))),
+        sum.labels?.length > 0 && el('div', { class: 'labels' }, sum.labels.map((l) =>
+          labelChip(l, { onclick: () => onLabel(l.name) })))),
       el('td', {}, tracked
         ? [plural(revs.length, 'revision'), forced > 0 && el('div', { class: 'muted small' }, plural(forced, 'force push', 'force pushes'))]
         : el('span', { class: syncing ? 'muted syncing' : 'muted' }, syncing ? 'syncing' : '—')),
@@ -320,14 +427,14 @@ function repoTable(owner, repo, rows) {
     el('tbody', {}, trs));
 }
 
-function pager(owner, repo, data) {
+function pager(owner, repo, data, f) {
   if (data.pages <= 1) return null;
   const link = (p, label) => (p < 1 || p > data.pages || p === data.page
     ? el('span', { class: `btn small${p === data.page && !label ? ' on' : ' disabled'}` }, label || String(p))
-    : el('a', { class: 'btn small', href: `#/r/${owner}/${repo}?page=${p}` }, label || String(p)));
+    : el('a', { class: 'btn small', href: repoHash(owner, repo, f, p) }, label || String(p)));
   const pages = Array.from({ length: data.pages }, (_, i) => link(i + 1));
   return el('nav', { class: 'pager' },
-    el('span', { class: 'muted small' }, `${data.total} open · page ${data.page} of ${data.pages}`),
+    el('span', { class: 'muted small' }, `page ${data.page} of ${data.pages}`),
     el('span', { class: 'spacer' }),
     link(data.page - 1, '‹ Prev'), pages, link(data.page + 1, 'Next ›'));
 }
@@ -415,6 +522,7 @@ function renderHeader(page) {
     el('div', { class: 'pr-title' },
       el('span', { class: `state state-${state}` }, state),
       el('h1', {}, pr.title, ' ', el('span', { class: 'muted' }, `#${pr.number}`))),
+    pr.labels?.length > 0 && el('div', { class: 'pr-labels' }, pr.labels.map((l) => labelChip(l))),
     el('div', { class: 'pr-sub muted' },
       el('span', {}, `${pr.owner}/${pr.repo}`), '·',
       el('span', {}, pr.author || 'ghost', ' wants to merge ', el('code', {}, pr.headRef), ' into ', el('code', {}, pr.baseRef)), '·',

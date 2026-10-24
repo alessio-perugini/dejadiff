@@ -27,8 +27,8 @@ const (
 var shortstatRe = regexp.MustCompile(`(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?`)
 
 // Repo is a bare mirror of a GitHub repository. It keeps every revision of the
-// tracked pull requests reachable through refs/rediff/*, so commits dropped by
-// a force push survive GitHub's garbage collection.
+// tracked pull requests reachable through refs/dejadiff/*, so commits dropped
+// by a force push survive GitHub's garbage collection.
 type Repo struct {
 	dir string
 	env []string
@@ -156,7 +156,7 @@ func (r *Repo) Fetch(ctx context.Context, shas ...string) error {
 
 // FetchAvailable downloads what it can of the given commits and reports the
 // ones GitHub no longer has: commits overwritten by a force push that were
-// garbage collected before rediff pinned them. Any other failure, like the
+// garbage collected before dejadiff pinned them. Any other failure, like the
 // network going away, is an error rather than a missing commit.
 func (r *Repo) FetchAvailable(ctx context.Context, shas []string) (map[string]bool, error) {
 	missing := map[string]bool{}
@@ -207,15 +207,15 @@ func (r *Repo) absent(ctx context.Context, shas []string) []string {
 	return need
 }
 
-// Pin keeps commits reachable from refs/rediff/pull/<number>/ so local garbage
-// collection never drops them.
+// Pin keeps commits reachable from refs/dejadiff/pull/<number>/ so local
+// garbage collection never drops them.
 func (r *Repo) Pin(ctx context.Context, number int, shas []string) error {
 	var b strings.Builder
 	seen := map[string]bool{}
 	for _, sha := range shas {
 		if !seen[sha] {
 			seen[sha] = true
-			fmt.Fprintf(&b, "update refs/rediff/pull/%d/%s %s\n", number, sha, sha)
+			fmt.Fprintf(&b, "update refs/dejadiff/pull/%d/%s %s\n", number, sha, sha)
 		}
 	}
 	_, err := r.run(ctx, nil, strings.NewReader(b.String()), "update-ref", "--stdin")

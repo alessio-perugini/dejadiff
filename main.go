@@ -1,4 +1,4 @@
-// Command rediff tracks GitHub pull requests and shows what changed between
+// Command dejadiff tracks GitHub pull requests and shows what changed between
 // every push, force pushes included, the way Reviewable does with revisions.
 package main
 
@@ -49,7 +49,7 @@ func run(ctx context.Context, addr, dataDir string, poll time.Duration) error {
 		defer cancel()
 		_ = srv.Shutdown(shutdownCtx)
 	}()
-	log.Printf("rediff on http://%s (data in %s)", addr, dataDir)
+	log.Printf("dejadiff on http://%s (data in %s)", addr, dataDir)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
@@ -58,11 +58,11 @@ func run(ctx context.Context, addr, dataDir string, poll time.Duration) error {
 
 func defaultDataDir() string {
 	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
-		return filepath.Join(d, "rediff")
+		return filepath.Join(d, "dejadiff")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "rediff-data"
+		return "dejadiff-data"
 	}
-	return filepath.Join(home, ".local", "share", "rediff")
+	return filepath.Join(home, ".local", "share", "dejadiff")
 }

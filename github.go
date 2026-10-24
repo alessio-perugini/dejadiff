@@ -28,7 +28,7 @@ const (
 	listPageSize  = 100
 )
 
-// GitHub is a minimal GraphQL client for the pull request data rediff needs.
+// GitHub is a minimal GraphQL client for the pull request data dejadiff needs.
 type GitHub struct {
 	token    string
 	endpoint string

@@ -24,10 +24,10 @@ func newTestRepo(t *testing.T) *testRepo {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"} {
-		t.Setenv(k, "rediff")
+		t.Setenv(k, "dejadiff")
 	}
 	for _, k := range []string{"GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"} {
-		t.Setenv(k, "rediff@example.com")
+		t.Setenv(k, "dejadiff@example.com")
 	}
 	g := &testRepo{t: t, dir: t.TempDir()}
 	g.git("init", "--quiet")
@@ -98,7 +98,7 @@ func TestPin(t *testing.T) {
 			if err := g.repo.Pin(context.Background(), i+1, tt.shas); err != nil {
 				t.Fatal(err)
 			}
-			refs := g.git("for-each-ref", "--format=%(objectname)", "refs/rediff/pull/"+strconv.Itoa(i+1))
+			refs := g.git("for-each-ref", "--format=%(objectname)", "refs/dejadiff/pull/"+strconv.Itoa(i+1))
 			if want := a + "\n" + b; refs != want && refs != b+"\n"+a {
 				t.Errorf("pinned %q, want %s and %s", refs, a, b)
 			}

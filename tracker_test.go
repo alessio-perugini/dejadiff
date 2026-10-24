@@ -130,15 +130,18 @@ func TestBuildRevisions(t *testing.T) {
 		Rebased                bool
 		Commits                int
 		Stat                   Stat
+		Effort                 Effort
 	}
 	var got []summary
 	for _, r := range revs {
-		got = append(got, summary{r.SHA, r.Base, r.Kind, r.Actor, r.Rebased, len(r.Commits), r.Stat})
+		got = append(got, summary{r.SHA, r.Base, r.Kind, r.Actor, r.Rebased, len(r.Commits), r.Stat, r.Effort})
 	}
+	small := Effort{Level: "XS", Minutes: 1, Additions: 1, Deletions: 1, Files: 1}
+	two := Effort{Level: "XS", Minutes: 3, Additions: 2, Deletions: 1, Files: 2}
 	want := []summary{
-		{r1, base, KindInitial, "", false, 1, Stat{Files: 1, Additions: 1, Deletions: 1}},
-		{r2, base, KindPush, "", false, 2, Stat{Files: 2, Additions: 2, Deletions: 1}},
-		{r3, upstream, KindForcePush, "alice", true, 2, Stat{Files: 2, Additions: 2, Deletions: 1}},
+		{r1, base, KindInitial, "", false, 1, Stat{Files: 1, Additions: 1, Deletions: 1}, small},
+		{r2, base, KindPush, "", false, 2, Stat{Files: 2, Additions: 2, Deletions: 1}, two},
+		{r3, upstream, KindForcePush, "alice", true, 2, Stat{Files: 2, Additions: 2, Deletions: 1}, two},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)

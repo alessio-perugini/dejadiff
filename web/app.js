@@ -518,6 +518,8 @@ const EFFORT_MEANING = {
   L: 'several sittings, up to half a day',
   XL: 'more than half a day: review it in parts, or ask to split it',
 };
+const NO_ESTIMATE = 'No review effort estimate yet: dejadiff synced this revision before it estimated effort. '
+  + 'The next push brings one, or Sync on the pull request page.';
 
 const lines = (n) => `${n.toLocaleString()} ${n === 1 ? 'line' : 'lines'}`;
 
@@ -573,6 +575,9 @@ function repoTable(owner, repo, rows, onLabel) {
         ? [el('span', { class: 'add' }, `+${sized.additions}`), ' ', el('span', { class: 'del' }, `−${sized.deletions}`),
           sub(plural(sized.files, 'file'))]
         : el('span', { class: 'muted' }, '—')),
+      el('td', { class: 'num' }, sized?.effort
+        ? [effortChip(sized.effort, `r${sized.n} against its base`),]
+        : el('span', { class: 'muted', title: sized ? NO_ESTIMATE : null }, '—')),
       el('td', { class: 'num' }, tracked
         ? [plural(revs.length, 'revision'), forced > 0 && sub(el('span', { class: 'forced' }, plural(forced, 'force push', 'force pushes')))]
         : el('span', { class: 'muted' }, '—')),
@@ -582,7 +587,7 @@ function repoTable(owner, repo, rows, onLabel) {
           fresh > 0 ? `${fresh} new since review` : 'new since review'))));
   });
   return el('table', { class: 'prs' },
-    el('thead', {}, el('tr', {}, ['Pull request', 'Size', 'Revisions', 'Last push'].map((h) => el('th', {}, h)))),
+    el('thead', {}, el('tr', {}, ['Pull request', 'Size', 'Effort', 'Revisions', 'Last push'].map((h) => el('th', {}, h)))),
     el('tbody', {}, trs));
 }
 

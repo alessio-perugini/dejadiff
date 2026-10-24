@@ -603,14 +603,14 @@ function renderHeader(page) {
   page.header.replaceChildren(el('header', { class: 'pr-header' },
     el('div', { class: 'pr-title' },
       el('span', { class: `state state-${state}` }, state),
-      el('h1', {}, pr.title, ' ', el('span', { class: 'muted' }, `#${pr.number}`))),
-    pr.labels?.length > 0 && el('div', { class: 'pr-labels' }, pr.labels.map((l) => labelChip(l))),
+      el('h1', {}, pr.title, ' ', el('span', { class: 'muted' }, `#${pr.number}`)),
+      el('span', { class: 'pr-actions muted' },
+        el('span', { title: when(pr.syncedAt) }, syncing ? 'syncing…' : `synced ${ago(pr.syncedAt)}`),
+        el('button', { class: 'btn small', disabled: syncing, title: 'Fetch it again from GitHub and rebuild every revision', onclick: () => syncNow(page, true) }, 'Sync'),
+        el('a', { class: 'btn small', href: pr.url, target: '_blank', rel: 'noopener' }, 'Open on GitHub ↗'))),
     el('div', { class: 'pr-sub muted' },
-      el('span', {}, `${pr.owner}/${pr.repo}`), '·',
-      el('span', {}, pr.author || 'ghost', ' wants to merge ', el('code', {}, pr.headRef), ' into ', el('code', {}, pr.baseRef)), '·',
-      el('span', { title: when(pr.syncedAt) }, syncing ? 'syncing…' : `synced ${ago(pr.syncedAt)}`),
-      el('button', { class: 'btn small', disabled: syncing, title: 'Fetch it again from GitHub and rebuild every revision', onclick: () => syncNow(page, true) }, 'Sync'),
-      el('a', { class: 'btn small', href: pr.url, target: '_blank', rel: 'noopener' }, 'Open on GitHub ↗')),
+      el('span', {}, el('b', {}, pr.author || 'ghost'), ' wants to merge ', el('code', {}, pr.headRef), ' into ', el('code', {}, pr.baseRef)),
+      labelChips(pr.labels, Infinity)),
     pr.syncError && el('div', { class: 'warn' }, `Last sync failed: ${pr.syncError}`)));
 }
 
@@ -713,14 +713,19 @@ function revealSelected(timeline) {
 function revItem(page, r, prev) {
   const { pr, sel } = page;
   const cls = ['rev', `kind-${r.kind}`];
+  const compared = !sel.commit && !sel.empty;
   if (r.missing) cls.push('missing');
-  if (!sel.commit && sel.to === r.n) cls.push('is-to');
-  if (!sel.commit && sel.from === r.n) cls.push('is-from');
+  if (compared && sel.to === r.n) cls.push('is-to');
+  if (compared && sel.from === r.n) cls.push('is-from');
+  // The rail from the left revision (or the start) down to the right one.
+  if (compared && r.n < sel.to && (sel.from === 'base' || r.n >= sel.from)) cls.push('in-range');
   const head = el('div', { class: 'rev-head' },
     el('span', { class: 'rev-n' }, `r${r.n}`),
     el('span', { class: 'kind' }, KIND_LABEL[r.kind] || r.kind),
     r.rebased && el('span', { class: 'tag rebased', title: `New merge base ${short(r.base)}` }, 'rebased'),
-    r.sha === pr.reviewed && el('span', { class: 'tag reviewed' }, 'reviewed'));
+    r.sha === pr.reviewed && el('span', { class: 'tag reviewed', title: 'The revision you marked as reviewed' }, '✓ reviewed'),
+    compared && sel.from === r.n && el('span', { class: 'side', title: 'Left side of the diff' }, 'from'),
+    compared && sel.to === r.n && el('span', { class: 'side', title: 'Right side of the diff' }, 'to'));
   if (r.missing) {
     return el('li', { class: cls.join(' ') }, el('div', { class: 'rev-card' }, el('div', { class: 'rev-main' }, head,
       el('div', { class: 'rev-meta' }, el('code', {}, short(r.sha)), ' is no longer available on GitHub'))));
@@ -737,8 +742,7 @@ function revItem(page, r, prev) {
     head,
     who && el('div', { class: 'rev-who muted', title: when(r.at) }, who),
     el('div', { class: 'rev-meta' },
-      el('code', {}, short(r.sha)), ' · ', plural(commits.length, 'commit'),
-      prev && fresh !== commits.length ? ` (${fresh} new)` : '', ' · ',
+      el('code', {}, short(r.sha)), ' · ', plural(r.files, 'file'), ' · ',
       el('span', { class: 'add' }, `+${r.additions}`), ' ', el('span', { class: 'del' }, `−${r.deletions}`)));
   const open = page.openRevs.has(r.n);
   const toggle = () => {
@@ -747,8 +751,9 @@ function revItem(page, r, prev) {
     renderTimeline(page);
   };
   const links = el('div', { class: 'rev-links' },
-    el('a', { href: prHash(pr, { from: 'base', to: r.n }), title: 'The whole pull request at this revision' }, 'vs base'),
-    commits.length > 0 && el('button', { class: 'linkish', onclick: toggle }, open ? 'hide commits' : `${plural(commits.length, 'commit')} ▸`));
+    commits.length > 0 && el('button', { class: 'linkish', 'aria-expanded': String(open), onclick: toggle },
+      el('span', { class: 'caret' }), plural(commits.length, 'commit'), prev && fresh !== commits.length ? ` (${fresh} new)` : ''),
+    el('a', { href: prHash(pr, { from: 'base', to: r.n }), title: 'The whole pull request at this revision' }, 'vs base'));
   const list = open && el('ol', { class: 'commits' }, commits.map((c) => {
     const same = prevShas.has(c.sha);
     return el('li', {}, el('a', {
@@ -806,7 +811,9 @@ function renderBar(page) {
   const go = (patch) => {
     location.hash = prHash(pr, { from: sel.from, to: sel.to, tab: sel.tab === 'commits' ? 'commits' : null, ...patch });
   };
-  const option = (r, selected) => el('option', { value: r.n, selected }, `r${r.n}`);
+  const latest = revs[revs.length - 1];
+  const option = (r, selected) => el('option', { value: r.n, selected },
+    [`r${r.n}`, r.sha === pr.reviewed && 'reviewed', r === latest && 'latest'].filter(Boolean).join(' · '));
   const fromSelect = el('select', { title: 'Left side', onchange: (e) => go({ from: e.target.value }) },
     el('option', { value: 'base', selected: sel.from === 'base' }, 'base'),
     revs.map((r) => option(r, sel.from === r.n)));

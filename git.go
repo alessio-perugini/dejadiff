@@ -192,15 +192,31 @@ func (r *Repo) fetch(ctx context.Context, shas []string) error {
 	return err
 }
 
+// absent returns the commits of shas the mirror does not have, each once. One
+// git process checks them all; when it fails, all of them count as absent.
 func (r *Repo) absent(ctx context.Context, shas []string) []string {
 	seen := map[string]bool{}
-	var need []string
+	var uniq []string
+	var in strings.Builder
 	for _, sha := range shas {
-		if seen[sha] {
-			continue
+		if !seen[sha] {
+			seen[sha] = true
+			uniq = append(uniq, sha)
+			in.WriteString(sha + "^{commit}\n")
 		}
-		seen[sha] = true
-		if _, err := r.run(ctx, nil, nil, "cat-file", "-e", sha+"^{commit}"); err != nil {
+	}
+	if len(uniq) == 0 {
+		return nil
+	}
+	// One line per object: its type, or "<name> missing".
+	out, err := r.run(ctx, nil, strings.NewReader(in.String()), "cat-file", "--batch-check=%(objecttype)")
+	types := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	if err != nil || len(types) != len(uniq) {
+		return uniq
+	}
+	var need []string
+	for i, sha := range uniq {
+		if types[i] != "commit" {
 			need = append(need, sha)
 		}
 	}

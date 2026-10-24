@@ -1,0 +1,58 @@
+# rediff
+
+A small Reviewable-style viewer whose only job is to show what changed between
+the pushes of a GitHub pull request, **force pushes included**.
+
+GitHub's "compare" link after a force push diffs the old head against the new
+one, so after a rebase you see every commit that landed on `master` in
+between. rediff instead lists every revision of the branch and shows the
+*interdiff*: the old revision is replayed onto the new base first, so only
+what the author changed is left.
+
+## Run
+
+```sh
+go run .            # http://localhost:7777
+```
+
+Flags: `-addr` (default `127.0.0.1:7777`), `-data` (default
+`~/.local/share/rediff`), `-poll` (background re-sync of open pull requests,
+default `10m`, `0` disables).
+
+It authenticates with `GH_TOKEN`/`GITHUB_TOKEN`, or with `gh auth token`.
+
+Track a pull request by pasting its URL on the home page, or swap
+`github.com` for `localhost:7777` in the pull request URL.
+
+## What you get
+
+- **Revisions**: every head the branch pointed to, from GitHub's
+  force-push events plus the current head. Each one is marked *initial*,
+  *pushed* (fast-forward) or *force-pushed*, with who and when, and a *rebased*
+  tag when its merge base moved.
+- **Diff between any two revisions** (`r2 → r5`) or of a revision against its
+  merge base (`base → r5`). When the base moved, the left revision is replayed
+  onto the right one's base without touching a work tree (`git read-tree -m`
+  plus `git merge-file`). Files that don't replay cleanly are flagged and keep
+  git's conflict markers, so you see how the conflict was resolved.
+- **Commits tab**: `git range-diff` between two revisions, which pairs the
+  commits and shows how each patch changed.
+- **Commit-by-commit diffs** of any revision, with prev/next navigation.
+  Commits that are new or rewritten since the previous revision are marked.
+- **Mark reviewed**: next time, the pull request opens on the changes since
+  the revision you marked. The home page flags pull requests with newer
+  pushes.
+- Unified/split view, word-level highlights, hide whitespace, per-file
+  "Viewed", `j`/`k` to jump between files.
+
+## How it keeps old revisions
+
+Each repository is mirrored as a bare repo under `<data>/repos/`. Every
+revision's commit is fetched by SHA and pinned under `refs/rediff/pull/<n>/`,
+so commits dropped by a force push stay around locally even after GitHub
+garbage-collects them. The background poller makes sure that happens soon
+after each push. Revisions GitHub had already dropped before rediff saw them
+show up as unavailable.
+
+Tracked pull requests live in `<data>/state.json`. The server only answers on
+localhost, because it acts with your GitHub token.

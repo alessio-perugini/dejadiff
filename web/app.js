@@ -1,0 +1,939 @@
+'use strict';
+
+const app = document.getElementById('app');
+const crumb = document.getElementById('crumb');
+
+// ---------- helpers ----------
+
+const local = {
+  get(key, fallback) {
+    try {
+      const v = localStorage.getItem(key);
+      return v === null ? fallback : JSON.parse(v);
+    } catch {
+      return fallback;
+    }
+  },
+  set(key, value) {
+    try {
+      if (value === false || value == null) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // storage unavailable: preferences just don't stick
+    }
+  },
+};
+
+const prefs = { split: local.get('rediff:split', false), ws: local.get('rediff:ws', false) };
+
+const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
+const short = (sha) => (sha || '').slice(0, 7);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else if (k === 'class') node.className = v;
+    else if (k === 'html') node.innerHTML = v;
+    else node.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat(Infinity)) {
+    if (c == null || c === false || c === '') continue;
+    node.append(c instanceof Node ? c : String(c));
+  }
+  return node;
+}
+
+function ago(iso) {
+  const t = Date.parse(iso);
+  if (!(t > 0)) return '';
+  const s = (Date.now() - t) / 1000;
+  const units = [[31536000, 'year'], [2592000, 'month'], [86400, 'day'], [3600, 'hour'], [60, 'minute']];
+  for (const [secs, unit] of units) {
+    if (s >= secs * 0.95) return `${plural(Math.round(s / secs), unit)} ago`;
+  }
+  return 'just now';
+}
+
+function when(iso) {
+  const t = Date.parse(iso);
+  return t > 0 ? new Date(t).toLocaleString() : '';
+}
+
+async function api(path, { method = 'GET', body } = {}) {
+  const init = { method, headers: {} };
+  if (method !== 'GET') init.headers['Content-Type'] = 'application/json';
+  if (body !== undefined) init.body = JSON.stringify(body);
+  const res = await fetch('/api' + path, init);
+  const data = res.status === 204 ? null : await res.json().catch(() => null);
+  if (!res.ok) {
+    const err = new Error(data?.error || `${res.status} ${res.statusText}`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+const prPath = (pr) => `/prs/${pr.owner}/${pr.repo}/${pr.number}`;
+
+function prHash(pr, params = {}) {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, v);
+  const s = qs.toString();
+  return `#/pr/${pr.owner}/${pr.repo}/${pr.number}${s ? '?' + s : ''}`;
+}
+
+const hashQuery = () => new URLSearchParams(location.hash.split('?')[1] || '');
+const available = (pr) => (pr.revisions || []).filter((r) => !r.missing);
+const revByN = (pr, n) => (pr.revisions || []).find((r) => r.n === Number(n));
+const stateOf = (pr) => (pr.state === 'OPEN' && pr.draft ? 'draft' : (pr.state || 'unknown').toLowerCase());
+const errorBox = (msg) => el('div', { class: 'error-box' }, msg);
+
+function stickyOffset() {
+  const css = getComputedStyle(document.documentElement);
+  return parseFloat(css.getPropertyValue('--topbar-h')) + parseFloat(css.getPropertyValue('--bar-h'));
+}
+
+function scrollToFile(section) {
+  window.scrollTo({ top: window.scrollY + section.getBoundingClientRect().top - stickyOffset() });
+}
+
+// ---------- routing ----------
+
+let current = null; // the open pull request page
+let loadSeq = 0;
+
+function route() {
+  const parts = location.hash.replace(/^#/, '').split('?')[0].split('/').filter(Boolean);
+  if (parts[0] === 'pr' && parts.length === 4 && /^\d+$/.test(parts[3])) {
+    openPR(parts[1], parts[2], Number(parts[3]));
+  } else {
+    showHome();
+  }
+}
+
+// ---------- home ----------
+
+async function showHome() {
+  current = null;
+  crumb.textContent = '';
+  document.title = 'rediff';
+  const input = el('input', {
+    type: 'text',
+    placeholder: 'https://github.com/owner/repo/pull/123  or  owner/repo#123',
+    autocomplete: 'off',
+    spellcheck: 'false',
+  });
+  const button = el('button', { class: 'btn primary', type: 'submit' }, 'Track');
+  const msg = el('div', { class: 'form-msg' });
+  const form = el('form', {
+    class: 'track-form',
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const url = input.value.trim();
+      if (!url) return;
+      button.disabled = true;
+      msg.className = 'form-msg muted';
+      msg.textContent = 'Fetching the pull request and its push history. The first pull request of a repository downloads the repository, which can take a while…';
+      try {
+        const pr = await api('/prs', { method: 'POST', body: { url } });
+        location.hash = prHash(pr);
+      } catch (err) {
+        msg.className = 'form-msg error';
+        msg.textContent = err.message;
+        button.disabled = false;
+      }
+    },
+  }, input, button);
+  const list = el('div', {}, el('div', { class: 'loading' }, 'Loading'));
+  app.replaceChildren(el('section', { class: 'home' },
+    el('h1', {}, 'Tracked pull requests'),
+    el('p', { class: 'muted lead' },
+      'rediff records every push to a pull request, force pushes included, and shows what changed between any two of them. ',
+      'Tip: swap ', el('code', {}, 'github.com'), ' for ', el('code', {}, location.host), ' in a pull request URL to open it here.'),
+    form, msg, list));
+  input.focus();
+  try {
+    renderPRList(list, await api('/prs'));
+  } catch (err) {
+    list.replaceChildren(errorBox(err.message));
+  }
+}
+
+function renderPRList(list, prs) {
+  if (!prs.length) {
+    list.replaceChildren(el('div', { class: 'empty' }, 'Nothing tracked yet.'));
+    return;
+  }
+  const rows = prs.map((pr) => {
+    const revs = pr.revisions || [];
+    const latest = revs[revs.length - 1];
+    const forced = revs.filter((r) => r.kind === 'force-push').length;
+    const unseen = latest && pr.reviewed && latest.sha !== pr.reviewed;
+    const remove = el('button', {
+      class: 'btn small',
+      onclick: async () => {
+        if (!confirm(`Stop tracking ${pr.owner}/${pr.repo}#${pr.number}?`)) return;
+        try {
+          await api(prPath(pr), { method: 'DELETE' });
+          renderPRList(list, await api('/prs'));
+        } catch (err) {
+          alert(err.message);
+        }
+      },
+    }, 'Remove');
+    return el('tr', {},
+      el('td', {}, el('span', { class: `state state-${stateOf(pr)}` }, stateOf(pr))),
+      el('td', { class: 'pr-cell' },
+        el('a', { href: prHash(pr) }, pr.title || '(untitled)'),
+        el('div', { class: 'muted small' }, `${pr.owner}/${pr.repo}#${pr.number} · ${pr.author || 'ghost'}`)),
+      el('td', {}, plural(revs.length, 'revision'), forced > 0 && el('div', { class: 'muted small' }, plural(forced, 'force push'))),
+      el('td', { title: latest ? when(latest.at) : '' }, latest ? ago(latest.at) : '', unseen && el('span', { class: 'tag new', title: 'Pushed after the revision you marked as reviewed' }, 'new')),
+      el('td', { class: 'small' }, pr.syncError
+        ? el('span', { class: 'error', title: pr.syncError }, 'sync failed')
+        : el('span', { class: 'muted', title: when(pr.syncedAt) }, ago(pr.syncedAt))),
+      el('td', {}, remove));
+  });
+  list.replaceChildren(el('table', { class: 'prs' },
+    el('thead', {}, el('tr', {}, ['', 'Pull request', 'Revisions', 'Last push', 'Synced', ''].map((h) => el('th', {}, h)))),
+    el('tbody', {}, rows)));
+}
+
+// ---------- pull request page ----------
+
+const KIND_LABEL = { initial: 'initial', push: 'pushed', 'force-push': 'force-pushed' };
+
+async function openPR(owner, repo, number) {
+  const key = `${owner}/${repo}#${number}`;
+  if (current?.key === key) {
+    if (current.pr) showSelection();
+    return;
+  }
+  const page = (current = { key, pr: null, openRevs: new Set(), cache: null });
+  crumb.textContent = key;
+  document.title = key;
+  app.replaceChildren(el('div', { class: 'loading' }, 'Loading'));
+  try {
+    page.pr = await api(`/prs/${owner}/${repo}/${number}`);
+  } catch (err) {
+    if (current !== page) return;
+    if (err.status !== 404) {
+      app.replaceChildren(errorBox(err.message));
+      return;
+    }
+    app.replaceChildren(el('div', { class: 'loading' }, `Tracking ${key}: fetching its push history. The first pull request of a repository downloads the repository, which can take a while`));
+    try {
+      page.pr = await api('/prs', { method: 'POST', body: { url: key } });
+    } catch (err2) {
+      if (current === page) app.replaceChildren(errorBox(err2.message));
+      return;
+    }
+  }
+  if (current !== page) return;
+  renderPage(page);
+  showSelection();
+  if (Date.now() - Date.parse(page.pr.syncedAt) > 60_000) syncNow(page);
+}
+
+function renderPage(page) {
+  page.header = el('div');
+  page.timeline = el('aside', { class: 'timeline' });
+  page.bar = el('div', { class: 'bar' });
+  page.content = el('div', { class: 'content' });
+  page.shown = null;
+  app.replaceChildren(page.header,
+    el('div', { class: 'layout' }, page.timeline, el('div', { class: 'main' }, page.bar, page.content)));
+  renderHeader(page);
+}
+
+function renderHeader(page) {
+  const { pr, syncing } = page;
+  const state = stateOf(pr);
+  document.title = `${pr.title} · ${page.key}`;
+  page.header.replaceChildren(el('header', { class: 'pr-header' },
+    el('div', { class: 'pr-title' },
+      el('span', { class: `state state-${state}` }, state),
+      el('h1', {}, pr.title, ' ', el('span', { class: 'muted' }, `#${pr.number}`))),
+    el('div', { class: 'pr-sub muted' },
+      el('span', {}, `${pr.owner}/${pr.repo}`), '·',
+      el('span', {}, pr.author || 'ghost', ' wants to merge ', el('code', {}, pr.headRef), ' into ', el('code', {}, pr.baseRef)), '·',
+      el('span', { title: when(pr.syncedAt) }, syncing ? 'syncing…' : `synced ${ago(pr.syncedAt)}`),
+      el('button', { class: 'btn small', disabled: syncing, onclick: () => syncNow(page) }, 'Sync'),
+      el('a', { class: 'btn small', href: pr.url, target: '_blank', rel: 'noopener' }, 'Open on GitHub ↗')),
+    pr.syncError && el('div', { class: 'warn' }, `Last sync failed: ${pr.syncError}`)));
+}
+
+const revKey = (pr) => (pr.revisions || []).map((r) => r.sha + (r.missing ? '?' : '')).join();
+
+async function syncNow(page) {
+  if (page.syncing) return;
+  page.syncing = true;
+  renderHeader(page);
+  try {
+    const pr = await api(prPath(page.pr) + '/sync', { method: 'POST' });
+    if (revKey(pr) !== revKey(page.pr)) page.cache = null;
+    page.pr = pr;
+  } catch (err) {
+    page.pr = { ...page.pr, syncError: err.message };
+  }
+  page.syncing = false;
+  if (current !== page) return;
+  renderHeader(page);
+  showSelection();
+}
+
+async function markReviewed(page, sha) {
+  try {
+    page.pr = await api(prPath(page.pr) + '/reviewed', { method: 'POST', body: { sha } });
+    if (current === page) showSelection();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+function showSelection() {
+  const page = current;
+  page.sel = selection(page.pr, hashQuery());
+  renderTimeline(page);
+  renderBar(page);
+  load(page);
+}
+
+// selection reads what to show from the URL: a commit, or a "from" revision
+// (or the merge base) and a "to" revision.
+function selection(pr, q) {
+  const revs = available(pr);
+  const commit = q.get('commit');
+  if (commit) {
+    const holds = (r) => (r.commits || []).some((c) => c.sha === commit);
+    const rev = revs.find((r) => String(r.n) === q.get('rev') && holds(r)) || revs.slice().reverse().find(holds);
+    return { commit, rev: rev?.n };
+  }
+  if (!revs.length) return { empty: true };
+  const has = (n) => revs.some((r) => String(r.n) === n);
+  const to = has(q.get('to')) ? Number(q.get('to')) : revs[revs.length - 1].n;
+  let from = q.get('from');
+  if (from !== 'base' && !has(from)) from = defaultFrom(pr, revs, to);
+  const tab = q.get('tab') === 'commits' && from !== 'base' ? 'commits' : 'files';
+  return { from: from === 'base' ? 'base' : Number(from), to, tab };
+}
+
+// defaultFrom compares with the revision marked as reviewed, else with the
+// previous one: what changed in the latest push.
+function defaultFrom(pr, revs, to) {
+  const before = revs.filter((r) => r.n < to);
+  const pick = before.filter((r) => r.sha === pr.reviewed).pop() || before.pop();
+  return pick ? String(pick.n) : 'base';
+}
+
+function renderTimeline(page) {
+  const { pr, sel } = page;
+  const revs = pr.revisions || [];
+  if (sel.rev) page.openRevs.add(sel.rev);
+  let prev = null;
+  const items = revs.map((r) => {
+    const item = revItem(page, r, prev);
+    if (!r.missing) prev = r;
+    return item;
+  });
+  const scroll = page.timeline.scrollTop;
+  page.timeline.replaceChildren(el('h2', {}, plural(revs.length, 'revision')), el('ol', { class: 'revs' }, items));
+  page.timeline.scrollTop = scroll;
+  const selKey = JSON.stringify(sel);
+  if (page.revealed !== selKey) {
+    page.revealed = selKey;
+    revealSelected(page.timeline);
+  }
+}
+
+// revealSelected scrolls the timeline, and only the timeline, to the selected revision or commit.
+function revealSelected(timeline) {
+  const item = timeline.querySelector('.commits .current') || timeline.querySelector('.is-to');
+  if (!item) return;
+  const box = timeline.getBoundingClientRect();
+  const r = item.getBoundingClientRect();
+  if (r.top < box.top || r.bottom > Math.min(box.bottom, window.innerHeight)) {
+    timeline.scrollTop += r.top - box.top - 60;
+  }
+}
+
+function revItem(page, r, prev) {
+  const { pr, sel } = page;
+  const cls = ['rev', `kind-${r.kind}`];
+  if (r.missing) cls.push('missing');
+  if (!sel.commit && sel.to === r.n) cls.push('is-to');
+  if (!sel.commit && sel.from === r.n) cls.push('is-from');
+  const head = el('div', { class: 'rev-head' },
+    el('span', { class: 'rev-n' }, `r${r.n}`),
+    el('span', { class: 'kind' }, KIND_LABEL[r.kind] || r.kind),
+    r.rebased && el('span', { class: 'tag rebased', title: `New merge base ${short(r.base)}` }, 'rebased'),
+    r.sha === pr.reviewed && el('span', { class: 'tag reviewed' }, 'reviewed'));
+  if (r.missing) {
+    return el('li', { class: cls.join(' ') }, el('div', { class: 'rev-card' }, el('div', { class: 'rev-main' }, head,
+      el('div', { class: 'rev-meta' }, el('code', {}, short(r.sha)), ' is no longer available on GitHub'))));
+  }
+  const commits = r.commits || [];
+  const prevShas = new Set((prev?.commits || []).map((c) => c.sha));
+  const fresh = commits.filter((c) => !prevShas.has(c.sha)).length;
+  const who = [r.actor, ago(r.at)].filter(Boolean).join(' · ');
+  const main = el('a', {
+    class: 'rev-main',
+    href: prHash(pr, { from: prev ? prev.n : 'base', to: r.n }),
+    title: prev ? `What changed from r${prev.n} to r${r.n}` : `The pull request at r${r.n}`,
+  },
+    head,
+    who && el('div', { class: 'rev-who muted', title: when(r.at) }, who),
+    el('div', { class: 'rev-meta' },
+      el('code', {}, short(r.sha)), ' · ', plural(commits.length, 'commit'),
+      prev && fresh !== commits.length ? ` (${fresh} new)` : '', ' · ',
+      el('span', { class: 'add' }, `+${r.additions}`), ' ', el('span', { class: 'del' }, `−${r.deletions}`)));
+  const open = page.openRevs.has(r.n);
+  const toggle = () => {
+    if (open) page.openRevs.delete(r.n);
+    else page.openRevs.add(r.n);
+    renderTimeline(page);
+  };
+  const links = el('div', { class: 'rev-links' },
+    el('a', { href: prHash(pr, { from: 'base', to: r.n }), title: 'The whole pull request at this revision' }, 'vs base'),
+    commits.length > 0 && el('button', { class: 'linkish', onclick: toggle }, open ? 'hide commits' : `${plural(commits.length, 'commit')} ▸`));
+  const list = open && el('ol', { class: 'commits' }, commits.map((c) => {
+    const same = prevShas.has(c.sha);
+    return el('li', {}, el('a', {
+      class: [same && 'same', sel.commit === c.sha && sel.rev === r.n && 'current'].filter(Boolean).join(' '),
+      href: prHash(pr, { commit: c.sha, rev: r.n }),
+      title: `${c.subject}\n${c.author}, ${when(c.date)}${same ? `\nunchanged since r${prev.n}` : ''}`,
+    }, el('span', { class: 'dot' }), el('code', {}, short(c.sha)), el('span', { class: 'subj' }, c.subject)));
+  }));
+  return el('li', { class: cls.join(' ') }, el('div', { class: 'rev-card' }, main, links, list));
+}
+
+function renderBar(page) {
+  const { pr, sel } = page;
+  const toggles = [
+    el('label', { title: 'Ignore whitespace changes' },
+      el('input', {
+        type: 'checkbox',
+        checked: prefs.ws,
+        onchange: (e) => {
+          prefs.ws = e.target.checked;
+          local.set('rediff:ws', prefs.ws);
+          load(page);
+        },
+      }), 'Hide whitespace'),
+    el('div', { class: 'seg' },
+      el('button', { class: `btn${prefs.split ? '' : ' on'}`, onclick: () => setSplit(page, false) }, 'Unified'),
+      el('button', { class: `btn${prefs.split ? ' on' : ''}`, onclick: () => setSplit(page, true) }, 'Split')),
+  ];
+  if (sel.empty) {
+    page.bar.replaceChildren(el('span', { class: 'spacer' }), ...toggles);
+    return;
+  }
+  if (sel.commit) {
+    const rev = revByN(pr, sel.rev);
+    const commits = rev?.commits || [];
+    const i = commits.findIndex((c) => c.sha === sel.commit);
+    const nav = (j, label) => (j >= 0 && j < commits.length
+      ? el('a', { class: 'btn', href: prHash(pr, { commit: commits[j].sha, rev: rev.n }) }, label)
+      : el('span', { class: 'btn disabled' }, label));
+    page.bar.replaceChildren(
+      el('a', { class: 'btn', href: prHash(pr, rev ? { to: rev.n } : {}) }, '← Revisions'),
+      el('span', { class: 'bar-title' }, rev ? `r${rev.n} · commit ${i + 1} of ${commits.length}` : 'Commit'),
+      el('div', { class: 'seg' }, nav(i - 1, '‹ Prev'), nav(i + 1, 'Next ›')),
+      el('span', { class: 'spacer' }), ...toggles);
+    return;
+  }
+  const revs = available(pr);
+  const go = (patch) => {
+    location.hash = prHash(pr, { from: sel.from, to: sel.to, tab: sel.tab === 'commits' ? 'commits' : null, ...patch });
+  };
+  const option = (r, selected) => el('option', { value: r.n, selected }, `r${r.n}`);
+  const fromSelect = el('select', { title: 'Left side', onchange: (e) => go({ from: e.target.value }) },
+    el('option', { value: 'base', selected: sel.from === 'base' }, 'base'),
+    revs.map((r) => option(r, sel.from === r.n)));
+  const toSelect = el('select', { title: 'Right side', onchange: (e) => go({ to: e.target.value }) },
+    revs.map((r) => option(r, sel.to === r.n)));
+  const tabs = el('div', { class: 'seg' },
+    el('a', { class: `btn${sel.tab === 'files' ? ' on' : ''}`, href: prHash(pr, { from: sel.from, to: sel.to }) }, 'Files'),
+    el('a', {
+      class: `btn${sel.tab === 'commits' ? ' on' : ''}${sel.from === 'base' ? ' disabled' : ''}`,
+      href: prHash(pr, { from: sel.from, to: sel.to, tab: 'commits' }),
+      title: 'Pair the commits of both revisions and show how each one changed (git range-diff)',
+    }, 'Commits'));
+  const to = revByN(pr, sel.to);
+  const reviewed = to.sha === pr.reviewed;
+  const mark = el('button', {
+    class: `btn${reviewed ? '' : ' primary'}`,
+    title: reviewed ? 'Click to clear' : 'From now on, rediff opens the changes since this revision',
+    onclick: () => markReviewed(page, reviewed ? '' : to.sha),
+  }, reviewed ? `✓ r${to.n} reviewed` : `Mark r${to.n} reviewed`);
+  page.bar.replaceChildren(fromSelect, el('span', { class: 'arrow' }, '→'), toSelect, tabs,
+    el('span', { class: 'spacer' }), ...toggles, mark);
+}
+
+function setSplit(page, split) {
+  if (prefs.split === split) return;
+  prefs.split = split;
+  local.set('rediff:split', split);
+  renderBar(page);
+  load(page, true);
+}
+
+async function load(page, rerender = false) {
+  const { pr, sel } = page;
+  if (sel.empty) {
+    page.shown = null;
+    page.content.replaceChildren(el('div', { class: 'empty' }, 'No revision of this pull request is available any more.'));
+    return;
+  }
+  const params = new URLSearchParams();
+  if (prefs.ws) params.set('ws', '1');
+  let url;
+  let render;
+  if (sel.commit) {
+    url = `${prPath(pr)}/commits/${sel.commit}?${params}`;
+    render = (d) => [commitHead(d), diffView(d.diff, { key: `${page.key}@${sel.commit}` })];
+  } else {
+    params.set('from', sel.from);
+    params.set('to', sel.to);
+    const to = revByN(pr, sel.to);
+    const from = sel.from === 'base' ? null : revByN(pr, sel.from);
+    if (sel.tab === 'commits') {
+      url = `${prPath(pr)}/rangediff?${params}`;
+      render = (d) => [rangeDiffView(pr, d.text, from, to)];
+    } else {
+      url = `${prPath(pr)}/diff?${params}`;
+      const key = `${page.key}@${from ? from.sha : 'base'}..${to.sha}`;
+      render = (d) => [diffNote(pr, from, to, d), diffView(d.diff, {
+        key,
+        conflicts: d.conflicts,
+        empty: d.rebased ? `No changes: going from r${from.n} to r${to.n} only rebased the branch.` : undefined,
+      })];
+    }
+  }
+  if (!rerender && page.shown === url) return;
+  page.shown = url;
+  const seq = ++loadSeq;
+  page.cache ||= new Map();
+  let data = page.cache.get(url);
+  if (!data) {
+    page.content.replaceChildren(el('div', { class: 'loading' }, 'Computing diff'));
+    try {
+      data = await api(url);
+    } catch (err) {
+      if (seq === loadSeq && current === page) {
+        page.shown = null;
+        page.content.replaceChildren(errorBox(err.message));
+      }
+      return;
+    }
+    page.cache.set(url, data);
+    if (page.cache.size > 20) page.cache.delete(page.cache.keys().next().value);
+  }
+  if (seq !== loadSeq || current !== page) return;
+  page.content.replaceChildren(...render(data));
+  if (!rerender) window.scrollTo({ top: 0 });
+}
+
+function diffNote(pr, from, to, d) {
+  const b = (t) => el('b', {}, t);
+  const lines = [];
+  if (!from) {
+    lines.push(el('p', {}, 'The whole pull request at ', b(`r${to.n}`), ' against its merge base ',
+      el('code', {}, short(to.base)), ` on ${pr.baseRef}.`));
+  } else {
+    const p = el('p', {}, 'What changed from ', b(`r${from.n}`), ' to ', b(`r${to.n}`), '.');
+    if (d.rebased) {
+      p.append(` The branch moved to a new base in between (${short(from.base)} → ${short(to.base)}): `,
+        `r${from.n} was replayed onto it first, so the changes that came from ${pr.baseRef} are left out.`);
+    }
+    lines.push(p);
+  }
+  const conflicts = d.conflicts || [];
+  if (conflicts.length) {
+    lines.push(el('div', { class: 'warn' },
+      `${plural(conflicts.length, 'file')} did not replay cleanly onto the new base. There the left side holds git's conflict markers (`,
+      el('code', {}, '<<<<<<< new base'), ' … ', el('code', {}, '>>>>>>> old revision'),
+      `), so you can see how r${to.n} resolved the conflict:`,
+      el('ul', {}, conflicts.map((c) => el('li', {}, c)))));
+  }
+  return el('div', { class: 'note' }, lines);
+}
+
+function commitHead(d) {
+  const [subject, ...rest] = (d.message || d.subject || '').split('\n');
+  const body = rest.join('\n').trim();
+  return el('div', { class: 'commit-head' },
+    el('h2', {}, subject),
+    body && el('pre', { class: 'commit-body' }, body),
+    el('div', { class: 'muted small' }, d.author, ' · ', el('span', { title: when(d.date) }, ago(d.date)), ' · ',
+      el('code', {}, d.sha), d.parent ? '' : ' · root commit'));
+}
+
+// ---------- unified diff parsing ----------
+
+function parseDiff(text) {
+  const files = [];
+  let file = null;
+  let hunk = null;
+  let oldNo = 0;
+  let newNo = 0;
+  for (const line of text.split('\n')) {
+    if (line.startsWith('diff --git ')) {
+      file = { from: null, to: null, status: 'M', binary: false, hunks: [], add: 0, del: 0, notes: [], gitLine: line };
+      files.push(file);
+      hunk = null;
+      continue;
+    }
+    if (!file) continue;
+    if (line.startsWith('@@')) {
+      const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+      if (!m) continue;
+      oldNo = Number(m[1]);
+      newNo = Number(m[2]);
+      hunk = { header: line, lines: [] };
+      file.hunks.push(hunk);
+      continue;
+    }
+    if (!hunk) {
+      if (line.startsWith('new file mode')) file.status = 'A';
+      else if (line.startsWith('deleted file mode')) file.status = 'D';
+      else if (line.startsWith('rename from ')) { file.status = 'R'; file.from = line.slice(12); }
+      else if (line.startsWith('rename to ')) file.to = line.slice(10);
+      else if (line.startsWith('copy from ')) { file.status = 'C'; file.from = line.slice(10); }
+      else if (line.startsWith('copy to ')) file.to = line.slice(8);
+      else if (line.startsWith('old mode ')) file.notes.push(`mode ${line.slice(9)}`);
+      else if (line.startsWith('new mode ') && file.notes.length) file.notes[file.notes.length - 1] += ` → ${line.slice(9)}`;
+      else if (line.startsWith('Binary files ')) file.binary = true;
+      else if (line.startsWith('--- ')) file.from ??= stripPath(line.slice(4), 'a/');
+      else if (line.startsWith('+++ ')) file.to ??= stripPath(line.slice(4), 'b/');
+      continue;
+    }
+    switch (line[0]) {
+      case '+':
+        hunk.lines.push({ t: '+', s: line.slice(1), n: newNo++ });
+        file.add++;
+        break;
+      case '-':
+        hunk.lines.push({ t: '-', s: line.slice(1), o: oldNo++ });
+        file.del++;
+        break;
+      case ' ':
+        hunk.lines.push({ t: ' ', s: line.slice(1), o: oldNo++, n: newNo++ });
+        break;
+      case '\\': {
+        const last = hunk.lines[hunk.lines.length - 1];
+        if (last) last.nonl = true;
+        break;
+      }
+      default:
+    }
+  }
+  for (const f of files) {
+    if (f.from === '/dev/null') f.from = null;
+    if (f.to === '/dev/null') f.to = null;
+    if (!f.from && !f.to) f.from = f.to = pathFromGitLine(f.gitLine);
+    f.from ??= f.to;
+    f.to ??= f.from;
+    f.path = f.to;
+  }
+  return files;
+}
+
+function stripPath(p, prefix) {
+  p = p.replace(/\t$/, '');
+  if (p.length > 1 && p.startsWith('"') && p.endsWith('"')) {
+    try {
+      p = JSON.parse(p);
+    } catch {
+      p = p.slice(1, -1);
+    }
+  }
+  return p.startsWith(prefix) ? p.slice(prefix.length) : p;
+}
+
+// pathFromGitLine handles diffs without ---/+++ lines (binary, mode-only): "diff --git a/X b/X".
+function pathFromGitLine(line) {
+  const rest = line.slice('diff --git '.length);
+  const half = (rest.length - 1) / 2;
+  const left = rest.slice(0, half);
+  const right = rest.slice(half + 1);
+  if (left.slice(2) === right.slice(2)) return left.slice(2);
+  return stripPath(rest.split(' b/')[0], 'a/');
+}
+
+// ---------- diff rendering ----------
+
+const STATUS = { A: 'added', D: 'deleted', M: 'modified', R: 'renamed', C: 'copied' };
+
+function diffView(text, { key, conflicts = [], empty = 'No changes.' }) {
+  const files = parseDiff(text);
+  if (!files.length) return el('div', { class: 'empty' }, empty);
+  const conflicted = new Set(conflicts);
+  const add = files.reduce((n, f) => n + f.add, 0);
+  const del = files.reduce((n, f) => n + f.del, 0);
+  let budget = 8000; // lines rendered right away; the rest waits for a click
+  const sections = files.map((f) => {
+    const lines = f.hunks.reduce((n, h) => n + h.lines.length, 0);
+    const autoOpen = lines <= 2000 && budget > 0;
+    if (autoOpen) budget -= lines;
+    return fileSection(f, key, autoOpen, conflicted.has(f.path));
+  });
+  const list = el('details', { class: 'filelist', open: files.length > 1 },
+    el('summary', {}, `${plural(files.length, 'file')} changed `,
+      el('span', { class: 'add' }, `+${add}`), ' ', el('span', { class: 'del' }, `−${del}`)),
+    el('ul', {}, sections.map((s) => s.listItem)));
+  return el('div', {}, list, sections);
+}
+
+function fileSection(f, key, autoOpen, conflict) {
+  const storeKey = `rediff:viewed:${key}:${f.path}`;
+  const section = el('section', { class: 'file collapsed' });
+  const body = el('div', { class: 'file-body' });
+  let rendered = false;
+  const setOpen = (open) => {
+    section.classList.toggle('collapsed', !open);
+    if (open && !rendered) {
+      body.innerHTML = fileBody(f);
+      rendered = true;
+    }
+  };
+  const viewed = el('input', { type: 'checkbox', checked: local.get(storeKey, false) });
+  viewed.addEventListener('change', () => {
+    local.set(storeKey, viewed.checked);
+    section.listItem.classList.toggle('viewed', viewed.checked);
+    setOpen(!viewed.checked);
+    if (viewed.checked && section.getBoundingClientRect().top < stickyOffset()) scrollToFile(section);
+  });
+  const name = f.status === 'R' || f.status === 'C' ? `${f.from} → ${f.to}` : f.path;
+  const badge = () => el('span', { class: `fstatus s-${f.status}`, title: STATUS[f.status] }, f.status);
+  const conflictTag = () => conflict && el('span', { class: 'tag conflict', title: 'Did not replay cleanly onto the new base' }, 'conflict');
+  const stat = () => el('span', { class: 'fstat' }, el('span', { class: 'add' }, `+${f.add}`), ' ', el('span', { class: 'del' }, `−${f.del}`));
+  const head = el('header', {
+    class: 'file-head',
+    onclick: (e) => {
+      if (!e.target.closest('label')) setOpen(section.classList.contains('collapsed'));
+    },
+  }, el('span', { class: 'chevron' }), badge(), el('span', { class: 'fpath' }, name), conflictTag(), stat(),
+  el('label', { class: 'viewed' }, viewed, 'Viewed'));
+  section.append(head, body);
+  section.listItem = el('li', { class: viewed.checked ? 'viewed' : '' }, el('a', {
+    href: '#',
+    onclick: (e) => {
+      e.preventDefault();
+      setOpen(true);
+      scrollToFile(section);
+    },
+  }, badge(), el('span', { class: 'fpath' }, name), conflictTag(), stat()));
+  setOpen(autoOpen && !viewed.checked);
+  return section;
+}
+
+function fileBody(f) {
+  if (f.binary) return '<div class="file-note">Binary file changed.</div>';
+  const notes = f.notes.length ? `<div class="file-note">${esc(f.notes.join(', '))}</div>` : '';
+  if (!f.hunks.length) {
+    if (notes) return notes;
+    const what = { R: 'File renamed without changes.', C: 'File copied without changes.', A: 'Empty file added.', D: 'Empty file deleted.' };
+    return `<div class="file-note">${what[f.status] || 'No textual changes.'}</div>`;
+  }
+  return notes + (prefs.split ? splitTable(f) : unifiedTable(f));
+}
+
+const nonl = (l) => (l.nonl ? '<span class="nonl" title="No newline at end of file">⊘</span>' : '');
+
+function unifiedTable(f) {
+  let html = '<table class="diff unified"><colgroup><col class="c-ln"><col class="c-ln"><col></colgroup><tbody>';
+  for (const h of f.hunks) {
+    html += `<tr class="hunk"><td class="ln"></td><td class="ln"></td><td class="code">${esc(h.header)}</td></tr>`;
+    for (const b of blocks(h.lines)) {
+      if (b.ctx) {
+        for (const l of b.ctx) {
+          html += `<tr><td class="ln">${l.o}</td><td class="ln">${l.n}</td><td class="code">${esc(l.s)}${nonl(l)}</td></tr>`;
+        }
+        continue;
+      }
+      const [dels, adds] = highlight(b);
+      b.dels.forEach((l, i) => {
+        html += `<tr><td class="ln del">${l.o}</td><td class="ln del"></td><td class="code del" data-s="-">${dels[i]}${nonl(l)}</td></tr>`;
+      });
+      b.adds.forEach((l, i) => {
+        html += `<tr><td class="ln add"></td><td class="ln add">${l.n}</td><td class="code add" data-s="+">${adds[i]}${nonl(l)}</td></tr>`;
+      });
+    }
+  }
+  return html + '</tbody></table>';
+}
+
+function splitTable(f) {
+  const EMPTY = '<td class="ln empty"></td><td class="code empty"></td>';
+  let html = '<table class="diff split"><colgroup><col class="c-ln"><col><col class="c-ln"><col></colgroup><tbody>';
+  for (const h of f.hunks) {
+    html += `<tr class="hunk"><td class="ln"></td><td class="code" colspan="3">${esc(h.header)}</td></tr>`;
+    for (const b of blocks(h.lines)) {
+      if (b.ctx) {
+        for (const l of b.ctx) {
+          const s = esc(l.s) + nonl(l);
+          html += `<tr><td class="ln">${l.o}</td><td class="code">${s}</td><td class="ln">${l.n}</td><td class="code">${s}</td></tr>`;
+        }
+        continue;
+      }
+      const [dels, adds] = highlight(b);
+      for (let i = 0; i < Math.max(b.dels.length, b.adds.length); i++) {
+        const d = b.dels[i];
+        const a = b.adds[i];
+        html += '<tr>'
+          + (d ? `<td class="ln del">${d.o}</td><td class="code del" data-s="-">${dels[i]}${nonl(d)}</td>` : EMPTY)
+          + (a ? `<td class="ln add">${a.n}</td><td class="code add" data-s="+">${adds[i]}${nonl(a)}</td>` : EMPTY)
+          + '</tr>';
+      }
+    }
+  }
+  return html + '</tbody></table>';
+}
+
+// blocks groups hunk lines into context runs and change runs (deletions, then additions).
+function blocks(lines) {
+  const out = [];
+  let cur = null;
+  for (const l of lines) {
+    if (l.t === ' ') {
+      if (!cur?.ctx) out.push((cur = { ctx: [] }));
+      cur.ctx.push(l);
+      continue;
+    }
+    if (!cur || cur.ctx || (l.t === '-' && cur.adds.length)) out.push((cur = { dels: [], adds: [] }));
+    (l.t === '-' ? cur.dels : cur.adds).push(l);
+  }
+  return out;
+}
+
+// highlight marks the words that changed between paired deleted and added lines.
+function highlight(b) {
+  const dels = b.dels.map((l) => esc(l.s));
+  const adds = b.adds.map((l) => esc(l.s));
+  for (let i = 0; i < Math.min(dels.length, adds.length); i++) {
+    const w = wordDiff(b.dels[i].s, b.adds[i].s);
+    if (w) [dels[i], adds[i]] = w;
+  }
+  return [dels, adds];
+}
+
+const TOKEN = /\w+|\s+|[^\w\s]/g;
+
+function wordDiff(a, b) {
+  const ta = a.match(TOKEN) || [];
+  const tb = b.match(TOKEN) || [];
+  const n = ta.length;
+  const m = tb.length;
+  if (!n || !m || n * m > 40000) return null;
+  const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      dp[i][j] = ta[i] === tb[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  if (dp[0][0] * 3 < Math.max(n, m)) return null; // lines too different for word highlights to help
+  let oa = '';
+  let ob = '';
+  let ba = '';
+  let bb = '';
+  const flush = () => {
+    if (ba) oa += `<span class="x">${esc(ba)}</span>`;
+    if (bb) ob += `<span class="x">${esc(bb)}</span>`;
+    ba = '';
+    bb = '';
+  };
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (ta[i] === tb[j]) {
+      flush();
+      oa += esc(ta[i++]);
+      ob += esc(tb[j++]);
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      ba += ta[i++];
+    } else {
+      bb += tb[j++];
+    }
+  }
+  while (i < n) ba += ta[i++];
+  while (j < m) bb += tb[j++];
+  flush();
+  return [oa, ob];
+}
+
+// ---------- range-diff ----------
+
+const RD_HEAD = /^\s*(-|\d+):\s+(-+|[0-9a-f]+)\s+([=!<>])\s+(-|\d+):\s+(-+|[0-9a-f]+)\s+(.*)$/;
+const RD_STATUS = { '=': 'unchanged', '!': 'changed', '<': 'dropped', '>': 'added' };
+
+function rangeDiffView(pr, text, from, to) {
+  // side links "3: abc1234" to that commit's diff within its revision.
+  const side = (rev, n, sha) => {
+    if (n === '-') return el('code', {}, '—');
+    const c = (rev.commits || []).find((x) => x.sha.startsWith(sha));
+    const label = `${n}: ${sha}`;
+    return c ? el('a', { href: prHash(pr, { commit: c.sha, rev: rev.n }), title: `Commit diff in r${rev.n}` }, el('code', {}, label)) : el('code', {}, label);
+  };
+  const entries = [];
+  for (const line of text.split('\n')) {
+    const m = RD_HEAD.exec(line);
+    if (m) {
+      entries.push({
+        left: side(from, m[1], m[2]),
+        status: RD_STATUS[m[3]],
+        right: side(to, m[4], m[5]),
+        subject: m[6],
+        body: [],
+      });
+    } else if (entries.length && line.startsWith('    ')) {
+      entries[entries.length - 1].body.push(line.slice(4));
+    }
+  }
+  const intro = el('p', { class: 'note' }, 'The commits of ', el('b', {}, `r${from.n}`), ' paired with the commits of ',
+    el('b', {}, `r${to.n}`), ' (git range-diff). For a changed commit the first column says how its patch changed, the second is the patch itself.');
+  if (!entries.length) return el('div', {}, intro, el('div', { class: 'empty' }, 'No commits to compare.'));
+  return el('div', {}, intro, entries.map((e) => el('div', { class: 'rd-entry' },
+    el('div', { class: 'rd-head' },
+      el('span', { class: `tag rd-${e.status}` }, e.status),
+      e.left, '→', e.right,
+      el('span', { class: 'rd-subject' }, e.subject)),
+    e.body.length > 0 && el('pre', { class: 'rd-body', html: e.body.map(rdLine).join('') }))));
+}
+
+function rdLine(line) {
+  const cls = { '+': 'add', '-': 'del', '@': 'hunk' }[line[0]] || '';
+  return `<span class="${cls}">${esc(line) || ' '}</span>`;
+}
+
+// ---------- keyboard ----------
+
+function onKey(e) {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target instanceof Element && e.target.closest('input, select, textarea')) return;
+  if (e.key !== 'j' && e.key !== 'k') return;
+  const files = [...document.querySelectorAll('section.file')];
+  if (!files.length) return;
+  const line = stickyOffset() + 1;
+  const tops = files.map((f) => f.getBoundingClientRect().top);
+  let cur = -1;
+  tops.forEach((t, i) => {
+    if (t <= line) cur = i;
+  });
+  let next;
+  if (e.key === 'j') {
+    next = Math.min(cur + 1, files.length - 1);
+  } else {
+    const atTop = cur >= 0 && tops[cur] > line - 4;
+    next = atTop ? Math.max(cur - 1, 0) : Math.max(cur, 0);
+  }
+  e.preventDefault();
+  scrollToFile(files[next]);
+}
+
+window.addEventListener('hashchange', route);
+document.addEventListener('keydown', onKey);
+route();

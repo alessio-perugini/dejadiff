@@ -33,7 +33,10 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   away when dejadiff starts and on every poll; another page is synced when you
   open it, and after that the poller keeps its pull requests current. A sync
   only asks GitHub for the pull requests that are new or got pushed to, all
-  of a page in one query and one fetch. "Stop watching" forgets a repository.
+  of a page in one query and one fetch. The list itself is shared by the
+  poller and the pages: asked for again within 15 seconds it stands as it
+  is, later GitHub is asked only for the pull requests updated since.
+  "Stop watching" forgets a repository.
 - **Revisions**: every head the branch pointed to, from GitHub's
   force-push events plus the current head. Each one is marked *initial*,
   *pushed* (fast-forward) or *force-pushed*, with who and when, and a *rebased*

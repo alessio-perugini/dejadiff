@@ -200,6 +200,16 @@ func (p PR) hasCommit(sha string) bool {
 // PageSize is how many open pull requests a page of the list shows.
 const PageSize = 25
 
+const (
+	// listFresh is how long a listing of open pull requests stands without
+	// asking GitHub: long enough for the pages and filters of a list, and
+	// for a poll right after a page was shown.
+	listFresh = 15 * time.Second
+	// listOverlap is how much earlier than the last update it saw a listing
+	// asks GitHub for updates from, in case GitHub shows one late.
+	listOverlap = time.Minute
+)
+
 // Tracker syncs pull requests from GitHub into the store and the git mirrors.
 type Tracker struct {
 	gh       *GitHub
@@ -207,6 +217,15 @@ type Tracker struct {
 	reposDir string
 	gitEnv   []string
 	syncMu   sync.Mutex // one sync at a time keeps concurrent fetches off the same mirror
+	listMu   sync.Mutex
+	lists    map[RepoRef]openList // the latest listing of each repository
+}
+
+// openList is a listing of the open pull requests of a repository.
+type openList struct {
+	prs  []PRSummary // most recently updated first
+	at   time.Time   // when GitHub was asked
+	upTo time.Time   // the last update GitHub showed
 }
 
 func NewTracker(gh *GitHub, store *Store, reposDir string, gitEnv []string) *Tracker {
@@ -449,6 +468,67 @@ func (t *Tracker) recordError(ref PRRef, err error) {
 	_, _ = t.store.Update(ref.Key(), func(p *PR) { p.SyncError = err.Error() })
 }
 
+// OpenPullRequests lists the open pull requests of a repository, most recently
+// updated first. The poller and the pages share the latest listing: younger
+// than listFresh it stands, and after that GitHub is asked only for the pull
+// requests updated since.
+func (t *Tracker) OpenPullRequests(ctx context.Context, owner, repo string) ([]PRSummary, error) {
+	r := RepoRef{Owner: owner, Repo: repo}
+	t.listMu.Lock()
+	last, ok := t.lists[r]
+	t.listMu.Unlock()
+	if ok && time.Since(last.at) < listFresh {
+		return last.prs, nil
+	}
+	next := openList{at: time.Now(), upTo: last.upTo}
+	var listed []PRSummary
+	var err error
+	if last.upTo.IsZero() {
+		listed, err = t.gh.OpenPullRequests(ctx, owner, repo)
+		next.prs = listed
+	} else {
+		listed, err = t.gh.UpdatedPullRequests(ctx, owner, repo, last.upTo.Add(-listOverlap))
+		next.prs = mergeOpen(last.prs, listed)
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range listed {
+		if s.UpdatedAt.After(next.upTo) {
+			next.upTo = s.UpdatedAt
+		}
+	}
+	t.listMu.Lock()
+	if cur, ok := t.lists[r]; !ok || cur.at.Before(next.at) {
+		if t.lists == nil {
+			t.lists = map[RepoRef]openList{}
+		}
+		t.lists[r] = next
+	}
+	t.listMu.Unlock()
+	return next.prs, nil
+}
+
+// mergeOpen brings a listing of open pull requests up to date with the pull
+// requests updated since, in any state.
+func mergeOpen(open, updated []PRSummary) []PRSummary {
+	changed := map[int]bool{}
+	var merged []PRSummary
+	for _, s := range updated {
+		changed[s.Number] = true
+		if s.State == "OPEN" {
+			merged = append(merged, s)
+		}
+	}
+	for _, s := range open {
+		if !changed[s.Number] {
+			merged = append(merged, s)
+		}
+	}
+	slices.SortStableFunc(merged, func(a, b PRSummary) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	return merged
+}
+
 // Unwatch stops tracking a repository's pull requests. It waits for a sync in
 // progress, which would otherwise track them again when it ends.
 func (t *Tracker) Unwatch(r RepoRef) error {
@@ -467,9 +547,8 @@ func (t *Tracker) SyncRepo(ctx context.Context, owner, repo string) error {
 	if !watched() {
 		return nil
 	}
-	// Listing takes a couple of seconds and needs no lock; the page syncs of
-	// the UI go on meanwhile.
-	open, err := t.gh.OpenPullRequests(ctx, owner, repo)
+	// Listing needs no lock; the page syncs of the UI go on meanwhile.
+	open, err := t.OpenPullRequests(ctx, owner, repo)
 	if err != nil {
 		return err
 	}

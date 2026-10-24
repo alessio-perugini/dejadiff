@@ -147,6 +147,24 @@ func (p PR) syncedSince(asked time.Time) bool {
 	return p.SyncedAt.After(asked) && p.SyncedAt.Before(time.Now())
 }
 
+// unestimated tells whether the latest revision whose commit was there to
+// build from has no review effort estimate: it was built before dejadiff
+// estimated effort. The list shows that one's.
+func (p PR) unestimated() bool {
+	i := latestBuilt(p.Revisions)
+	return i >= 0 && p.Revisions[i].Effort.Level == ""
+}
+
+// latestBuilt is the index of the latest revision that is not missing, or -1.
+func latestBuilt(revs []Revision) int {
+	for i := len(revs) - 1; i >= 0; i-- {
+		if !revs[i].Missing {
+			return i
+		}
+	}
+	return -1
+}
+
 // moved tells whether the branch got new revisions since the last rebuild.
 // Comparing the head alone misses force pushes that came back to the same
 // commit, so the number of force pushes counts too.
@@ -390,7 +408,7 @@ func (t *Tracker) pullRequests(ctx context.Context, owner, repo string, numbers 
 // them with force, when a was asked. One removed since, or of a repository
 // unwatched since, stays out. One a sync stored since keeps what that sync
 // stored: its data is newer. One without new revisions keeps the ones it has
-// unless force is set.
+// unless force is set, or its latest has no review effort estimate yet.
 func (t *Tracker) syncInfos(ctx context.Context, owner, repo string, infos []PRInfo, a ask, force bool) ([]PR, map[int]error) {
 	errs := map[int]error{}
 	fail := func(n int, err error) {
@@ -416,7 +434,7 @@ func (t *Tracker) syncInfos(ctx context.Context, owner, repo string, infos []PRI
 		}
 		info.ForcePushes = mergePushes(old.Pushes, info.ForcePushes, force)
 		info.BasePushes = mergePushes(old.BasePushes, info.BasePushes, force)
-		if force || !ok || old.moved(info.HeadOID, len(info.ForcePushes)) {
+		if force || !ok || old.moved(info.HeadOID, len(info.ForcePushes)) || old.unestimated() {
 			stale = append(stale, info)
 			continue
 		}
@@ -837,6 +855,13 @@ func reusable(old []Revision, seeds []revSeed) []Revision {
 	n := 0
 	for n < len(old) && n < len(seeds) && old[n].builtFrom(seeds[n]) {
 		n++
+	}
+	// With no new head the latest stays the latest, and one built before
+	// dejadiff estimated effort is built again for its estimate.
+	if n == len(seeds) {
+		if i := latestBuilt(old[:n]); i >= 0 && old[i].Effort.Level == "" {
+			n = i
+		}
 	}
 	return old[:n]
 }

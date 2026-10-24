@@ -29,21 +29,20 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
 ## What you get
 
 - **Open pull requests** of every watched repository (one with tracked pull
-  requests), 25 per page, most recently updated first. Page 1 is synced right
-  away when dejadiff starts and on every poll; another page is synced when you
-  open it, and after that the poller keeps its pull requests current. A sync
-  only asks GitHub for the pull requests that are new or got pushed to, all
-  of a page in one query and one fetch. The list itself is shared by the
-  poller and the pages: asked for again within 15 seconds it stands as it
-  is, unless a sync found one of its pull requests moved or no longer open,
-  and later GitHub is asked only for the pull requests updated since. Every
-  poll lists them all again, which also picks up labels renamed, recoloured
-  or deleted. The
-  tracked pull requests it shows unmoved count as synced, so opening one
-  from the list does not ask GitHub again. "Stop watching" forgets a
-  repository. Each row shows the size of the latest revision, its revisions
-  and force pushes, the last push, and how many revisions came after the one
-  you marked reviewed. Filter by text, author, labels (a searchable picker),
+  requests), 25 per page, most recently updated first. Page 1 is synced
+  right away when dejadiff starts and on every poll; another page is synced
+  when you open it, and after that the poller keeps its pull requests
+  current. A sync only asks GitHub for the pull requests that are new or got
+  pushed to, all of a page in one query and one fetch. The list itself is
+  shared by the poller and the pages: asked for again within 15 seconds it
+  stands as it is, unless a sync found one of its pull requests moved or no
+  longer open, and later GitHub is asked only for the pull requests updated
+  since. Every poll lists them all again, which also picks up labels
+  renamed, recoloured or deleted. The tracked pull requests it shows unmoved
+  count as synced, so opening one from the list does not ask GitHub again.
+  "Stop watching" forgets a repository. Each row shows the size of the
+  latest revision, its revisions and force pushes, the last push, and how many revisions came after the one you
+  marked reviewed. Filter by text, author, labels (a searchable picker),
   drafts, force pushes, pushes since you looked or since your review;
   clicking a label on a row filters by it too. Labels are tinted with their
   GitHub colour, and their `:emoji:` codes show as emoji.
@@ -79,8 +78,8 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   the lines of deleted files are left out. The list shows it for the latest
   revision and, once you marked one reviewed, for what changed since; the
   compare view for the diff it shows. Hover a chip for what it counted.
-  Revisions synced before dejadiff estimated effort get one with the next
-  push, or with Sync.
+  A pull request synced before dejadiff estimated effort gets its estimate
+  the next time the list shows it.
 - **Generated files**: a file counts as generated when `.gitattributes` marks
   it `linguist-generated` or `linguist-vendored`, as on GitHub; when it
   starts with a `Code generated … DO NOT EDIT.`, `@generated` or

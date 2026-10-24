@@ -57,6 +57,9 @@ func (g *testRepo) commit(files map[string]string) string {
 			}
 			continue
 		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			g.t.Fatal(err)
+		}
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			g.t.Fatal(err)
 		}

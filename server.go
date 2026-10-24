@@ -407,8 +407,8 @@ func (s *Server) markReviewed(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
-// diffResponse lists the files of a diff; their patches are loaded with
-// fileDiffs, between From and To, as the page needs them.
+// diffResponse lists the files of a diff, the generated ones marked; their
+// patches are loaded with fileDiffs, between From and To, as the page needs them.
 type diffResponse struct {
 	From  string       `json:"from"`
 	To    string       `json:"to"`
@@ -475,7 +475,7 @@ func compare(ctx context.Context, repo *Repo, from *Revision, to Revision, o Dif
 			resp.Conflicts = append(resp.Conflicts, jsonPath(c))
 		}
 	}
-	files, err := repo.Changes(ctx, resp.From, resp.To, o)
+	files, err := repo.ChangesMarked(ctx, resp.From, resp.To, o)
 	if err != nil {
 		return diffResponse{}, err
 	}
@@ -545,7 +545,7 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) {
 		CommitDetail
 		diffResponse
 	}{CommitDetail: c, diffResponse: diffResponse{From: parent, To: sha, Conflicts: []string{}}}
-	if resp.Files, err = repo.Changes(r.Context(), parent, sha, opts); err != nil {
+	if resp.Files, err = repo.ChangesMarked(r.Context(), parent, sha, opts); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}

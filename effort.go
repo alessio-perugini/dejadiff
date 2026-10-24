@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"regexp"
 	"slices"
-	"strings"
 )
 
 // The review effort of a diff is how long a careful review of it takes,
@@ -47,24 +45,6 @@ var effortLevels = []struct {
 	{"L", 1200}, // about 4 hours: three such sittings, half a day
 }
 
-// leftOut tells by its path alone whether nobody reads a file line by line:
-// generated code, vendored dependencies, lock files, minified assets and test
-// snapshots. It is the one rule the estimate skips files by.
-func leftOut(path string) bool { return leftOutRe.MatchString(path) }
-
-var leftOutRe = regexp.MustCompile(strings.Join([]string{
-	`(^|/)(vendor|node_modules|generated|__snapshots__)/`,
-	`\.pb(\.\w+)*\.go$`,                     // protoc: .pb.go, _grpc.pb.go, .pb.gw.go
-	`[._]gen\.go$`,                          // go generate
-	`\.sql\.go$`,                            // sqlc
-	`(^|/|[._-])generated\.[^/]*$`,          // generated.go, client.generated.go, zz_generated.deepcopy.go
-	`\.(swagger|openapi)\.(json|ya?ml)$`,    // OpenAPI generated from protos
-	`(^|/)go(\.work)?\.sum$`,                // Go module checksums
-	`(^|/|[._-])lock(\.(json|ya?ml|hcl))?$`, // yarn.lock, package-lock.json, pnpm-lock.yaml, *.lock.yml
-	`\.min\.(js|css)$`,                      // minified
-	`\.(snap|golden)$`,                      // test snapshots
-}, "|"))
-
 // Effort is the review effort of a diff and what it counted.
 type Effort struct {
 	Level   string `json:"level"`   // XS, S, M, L or XL
@@ -82,12 +62,13 @@ type Effort struct {
 	DeletedLines   int `json:"deletedLines,omitempty"`
 }
 
-// EstimateEffort estimates the review effort of a diff from its file list.
+// EstimateEffort estimates the review effort of a diff from its file list,
+// leaving out the files ChangesMarked marked generated.
 func EstimateEffort(files []FileChange) Effort {
 	var e Effort
 	for _, f := range files {
 		switch {
-		case leftOut(f.New):
+		case f.Generated != nil:
 			e.Generated++
 			e.GeneratedLines += f.Additions + f.Deletions
 		case f.Status == "R" && f.Additions == 0 && f.Deletions == 0:

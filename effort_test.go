@@ -35,11 +35,11 @@ func TestEstimateEffort(t *testing.T) {
 			want: Effort{Level: "XS", Minutes: 3, Additions: 3, Deletions: 1, Files: 2, Renames: 2},
 		},
 		{
-			name: "generated, vendored and lock files are left out",
+			name: "files marked generated are left out",
 			files: []FileChange{
-				{Status: "A", New: "api/generated.go", Additions: 13000},
-				{Status: "M", New: "go.sum", Additions: 40, Deletions: 40},
-				{Status: "R", Old: "x.go", New: "vendor/x.go"},
+				{Status: "A", New: "api/generated.go", Additions: 13000, Generated: &Generated{Reason: "header"}},
+				{Status: "M", New: "go.sum", Additions: 40, Deletions: 40, Generated: &Generated{Reason: "path"}},
+				{Status: "R", Old: "x.go", New: "vendor/x.go", Generated: &Generated{Reason: "gitattributes"}},
 				{Status: "M", New: "main.go", Additions: 1},
 			},
 			want: Effort{Level: "XS", Minutes: 1, Additions: 1, Files: 1, Generated: 3, GeneratedLines: 13080},
@@ -59,51 +59,6 @@ func TestEstimateEffort(t *testing.T) {
 				t.Errorf("got  %+v\nwant %+v", got, tt.want)
 			}
 		})
-	}
-}
-
-func TestLeftOut(t *testing.T) {
-	tests := []struct {
-		path string
-		want bool
-	}{
-		{"src/unified/api/v5/generated.go", true},
-		{"src/sign-at/snat/api/client.generated.go", true},
-		{"pkg/apis/zz_generated.deepcopy.go", true},
-		{"api/v1/service.pb.go", true},
-		{"api/v1/service_grpc.pb.go", true},
-		{"api/v1/service.pb.gw.go", true},
-		{"internal/kind_gen.go", true},
-		{"api/server.gen.go", true},
-		{"persistence/sqlc/webhook.sql.go", true},
-		{"api/v1/service.swagger.json", true},
-		{"api/v1/service.openapi.yaml", true},
-		{"go.sum", true},
-		{"src/core/go.work.sum", true},
-		{"web/package-lock.json", true},
-		{"yarn.lock", true},
-		{"web/pnpm-lock.yaml", true},
-		{".github/workflows/assess-architecture.lock.yml", true},
-		{"vendor/github.com/x/y.go", true},
-		{"web/node_modules/left-pad/index.js", true},
-		{"testdata/generated/schema.xml", true},
-		{"static/app.min.js", true},
-		{"web/src/__snapshots__/App.test.tsx.snap", true},
-		{"testdata/render.golden", true},
-		{"main.go", false},
-		{"api/generated_test.go", false},
-		{"cmd/regenerated.go", false},
-		{"internal/lock/lock.go", false},
-		{"sync/deadlock.json", false},
-		{"api/openapi.json", false},
-		{"api/v1/service.proto", false},
-		{"docs/vendoring.md", false},
-		{"go.mod", false},
-	}
-	for _, tt := range tests {
-		if got := leftOut(tt.path); got != tt.want {
-			t.Errorf("leftOut(%q) = %v, want %v", tt.path, got, tt.want)
-		}
 	}
 }
 

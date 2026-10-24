@@ -28,6 +28,7 @@ const prefs = {
   split: local.get('dejadiff:split', false),
   ws: local.get('dejadiff:ws', false),
   engine: local.get('dejadiff:engine', 'builtin'),
+  theme: local.get('dejadiff:theme', 'system'),
 };
 
 // ENGINES are the diff engines; the external ones render each file on the
@@ -35,6 +36,13 @@ const prefs = {
 const ENGINES = [['builtin', 'Built-in'], ['difftastic', 'difftastic'], ['delta', 'delta']];
 const ENGINE_COMMANDS = { difftastic: 'difft', delta: 'delta' };
 let engines = { builtin: true };
+
+// THEMES are the looks of the page; style.css has their colours and
+// index.html puts them on. On a dark one the external engines colour for a
+// dark background.
+const THEMES = [['system', 'System'], ['light', 'Light'], ['light-hc', 'Light high contrast'], ['dark', 'Dark'],
+  ['dark-dimmed', 'Dark dimmed'], ['dark-hc', 'Dark high contrast']];
+const DARK_THEMES = new Set(['dark', 'dark-dimmed', 'dark-hc']);
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
@@ -909,6 +917,33 @@ function setSplit(page, split) {
   load(page, true);
 }
 
+// setTheme puts on a theme. The built-in diff only changes colours; the
+// external engines colour on the server, so the files are asked for again
+// when what they were rendered for changes.
+function setTheme(theme) {
+  const before = current?.sel && JSON.stringify(engineOptions(current));
+  prefs.theme = theme;
+  local.set('dejadiff:theme', theme === 'system' ? null : theme);
+  applyTheme();
+  if (before && before !== JSON.stringify(engineOptions(current))) load(current, true);
+}
+
+// themePicker sits in the top bar.
+function themePicker() {
+  const select = (text, options, value, onchange) => el('label', {}, text,
+    el('select', { onchange: (e) => onchange(e.target.value) },
+      options.map(([name, label]) => el('option', { value: name, selected: name === value }, label))));
+  const summary = el('summary', { class: 'btn quiet', title: 'Theme', 'aria-label': 'Theme' }, el('span', { class: 'theme-icon' }));
+  const picker = el('details', { class: 'picker theme-picker' }, summary, el('div', { class: 'picker-panel' },
+    select('Theme', THEMES, prefs.theme, setTheme)));
+  picker.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    picker.open = false;
+    summary.focus();
+  });
+  return picker;
+}
+
 function setEngine(page, engine) {
   prefs.engine = engine;
   local.set('dejadiff:engine', engine);
@@ -928,7 +963,7 @@ function engineOptions(page) {
     engine: prefs.engine,
     split: prefs.split,
     width: Math.max(60, Math.min(400, Math.floor((page.content.clientWidth - 60) / charWidth))),
-    dark: matchMedia('(prefers-color-scheme: dark)').matches,
+    dark: DARK_THEMES.has(document.documentElement.dataset.theme),
   };
 }
 
@@ -1624,6 +1659,8 @@ function onKey(e) {
 }
 
 document.querySelector('.topbar .hint').before(trackForm('Open owner/repo#123 or a GitHub URL', { compact: true }));
+document.querySelector('.topbar').append(themePicker());
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTheme(prefs.theme));
 api('/emojis').then((found) => {
   emoji = found;
   for (const name of document.querySelectorAll('.label-name')) name.textContent = labelName(name.dataset.name);

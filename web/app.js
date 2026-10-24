@@ -299,6 +299,7 @@ async function showRepo(owner, repo, filters, pageNo) {
       options.map(([val, text]) => el('option', { value: val, selected: val === value }, text)));
     const check = (on, text, title, onchange) => el('label', { title },
       el('input', { type: 'checkbox', checked: on, onchange: (e) => onchange(e.target.checked) }), text);
+    if (document.activeElement !== search) search.value = f.q;
     // Moving the search box in the DOM drops its focus: give it back.
     const typingIn = document.activeElement === search && [search.selectionStart, search.selectionEnd];
     bar.replaceChildren(

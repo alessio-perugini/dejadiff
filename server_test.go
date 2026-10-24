@@ -175,19 +175,23 @@ func TestMarkReviewed(t *testing.T) {
 	r2 := g.commit(map[string]string{"g": "x\ny\nz\n"})
 	reposDir := t.TempDir()
 	g.git("clone", "--quiet", "--bare", ".", filepath.Join(reposDir, "o", "r.git"))
+	// gone is a revision the mirror does not have, so nothing compares to it.
+	const gone = "1111111111111111111111111111111111111111"
 	stale := SinceReview{From: "older", To: r1, Effort: Effort{Level: "XL"}}
 	tests := []struct {
-		name      string
-		body      string
-		wantCode  int
-		wantSince SinceReview
+		name         string
+		body         string
+		wantCode     int
+		wantReviewed string
+		wantSince    SinceReview
 	}{
 		{
-			name: "older revision", body: `{"sha":"` + r1 + `"}`, wantCode: http.StatusOK,
+			name: "older revision", body: `{"sha":"` + r1 + `"}`, wantCode: http.StatusOK, wantReviewed: r1,
 			wantSince: SinceReview{From: r1, To: r2, Effort: Effort{Level: "XS", Minutes: 2, Additions: 3, Files: 1}},
 		},
-		{name: "head", body: `{"sha":"` + r2 + `"}`, wantCode: http.StatusOK},
+		{name: "head", body: `{"sha":"` + r2 + `"}`, wantCode: http.StatusOK, wantReviewed: r2},
 		{name: "cleared", body: `{"sha":""}`, wantCode: http.StatusOK},
+		{name: "estimate that fails keeps the mark", body: `{"sha":"` + gone + `"}`, wantCode: http.StatusOK, wantReviewed: gone},
 		{name: "not a revision", body: `{"sha":"c"}`, wantCode: http.StatusBadRequest, wantSince: stale},
 	}
 	for _, tt := range tests {
@@ -197,7 +201,7 @@ func TestMarkReviewed(t *testing.T) {
 				t.Fatal(err)
 			}
 			ref := PRRef{Owner: "o", Repo: "r", Number: 1}
-			revs := []Revision{{N: 1, SHA: r1, Base: base}, {N: 2, SHA: r2, Base: base}}
+			revs := []Revision{{N: 1, SHA: r1, Base: base}, {N: 2, SHA: gone, Base: base}, {N: 3, SHA: r2, Base: base}}
 			if _, err := store.Upsert(ref.Key(), func(p *PR) { *p = PR{PRRef: ref, Revisions: revs, SinceReview: stale} }); err != nil {
 				t.Fatal(err)
 			}
@@ -211,8 +215,8 @@ func TestMarkReviewed(t *testing.T) {
 			if rec.Code != tt.wantCode {
 				t.Fatalf("status %d, want %d: %s", rec.Code, tt.wantCode, rec.Body)
 			}
-			if got, _ := store.Get(ref.Key()); got.SinceReview != tt.wantSince {
-				t.Errorf("since review %+v, want %+v", got.SinceReview, tt.wantSince)
+			if got, _ := store.Get(ref.Key()); got.Reviewed != tt.wantReviewed || got.SinceReview != tt.wantSince {
+				t.Errorf("reviewed %q since %+v, want %q since %+v", got.Reviewed, got.SinceReview, tt.wantReviewed, tt.wantSince)
 			}
 		})
 	}

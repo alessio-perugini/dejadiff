@@ -388,15 +388,17 @@ func (s *Server) markReviewed(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("%s is not a revision of %s", body.SHA, pr.Key()))
 		return
 	}
+	// The mark stands without its estimate when that cannot be had, which the
+	// next rebuild brings, and it is not lost when the page goes away.
 	var since SinceReview
 	if body.SHA != "" && body.SHA != pr.head() {
-		repo, err := s.tracker.Repo(r.Context(), pr.PRRef)
+		ctx := context.WithoutCancel(r.Context())
+		repo, err := s.tracker.Repo(ctx, pr.PRRef)
 		if err == nil {
-			since, err = sinceReview(r.Context(), repo, pr.Revisions, body.SHA)
+			since, err = sinceReview(ctx, repo, pr.Revisions, body.SHA)
 		}
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err)
-			return
+			log.Printf("estimate %s since %s: %v", pr.Key(), body.SHA, err)
 		}
 	}
 	updated, err := s.store.Update(pr.Key(), func(p *PR) { p.Reviewed, p.SinceReview = body.SHA, since })

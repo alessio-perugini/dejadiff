@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // githubTimelineCap is how many timeline events GitHub returns per query at most.
@@ -83,14 +84,16 @@ func TestPullRequests(t *testing.T) {
 	tests := []struct {
 		name        string
 		numbers     []int
+		since       map[int]time.Time
 		answer      func(query string, vars map[string]any) string
 		want        map[int]summary
 		wantQueries int
 		wantErr     string
 	}{
 		{
-			name:    "unresolved number next to a paged timeline",
+			name:    "unresolved number next to a paged timeline, known force pushes not asked again",
 			numbers: []int{3, 1, 2, 1},
+			since:   map[int]time.Time{1: time.Date(2026, 10, 20, 9, 0, 0, 0, time.UTC)},
 			answer: func(query string, vars map[string]any) string {
 				if !strings.Contains(query, "pr1:") {
 					return timelinePage(vars)
@@ -147,10 +150,21 @@ func TestPullRequests(t *testing.T) {
 			queries := 0
 			g := fakeGitHub(t, func(query string, vars map[string]any) string {
 				queries++
+				for _, m := range aliasRe.FindAllStringSubmatch(query, -1) {
+					n, _ := strconv.Atoi(m[1])
+					if got, want := vars["since"+m[1]], dateTime(tt.since[n]); got != want {
+						t.Errorf("since%d = %v, want %v", n, got, want)
+					}
+				}
+				if n, ok := vars["number"].(float64); ok {
+					if got, want := vars["since"], dateTime(tt.since[int(n)]); got != want {
+						t.Errorf("since of #%d = %v, want %v", int(n), got, want)
+					}
+				}
 				return tt.answer(query, vars)
 			})
 
-			infos, err := g.PullRequests(context.Background(), "o", "r", tt.numbers)
+			infos, err := g.PullRequests(context.Background(), "o", "r", tt.numbers, tt.since)
 
 			if (err != nil || tt.wantErr != "") && fmt.Sprint(err) != tt.wantErr {
 				t.Fatalf("err = %v, want %q", err, tt.wantErr)
@@ -160,7 +174,7 @@ func TestPullRequests(t *testing.T) {
 				if got == nil {
 					got = map[int]summary{}
 				}
-				got[n] = summary{Head: info.HeadOID, Pushes: len(info.ForcePushes), BaseTips: info.BaseTips}
+				got[n] = summary{Head: info.HeadOID, Pushes: len(info.ForcePushes), BaseTips: info.baseTips()}
 			}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("got %+v\nwant %+v", got, tt.want)

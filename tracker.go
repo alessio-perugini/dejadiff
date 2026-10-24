@@ -81,6 +81,10 @@ type PR struct {
 	Reviewed    string    `json:"reviewed,omitempty"` // head SHA the user last marked as reviewed
 	SyncedAt    time.Time `json:"syncedAt"`
 	SyncError   string    `json:"syncError,omitempty"`
+	// Pushes are the force pushes of the head and BasePushes those of the base
+	// branch, oldest first, kept so that a sync only asks GitHub for newer ones.
+	Pushes     []ForcePush `json:"pushes,omitempty"`
+	BasePushes []ForcePush `json:"basePushes,omitempty"`
 }
 
 // Revision is one state of the pull request branch, like a Reviewable revision.
@@ -133,6 +137,44 @@ func (p *PR) setInfo(info PRInfo) {
 	p.Title, p.URL, p.State, p.Draft, p.Author = info.Title, info.URL, info.State, info.Draft, info.Author
 	p.Labels = info.Labels
 	p.BaseRef, p.HeadRef = info.BaseRef, info.HeadRef
+	p.Pushes, p.BasePushes = info.ForcePushes, info.BasePushes
+}
+
+// timelineSince is where a sync asks GitHub for force pushes from: a second
+// before the newest known one, which GitHub then lists again, so that a push
+// in that same second is not missed. Zero asks for all of them.
+func (p PR) timelineSince() time.Time {
+	var newest time.Time
+	for _, fp := range slices.Concat(p.Pushes, p.BasePushes) {
+		if fp.At.After(newest) {
+			newest = fp.At
+		}
+	}
+	if newest.IsZero() {
+		return newest
+	}
+	return newest.Add(-time.Second)
+}
+
+// mergePushes adds the force pushes GitHub listed to the known ones, oldest
+// first. GitHub lists the newest known one again, maybe without a commit it
+// dropped since: the known one keeps it.
+func mergePushes(known, listed []ForcePush) []ForcePush {
+	merged := slices.Clone(known)
+	for _, p := range listed {
+		if !slices.ContainsFunc(known, p.sameEvent) {
+			merged = append(merged, p)
+		}
+	}
+	slices.SortStableFunc(merged, func(a, b ForcePush) int { return a.At.Compare(b.At) })
+	return merged
+}
+
+// sameEvent tells whether k is the force push p, maybe listed when GitHub
+// still had a commit p lacks.
+func (p ForcePush) sameEvent(k ForcePush) bool {
+	return p.At.Equal(k.At) && p.Actor == k.Actor &&
+		(p.Before == "" || p.Before == k.Before) && (p.After == "" || p.After == k.After)
 }
 
 func (p PR) hasRevision(sha string) bool {
@@ -181,7 +223,8 @@ func (t *Tracker) Repo(ctx context.Context, ref PRRef) (*Repo, error) {
 func (t *Tracker) Sync(ctx context.Context, ref PRRef, force bool) (PR, error) {
 	t.syncMu.Lock()
 	defer t.syncMu.Unlock()
-	info, err := t.gh.PullRequest(ctx, ref)
+	old, _ := t.store.Get(ref.Key())
+	info, err := t.gh.PullRequest(ctx, ref, old.timelineSince())
 	if err != nil {
 		t.recordError(ref, err)
 		return PR{}, err
@@ -205,7 +248,13 @@ func (t *Tracker) SyncNumbers(ctx context.Context, owner, repo string, numbers [
 func (t *Tracker) syncNumbers(ctx context.Context, owner, repo string, numbers []int) ([]PR, map[int]error) {
 	numbers = slices.Compact(slices.Sorted(slices.Values(numbers)))
 	errs := map[int]error{}
-	infos, err := t.gh.PullRequests(ctx, owner, repo, numbers)
+	since := map[int]time.Time{}
+	for _, n := range numbers {
+		if pr, ok := t.store.Get(PRRef{Owner: owner, Repo: repo, Number: n}.Key()); ok {
+			since[n] = pr.timelineSince()
+		}
+	}
+	infos, err := t.gh.PullRequests(ctx, owner, repo, numbers, since)
 	if err != nil {
 		for _, n := range numbers {
 			errs[n] = err
@@ -226,8 +275,9 @@ func (t *Tracker) syncNumbers(ctx context.Context, owner, repo string, numbers [
 	return prs, errs
 }
 
-// syncInfos stores pull requests of one repository, all in one write. One
-// without new revisions keeps the ones it has unless force is set.
+// syncInfos stores pull requests of one repository, all in one write. Their
+// infos hold the force pushes GitHub listed since the known ones. One without
+// new revisions keeps the ones it has unless force is set.
 func (t *Tracker) syncInfos(ctx context.Context, owner, repo string, infos []PRInfo, force bool) ([]PR, map[int]error) {
 	errs := map[int]error{}
 	fail := func(n int, err error) {
@@ -238,7 +288,10 @@ func (t *Tracker) syncInfos(ctx context.Context, owner, repo string, infos []PRI
 	var stale []PRInfo
 	for _, info := range infos {
 		key := PRRef{Owner: owner, Repo: repo, Number: info.Number}.Key()
-		if old, ok := t.store.Get(key); force || !ok || old.moved(info.HeadOID, len(info.ForcePushes)) {
+		old, ok := t.store.Get(key)
+		info.ForcePushes = mergePushes(old.Pushes, info.ForcePushes)
+		info.BasePushes = mergePushes(old.BasePushes, info.BasePushes)
+		if force || !ok || old.moved(info.HeadOID, len(info.ForcePushes)) {
 			stale = append(stale, info)
 			continue
 		}
@@ -297,7 +350,7 @@ func (t *Tracker) rebuild(ctx context.Context, owner, repo string, stale []PRInf
 	var older []string
 	for i, info := range stale {
 		seeds[i] = headSequence(info.ForcePushes, info.HeadOID)
-		older = append(older, info.BaseTips...)
+		older = append(older, info.baseTips()...)
 		for _, s := range seeds[i] {
 			older = append(older, s.SHA)
 		}
@@ -324,7 +377,7 @@ func (t *Tracker) rebuild(ctx context.Context, owner, repo string, stale []PRInf
 // build pins the commits of a pull request and computes its revisions. It
 // returns how to store them, keeping what the user set on the pull request.
 func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, info PRInfo, seeds []revSeed, missing map[string]bool) (func(*PR), error) {
-	shas := append([]string{info.BaseOID}, info.BaseTips...)
+	shas := append([]string{info.BaseOID}, info.baseTips()...)
 	for _, s := range seeds {
 		shas = append(shas, s.SHA)
 	}
@@ -338,7 +391,7 @@ func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, i
 		return nil, err
 	}
 	bases := []string{info.BaseOID}
-	for _, sha := range info.BaseTips {
+	for _, sha := range info.baseTips() {
 		if !missing[sha] {
 			bases = append(bases, sha)
 		}

@@ -176,6 +176,12 @@ func TestMergePushes(t *testing.T) {
 			listed: []ForcePush{push("a", "b", t1), push("b", "c", t1)},
 			want:   []ForcePush{push("a", "b", t1), push("b", "c", t1)},
 		},
+		{
+			name:   "newest known one listed again after its pusher deleted their account",
+			known:  []ForcePush{push("a", "b", t1)},
+			listed: []ForcePush{{Before: "a", After: "b", At: t1}},
+			want:   []ForcePush{push("a", "b", t1)},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

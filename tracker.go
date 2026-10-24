@@ -200,10 +200,10 @@ func mergePushes(known, listed []ForcePush) []ForcePush {
 }
 
 // sameEvent tells whether k is the force push p, maybe listed when GitHub
-// still had a commit p lacks.
+// still had a commit p lacks. The actor is left out: a renamed or deleted
+// account changes it.
 func (p ForcePush) sameEvent(k ForcePush) bool {
-	return p.At.Equal(k.At) && p.Actor == k.Actor &&
-		(p.Before == "" || p.Before == k.Before) && (p.After == "" || p.After == k.After)
+	return p.At.Equal(k.At) && (p.Before == "" || p.Before == k.Before) && (p.After == "" || p.After == k.After)
 }
 
 func (p PR) hasRevision(sha string) bool {

@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 //go:embed web
@@ -52,6 +53,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/prs/{owner}/{repo}/{number}", s.deletePR)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/sync", s.syncPR)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/reviewed", s.markReviewed)
+	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/seen", s.markSeen)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/diff", s.diff)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/rangediff", s.rangeDiff)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/commits/{sha}", s.commit)
@@ -334,6 +336,35 @@ func (s *Server) sync(w http.ResponseWriter, r *http.Request, ref PRRef, force b
 		return
 	}
 	writeJSON(w, http.StatusOK, pr)
+}
+
+// markSeen records the head the pull request page shows, so the list can
+// tell which pull requests got pushed to since the user last opened them.
+func (s *Server) markSeen(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Head        string `json:"head"`
+		ForcePushes int    `json:"forcePushes"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if !pr.hasRevision(body.Head) {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("%q is not a revision of %s", body.Head, pr.Key()))
+		return
+	}
+	updated, err := s.store.Update(pr.Key(), func(p *PR) {
+		p.Seen = Seen{Head: body.Head, ForcePushes: body.ForcePushes, At: time.Now()}
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
 }
 
 func (s *Server) markReviewed(w http.ResponseWriter, r *http.Request) {

@@ -510,7 +510,28 @@ async function openPR(owner, repo, number) {
   if (current !== page) return;
   renderPage(page);
   showSelection();
+  markSeen(page.pr);
   if (Date.now() - Date.parse(page.pr.syncedAt) > 60_000) syncNow(page, false);
+}
+
+// markSeen records the head the page shows as seen, in the repository pages
+// kept in memory too, so going back to the list shows it at once.
+async function markSeen(pr) {
+  const head = headOf(pr);
+  if (!head) return;
+  let marked;
+  try {
+    marked = await api(prPath(pr) + '/seen', { method: 'POST', body: { head, forcePushes: pr.forcePushes } });
+  } catch {
+    return; // the list keeps flagging it until the next time
+  }
+  for (const [k, page] of repoPages) {
+    if (!k.startsWith(`${marked.owner}/${marked.repo}?`)) continue;
+    const row = page.rows.get(marked.number);
+    if (row) row.tracked = marked;
+    const i = page.data.closed.findIndex((c) => c.number === marked.number);
+    if (i >= 0) page.data.closed[i] = marked;
+  }
 }
 
 function renderPage(page) {
@@ -553,7 +574,9 @@ async function syncNow(page, force) {
   try {
     const pr = await api(prPath(page.pr) + '/sync' + (force ? '?force=1' : ''), { method: 'POST' });
     if (revKey(pr) !== revKey(page.pr)) page.cache = null;
+    const moved = headOf(pr) !== headOf(page.pr) || pr.forcePushes !== page.pr.forcePushes;
     page.pr = pr;
+    if (moved && current === page) markSeen(pr);
   } catch (err) {
     page.pr = { ...page.pr, syncError: err.message };
   }

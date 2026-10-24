@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestParsePRRef(t *testing.T) {
@@ -158,6 +159,47 @@ func TestPRMoved(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := pr.moved(tt.head, tt.forcePushes); got != tt.want {
 				t.Errorf("moved = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestBuildKeepsMarks(t *testing.T) {
+	g := newTestRepo(t)
+	base := g.commit(map[string]string{"f": "a\n"})
+	head := g.commit(map[string]string{"f": "b\n"})
+	seen := Seen{Head: "older", ForcePushes: 1, At: time.Date(2026, 10, 24, 10, 0, 0, 0, time.UTC)}
+	tests := []struct {
+		name         string
+		before       *PR
+		wantReviewed string
+		wantSeen     Seen
+	}{
+		{name: "first build has no marks"},
+		{name: "rebuild keeps what the user marked", before: &PR{Reviewed: "older", Seen: seen, Title: "stale"}, wantReviewed: "older", wantSeen: seen},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref := PRRef{Owner: "o", Repo: "r", Number: 1}
+			if tt.before != nil {
+				if _, err := store.Upsert(ref.Key(), func(p *PR) { *p = *tt.before; p.PRRef = ref }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tracker := &Tracker{store: store}
+
+			info := PRInfo{Number: 1, Title: "fresh", State: "OPEN", BaseOID: base, HeadOID: head}
+			got, err := tracker.build(context.Background(), g.repo, "o", "r", info, headSequence(nil, head), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Title != "fresh" || got.head() != head || got.Reviewed != tt.wantReviewed || got.Seen != tt.wantSeen {
+				t.Errorf("got title %q, head %s, reviewed %q, seen %+v; want fresh, %s, %q, %+v",
+					got.Title, got.head(), got.Reviewed, got.Seen, head, tt.wantReviewed, tt.wantSeen)
 			}
 		})
 	}

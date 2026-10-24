@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -61,6 +62,11 @@ type Stat struct {
 type DiffOptions struct {
 	Context     int
 	IgnoreSpace bool
+	// NoRenames shows a renamed file as a deletion and an addition.
+	NoRenames bool
+	// PathsOnly stops at the given paths: a path that is a directory on one
+	// side does not pull in the files under it.
+	PathsOnly bool
 }
 
 // GitError carries git's stderr so failures are readable in the UI.
@@ -305,13 +311,143 @@ func (r *Repo) ShortStat(ctx context.Context, from, to string) (Stat, error) {
 }
 
 func (r *Repo) Diff(ctx context.Context, from, to string, o DiffOptions) (string, error) {
-	args := []string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames",
-		"--src-prefix=a/", "--dst-prefix=b/", fmt.Sprintf("--unified=%d", o.Context)}
+	return r.DiffPaths(ctx, from, to, nil, o)
+}
+
+// FileChange is one file of a diff as the file list shows it, without its
+// patch. Old and New are the same path unless the file was renamed.
+type FileChange struct {
+	Status    string `json:"status"` // A, D, M, R or T
+	Old       string `json:"old"`
+	New       string `json:"new"`
+	Additions int    `json:"add"`
+	Deletions int    `json:"del"`
+	Binary    bool   `json:"binary,omitempty"`
+}
+
+// Changes lists the files that differ between from and to with their line
+// counts. It is cheap however big the diff is: the patches are left out.
+func (r *Repo) Changes(ctx context.Context, from, to string, o DiffOptions) ([]FileChange, error) {
+	args := []string{"diff", "--no-ext-diff", "--find-renames", "-z", "--raw", "--numstat"}
 	if o.IgnoreSpace {
 		args = append(args, "--ignore-all-space")
 	}
 	out, err := r.run(ctx, nil, nil, append(args, from, to)...)
+	if err != nil {
+		return nil, err
+	}
+	return parseChanges(string(out))
+}
+
+// parseChanges reads "git diff -z --raw --numstat": a raw record per file,
+// ":modes shas STATUS\0path\0" with a second path for renames, then a
+// numstat record per file in the same order, "add\tdel\tpath\0" or
+// "add\tdel\t\0old\0new\0", with "-" counts for binary files.
+func parseChanges(out string) ([]FileChange, error) {
+	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	changes := []FileChange{}
+	if out == "" {
+		return changes, nil
+	}
+	i := 0
+	for ; i < len(fields) && strings.HasPrefix(fields[i], ":"); i++ {
+		meta := strings.Fields(fields[i])
+		if len(meta) != 5 || i+1 >= len(fields) {
+			return nil, fmt.Errorf("unexpected git diff --raw record %q", fields[i])
+		}
+		c := FileChange{Status: meta[4][:1], Old: fields[i+1], New: fields[i+1]}
+		i++
+		if c.Status == "R" || c.Status == "C" {
+			if i+1 >= len(fields) {
+				return nil, fmt.Errorf("rename without a new path in %q", out)
+			}
+			i++
+			c.New = fields[i]
+		}
+		c.Old, c.New = jsonPath(c.Old), jsonPath(c.New)
+		changes = append(changes, c)
+	}
+	for n := 0; n < len(changes); n++ {
+		if i >= len(fields) {
+			return nil, fmt.Errorf("git diff --numstat has %d files, --raw %d", n, len(changes))
+		}
+		add, rest, _ := strings.Cut(fields[i], "\t")
+		del, path, _ := strings.Cut(rest, "\t")
+		i++
+		if path == "" { // a rename: the paths follow
+			i += 2
+		}
+		changes[n].Binary = add == "-"
+		changes[n].Additions, _ = strconv.Atoi(add)
+		changes[n].Deletions, _ = strconv.Atoi(del)
+	}
+	return changes, nil
+}
+
+// DiffPaths is Diff limited to the given paths, taken literally. Both paths
+// of a renamed file must be given for the rename to show.
+func (r *Repo) DiffPaths(ctx context.Context, from, to string, paths []string, o DiffOptions) (string, error) {
+	args := []string{"diff", "--no-color", "--no-ext-diff", "--no-textconv",
+		"--src-prefix=a/", "--dst-prefix=b/", fmt.Sprintf("--unified=%d", o.Context)}
+	if o.NoRenames {
+		args = append(args, "--no-renames")
+	} else {
+		args = append(args, "--find-renames")
+	}
+	if o.IgnoreSpace {
+		args = append(args, "--ignore-all-space")
+	}
+	if o.PathsOnly {
+		args = append(args, "--max-depth=0")
+	}
+	args = append(append(args, from, to, "--"), paths...)
+	out, err := r.run(ctx, []string{"GIT_LITERAL_PATHSPECS=1"}, nil, args...)
 	return string(out), err
+}
+
+// TreePaths tells which of paths are a directory in from or in to.
+func (r *Repo) TreePaths(ctx context.Context, from, to string, paths []string) (map[string]bool, error) {
+	var in strings.Builder
+	var asked []string
+	for _, p := range paths {
+		if strings.ContainsAny(p, "\n\r") { // cat-file reads one object name per line
+			continue
+		}
+		fmt.Fprintf(&in, "%s:%s\n%s:%s\n", from, p, to, p)
+		asked = append(asked, p)
+	}
+	trees := map[string]bool{}
+	if len(asked) == 0 {
+		return trees, nil
+	}
+	out, err := r.run(ctx, nil, strings.NewReader(in.String()), "cat-file", "--batch-check=%(objecttype)")
+	if err != nil {
+		return nil, err
+	}
+	types := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	for i, p := range asked {
+		if 2*i+1 < len(types) && (types[2*i] == "tree" || types[2*i+1] == "tree") {
+			trees[p] = true
+		}
+	}
+	return trees, nil
+}
+
+// jsonPath makes a path safe to send as JSON and back: a path that is not
+// UTF-8 (or that starts with a quote) is sent quoted, as git quotes it.
+func jsonPath(p string) string {
+	if utf8.ValidString(p) && !strings.HasPrefix(p, `"`) {
+		return p
+	}
+	return strconv.Quote(p)
+}
+
+// gitPath undoes jsonPath.
+func gitPath(p string) string {
+	if u, err := strconv.Unquote(p); err == nil && strings.HasPrefix(p, `"`) {
+		return u
+	}
+	return p
 }
 
 // RangeDiff pairs the commits of two revisions and shows how each patch changed.

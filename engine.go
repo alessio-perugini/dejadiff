@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -50,17 +49,17 @@ type RenderOptions struct {
 	Dark   bool
 }
 
-// Render runs an external engine on each file of diff, the unified diff of
-// from..to, and returns its output as HTML, file by file in diff order. A
-// file left to the built-in renderer (binary, too large, failed) is nil.
-func (r *Repo) Render(ctx context.Context, from, to, diff string, o RenderOptions) ([]*string, error) {
-	sections := diffSections(diff)
+// Render runs an external engine on files of the diff from..to, each given
+// as its unified diff, and returns the engine's output as HTML in the same
+// order. A file left to the built-in renderer (empty, binary, too large,
+// failed) is nil, with an error when the engine failed on it.
+func (r *Repo) Render(ctx context.Context, from, to string, sections []string, o RenderOptions) ([]*string, []error) {
 	out := make([]*string, len(sections))
 	errs := make([]error, len(sections))
 	sem := make(chan struct{}, engineWorkers)
 	var wg sync.WaitGroup
 	for i, section := range sections {
-		if len(section) > maxEngineSection || binarySection(section) {
+		if section == "" || len(section) > maxEngineSection || binarySection(section) {
 			continue
 		}
 		wg.Add(1)
@@ -77,7 +76,7 @@ func (r *Repo) Render(ctx context.Context, from, to, diff string, o RenderOption
 		}()
 	}
 	wg.Wait()
-	return out, errors.Join(errs...)
+	return out, errs
 }
 
 func (r *Repo) renderSection(ctx context.Context, from, to, section string, o RenderOptions) (string, error) {
@@ -103,8 +102,9 @@ func (r *Repo) renderSection(ctx context.Context, from, to, section string, o Re
 		if oldPath != newPath {
 			paths = []string{oldPath, newPath}
 		}
-		env := []string{"DFT_COLOR=always", "DFT_DISPLAY=" + display, "DFT_WIDTH=" + strconv.Itoa(o.Width), "DFT_BACKGROUND=" + background}
-		args := append([]string{"-c", "diff.external=difft", "diff", "--ext-diff", "--find-renames", from, to, "--"}, paths...)
+		env := []string{"GIT_LITERAL_PATHSPECS=1", "DFT_COLOR=always", "DFT_DISPLAY=" + display,
+			"DFT_WIDTH=" + strconv.Itoa(o.Width), "DFT_BACKGROUND=" + background}
+		args := append([]string{"-c", "diff.external=difft", "diff", "--ext-diff", "--find-renames", "--max-depth=0", from, to, "--"}, paths...)
 		out, err := r.run(ctx, env, nil, args...)
 		// difftastic starts with its own header line; the page has one already.
 		_, body, _ := strings.Cut(string(out), "\n")
@@ -155,9 +155,11 @@ func sectionPaths(section string) (oldPath, newPath string) {
 		}
 		switch {
 		case strings.HasPrefix(line, "rename from "), strings.HasPrefix(line, "copy from "):
-			_, oldPath, _ = strings.Cut(line, " from ")
+			_, from, _ := strings.Cut(line, " from ")
+			oldPath = diffPath(from, "")
 		case strings.HasPrefix(line, "rename to "), strings.HasPrefix(line, "copy to "):
-			_, newPath, _ = strings.Cut(line, " to ")
+			_, to, _ := strings.Cut(line, " to ")
+			newPath = diffPath(to, "")
 		case strings.HasPrefix(line, "--- ") && oldPath == "":
 			oldPath = diffPath(line[4:], "a/")
 		case strings.HasPrefix(line, "+++ ") && newPath == "":

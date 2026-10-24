@@ -53,6 +53,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/sync", s.syncPR)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/reviewed", s.markReviewed)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/diff", s.diff)
+	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/files", s.fileDiffs)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/rangediff", s.rangeDiff)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/commits/{sha}", s.commit)
 	mux.Handle("GET /", s.static())
@@ -360,12 +361,12 @@ func (s *Server) markReviewed(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
+// diffResponse lists the files of a diff; their patches are loaded with
+// fileDiffs, between From and To, as the page needs them.
 type diffResponse struct {
-	Diff string `json:"diff"`
-	// Rendered is an external engine's output, per file of Diff in order;
-	// null for a file left to the built-in renderer.
-	Rendered    []*string `json:"rendered,omitempty"`
-	EngineError string    `json:"engineError,omitempty"`
+	From  string       `json:"from"`
+	To    string       `json:"to"`
+	Files []FileChange `json:"files"`
 	// Rebased is set when the "from" revision was replayed onto the base of
 	// the "to" revision, hiding the changes that came from the base branch.
 	Rebased   bool     `json:"rebased"`
@@ -390,11 +391,6 @@ func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	ro, external, err := renderOptions(q)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err)
-		return
-	}
 	repo, err := s.tracker.Repo(r.Context(), pr.PRRef)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
@@ -414,14 +410,14 @@ func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		resp.Rebased = old.Base != to.Base
-		resp.Conflicts = append(resp.Conflicts, conflicts...)
+		for _, c := range conflicts {
+			resp.Conflicts = append(resp.Conflicts, jsonPath(c))
+		}
 	}
-	if resp.Diff, err = repo.Diff(r.Context(), from, to.SHA, opts); err != nil {
+	resp.From, resp.To = from, to.SHA
+	if resp.Files, err = repo.Changes(r.Context(), from, to.SHA, opts); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
-	}
-	if external {
-		resp.Rendered, resp.EngineError = render(r.Context(), repo, from, to.SHA, resp.Diff, ro)
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -470,11 +466,6 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	ro, external, err := renderOptions(r.URL.Query())
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err)
-		return
-	}
 	repo, err := s.tracker.Repo(r.Context(), pr.PRRef)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
@@ -492,13 +483,10 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) {
 	resp := struct {
 		CommitDetail
 		diffResponse
-	}{CommitDetail: c}
-	if resp.Diff, err = repo.Diff(r.Context(), parent, sha, opts); err != nil {
+	}{CommitDetail: c, diffResponse: diffResponse{From: parent, To: sha, Conflicts: []string{}}}
+	if resp.Files, err = repo.Changes(r.Context(), parent, sha, opts); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
-	}
-	if external {
-		resp.Rendered, resp.EngineError = render(r.Context(), repo, parent, sha, resp.Diff, ro)
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -522,36 +510,174 @@ func (s *Server) engines(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, Engines())
 }
 
+// fileDiffsRequest asks for the patches of some files of a diff, and how to
+// render them.
+type fileDiffsRequest struct {
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Files []struct {
+		Old string `json:"old"`
+		New string `json:"new"`
+	} `json:"files"`
+	IgnoreSpace bool   `json:"ws"`
+	Engine      string `json:"engine"`
+	Split       bool   `json:"split"`
+	Width       int    `json:"width"`
+	Dark        bool   `json:"dark"`
+}
+
+// fileDiff is the patch of one file and, with an external engine, its
+// rendering; Error says why the engine left it to the built-in renderer.
+type fileDiff struct {
+	Diff  string  `json:"diff"`
+	HTML  *string `json:"html,omitempty"`
+	Error string  `json:"error,omitempty"`
+}
+
+// maxFileDiffs bounds one request; the page asks for the files near the
+// screen in small batches.
+const maxFileDiffs = 200
+
+// fileDiffs returns the patches of the given files of a diff listed by diff
+// or commit, in the order asked.
+func (s *Server) fileDiffs(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	var req fileDiffsRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	// from may be a tree replayed by RebaseTree, so any object id goes.
+	if !shaRe.MatchString(req.From) || !shaRe.MatchString(req.To) || len(req.Files) == 0 || len(req.Files) > maxFileDiffs {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("expected from, to and 1 to %d files", maxFileDiffs))
+		return
+	}
+	ro, external, err := renderOptions(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	repo, err := s.tracker.Repo(r.Context(), pr.PRRef)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	for i := range req.Files {
+		req.Files[i].Old, req.Files[i].New = gitPath(req.Files[i].Old), gitPath(req.Files[i].New)
+	}
+	text, err := patches(r.Context(), repo, req)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	byPaths := map[[2]string]string{}
+	for _, section := range diffSections(text) {
+		oldPath, newPath := sectionPaths(section)
+		key := [2]string{oldPath, newPath}
+		if prev, ok := byPaths[key]; ok {
+			// A type change (file to symlink or submodule) comes as a deletion
+			// and then a creation of the same path: keep both halves' hunks.
+			if i := strings.Index(section, "\n@@"); i >= 0 {
+				section = prev + section[i+1:]
+			} else {
+				section = prev
+			}
+		}
+		byPaths[key] = section
+	}
+	sections := make([]string, len(req.Files))
+	resp := struct {
+		Files []fileDiff `json:"files"`
+	}{Files: make([]fileDiff, len(req.Files))}
+	for i, f := range req.Files {
+		sections[i] = byPaths[[2]string{f.Old, f.New}]
+		resp.Files[i].Diff = sections[i]
+	}
+	if external {
+		rendered, errs := render(r.Context(), repo, req.From, req.To, sections, ro)
+		for i := range resp.Files {
+			resp.Files[i].HTML = rendered[i]
+			if errs[i] != nil {
+				resp.Files[i].Error = errs[i].Error()
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// patches diffs the asked files the way the file list paired them: a renamed
+// pair together, every other path on its own without rename detection (with
+// many renames the list may show a deletion and an addition), and a path
+// that is a directory on one side without the files under it.
+func patches(ctx context.Context, repo *Repo, req fileDiffsRequest) (string, error) {
+	var plain, renamed []string
+	for _, f := range req.Files {
+		if f.Old == f.New {
+			plain = append(plain, f.Old)
+		} else {
+			renamed = append(renamed, f.Old, f.New)
+		}
+	}
+	trees, err := repo.TreePaths(ctx, req.From, req.To, plain)
+	if err != nil {
+		return "", err
+	}
+	plain = slices.DeleteFunc(plain, func(p string) bool { return trees[p] })
+	type diffRun struct {
+		paths []string
+		opts  DiffOptions
+	}
+	runs := []diffRun{{plain, DiffOptions{NoRenames: true}}, {renamed, DiffOptions{}}}
+	for p := range trees {
+		runs = append(runs, diffRun{[]string{p}, DiffOptions{NoRenames: true, PathsOnly: true}})
+	}
+	var text strings.Builder
+	for _, run := range runs {
+		if len(run.paths) == 0 {
+			continue
+		}
+		run.opts.Context, run.opts.IgnoreSpace = 3, req.IgnoreSpace
+		out, err := repo.DiffPaths(ctx, req.From, req.To, run.paths, run.opts)
+		if err != nil {
+			return "", err
+		}
+		text.WriteString(out)
+	}
+	return text.String(), nil
+}
+
 // renderOptions reads which diff engine to use and how it lays the diff out;
 // external is false for the built-in renderer.
-func renderOptions(q url.Values) (o RenderOptions, external bool, err error) {
-	engine := q.Get("engine")
-	if engine == "" || engine == EngineBuiltin {
+func renderOptions(req fileDiffsRequest) (o RenderOptions, external bool, err error) {
+	if req.Engine == "" || req.Engine == EngineBuiltin {
 		return RenderOptions{}, false, nil
 	}
-	if _, known := engineCommands[engine]; !known {
-		return RenderOptions{}, false, fmt.Errorf("unknown diff engine %q", engine)
+	if _, known := engineCommands[req.Engine]; !known {
+		return RenderOptions{}, false, fmt.Errorf("unknown diff engine %q", req.Engine)
 	}
-	o = RenderOptions{Engine: engine, Split: q.Get("split") == "1", Width: 160, Dark: q.Get("theme") == "dark"}
-	if v := q.Get("width"); v != "" {
-		if o.Width, err = strconv.Atoi(v); err != nil || o.Width < 40 || o.Width > 1000 {
-			return RenderOptions{}, false, fmt.Errorf("invalid width %q", v)
-		}
+	o = RenderOptions{Engine: req.Engine, Split: req.Split, Width: cmp.Or(req.Width, 160), Dark: req.Dark}
+	if o.Width < 40 || o.Width > 1000 {
+		return RenderOptions{}, false, fmt.Errorf("invalid width %d", req.Width)
 	}
 	return o, true, nil
 }
 
-// render runs an external engine over a diff. When the engine is missing or
-// fails, the page shows the built-in view and the reason.
-func render(ctx context.Context, repo *Repo, from, to, diff string, o RenderOptions) ([]*string, string) {
+// render runs an external engine over some files of a diff. A file it could
+// not render stays nil, for the built-in renderer, with the reason.
+func render(ctx context.Context, repo *Repo, from, to string, sections []string, o RenderOptions) ([]*string, []error) {
 	if !Engines()[o.Engine] {
-		return nil, fmt.Sprintf("%s is not installed", engineCommands[o.Engine])
+		errs := make([]error, len(sections))
+		for i, section := range sections {
+			if section != "" {
+				errs[i] = fmt.Errorf("%s is not installed", engineCommands[o.Engine])
+			}
+		}
+		return make([]*string, len(sections)), errs
 	}
-	rendered, err := repo.Render(ctx, from, to, diff, o)
-	if err != nil {
-		return rendered, err.Error()
-	}
-	return rendered, ""
+	return repo.Render(ctx, from, to, sections, o)
 }
 
 func diffOptions(q url.Values) (DiffOptions, error) {
@@ -569,7 +695,10 @@ func diffOptions(q url.Values) (DiffOptions, error) {
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
+	enc := json.NewEncoder(w)
+	// Diffs are full of < > &: escaping them for HTML would only bloat the JSON.
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
 		log.Printf("write response: %v", err)
 	}
 }

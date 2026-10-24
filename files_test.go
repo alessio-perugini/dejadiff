@@ -1,0 +1,206 @@
+package main
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestParseChanges(t *testing.T) {
+	tests := []struct {
+		name    string
+		out     string
+		want    []FileChange
+		wantErr bool
+	}{
+		{
+			name: "every kind of change",
+			out: ":100644 100644 bdc955b 8835708 M\x00bin\x00:100644 000000 587be6b 0000000 D\x00gone\x00" +
+				":100644 100755 71ac1b5 007f726 M\x00keep\x00:100644 100644 ebc3a7c ebc3a7c R100\x00old\x00new\x00" +
+				":000000 100644 0000000 d5f7fc3 A\x00sp ace\x00" +
+				"-\t-\tbin\x000\t1\tgone\x001\t1\tkeep\x000\t0\t\x00old\x00new\x001\t0\tsp ace\x00",
+			want: []FileChange{
+				{Status: "M", Old: "bin", New: "bin", Binary: true},
+				{Status: "D", Old: "gone", New: "gone", Deletions: 1},
+				{Status: "M", Old: "keep", New: "keep", Additions: 1, Deletions: 1},
+				{Status: "R", Old: "old", New: "new"},
+				{Status: "A", Old: "sp ace", New: "sp ace", Additions: 1},
+			},
+		},
+		{name: "no changes", out: "", want: []FileChange{}},
+		{
+			name: "name that is not UTF-8 travels quoted",
+			out:  ":100644 100644 a b M\x00caf\xe9.txt\x001\t1\tcaf\xe9.txt\x00",
+			want: []FileChange{{Status: "M", Old: `"caf\xe9.txt"`, New: `"caf\xe9.txt"`, Additions: 1, Deletions: 1}},
+		},
+		{name: "numstat missing", out: ":100644 100644 a b M\x00f\x00", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseChanges(tt.out)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got  %+v\nwant %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+// fileDiffsFixture is a repository with every kind of file change between
+// base and head, mirrored where a Tracker finds it, behind a server that
+// tracks pull request o/r#1 with one revision from base to head.
+func fileDiffsFixture(t *testing.T) (handler http.Handler, base, head string) {
+	t.Helper()
+	g := newTestRepo(t)
+	base = g.commit(map[string]string{
+		"a.go": "a\n", "old.go": "moved\nunchanged\ncontent\n", "gone.go": "gone\n", "glob*[x].go": "glob\n", "globx.go": "other\n",
+		"js.js": "one\ntwo\nthree\nfour\n", `say "hi".go`: "a\nb\nc\nd\n", "vendor": "a file\n", "caf\xe9.txt": "one\n",
+		"link": "one\ntwo\n",
+	})
+	// A regular file turned into a symlink, and a file turned into a directory.
+	for _, name := range []string{"link", "vendor"} {
+		if err := os.Remove(filepath.Join(g.dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("other", filepath.Join(g.dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(g.dir, "vendor"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	head = g.commit(map[string]string{
+		"a.go": "A changed\n", "old.go": "", "new.go": "moved\nunchanged\ncontent\n", "gone.go": "", "added.go": "added\n",
+		"glob*[x].go": "glob changed\n", "globx.go": "other changed\n",
+		"js.js": "", "js.ts": "one\ntwo\nthree\nfour!\n", `say "hi".go`: "", `say "hello".go`: "a\nb\nC\nd\n",
+		"vendor/f1.go": "vendored 1\n", "vendor/f2.go": "vendored 2\n", "caf\xe9.txt": "two\n",
+	})
+	reposDir := t.TempDir()
+	g.git("clone", "--quiet", "--bare", ".", filepath.Join(reposDir, "o", "r.git"))
+	store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := PRRef{Owner: "o", Repo: "r", Number: 1}
+	if _, err := store.Upsert(ref.Key(), func(p *PR) {
+		p.PRRef, p.Revisions = ref, []Revision{{N: 1, SHA: head, Base: base}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return NewServer(&Tracker{store: store, reposDir: reposDir}, store).Handler(), base, head
+}
+
+func TestDiffList(t *testing.T) {
+	handler, _, _ := fileDiffsFixture(t)
+	tests := []struct {
+		name      string
+		query     string
+		wantFiles int
+	}{
+		{name: "pull request against its base", query: "from=base&to=1", wantFiles: 13},
+		{name: "a revision against itself is an empty list, not null", query: "from=1&to=1", wantFiles: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost/api/prs/o/r/1/diff?"+tt.query, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", rec.Code, rec.Body)
+			}
+			var got struct{ Files []FileChange }
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Files == nil || len(got.Files) != tt.wantFiles {
+				t.Errorf("files = %+v, want %d", got.Files, tt.wantFiles)
+			}
+		})
+	}
+}
+
+func TestFileDiffs(t *testing.T) {
+	handler, base, head := fileDiffsFixture(t)
+	type file struct {
+		Old string `json:"old"`
+		New string `json:"new"`
+	}
+	tests := []struct {
+		name       string
+		from       string
+		files      []file
+		wantStatus int
+		want       [][]string // per file, what its diff must contain; nil for no diff
+		wantNot    []string   // what no diff may contain
+	}{
+		{name: "modified file", files: []file{{"a.go", "a.go"}}, want: [][]string{{"+A changed"}}},
+		{name: "renamed file with both paths", files: []file{{"old.go", "new.go"}}, want: [][]string{{"rename from old.go", "rename to new.go"}}},
+		{
+			name:  "added and deleted, in the order asked",
+			files: []file{{"gone.go", "gone.go"}, {"added.go", "added.go"}},
+			want:  [][]string{{"deleted file mode", "-gone"}, {"new file mode", "+added"}},
+		},
+		{
+			name:  "rename listed as a deletion and an addition",
+			files: []file{{"js.js", "js.js"}, {"js.ts", "js.ts"}},
+			want:  [][]string{{"deleted file mode", "-four"}, {"new file mode", "+four!"}},
+		},
+		{name: "renamed file with quotes in its names", files: []file{{`say "hi".go`, `say "hello".go`}}, want: [][]string{{"-c", "+C"}}},
+		{name: "file turned into a symlink keeps both halves", files: []file{{"link", "link"}}, want: [][]string{{"-one", "-two", "+other"}}},
+		{
+			name:    "file turned into a directory leaves the directory out",
+			files:   []file{{"vendor", "vendor"}},
+			want:    [][]string{{"deleted file mode", "-a file"}},
+			wantNot: []string{"vendored"},
+		},
+		{name: "name that is not UTF-8", files: []file{{`"caf\xe9.txt"`, `"caf\xe9.txt"`}}, want: [][]string{{"-one", "+two"}}},
+		{name: "glob characters in a name", files: []file{{"glob*[x].go", "glob*[x].go"}}, want: [][]string{{"+glob changed"}}, wantNot: []string{"other changed"}},
+		{name: "file not in the diff", files: []file{{"nope.go", "nope.go"}}, want: [][]string{nil}},
+		{name: "invalid from", from: "HEAD", files: []file{{"a.go", "a.go"}}, wantStatus: http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body, _ := json.Marshal(map[string]any{"from": cmp.Or(tt.from, base), "to": head, "files": tt.files})
+			req := httptest.NewRequest(http.MethodPost, "http://localhost/api/prs/o/r/1/files", bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if want := cmp.Or(tt.wantStatus, http.StatusOK); rec.Code != want {
+				t.Fatalf("status %d, want %d: %s", rec.Code, want, rec.Body)
+			}
+			if tt.wantStatus != 0 {
+				return
+			}
+			var got struct{ Files []fileDiff }
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if len(got.Files) != len(tt.want) {
+				t.Fatalf("got %d files, want %d", len(got.Files), len(tt.want))
+			}
+			for i, f := range got.Files {
+				if tt.want[i] == nil && f.Diff != "" {
+					t.Errorf("file %d: want no diff, got %q", i, f.Diff)
+				}
+				for _, s := range tt.want[i] {
+					if !strings.Contains(f.Diff, s) {
+						t.Errorf("file %d: diff lacks %q:\n%s", i, s, f.Diff)
+					}
+				}
+				for _, s := range tt.wantNot {
+					if strings.Contains(f.Diff, s) {
+						t.Errorf("file %d: diff has %q:\n%s", i, s, f.Diff)
+					}
+				}
+			}
+		})
+	}
+}

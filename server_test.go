@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -95,6 +96,59 @@ func TestOpenPRsPage(t *testing.T) {
 			labels := fmt.Sprint(got.Labels)
 			if labels != "[{{bug :bug: d73a4a} 15} {{sign-it 0e8a16} 10}]" || fmt.Sprint(got.Authors) != "[alice bob]" {
 				t.Errorf("labels %s, authors %v", labels, got.Authors)
+			}
+		})
+	}
+}
+
+func TestMarkSeen(t *testing.T) {
+	tests := []struct {
+		name        string
+		path        string
+		contentType string
+		body        string
+		wantCode    int
+		wantSeen    Seen
+	}{
+		{name: "current head", path: "o/r/1", body: `{"head":"b","forcePushes":1}`, wantCode: http.StatusOK, wantSeen: Seen{Head: "b", ForcePushes: 1}},
+		{name: "older revision the page still shows", path: "o/r/1", body: `{"head":"a","forcePushes":0}`, wantCode: http.StatusOK, wantSeen: Seen{Head: "a"}},
+		{name: "names in another case", path: "O/R/1", body: `{"head":"b","forcePushes":1}`, wantCode: http.StatusOK, wantSeen: Seen{Head: "b", ForcePushes: 1}},
+		{name: "not a revision", path: "o/r/1", body: `{"head":"c","forcePushes":1}`, wantCode: http.StatusBadRequest},
+		{name: "revision GitHub dropped", path: "o/r/1", body: `{"head":"gone","forcePushes":1}`, wantCode: http.StatusBadRequest},
+		{name: "no head", path: "o/r/1", body: `{}`, wantCode: http.StatusBadRequest},
+		{name: "untracked pull request", path: "o/r/2", body: `{"head":"b","forcePushes":1}`, wantCode: http.StatusNotFound},
+		{name: "cross-site form post", path: "o/r/1", contentType: "text/plain", body: `{"head":"b","forcePushes":1}`, wantCode: http.StatusUnsupportedMediaType},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "state.json")
+			store, err := LoadStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref := PRRef{Owner: "o", Repo: "r", Number: 1}
+			revs := []Revision{{N: 1, SHA: "gone", Missing: true}, {N: 2, SHA: "a"}, {N: 3, SHA: "b"}}
+			if _, err := store.Upsert(ref.Key(), func(p *PR) { *p = PR{PRRef: ref, Revisions: revs, ForcePushes: 1, Reviewed: "a"} }); err != nil {
+				t.Fatal(err)
+			}
+			handler := NewServer(&Tracker{store: store}, store).Handler()
+
+			req := httptest.NewRequest(http.MethodPost, "http://localhost/api/prs/"+tt.path+"/seen", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", cmp.Or(tt.contentType, "application/json"))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tt.wantCode, rec.Body)
+			}
+			reloaded, err := LoadStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _ := reloaded.Get(ref.Key())
+			if got.Seen.Head != tt.wantSeen.Head || got.Seen.ForcePushes != tt.wantSeen.ForcePushes ||
+				got.Seen.At.IsZero() != (tt.wantSeen.Head == "") || got.Reviewed != "a" {
+				t.Errorf("stored seen %+v, reviewed %q; want %+v, reviewed a", got.Seen, got.Reviewed, tt.wantSeen)
 			}
 		})
 	}

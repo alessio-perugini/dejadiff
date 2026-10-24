@@ -141,6 +141,7 @@ function route() {
   if (view?.page) view.page.scroll = window.scrollY;
   view = null;
   const parts = location.hash.replace(/^#/, '').split('?')[0].split('/').filter(Boolean);
+  document.body.dataset.page = parts[0] === 'pr' ? 'pr' : 'list';
   // GitHub ignores case in names; the server keeps them in lower case.
   const [owner, repo] = [parts[1]?.toLowerCase(), parts[2]?.toLowerCase()];
   if (parts[0] === 'pr' && parts.length === 4 && /^\d+$/.test(parts[3])) {
@@ -157,28 +158,31 @@ function route() {
 // TRACK_INPUT reads a pull request (owner/repo#123, a GitHub URL) or a repository (owner/repo).
 const TRACK_INPUT = /^(?:(?:https?:\/\/)?github\.com\/)?([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:(?:\/pulls?\/|#)(\d+))?(?:[/?#].*)?$/;
 
-function trackForm() {
+// trackForm opens what it is given; the compact one in the top bar has no button.
+function trackForm(placeholder, { compact = false } = {}) {
   const input = el('input', {
     type: 'text',
-    placeholder: 'Open a pull request or a repository: owner/repo#123, owner/repo or a GitHub URL',
+    placeholder,
+    'aria-label': 'Open a pull request or a repository',
     autocomplete: 'off',
     spellcheck: 'false',
   });
-  const msg = el('div', { class: 'form-msg' });
-  const form = el('form', {
-    class: 'track-form',
+  input.addEventListener('input', () => input.setCustomValidity(''));
+  return el('form', {
+    class: compact ? 'track-form compact' : 'track-form',
     onsubmit: (e) => {
       e.preventDefault();
       const m = TRACK_INPUT.exec(input.value.trim());
       if (!m) {
-        msg.className = 'form-msg error';
-        msg.textContent = 'Expected a pull request or a repository, like owner/repo#123 or owner/repo.';
+        input.setCustomValidity('Expected a pull request or a repository, like owner/repo#123 or owner/repo.');
+        input.reportValidity();
         return;
       }
+      input.value = '';
+      input.blur();
       location.hash = m[3] ? `#/pr/${m[1]}/${m[2]}/${m[3]}` : `#/r/${m[1]}/${m[2]}`;
     },
-  }, input, el('button', { class: 'btn primary', type: 'submit' }, 'Open'));
-  return [form, msg];
+  }, input, !compact && el('button', { class: 'btn primary', type: 'submit' }, 'Open'));
 }
 
 // showHome goes back to the last repository page, or opens the first
@@ -208,7 +212,7 @@ async function showHome() {
     el('p', { class: 'muted lead' },
       'dejadiff records every push to a pull request, force pushes included, and shows what changed between any two of them. ',
       'Tip: swap ', el('code', {}, 'github.com'), ' for ', el('code', {}, location.host), ' in a pull request or repository URL to open it here.'),
-    ...trackForm(),
+    trackForm('Open a pull request or a repository: owner/repo#123, owner/repo or a GitHub URL'),
     el('div', { class: 'empty' }, 'Nothing tracked yet. Open a repository to list its pull requests, or a single pull request.')));
 }
 
@@ -246,21 +250,71 @@ function repoHash(owner, repo, f, pageNo) {
 
 const filtering = (f) => Boolean(f.q || f.labels.length || f.author || f.draft || f.forced || f.updated || f.unreviewed);
 
-// labelName drops GitHub's :emoji: codes, which only GitHub renders.
-const labelName = (name) => name.replace(/\s*:[\w+-]+:/g, '').trim() || name;
+// emoji maps GitHub's :emoji: codes to text. Until it arrives, or without
+// GitHub, label names drop the codes.
+let emoji = {};
 
-function labelChip(label, { pick = false, active = false, onclick } = {}) {
-  const color = /^[0-9a-f]{6}$/i.test(label.color) ? label.color : '8c959f';
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(color.slice(i, i + 2), 16));
-  const light = (r * 299 + g * 587 + b * 114) / 1000 > 150;
+const labelName = (name) => name.replace(/\s*:([\w+-]+):/g, (_, code) => (emoji[code] ? ` ${emoji[code]}` : '')).trim() || name;
+const labelText = (name) => el('span', { class: 'label-name', 'data-name': name }, labelName(name));
+const labelColor = (label) => `--label: #${/^[0-9a-f]{6}$/i.test(label.color) ? label.color : '8c959f'}`;
+
+// labelChip shows a label tinted with its GitHub colour.
+function labelChip(label, { onclick, title, remove = false } = {}) {
   return el(onclick ? 'button' : 'span', {
-    class: ['label', pick && 'pick', active && 'active'].filter(Boolean).join(' '),
+    class: 'label',
     type: onclick ? 'button' : null,
-    title: label.name,
-    style: `--label: #${color}; --label-fg: ${light ? '#1f2328' : '#ffffff'}`,
+    title: title || label.name,
+    style: labelColor(label),
     onclick,
-  }, labelName(label.name), label.count != null && el('span', { class: 'count' }, label.count));
+  }, labelText(label.name), remove && el('span', { class: 'x', 'aria-hidden': 'true' }, '×'));
 }
+
+// labelChips shows the first max labels and how many more there are.
+function labelChips(labels, max, onLabel) {
+  if (!labels?.length) return null;
+  const rest = labels.slice(max);
+  return el('span', { class: 'labels' },
+    labels.slice(0, max).map((l) => labelChip(l, { onclick: onLabel && (() => onLabel(l.name)), title: onLabel && `Filter by ${l.name}` })),
+    rest.length > 0 && el('span', { class: 'label more', title: rest.map((l) => labelName(l.name)).join('\n') }, `+${rest.length}`));
+}
+
+// labelPicker picks labels to filter on from a searchable list. It lives
+// across reloads of the list, like the search box, so it stays open.
+function labelPicker(onToggle) {
+  const query = el('input', { type: 'search', class: 'filter-text', placeholder: 'Filter labels', 'aria-label': 'Filter labels' });
+  const list = el('ul', { class: 'picker-list' });
+  const summary = el('summary', { class: 'btn' });
+  const picker = el('details', { class: 'picker' }, summary, el('div', { class: 'picker-panel' }, query, list));
+  let labels = [];
+  let active = [];
+  const renderList = () => {
+    const q = query.value.trim().toLowerCase();
+    const shown = labels.filter((l) => !q || `${l.name} ${labelName(l.name)}`.toLowerCase().includes(q));
+    list.replaceChildren(...shown.map((l) => el('li', {}, el('label', {},
+      el('input', { type: 'checkbox', checked: active.includes(l.name), onchange: () => onToggle(l.name) }),
+      el('span', { class: 'label-dot', style: labelColor(l) }), labelText(l.name), el('span', { class: 'count' }, l.count)))));
+    if (!shown.length) list.append(el('li', { class: 'muted' }, 'No label matches.'));
+  };
+  query.addEventListener('input', renderList);
+  picker.addEventListener('toggle', () => picker.open && query.focus());
+  picker.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    picker.open = false;
+    summary.focus();
+  });
+  picker.update = (all, on) => {
+    labels = all;
+    active = on;
+    summary.replaceChildren(...['Labels', on.length > 0 && el('span', { class: 'count' }, on.length)].filter(Boolean));
+    renderList();
+  };
+  return picker;
+}
+
+// Clicking outside an open picker closes it.
+document.addEventListener('click', (e) => {
+  for (const picker of document.querySelectorAll('details.picker[open]')) if (!picker.contains(e.target)) picker.open = false;
+});
 
 // showRepo lists a page of the open pull requests of a repository that pass
 // the filters: at once from memory when it was shown before, then as GitHub
@@ -275,9 +329,10 @@ async function showRepo(owner, repo, filters, pageNo) {
   document.title = `${key} · dejadiff`;
   const tabs = el('nav', { class: 'repo-tabs' });
   const bar = el('div', { class: 'filters' });
+  const count = el('span', { class: 'muted' });
   const body = el('div', {}, el('div', { class: 'loading' }, 'Loading the open pull requests'));
   const unwatch = el('button', {
-    class: 'btn small',
+    class: 'btn small quiet',
     title: 'Forget the tracked pull requests of this repository; its local mirror stays on disk',
     onclick: async () => {
       if (!confirm(`Stop watching ${key}? dejadiff forgets its tracked pull requests and review marks.`)) return;
@@ -292,8 +347,8 @@ async function showRepo(owner, repo, filters, pageNo) {
     },
   }, 'Stop watching');
   app.replaceChildren(el('section', { class: 'home' },
-    el('div', { class: 'home-head' }, el('h1', {}, 'Open pull requests'), unwatch),
-    ...trackForm(), tabs, bar, body));
+    el('div', { class: 'home-head' }, el('h1', {}, key), count, el('span', { class: 'spacer' }), unwatch),
+    tabs, bar, body));
   api('/repos').then((repos) => view === v && renderRepoTabs(tabs, repos, owner, repo)).catch(() => {});
 
   // The search box lives across reloads, so typing in it keeps its focus.
@@ -310,29 +365,40 @@ async function showRepo(owner, repo, filters, pageNo) {
     load(false);
   };
   const toggleLabel = (name) => apply({ ...f, labels: f.labels.includes(name) ? f.labels.filter((l) => l !== name) : [...f.labels, name] });
+  const picker = labelPicker(toggleLabel);
 
   const renderFilters = (data) => {
-    const select = (value, options, onchange) => el('select', { onchange: (e) => onchange(e.target.value) },
+    const select = (value, options, title, onchange) => el('select', { title, onchange: (e) => onchange(e.target.value) },
       options.map(([val, text]) => el('option', { value: val, selected: val === value }, text)));
-    const check = (on, text, title, onchange) => el('label', { title },
-      el('input', { type: 'checkbox', checked: on, onchange: (e) => onchange(e.target.checked) }), text);
-    // Moving the search box in the DOM drops its focus: give it back.
-    const typingIn = document.activeElement === search && [search.selectionStart, search.selectionEnd];
-    bar.replaceChildren(
+    const toggle = (on, text, title, onchange) => el('button', {
+      class: `btn toggle${on ? ' on' : ''}`,
+      'aria-pressed': String(on),
+      title,
+      onclick: () => onchange(!on),
+    }, text);
+    const known = new Map(data.labels.map((l) => [l.name, l]));
+    if (document.activeElement !== search) search.value = f.q;
+    picker.update(data.labels, f.labels);
+    count.textContent = filtering(f) ? `${data.total} of ${plural(data.open, 'open pull request')}` : plural(data.open, 'open pull request');
+    // Moving a text box in the DOM drops its focus: give it back.
+    const focused = bar.contains(document.activeElement) && document.activeElement.type === 'search' && document.activeElement;
+    const range = focused && [focused.selectionStart, focused.selectionEnd];
+    bar.replaceChildren(...[
       el('div', { class: 'filter-row' },
         search,
-        select(f.author, [['', 'Any author'], ...data.authors.map((a) => [a, a])], (author) => apply({ ...f, author })),
-        select(f.draft, [['', 'Drafts and ready'], ['ready', 'Ready for review'], ['draft', 'Drafts']], (draft) => apply({ ...f, draft })),
-        check(f.forced, 'Force-pushed', 'Only pull requests that were force-pushed', (forced) => apply({ ...f, forced })),
-        check(f.updated, 'Updated since I looked', 'Pushed since you last opened it', (updated) => apply({ ...f, updated })),
-        check(f.unreviewed, 'New since my review', 'Pushed after the revision you marked as reviewed', (unreviewed) => apply({ ...f, unreviewed })),
-        el('span', { class: 'filter-count' }, filtering(f) ? `${data.total} of ${data.open}` : `${data.open} open`),
-        filtering(f) && el('button', { class: 'linkish', onclick: () => apply(filtersFrom(new URLSearchParams())) }, 'Clear filters')),
-      data.labels.length > 0 && el('div', { class: 'label-row' }, data.labels.map((l) =>
-        labelChip(l, { pick: true, active: f.labels.includes(l.name), onclick: () => toggleLabel(l.name) }))));
-    if (typingIn) {
-      search.focus();
-      search.setSelectionRange(...typingIn);
+        select(f.author, [['', 'Author'], ...data.authors.map((a) => [a, a])], 'Author', (author) => apply({ ...f, author })),
+        picker,
+        select(f.draft, [['', 'Drafts and ready'], ['ready', 'Ready for review'], ['draft', 'Drafts']], 'Draft', (draft) => apply({ ...f, draft })),
+        toggle(f.forced, 'Force-pushed', 'Only pull requests that were force-pushed', (forced) => apply({ ...f, forced })),
+        toggle(f.updated, 'Updated since I looked', 'Pushed since you last opened it', (updated) => apply({ ...f, updated })),
+        toggle(f.unreviewed, 'New since my review', 'Pushed after the revision you marked as reviewed', (unreviewed) => apply({ ...f, unreviewed }))),
+      filtering(f) && el('div', { class: 'filter-row active-filters' },
+        f.labels.map((name) => labelChip(known.get(name) || { name }, { onclick: () => toggleLabel(name), title: `Stop filtering by ${name}`, remove: true })),
+        el('button', { class: 'linkish', onclick: () => apply(filtersFrom(new URLSearchParams())) }, 'Clear filters')),
+    ].filter(Boolean));
+    if (focused) {
+      focused.focus();
+      focused.setSelectionRange(...range);
     }
   };
   const render = (page) => {
@@ -445,34 +511,39 @@ function repoTable(owner, repo, rows, onLabel) {
   const trs = [...rows.values()].map(({ sum, tracked, status }) => {
     const revs = tracked?.revisions || [];
     const latest = revs[revs.length - 1];
+    const sized = revs.findLast((r) => !r.missing);
     const forced = revs.filter((r) => r.kind === 'force-push').length;
+    const reviewedAt = tracked?.reviewed ? revs.findLastIndex((r) => r.sha === tracked.reviewed) : -1;
     const unreviewed = latest && tracked.reviewed && latest.sha !== tracked.reviewed;
-    const state = sum.draft ? 'draft' : 'open';
+    const fresh = reviewedAt >= 0 ? revs.length - 1 - reviewedAt : 0;
     const syncing = status === 'syncing';
     const failed = status?.error || tracked?.syncError;
+    const sub = (...children) => el('span', { class: 'sub' }, children);
     const seen = seenState(tracked, sum.headOid, sum.forcePushes);
     return el('tr', { class: `seen-${seen}` },
-      el('td', {}, el('span', { class: `state state-${state}` }, state)),
       el('td', { class: 'pr-cell' },
-        el('a', { href: prHash({ owner, repo, number: sum.number }), title: seenTitle(tracked, seen) }, sum.title),
-        seenTag(tracked, seen),
-        el('div', { class: 'muted small' }, `#${sum.number} · ${sum.author || 'ghost'} · updated `,
-          el('span', { title: when(sum.updatedAt) }, ago(sum.updatedAt))),
-        sum.labels?.length > 0 && el('div', { class: 'labels' }, sum.labels.map((l) =>
-          labelChip(l, { onclick: () => onLabel(l.name) })))),
-      el('td', {}, tracked
-        ? [plural(revs.length, 'revision'), forced > 0 && el('div', { class: 'muted small' }, plural(forced, 'force push', 'force pushes'))]
-        : el('span', { class: syncing ? 'muted syncing' : 'muted' }, syncing ? 'syncing' : '—')),
-      el('td', { title: latest ? when(latest.at) : '' }, latest ? ago(latest.at) : '',
-        unreviewed && el('span', { class: 'tag new', title: 'Pushed after the revision you marked as reviewed' }, 'new')),
-      el('td', { class: 'small' }, syncing
-        ? el('span', { class: 'muted syncing' }, 'syncing')
-        : failed
-          ? el('span', { class: 'error', title: failed }, 'sync failed')
-          : el('span', { class: 'muted', title: when(tracked?.syncedAt) }, tracked ? ago(tracked.syncedAt) : '')));
+        el('div', { class: 'pr-line' },
+          sum.draft && el('span', { class: 'tag draft' }, 'Draft'),
+          el('a', { class: 'pr-title', href: prHash({ owner, repo, number: sum.number }), title: seenTitle(tracked, seen) }, sum.title),
+          seenTag(tracked, seen),
+          labelChips(sum.labels, 3, onLabel)),
+        sub(`#${sum.number} · ${sum.author || 'ghost'} · updated `, el('span', { title: when(sum.updatedAt) }, ago(sum.updatedAt)),
+          syncing && el('span', { class: 'syncing' }, ' · syncing'),
+          !syncing && failed && [' · ', el('span', { class: 'error', title: failed }, 'sync failed')])),
+      el('td', { class: 'num' }, sized
+        ? [el('span', { class: 'add' }, `+${sized.additions}`), ' ', el('span', { class: 'del' }, `−${sized.deletions}`),
+          sub(plural(sized.files, 'file'))]
+        : el('span', { class: 'muted' }, '—')),
+      el('td', { class: 'num' }, tracked
+        ? [plural(revs.length, 'revision'), forced > 0 && sub(el('span', { class: 'forced' }, plural(forced, 'force push', 'force pushes')))]
+        : el('span', { class: 'muted' }, '—')),
+      el('td', { class: 'num', title: latest ? `Pushed ${when(latest.at)}\nSynced ${when(tracked.syncedAt)}` : '' },
+        latest ? ago(latest.at) : '',
+        unreviewed && sub(el('span', { class: 'tag new', title: 'Pushed after the revision you marked as reviewed' },
+          fresh > 0 ? `${fresh} new since review` : 'new since review'))));
   });
   return el('table', { class: 'prs' },
-    el('thead', {}, el('tr', {}, ['', 'Pull request', 'Revisions', 'Last push', 'Synced'].map((h) => el('th', {}, h)))),
+    el('thead', {}, el('tr', {}, ['Pull request', 'Size', 'Revisions', 'Last push'].map((h) => el('th', {}, h)))),
     el('tbody', {}, trs));
 }
 
@@ -505,13 +576,14 @@ function closedTable(closed, title) {
     }, 'Remove');
     const seen = seenState(pr, headOf(pr), pr.forcePushes);
     return el('tr', { class: `seen-${seen}` },
-      el('td', {}, el('span', { class: `state state-${stateOf(pr)}` }, stateOf(pr))),
       el('td', { class: 'pr-cell' },
-        el('a', { href: prHash(pr), title: seenTitle(pr, seen) }, pr.title || '(untitled)'),
-        seenTag(pr, seen),
-        el('div', { class: 'muted small' }, `#${pr.number} · ${pr.author || 'ghost'}`)),
-      el('td', {}, plural((pr.revisions || []).length, 'revision')),
-      el('td', {}, remove));
+        el('div', { class: 'pr-line' },
+          el('span', { class: `state small state-${stateOf(pr)}` }, stateOf(pr)),
+          el('a', { class: 'pr-title', href: prHash(pr), title: seenTitle(pr, seen) }, pr.title || '(untitled)'),
+          seenTag(pr, seen)),
+        el('span', { class: 'sub' }, `#${pr.number} · ${pr.author || 'ghost'}`)),
+      el('td', { class: 'num' }, plural((pr.revisions || []).length, 'revision')),
+      el('td', { class: 'num' }, remove));
   });
   return el('div', { class: 'closed' }, el('h2', {}, title),
     el('table', { class: 'prs' }, el('tbody', {}, rows)));
@@ -593,14 +665,14 @@ function renderHeader(page) {
   page.header.replaceChildren(el('header', { class: 'pr-header' },
     el('div', { class: 'pr-title' },
       el('span', { class: `state state-${state}` }, state),
-      el('h1', {}, pr.title, ' ', el('span', { class: 'muted' }, `#${pr.number}`))),
-    pr.labels?.length > 0 && el('div', { class: 'pr-labels' }, pr.labels.map((l) => labelChip(l))),
+      el('h1', {}, pr.title, ' ', el('span', { class: 'muted' }, `#${pr.number}`)),
+      el('span', { class: 'pr-actions muted' },
+        el('span', { title: when(pr.syncedAt) }, syncing ? 'syncing…' : `synced ${ago(pr.syncedAt)}`),
+        el('button', { class: 'btn small', disabled: syncing, title: 'Fetch it again from GitHub and rebuild every revision', onclick: () => syncNow(page, true) }, 'Sync'),
+        el('a', { class: 'btn small', href: pr.url, target: '_blank', rel: 'noopener' }, 'Open on GitHub ↗'))),
     el('div', { class: 'pr-sub muted' },
-      el('span', {}, `${pr.owner}/${pr.repo}`), '·',
-      el('span', {}, pr.author || 'ghost', ' wants to merge ', el('code', {}, pr.headRef), ' into ', el('code', {}, pr.baseRef)), '·',
-      el('span', { title: when(pr.syncedAt) }, syncing ? 'syncing…' : `synced ${ago(pr.syncedAt)}`),
-      el('button', { class: 'btn small', disabled: syncing, title: 'Fetch it again from GitHub and rebuild every revision', onclick: () => syncNow(page, true) }, 'Sync'),
-      el('a', { class: 'btn small', href: pr.url, target: '_blank', rel: 'noopener' }, 'Open on GitHub ↗')),
+      el('span', {}, el('b', {}, pr.author || 'ghost'), ' wants to merge ', el('code', {}, pr.headRef), ' into ', el('code', {}, pr.baseRef)),
+      labelChips(pr.labels, Infinity)),
     pr.syncError && el('div', { class: 'warn' }, `Last sync failed: ${pr.syncError}`)));
 }
 
@@ -705,14 +777,19 @@ function revealSelected(timeline) {
 function revItem(page, r, prev) {
   const { pr, sel } = page;
   const cls = ['rev', `kind-${r.kind}`];
+  const compared = !sel.commit && !sel.empty;
   if (r.missing) cls.push('missing');
-  if (!sel.commit && sel.to === r.n) cls.push('is-to');
-  if (!sel.commit && sel.from === r.n) cls.push('is-from');
+  if (compared && sel.to === r.n) cls.push('is-to');
+  if (compared && sel.from === r.n) cls.push('is-from');
+  // The rail from the left revision (or the start) down to the right one.
+  if (compared && r.n < sel.to && (sel.from === 'base' || r.n >= sel.from)) cls.push('in-range');
   const head = el('div', { class: 'rev-head' },
     el('span', { class: 'rev-n' }, `r${r.n}`),
     el('span', { class: 'kind' }, KIND_LABEL[r.kind] || r.kind),
     r.rebased && el('span', { class: 'tag rebased', title: `New merge base ${short(r.base)}` }, 'rebased'),
-    r.sha === pr.reviewed && el('span', { class: 'tag reviewed' }, 'reviewed'));
+    r.sha === pr.reviewed && el('span', { class: 'tag reviewed', title: 'The revision you marked as reviewed' }, '✓ reviewed'),
+    compared && sel.from === r.n && el('span', { class: 'side', title: 'Left side of the diff' }, 'from'),
+    compared && sel.to === r.n && el('span', { class: 'side', title: 'Right side of the diff' }, 'to'));
   if (r.missing) {
     return el('li', { class: cls.join(' ') }, el('div', { class: 'rev-card' }, el('div', { class: 'rev-main' }, head,
       el('div', { class: 'rev-meta' }, el('code', {}, short(r.sha)), ' is no longer available on GitHub'))));
@@ -729,8 +806,7 @@ function revItem(page, r, prev) {
     head,
     who && el('div', { class: 'rev-who muted', title: when(r.at) }, who),
     el('div', { class: 'rev-meta' },
-      el('code', {}, short(r.sha)), ' · ', plural(commits.length, 'commit'),
-      prev && fresh !== commits.length ? ` (${fresh} new)` : '', ' · ',
+      el('code', {}, short(r.sha)), ' · ', plural(r.files, 'file'), ' · ',
       el('span', { class: 'add' }, `+${r.additions}`), ' ', el('span', { class: 'del' }, `−${r.deletions}`)));
   const open = page.openRevs.has(r.n);
   const toggle = () => {
@@ -739,8 +815,9 @@ function revItem(page, r, prev) {
     renderTimeline(page);
   };
   const links = el('div', { class: 'rev-links' },
-    el('a', { href: prHash(pr, { from: 'base', to: r.n }), title: 'The whole pull request at this revision' }, 'vs base'),
-    commits.length > 0 && el('button', { class: 'linkish', onclick: toggle }, open ? 'hide commits' : `${plural(commits.length, 'commit')} ▸`));
+    commits.length > 0 && el('button', { class: 'linkish', 'aria-expanded': String(open), onclick: toggle },
+      el('span', { class: 'caret' }), plural(commits.length, 'commit'), prev && fresh !== commits.length ? ` (${fresh} new)` : ''),
+    el('a', { href: prHash(pr, { from: 'base', to: r.n }), title: 'The whole pull request at this revision' }, 'vs base'));
   const list = open && el('ol', { class: 'commits' }, commits.map((c) => {
     const same = prevShas.has(c.sha);
     return el('li', {}, el('a', {
@@ -798,7 +875,9 @@ function renderBar(page) {
   const go = (patch) => {
     location.hash = prHash(pr, { from: sel.from, to: sel.to, tab: sel.tab === 'commits' ? 'commits' : null, ...patch });
   };
-  const option = (r, selected) => el('option', { value: r.n, selected }, `r${r.n}`);
+  const latest = revs[revs.length - 1];
+  const option = (r, selected) => el('option', { value: r.n, selected },
+    [`r${r.n}`, r.sha === pr.reviewed && 'reviewed', r === latest && 'latest'].filter(Boolean).join(' · '));
   const fromSelect = el('select', { title: 'Left side', onchange: (e) => go({ from: e.target.value }) },
     el('option', { value: 'base', selected: sel.from === 'base' }, 'base'),
     revs.map((r) => option(r, sel.from === r.n)));
@@ -1544,6 +1623,11 @@ function onKey(e) {
   scrollToFile(files[next]);
 }
 
+document.querySelector('.topbar .hint').before(trackForm('Open owner/repo#123 or a GitHub URL', { compact: true }));
+api('/emojis').then((found) => {
+  emoji = found;
+  for (const name of document.querySelectorAll('.label-name')) name.textContent = labelName(name.dataset.name);
+}).catch(() => {});
 api('/engines').then((found) => {
   engines = found;
   if (current?.sel) renderBar(current);

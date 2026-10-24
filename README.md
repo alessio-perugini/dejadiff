@@ -23,7 +23,7 @@ It needs git 2.40 or newer (`git merge-tree --merge-base`) and authenticates
 with `GH_TOKEN`/`GITHUB_TOKEN`, or with `gh auth token`.
 
 Open a repository (`owner/repo`) or a single pull request (its URL or
-`owner/repo#123`) from the home page, or swap `github.com` for
+`owner/repo#123`) from the box in the top bar, or swap `github.com` for
 `localhost:7777` in a repository or pull request URL.
 
 ## What you get
@@ -34,10 +34,17 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   open it, and after that the poller keeps its pull requests current. A sync
   only asks GitHub for the pull requests that are new or got pushed to, all
   of a page in one query and one fetch. "Stop watching" forgets a repository.
+  Each row shows the size of the latest revision, its revisions and force
+  pushes, the last push, and how many revisions came after the one you
+  marked reviewed. Filter by text, author, labels (a searchable picker),
+  drafts, force pushes, pushes since you looked or since your review;
+  clicking a label on a row filters by it too. Labels are tinted with their
+  GitHub colour, and their `:emoji:` codes show as emoji.
 - **Revisions**: every head the branch pointed to, from GitHub's
   force-push events plus the current head. Each one is marked *initial*,
   *pushed* (fast-forward) or *force-pushed*, with who and when, and a *rebased*
-  tag when its merge base moved.
+  tag when its merge base moved. The two revisions being compared are marked
+  *from* and *to*, joined on the timeline.
 - **Diff between any two revisions** (`r2 → r5`) or of a revision against its
   merge base (`base → r5`). When the base moved, the left revision is replayed
   onto the right one's base with `git merge-tree`, without touching a work
@@ -56,7 +63,7 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   revision you marked as reviewed.
 - **Mark reviewed**: next time, the pull request opens on the changes since
   the revision you marked. The pull request list flags the ones with newer
-  pushes.
+  pushes and counts them.
 - **Massive diffs**: a diff arrives as its list of files with their line
   counts; a file's patch is fetched when the file is open and near the
   screen, batched with its neighbours, and a big patch is drawn 400 lines at

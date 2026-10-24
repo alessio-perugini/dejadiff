@@ -1,7 +1,10 @@
 package main
 
 import (
+	"os/exec"
 	"reflect"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -42,5 +45,75 @@ func TestSectionPaths(t *testing.T) {
 				t.Errorf("got %q -> %q, want %q -> %q", gotOld, gotNew, tt.wantOld, tt.wantNew)
 			}
 		})
+	}
+}
+
+func TestRenderOptions(t *testing.T) {
+	tests := []struct {
+		name         string
+		req          fileDiffsRequest
+		want         RenderOptions
+		wantExternal bool
+		wantErr      bool
+	}{
+		{name: "built-in", req: fileDiffsRequest{Engine: EngineBuiltin}},
+		{
+			name:         "diff theme picks delta's syntax theme",
+			req:          fileDiffsRequest{Engine: EngineDelta, Dark: true, Theme: "solarized-dark"},
+			want:         RenderOptions{Engine: EngineDelta, Width: 160, Dark: true, SyntaxTheme: "Solarized (dark)"},
+			wantExternal: true,
+		},
+		{
+			name:         "no diff theme leaves delta its own",
+			req:          fileDiffsRequest{Engine: EngineDelta, Split: true, Width: 120},
+			want:         RenderOptions{Engine: EngineDelta, Split: true, Width: 120},
+			wantExternal: true,
+		},
+		{name: "unknown diff theme", req: fileDiffsRequest{Engine: EngineDelta, Theme: "neon"}, wantErr: true},
+		{name: "unknown engine", req: fileDiffsRequest{Engine: "vimdiff"}, wantErr: true},
+		{name: "width out of range", req: fileDiffsRequest{Engine: EngineDifftastic, Width: 20}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, external, err := renderOptions(tt.req)
+			if (err != nil) != tt.wantErr || got != tt.want || external != tt.wantExternal {
+				t.Errorf("got %+v, %v, %v; want %+v, %v, error %v", got, external, err, tt.want, tt.wantExternal, tt.wantErr)
+			}
+		})
+	}
+}
+
+// TestDeltaThemes checks that every diff theme of the page has a syntax
+// theme for delta, and that an installed delta has it.
+func TestDeltaThemes(t *testing.T) {
+	css, err := webFS.ReadFile("web/style.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	themes := map[string]bool{}
+	for _, m := range regexp.MustCompile(`data-diff-theme="([\w-]+)"`).FindAllStringSubmatch(string(css), -1) {
+		themes[m[1]] = true
+	}
+	for theme := range themes {
+		if _, ok := deltaThemes[theme]; !ok {
+			t.Errorf("diff theme %q has no delta theme", theme)
+		}
+	}
+	for theme := range deltaThemes {
+		if !themes[theme] {
+			t.Errorf("delta theme for %q, which style.css lacks", theme)
+		}
+	}
+	if _, err := exec.LookPath("delta"); err != nil {
+		t.Skip("delta is not installed")
+	}
+	out, err := exec.Command("delta", "--list-syntax-themes").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for theme, syntax := range deltaThemes {
+		if !strings.Contains(string(out), "\t"+syntax+"\n") {
+			t.Errorf("delta lacks %q, the syntax theme of %q", syntax, theme)
+		}
 	}
 }

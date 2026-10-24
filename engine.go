@@ -23,6 +23,20 @@ const (
 // engineCommands are the programs behind the external engines.
 var engineCommands = map[string]string{EngineDifftastic: "difft", EngineDelta: "delta"}
 
+// deltaThemes are the syntax themes, built into delta, that go with the diff
+// themes of the page. The Coldark ones keep the most code readable; a diff
+// theme named after a theme takes that one.
+var deltaThemes = map[string]string{
+	"light":           "Coldark-Cold",
+	"light-hc":        "Coldark-Cold",
+	"dark":            "Coldark-Dark",
+	"dark-dimmed":     "Coldark-Dark",
+	"dark-hc":         "Coldark-Dark",
+	"solarized-light": "Solarized (light)",
+	"solarized-dark":  "Solarized (dark)",
+	"dracula":         "Dracula",
+}
+
 const (
 	// maxEngineSection leaves huge files, generated ones mostly, to the
 	// built-in renderer: the external engines get slow on them.
@@ -43,10 +57,11 @@ func Engines() map[string]bool {
 
 // RenderOptions is how an external engine lays a diff out.
 type RenderOptions struct {
-	Engine string
-	Split  bool // side by side
-	Width  int  // terminal columns
-	Dark   bool
+	Engine      string
+	Split       bool // side by side
+	Width       int  // terminal columns
+	Dark        bool
+	SyntaxTheme string // delta's, "" for its default
 }
 
 // Render runs an external engine on files of the diff from..to, each given
@@ -87,9 +102,14 @@ func (r *Repo) renderSection(ctx context.Context, from, to, section string, o Re
 	switch o.Engine {
 	case EngineDelta:
 		args := []string{"--no-gitconfig", "--paging=never", "--true-color=always", "--width=" + strconv.Itoa(o.Width),
-			"--file-style=omit", "--file-decoration-style=none", "--line-numbers", "--" + background}
+			"--file-style=omit", "--file-decoration-style=none", "--line-numbers", "--" + background,
+			// Line numbers in colours the page's theme sets, readable on its background.
+			"--line-numbers-zero-style=dim", "--line-numbers-minus-style=red", "--line-numbers-plus-style=green"}
 		if o.Split {
 			args = append(args, "--side-by-side")
+		}
+		if o.SyntaxTheme != "" {
+			args = append(args, "--syntax-theme="+o.SyntaxTheme)
 		}
 		return runEngine(ctx, "delta", args, strings.NewReader(section))
 	case EngineDifftastic:

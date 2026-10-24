@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestParsePRRef(t *testing.T) {
@@ -139,6 +140,70 @@ func TestBuildRevisions(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+func TestMergePushes(t *testing.T) {
+	t0 := time.Date(2026, 10, 20, 10, 0, 0, 0, time.UTC)
+	t1, t2 := t0.Add(time.Hour), t0.Add(2*time.Hour)
+	push := func(before, after string, at time.Time) ForcePush {
+		return ForcePush{Before: before, After: after, Actor: "alice", At: at}
+	}
+	tests := []struct {
+		name          string
+		known, listed []ForcePush
+		want          []ForcePush
+	}{
+		{name: "nothing known or listed", want: nil},
+		{name: "nothing known takes the listed ones", listed: []ForcePush{push("a", "b", t0)}, want: []ForcePush{push("a", "b", t0)}},
+		{
+			name:   "newest known one listed again is kept once",
+			known:  []ForcePush{push("a", "b", t0), push("b", "c", t1)},
+			listed: []ForcePush{push("b", "c", t1), push("c", "d", t2)},
+			want:   []ForcePush{push("a", "b", t0), push("b", "c", t1), push("c", "d", t2)},
+		},
+		{
+			name:   "known one keeps a commit GitHub dropped since",
+			known:  []ForcePush{push("a", "b", t1)},
+			listed: []ForcePush{push("", "b", t1)},
+			want:   []ForcePush{push("a", "b", t1)},
+		},
+		{
+			name:   "new push in the same second as the newest known one",
+			known:  []ForcePush{push("a", "b", t1)},
+			listed: []ForcePush{push("a", "b", t1), push("b", "c", t1)},
+			want:   []ForcePush{push("a", "b", t1), push("b", "c", t1)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := mergePushes(tt.known, tt.listed); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got  %+v\nwant %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTimelineSince(t *testing.T) {
+	t0 := time.Date(2026, 10, 20, 10, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name string
+		pr   PR
+		want time.Time
+	}{
+		{name: "nothing known asks for everything", want: time.Time{}},
+		{
+			name: "a second before the newest push of the head or the base",
+			pr:   PR{Pushes: []ForcePush{{At: t0}}, BasePushes: []ForcePush{{At: t0.Add(time.Hour)}}},
+			want: t0.Add(time.Hour - time.Second),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.pr.timelineSince(); !got.Equal(tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 

@@ -613,6 +613,7 @@ func TestSyncLeavesRemovedOut(t *testing.T) {
 	unwatch := func(tr *Tracker) error { return tr.Unwatch(RepoRef{Owner: "o", Repo: "r"}) }
 	tests := []struct {
 		name      string
+		fresh     bool  // nothing of o/r tracked yet
 		single    int   // a sync of this pull request alone
 		numbers   []int // otherwise a page sync of these
 		meanwhile func(*Tracker) error
@@ -637,6 +638,11 @@ func TestSyncLeavesRemovedOut(t *testing.T) {
 			wantErrs: map[int]error{}, wantKeys: []string{"o/r#8"},
 		},
 		{name: "page sync of a watched repository tracks its new pull request", numbers: []int{7, 8}, wantErrs: map[int]error{}, wantKeys: []string{"o/r#7", "o/r#8", "o/r#9"}},
+		{
+			name: "pull request of a repository not watched yet is tracked while another one gets unwatched", fresh: true, single: 8,
+			meanwhile: func(tr *Tracker) error { return tr.Unwatch(RepoRef{Owner: "o", Repo: "other"}) },
+			wantErrs:  map[int]error{}, wantKeys: []string{"o/r#8"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -647,6 +653,9 @@ func TestSyncLeavesRemovedOut(t *testing.T) {
 			}
 			// #9 keeps the repository watched when #7 goes.
 			for _, n := range []int{7, 9} {
+				if tt.fresh {
+					break
+				}
 				ref := PRRef{Owner: "o", Repo: "r", Number: n}
 				if _, err := store.Upsert(ref.Key(), func(p *PR) {
 					p.PRRef, p.State, p.Revisions = ref, "OPEN", []Revision{{N: 1, SHA: head, Base: base, Kind: KindInitial}}

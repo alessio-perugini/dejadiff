@@ -353,33 +353,35 @@ func (t *Tracker) rebuild(ctx context.Context, owner, repo string, stale []PRInf
 		}
 		jobs[i] = j
 	}
-	// Bases and heads exist on GitHub: fetch them in one go, and one pull
-	// request at a time only to single out the one that fails.
-	var heads []string
+	// Bases and heads exist on GitHub, older revisions and base tips may be
+	// gone already. Fetch them all in one go, and apart only when that
+	// fails: heads one pull request at a time to single out the one that
+	// fails, then what is left of the older commits.
+	var heads, older []string
 	for _, j := range jobs {
 		heads = append(heads, j.info.BaseOID, j.info.HeadOID)
-	}
-	if mirror.Fetch(ctx, heads...) != nil {
-		var fetched []job
-		for _, j := range jobs {
-			if err := mirror.Fetch(ctx, j.info.BaseOID, j.info.HeadOID); err != nil {
-				fail(j.info.Number, err)
-				continue
-			}
-			fetched = append(fetched, j)
-		}
-		jobs = fetched
-	}
-	// Older revisions and base tips may be gone from GitHub already.
-	var older []string
-	for _, j := range jobs {
 		older = append(older, j.older...)
 	}
-	if _, err := mirror.FetchAvailable(ctx, older); err != nil {
-		for _, j := range jobs {
-			fail(j.info.Number, err)
+	if mirror.Fetch(ctx, slices.Concat(heads, older)...) != nil {
+		if mirror.Fetch(ctx, heads...) != nil {
+			var fetched []job
+			older = nil
+			for _, j := range jobs {
+				if err := mirror.Fetch(ctx, j.info.BaseOID, j.info.HeadOID); err != nil {
+					fail(j.info.Number, err)
+					continue
+				}
+				fetched = append(fetched, j)
+				older = append(older, j.older...)
+			}
+			jobs = fetched
 		}
-		return nil
+		if _, err := mirror.FetchAvailable(ctx, older); err != nil {
+			for _, j := range jobs {
+				fail(j.info.Number, err)
+			}
+			return nil
+		}
 	}
 	// What the mirror lacks now is gone from GitHub: commits it refused just
 	// now, and those it no longer had before.

@@ -34,6 +34,9 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   open it, and after that the poller keeps its pull requests current. A sync
   only asks GitHub for the pull requests that are new or got pushed to, all
   of a page in one query and one fetch. "Stop watching" forgets a repository.
+  Filter them by text, author, labels (a searchable picker), drafts, force
+  pushes or pushes since your review; clicking a label on a row filters by
+  it too. Labels are tinted with their GitHub colour.
 - **Revisions**: every head the branch pointed to, from GitHub's
   force-push events plus the current head. Each one is marked *initial*,
   *pushed* (fast-forward) or *force-pushed*, with who and when, and a *rebased*

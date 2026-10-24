@@ -231,19 +231,66 @@ const filtering = (f) => Boolean(f.q || f.labels.length || f.author || f.draft |
 
 // labelName drops GitHub's :emoji: codes, which only GitHub renders.
 const labelName = (name) => name.replace(/\s*:[\w+-]+:/g, '').trim() || name;
+const labelText = (name) => el('span', { class: 'label-name' }, labelName(name));
+const labelColor = (label) => `--label: #${/^[0-9a-f]{6}$/i.test(label.color) ? label.color : '8c959f'}`;
 
-function labelChip(label, { pick = false, active = false, onclick } = {}) {
-  const color = /^[0-9a-f]{6}$/i.test(label.color) ? label.color : '8c959f';
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(color.slice(i, i + 2), 16));
-  const light = (r * 299 + g * 587 + b * 114) / 1000 > 150;
+// labelChip shows a label tinted with its GitHub colour.
+function labelChip(label, { onclick, title, remove = false } = {}) {
   return el(onclick ? 'button' : 'span', {
-    class: ['label', pick && 'pick', active && 'active'].filter(Boolean).join(' '),
+    class: 'label',
     type: onclick ? 'button' : null,
-    title: label.name,
-    style: `--label: #${color}; --label-fg: ${light ? '#1f2328' : '#ffffff'}`,
+    title: title || label.name,
+    style: labelColor(label),
     onclick,
-  }, labelName(label.name), label.count != null && el('span', { class: 'count' }, label.count));
+  }, labelText(label.name), remove && el('span', { class: 'x', 'aria-hidden': 'true' }, '×'));
 }
+
+// labelChips shows the first max labels and how many more there are.
+function labelChips(labels, max, onLabel) {
+  if (!labels?.length) return null;
+  const rest = labels.slice(max);
+  return el('span', { class: 'labels' },
+    labels.slice(0, max).map((l) => labelChip(l, { onclick: onLabel && (() => onLabel(l.name)), title: onLabel && `Filter by ${l.name}` })),
+    rest.length > 0 && el('span', { class: 'label more', title: rest.map((l) => labelName(l.name)).join('\n') }, `+${rest.length}`));
+}
+
+// labelPicker picks labels to filter on from a searchable list. It lives
+// across reloads of the list, like the search box, so it stays open.
+function labelPicker(onToggle) {
+  const query = el('input', { type: 'search', class: 'filter-text', placeholder: 'Filter labels', 'aria-label': 'Filter labels' });
+  const list = el('ul', { class: 'picker-list' });
+  const summary = el('summary', { class: 'btn' });
+  const picker = el('details', { class: 'picker' }, summary, el('div', { class: 'picker-panel' }, query, list));
+  let labels = [];
+  let active = [];
+  const renderList = () => {
+    const q = query.value.trim().toLowerCase();
+    const shown = labels.filter((l) => !q || `${l.name} ${labelName(l.name)}`.toLowerCase().includes(q));
+    list.replaceChildren(...shown.map((l) => el('li', {}, el('label', {},
+      el('input', { type: 'checkbox', checked: active.includes(l.name), onchange: () => onToggle(l.name) }),
+      el('span', { class: 'label-dot', style: labelColor(l) }), labelText(l.name), el('span', { class: 'count' }, l.count)))));
+    if (!shown.length) list.append(el('li', { class: 'muted' }, 'No label matches.'));
+  };
+  query.addEventListener('input', renderList);
+  picker.addEventListener('toggle', () => picker.open && query.focus());
+  picker.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    picker.open = false;
+    summary.focus();
+  });
+  picker.update = (all, on) => {
+    labels = all;
+    active = on;
+    summary.replaceChildren(...['Labels', on.length > 0 && el('span', { class: 'count' }, on.length)].filter(Boolean));
+    renderList();
+  };
+  return picker;
+}
+
+// Clicking outside an open picker closes it.
+document.addEventListener('click', (e) => {
+  for (const picker of document.querySelectorAll('details.picker[open]')) if (!picker.contains(e.target)) picker.open = false;
+});
 
 // showRepo lists a page of the open pull requests of a repository that pass
 // the filters: at once from memory when it was shown before, then as GitHub
@@ -293,29 +340,35 @@ async function showRepo(owner, repo, filters, pageNo) {
     load(false);
   };
   const toggleLabel = (name) => apply({ ...f, labels: f.labels.includes(name) ? f.labels.filter((l) => l !== name) : [...f.labels, name] });
+  const picker = labelPicker(toggleLabel);
 
   const renderFilters = (data) => {
     const select = (value, options, onchange) => el('select', { onchange: (e) => onchange(e.target.value) },
       options.map(([val, text]) => el('option', { value: val, selected: val === value }, text)));
     const check = (on, text, title, onchange) => el('label', { title },
       el('input', { type: 'checkbox', checked: on, onchange: (e) => onchange(e.target.checked) }), text);
+    const known = new Map(data.labels.map((l) => [l.name, l]));
     if (document.activeElement !== search) search.value = f.q;
-    // Moving the search box in the DOM drops its focus: give it back.
-    const typingIn = document.activeElement === search && [search.selectionStart, search.selectionEnd];
-    bar.replaceChildren(
+    picker.update(data.labels, f.labels);
+    // Moving a text box in the DOM drops its focus: give it back.
+    const focused = bar.contains(document.activeElement) && document.activeElement.type === 'search' && document.activeElement;
+    const range = focused && [focused.selectionStart, focused.selectionEnd];
+    bar.replaceChildren(...[
       el('div', { class: 'filter-row' },
         search,
         select(f.author, [['', 'Any author'], ...data.authors.map((a) => [a, a])], (author) => apply({ ...f, author })),
+        picker,
         select(f.draft, [['', 'Drafts and ready'], ['ready', 'Ready for review'], ['draft', 'Drafts']], (draft) => apply({ ...f, draft })),
         check(f.forced, 'Force-pushed', 'Only pull requests that were force-pushed', (forced) => apply({ ...f, forced })),
         check(f.unseen, 'New since my review', 'Pushed after the revision you marked as reviewed', (unseen) => apply({ ...f, unseen })),
-        el('span', { class: 'filter-count' }, filtering(f) ? `${data.total} of ${data.open}` : `${data.open} open`),
-        filtering(f) && el('button', { class: 'linkish', onclick: () => apply(filtersFrom(new URLSearchParams())) }, 'Clear filters')),
-      data.labels.length > 0 && el('div', { class: 'label-row' }, data.labels.map((l) =>
-        labelChip(l, { pick: true, active: f.labels.includes(l.name), onclick: () => toggleLabel(l.name) }))));
-    if (typingIn) {
-      search.focus();
-      search.setSelectionRange(...typingIn);
+        el('span', { class: 'filter-count' }, filtering(f) ? `${data.total} of ${data.open}` : `${data.open} open`)),
+      filtering(f) && el('div', { class: 'filter-row active-filters' },
+        f.labels.map((name) => labelChip(known.get(name) || { name }, { onclick: () => toggleLabel(name), title: `Stop filtering by ${name}`, remove: true })),
+        el('button', { class: 'linkish', onclick: () => apply(filtersFrom(new URLSearchParams())) }, 'Clear filters')),
+    ].filter(Boolean));
+    if (focused) {
+      focused.focus();
+      focused.setSelectionRange(...range);
     }
   };
   const render = (page) => {
@@ -420,8 +473,7 @@ function repoTable(owner, repo, rows, onLabel) {
         el('a', { href: prHash({ owner, repo, number: sum.number }) }, sum.title),
         el('div', { class: 'muted small' }, `#${sum.number} · ${sum.author || 'ghost'} · updated `,
           el('span', { title: when(sum.updatedAt) }, ago(sum.updatedAt))),
-        sum.labels?.length > 0 && el('div', { class: 'labels' }, sum.labels.map((l) =>
-          labelChip(l, { onclick: () => onLabel(l.name) })))),
+        labelChips(sum.labels, 3, onLabel)),
       el('td', {}, tracked
         ? [plural(revs.length, 'revision'), forced > 0 && el('div', { class: 'muted small' }, plural(forced, 'force push', 'force pushes'))]
         : el('span', { class: syncing ? 'muted syncing' : 'muted' }, syncing ? 'syncing' : '—')),

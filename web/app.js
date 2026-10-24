@@ -29,6 +29,7 @@ const prefs = {
   ws: local.get('dejadiff:ws', false),
   engine: local.get('dejadiff:engine', 'builtin'),
   theme: local.get('dejadiff:theme', 'system'),
+  diffTheme: local.get('dejadiff:diff-theme', 'auto'),
 };
 
 // ENGINES are the diff engines; the external ones render each file on the
@@ -37,12 +38,15 @@ const ENGINES = [['builtin', 'Built-in'], ['difftastic', 'difftastic'], ['delta'
 const ENGINE_COMMANDS = { difftastic: 'difft', delta: 'delta' };
 let engines = { builtin: true };
 
-// THEMES are the looks of the page; style.css has their colours and
-// index.html puts them on. On a dark one the external engines colour for a
-// dark background.
+// THEMES are the looks of the page and DIFF_THEMES those of the diff, where
+// "auto" takes the page's; style.css has their colours and index.html puts
+// them on. On a dark one the external engines colour for a dark background.
 const THEMES = [['system', 'System'], ['light', 'Light'], ['light-hc', 'Light high contrast'], ['dark', 'Dark'],
   ['dark-dimmed', 'Dark dimmed'], ['dark-hc', 'Dark high contrast']];
-const DARK_THEMES = new Set(['dark', 'dark-dimmed', 'dark-hc']);
+const DIFF_THEMES = [['auto', 'Auto'], ['light', 'GitHub light'], ['dark', 'GitHub dark'], ['dark-dimmed', 'GitHub dark dimmed'],
+  ['light-hc', 'Light high contrast'], ['dark-hc', 'Dark high contrast'], ['solarized-light', 'Solarized light'],
+  ['solarized-dark', 'Solarized dark'], ['dracula', 'Dracula']];
+const DARK_THEMES = new Set(['dark', 'dark-dimmed', 'dark-hc', 'solarized-dark', 'dracula']);
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
@@ -917,25 +921,31 @@ function setSplit(page, split) {
   load(page, true);
 }
 
-// setTheme puts on a theme. The built-in diff only changes colours; the
-// external engines colour on the server, so the files are asked for again
-// when what they were rendered for changes.
-function setTheme(theme) {
+// diffTheme is the diff theme in use: the one picked, or the page's.
+const diffTheme = () => (prefs.diffTheme === 'auto' ? document.documentElement.dataset.theme : prefs.diffTheme);
+
+// setTheme puts on a theme and a diff theme. The built-in diff only changes
+// colours; the external engines colour on the server, so the files are asked
+// for again when what they were rendered for changes.
+function setTheme(theme, diff) {
   const before = current?.sel && JSON.stringify(engineOptions(current));
   prefs.theme = theme;
+  prefs.diffTheme = diff;
   local.set('dejadiff:theme', theme === 'system' ? null : theme);
+  local.set('dejadiff:diff-theme', diff === 'auto' ? null : diff);
   applyTheme();
   if (before && before !== JSON.stringify(engineOptions(current))) load(current, true);
 }
 
-// themePicker sits in the top bar.
+// themePicker sits in the top bar: the theme of the page and, apart, the diff's.
 function themePicker() {
   const select = (text, options, value, onchange) => el('label', {}, text,
     el('select', { onchange: (e) => onchange(e.target.value) },
       options.map(([name, label]) => el('option', { value: name, selected: name === value }, label))));
   const summary = el('summary', { class: 'btn quiet', title: 'Theme', 'aria-label': 'Theme' }, el('span', { class: 'theme-icon' }));
   const picker = el('details', { class: 'picker theme-picker' }, summary, el('div', { class: 'picker-panel' },
-    select('Theme', THEMES, prefs.theme, setTheme)));
+    select('Theme', THEMES, prefs.theme, (theme) => setTheme(theme, prefs.diffTheme)),
+    select('Diff', DIFF_THEMES, prefs.diffTheme, (diff) => setTheme(prefs.theme, diff))));
   picker.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     picker.open = false;
@@ -963,7 +973,7 @@ function engineOptions(page) {
     engine: prefs.engine,
     split: prefs.split,
     width: Math.max(60, Math.min(400, Math.floor((page.content.clientWidth - 60) / charWidth))),
-    dark: DARK_THEMES.has(document.documentElement.dataset.theme),
+    dark: DARK_THEMES.has(diffTheme()),
   };
 }
 
@@ -1660,7 +1670,7 @@ function onKey(e) {
 
 document.querySelector('.topbar .hint').before(trackForm('Open owner/repo#123 or a GitHub URL', { compact: true }));
 document.querySelector('.topbar').append(themePicker());
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTheme(prefs.theme));
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTheme(prefs.theme, prefs.diffTheme));
 api('/emojis').then((found) => {
   emoji = found;
   for (const name of document.querySelectorAll('.label-name')) name.textContent = labelName(name.dataset.name);

@@ -25,7 +25,7 @@ var webFS embed.FS
 var (
 	shaRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	// githubPRPathRe and githubRepoPathRe let you swap github.com for the
-	// rediff address in a pull request or repository URL.
+	// dejadiff address in a pull request or repository URL.
 	githubPRPathRe   = regexp.MustCompile(`^/([\w.-]+)/([\w.-]+)/pull/(\d+)`)
 	githubRepoPathRe = regexp.MustCompile(`^/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/pulls)?/?$`)
 )
@@ -68,7 +68,7 @@ func localOnly(next http.Handler) http.Handler {
 			host = h
 		}
 		if host != "localhost" && host != "127.0.0.1" && host != "::1" {
-			http.Error(w, "rediff only answers on localhost", http.StatusForbidden)
+			http.Error(w, "dejadiff only answers on localhost", http.StatusForbidden)
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead &&
@@ -173,7 +173,7 @@ func (f prFilter) match(sum PRSummary, tracked *PR) bool {
 }
 
 // openPRs lists one page of the open pull requests of a repository that pass
-// the filter, as GitHub has them now, with what rediff tracked of each. It
+// the filter, as GitHub has them now, with what dejadiff tracked of each. It
 // does not sync anything.
 func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 	repo, ok := repoFromPath(w, r)

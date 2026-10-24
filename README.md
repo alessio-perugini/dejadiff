@@ -1,11 +1,11 @@
-# rediff
+# dejadiff
 
 A small Reviewable-style viewer whose only job is to show what changed between
 the pushes of a GitHub pull request, **force pushes included**.
 
 GitHub's "compare" link after a force push diffs the old head against the new
 one, so after a rebase you see every commit that landed on `master` in
-between. rediff instead lists every revision of the branch and shows the
+between. dejadiff instead lists every revision of the branch and shows the
 *interdiff*: the old revision is replayed onto the new base first, so only
 what the author changed is left.
 
@@ -16,7 +16,7 @@ go run .            # http://localhost:7777
 ```
 
 Flags: `-addr` (default `127.0.0.1:7777`), `-data` (default
-`~/.local/share/rediff`), `-poll` (background sync of the watched
+`~/.local/share/dejadiff`), `-poll` (background sync of the watched
 repositories, default `10m`, `0` disables).
 
 It needs git 2.40 or newer (`git merge-tree --merge-base`) and authenticates
@@ -30,7 +30,7 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
 
 - **Open pull requests** of every watched repository (one with tracked pull
   requests), 25 per page, most recently updated first. Page 1 is synced right
-  away when rediff starts and on every poll; another page is synced when you
+  away when dejadiff starts and on every poll; another page is synced when you
   open it, and after that the poller keeps its pull requests current. A sync
   only asks GitHub for the pull requests that are new or got pushed to, all
   of a page in one query and one fetch. "Stop watching" forgets a repository.
@@ -57,11 +57,11 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
 ## How it keeps old revisions
 
 Each repository is mirrored as a bare repo under `<data>/repos/`. Every
-revision's commit is fetched by SHA and pinned under `refs/rediff/pull/<n>/`,
+revision's commit is fetched by SHA and pinned under `refs/dejadiff/pull/<n>/`,
 so commits dropped by a force push stay around locally even after GitHub
 garbage-collects them. The background poller makes sure that happens soon
 after each push of a tracked pull request. Revisions GitHub had already
-dropped before rediff saw them show up as unavailable.
+dropped before dejadiff saw them show up as unavailable.
 
 Tracked pull requests live in `<data>/state.json`. The server only answers on
 localhost, because it acts with your GitHub token.

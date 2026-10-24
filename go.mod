@@ -1,3 +1,3 @@
-module rediff
+module dejadiff
 
 go 1.27.3

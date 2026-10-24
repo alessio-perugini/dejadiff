@@ -67,7 +67,7 @@ func (s *Store) list() []PR {
 	return prs
 }
 
-// Repos lists the repositories with tracked pull requests: the ones rediff
+// Repos lists the repositories with tracked pull requests: the ones dejadiff
 // keeps current and lists the open pull requests of.
 func (s *Store) Repos() []RepoRef {
 	s.mu.Lock()

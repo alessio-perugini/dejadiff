@@ -24,7 +24,7 @@ const local = {
   },
 };
 
-const prefs = { split: local.get('rediff:split', false), ws: local.get('rediff:ws', false) };
+const prefs = { split: local.get('dejadiff:split', false), ws: local.get('dejadiff:ws', false) };
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
@@ -166,7 +166,7 @@ async function showHome() {
   }
   const v = (view = {});
   crumb.textContent = '';
-  document.title = 'rediff';
+  document.title = 'dejadiff';
   let repos = [];
   try {
     repos = await api('/repos');
@@ -179,9 +179,9 @@ async function showHome() {
     return;
   }
   app.replaceChildren(el('section', { class: 'home' },
-    el('h1', {}, 'rediff'),
+    el('h1', {}, 'dejadiff'),
     el('p', { class: 'muted lead' },
-      'rediff records every push to a pull request, force pushes included, and shows what changed between any two of them. ',
+      'dejadiff records every push to a pull request, force pushes included, and shows what changed between any two of them. ',
       'Tip: swap ', el('code', {}, 'github.com'), ' for ', el('code', {}, location.host), ' in a pull request or repository URL to open it here.'),
     ...trackForm(),
     el('div', { class: 'empty' }, 'Nothing tracked yet. Open a repository to list its pull requests, or a single pull request.')));
@@ -245,7 +245,7 @@ async function showRepo(owner, repo, filters, pageNo) {
   const key = `${owner}/${repo}`;
   let f = filters;
   crumb.textContent = key;
-  document.title = `${key} · rediff`;
+  document.title = `${key} · dejadiff`;
   const tabs = el('nav', { class: 'repo-tabs' });
   const bar = el('div', { class: 'filters' });
   const body = el('div', {}, el('div', { class: 'loading' }, 'Loading the open pull requests'));
@@ -253,7 +253,7 @@ async function showRepo(owner, repo, filters, pageNo) {
     class: 'btn small',
     title: 'Forget the tracked pull requests of this repository; its local mirror stays on disk',
     onclick: async () => {
-      if (!confirm(`Stop watching ${key}? rediff forgets its tracked pull requests and review marks.`)) return;
+      if (!confirm(`Stop watching ${key}? dejadiff forgets its tracked pull requests and review marks.`)) return;
       try {
         await api(`/repos/${owner}/${repo}`, { method: 'DELETE' });
         lastRepoPage = null;
@@ -687,7 +687,7 @@ function renderBar(page) {
         checked: prefs.ws,
         onchange: (e) => {
           prefs.ws = e.target.checked;
-          local.set('rediff:ws', prefs.ws);
+          local.set('dejadiff:ws', prefs.ws);
           load(page);
         },
       }), 'Hide whitespace'),
@@ -734,7 +734,7 @@ function renderBar(page) {
   const reviewed = to.sha === pr.reviewed;
   const mark = el('button', {
     class: `btn${reviewed ? '' : ' primary'}`,
-    title: reviewed ? 'Click to clear' : 'From now on, rediff opens the changes since this revision',
+    title: reviewed ? 'Click to clear' : 'From now on, dejadiff opens the changes since this revision',
     onclick: () => markReviewed(page, reviewed ? '' : to.sha),
   }, reviewed ? `✓ r${to.n} reviewed` : `Mark r${to.n} reviewed`);
   page.bar.replaceChildren(fromSelect, el('span', { class: 'arrow' }, '→'), toSelect, tabs,
@@ -744,7 +744,7 @@ function renderBar(page) {
 function setSplit(page, split) {
   if (prefs.split === split) return;
   prefs.split = split;
-  local.set('rediff:split', split);
+  local.set('dejadiff:split', split);
   renderBar(page);
   load(page, true);
 }
@@ -957,7 +957,7 @@ function diffView(text, { key, conflicts = [], empty = 'No changes.' }) {
 }
 
 function fileSection(f, key, autoOpen, conflict) {
-  const storeKey = `rediff:viewed:${key}:${f.path}`;
+  const storeKey = `dejadiff:viewed:${key}:${f.path}`;
   const section = el('section', { class: 'file collapsed' });
   const body = el('div', { class: 'file-body' });
   let rendered = false;

@@ -23,19 +23,9 @@ const (
 // engineCommands are the programs behind the external engines.
 var engineCommands = map[string]string{EngineDifftastic: "difft", EngineDelta: "delta"}
 
-// deltaThemes are the syntax themes, built into delta, that go with the diff
-// themes of the page. The Coldark ones keep the most code readable; a diff
-// theme named after a theme takes that one.
-var deltaThemes = map[string]string{
-	"light":           "Coldark-Cold",
-	"light-hc":        "Coldark-Cold",
-	"dark":            "Coldark-Dark",
-	"dark-dimmed":     "Coldark-Dark",
-	"dark-hc":         "Coldark-Dark",
-	"solarized-light": "Solarized (light)",
-	"solarized-dark":  "Solarized (dark)",
-	"dracula":         "Dracula",
-}
+// deltaSyntaxThemes are the syntax themes, built into delta, that the diff
+// themes of the page colour delta's output with (DELTA_SYNTAX in app.js).
+var deltaSyntaxThemes = map[string]bool{"Coldark-Cold": true, "Coldark-Dark": true, "ansi": true}
 
 const (
 	// maxEngineSection leaves huge files, generated ones mostly, to the

@@ -58,9 +58,9 @@ func TestRenderOptions(t *testing.T) {
 	}{
 		{name: "built-in", req: fileDiffsRequest{Engine: EngineBuiltin}},
 		{
-			name:         "diff theme picks delta's syntax theme",
-			req:          fileDiffsRequest{Engine: EngineDelta, Dark: true, Theme: "solarized-dark"},
-			want:         RenderOptions{Engine: EngineDelta, Width: 160, Dark: true, SyntaxTheme: "Solarized (dark)"},
+			name:         "delta takes the syntax theme of the diff theme",
+			req:          fileDiffsRequest{Engine: EngineDelta, Dark: true, Syntax: "ansi"},
+			want:         RenderOptions{Engine: EngineDelta, Width: 160, Dark: true, SyntaxTheme: "ansi"},
 			wantExternal: true,
 		},
 		{
@@ -69,7 +69,7 @@ func TestRenderOptions(t *testing.T) {
 			want:         RenderOptions{Engine: EngineDelta, Split: true, Width: 120},
 			wantExternal: true,
 		},
-		{name: "unknown diff theme", req: fileDiffsRequest{Engine: EngineDelta, Theme: "neon"}, wantErr: true},
+		{name: "unknown syntax theme", req: fileDiffsRequest{Engine: EngineDelta, Syntax: "Solarized (dark)"}, wantErr: true},
 		{name: "unknown engine", req: fileDiffsRequest{Engine: "vimdiff"}, wantErr: true},
 		{name: "width out of range", req: fileDiffsRequest{Engine: EngineDifftastic, Width: 20}, wantErr: true},
 	}
@@ -84,9 +84,14 @@ func TestRenderOptions(t *testing.T) {
 }
 
 // TestDeltaThemes checks that every diff theme of the page has a syntax
-// theme for delta, and that an installed delta has it.
+// theme for delta in app.js, one the server takes, and that an installed
+// delta has them.
 func TestDeltaThemes(t *testing.T) {
 	css, err := webFS.ReadFile("web/style.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js, err := webFS.ReadFile("web/app.js")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,14 +99,22 @@ func TestDeltaThemes(t *testing.T) {
 	for _, m := range regexp.MustCompile(`data-diff-theme="([\w-]+)"`).FindAllStringSubmatch(string(css), -1) {
 		themes[m[1]] = true
 	}
+	block := regexp.MustCompile(`(?s)const DELTA_SYNTAX = \{(.*?)\};`).FindSubmatch(js)
+	if block == nil {
+		t.Fatal("app.js has no DELTA_SYNTAX")
+	}
+	syntaxOf := map[string]string{}
+	for _, m := range regexp.MustCompile(`'?([\w-]+)'?: '([^']+)'`).FindAllSubmatch(block[1], -1) {
+		syntaxOf[string(m[1])] = string(m[2])
+	}
 	for theme := range themes {
-		if _, ok := deltaThemes[theme]; !ok {
-			t.Errorf("diff theme %q has no delta theme", theme)
+		if !deltaSyntaxThemes[syntaxOf[theme]] {
+			t.Errorf("diff theme %q has delta syntax theme %q, which the server does not take", theme, syntaxOf[theme])
 		}
 	}
-	for theme := range deltaThemes {
+	for theme := range syntaxOf {
 		if !themes[theme] {
-			t.Errorf("delta theme for %q, which style.css lacks", theme)
+			t.Errorf("delta syntax theme for %q, which style.css lacks", theme)
 		}
 	}
 	if _, err := exec.LookPath("delta"); err != nil {
@@ -111,9 +124,9 @@ func TestDeltaThemes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for theme, syntax := range deltaThemes {
+	for syntax := range deltaSyntaxThemes {
 		if !strings.Contains(string(out), "\t"+syntax+"\n") {
-			t.Errorf("delta lacks %q, the syntax theme of %q", syntax, theme)
+			t.Errorf("delta lacks the syntax theme %q", syntax)
 		}
 	}
 }

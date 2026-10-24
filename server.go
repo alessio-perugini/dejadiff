@@ -401,7 +401,8 @@ func (s *Server) markReviewed(w http.ResponseWriter, r *http.Request) {
 			log.Printf("estimate %s since %s: %v", pr.Key(), body.SHA, err)
 		}
 	}
-	updated, err := s.store.Update(pr.Key(), func(p *PR) { p.Reviewed, p.SinceReview = body.SHA, since })
+	// A sync may have stored a new head since pr was read.
+	updated, err := s.store.Update(pr.Key(), func(p *PR) { p.markReviewed(body.SHA, pr.head(), since) })
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

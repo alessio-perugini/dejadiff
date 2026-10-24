@@ -117,3 +117,24 @@ func sinceReview(ctx context.Context, repo *Repo, revs []Revision, reviewed stri
 	}
 	return SinceReview{From: reviewed, To: d.To, Effort: d.Effort}, nil
 }
+
+// setSinceReview stores s, the estimate made before the store was written
+// for the revision marked reviewed and the head then, if those are still the
+// pull request's: then s holds, zero or not. Otherwise s is dropped, and so is
+// a stored estimate that no longer holds, for the next rebuild to estimate
+// again.
+func (p *PR) setSinceReview(reviewed, head string, s SinceReview) {
+	switch {
+	case reviewed == p.Reviewed && head == p.head():
+		p.SinceReview = s
+	case p.SinceReview.From != p.Reviewed || p.SinceReview.To != p.head():
+		p.SinceReview = SinceReview{}
+	}
+}
+
+// markReviewed marks sha reviewed, with since, the estimate of what changed
+// since sha made when the head was head.
+func (p *PR) markReviewed(sha, head string, since SinceReview) {
+	p.Reviewed = sha
+	p.setSinceReview(sha, head, since)
+}

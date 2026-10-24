@@ -582,7 +582,9 @@ func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, i
 		p.PRRef = ref
 		p.setInfo(info)
 		p.Revisions, p.ForcePushes = revs, len(info.ForcePushes)
-		p.SinceReview = since
+		// The estimate goes to the head stored here, from the revision marked
+		// reviewed when old was read, which the user may have changed since.
+		p.setSinceReview(old.Reviewed, p.head(), since)
 	}, nil
 }
 

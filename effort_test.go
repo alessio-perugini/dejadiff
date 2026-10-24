@@ -62,6 +62,61 @@ func TestEstimateEffort(t *testing.T) {
 	}
 }
 
+func TestSetSinceReview(t *testing.T) {
+	revs := []Revision{{SHA: "r1"}, {SHA: "r2"}, {SHA: "r3"}}
+	est := func(from, to string) SinceReview { return SinceReview{From: from, To: to, Effort: Effort{Level: "S"}} }
+	tests := []struct {
+		name     string
+		reviewed string      // the mark stored before
+		stored   SinceReview // the estimate stored before
+		mark     bool        // Mark reviewed, not a rebuild, stores
+		// The estimate, and the mark and head it was made for.
+		set              SinceReview
+		setFrom, setHead string
+		wantReviewed     string
+		want             SinceReview
+	}{
+		{
+			name: "estimate for the mark and the head is stored", reviewed: "r1",
+			set: est("r1", "r3"), setFrom: "r1", setHead: "r3", wantReviewed: "r1", want: est("r1", "r3"),
+		},
+		{
+			name: "estimate of nothing for the mark and the head clears a stored one", reviewed: "r1", stored: est("r1", "r3"),
+			setFrom: "r1", setHead: "r3", wantReviewed: "r1",
+		},
+		{
+			name: "estimate made before the mark changed is dropped, and so is the stored one", reviewed: "r2", stored: est("r1", "r3"),
+			set: est("r1", "r3"), setFrom: "r1", setHead: "r3", wantReviewed: "r2",
+		},
+		{
+			name: "stored estimate that still holds stays", reviewed: "r2", stored: est("r2", "r3"),
+			set: est("r1", "r3"), setFrom: "r1", setHead: "r3", wantReviewed: "r2", want: est("r2", "r3"),
+		},
+		{
+			name: "mark for the head it was estimated with stores the estimate", reviewed: "r2", stored: est("r2", "r3"), mark: true,
+			set: est("r1", "r3"), setFrom: "r1", setHead: "r3", wantReviewed: "r1", want: est("r1", "r3"),
+		},
+		{
+			name: "mark estimated before the head moved drops it, and the stored one", reviewed: "r2", stored: est("r2", "r3"), mark: true,
+			set: est("r1", "r2"), setFrom: "r1", setHead: "r2", wantReviewed: "r1",
+		},
+		{name: "cleared mark clears the estimate", reviewed: "r1", stored: est("r1", "r3"), mark: true, setHead: "r3"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := PR{Revisions: revs, Reviewed: tt.reviewed, SinceReview: tt.stored}
+			if tt.mark {
+				p.markReviewed(tt.setFrom, tt.setHead, tt.set)
+			} else {
+				p.setSinceReview(tt.setFrom, tt.setHead, tt.set)
+			}
+			if p.Reviewed != tt.wantReviewed || p.SinceReview != tt.want {
+				t.Errorf("reviewed %q since %+v, want %q since %+v", p.Reviewed, p.SinceReview, tt.wantReviewed, tt.want)
+			}
+		})
+	}
+}
+
 func TestSinceReview(t *testing.T) {
 	g := newTestRepo(t)
 	base := g.commit(map[string]string{"f": "a\n"})

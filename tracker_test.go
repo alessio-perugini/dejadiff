@@ -415,9 +415,12 @@ func TestBuildKeepsMarks(t *testing.T) {
 	head := g.commit(map[string]string{"f": "a\nb\nc\n"})
 	seen := Seen{Head: "older", ForcePushes: 1, At: time.Date(2026, 10, 24, 10, 0, 0, 0, time.UTC)}
 	stale := SinceReview{From: "older", To: mid, Effort: Effort{Level: "XL"}}
+	marked := SinceReview{From: mid, To: head, Effort: Effort{Level: "XL"}}
 	tests := []struct {
 		name         string
 		before       *PR
+		missing      map[string]bool
+		meanwhile    func(*PR) // what Mark reviewed stores while the rebuild runs
 		wantReviewed string
 		wantSeen     Seen
 		wantSince    SinceReview
@@ -430,6 +433,18 @@ func TestBuildKeepsMarks(t *testing.T) {
 		{
 			name: "rebuild estimates what changed since the review", before: &PR{Reviewed: mid}, wantReviewed: mid,
 			wantSince: SinceReview{From: mid, To: head, Effort: Effort{Level: "XS", Minutes: 1, Additions: 1, Files: 1}},
+		},
+		{
+			name: "estimate for a mark changed during the rebuild is dropped", before: &PR{Reviewed: mid},
+			meanwhile: func(p *PR) { p.Reviewed, p.SinceReview = head, SinceReview{} }, wantReviewed: head,
+		},
+		{
+			name: "rebuild that finds the revision reviewed gone clears its estimate", missing: map[string]bool{mid: true},
+			before: &PR{Reviewed: mid, Revisions: []Revision{{N: 1, SHA: mid}, {N: 2, SHA: head}}, SinceReview: marked}, wantReviewed: mid,
+		},
+		{
+			name: "estimate the mark stored during the rebuild stays", before: &PR{},
+			meanwhile: func(p *PR) { p.Reviewed, p.SinceReview = mid, marked }, wantReviewed: mid, wantSince: marked,
 		},
 	}
 	for _, tt := range tests {
@@ -448,9 +463,14 @@ func TestBuildKeepsMarks(t *testing.T) {
 
 			info := PRInfo{Number: 1, Title: "fresh", State: "OPEN", BaseOID: base, HeadOID: head}
 			seeds := headSequence([]ForcePush{{Before: mid, After: head, Actor: "alice"}}, head)
-			update, err := tracker.build(context.Background(), g.repo, "o", "r", info, seeds, nil, nil)
+			update, err := tracker.build(context.Background(), g.repo, "o", "r", info, seeds, nil, tt.missing)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tt.meanwhile != nil {
+				if _, err := store.Upsert(ref.Key(), tt.meanwhile); err != nil {
+					t.Fatal(err)
+				}
 			}
 			got, err := store.Upsert(ref.Key(), update)
 			if err != nil {

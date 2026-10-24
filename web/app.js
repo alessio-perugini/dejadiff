@@ -107,8 +107,13 @@ function scrollToFile(section) {
 let current = null; // the open pull request page
 let view = null; // the open home or repository page
 let loadSeq = 0;
+// repoPages keeps every repository page shown, so coming back to one renders
+// it at once, where it was scrolled to, while a refresh from GitHub runs.
+const repoPages = new Map();
+let lastRepoPage = null; // where #/ goes back to
 
 function route() {
+  if (view?.page) view.page.scroll = window.scrollY;
   view = null;
   const parts = location.hash.replace(/^#/, '').split('?')[0].split('/').filter(Boolean);
   // GitHub ignores case in names; the server keeps them in lower case.
@@ -151,9 +156,14 @@ function trackForm() {
   return [form, msg];
 }
 
-// showHome opens the first repository with tracked pull requests.
+// showHome goes back to the last repository page, or opens the first
+// repository with tracked pull requests.
 async function showHome() {
   current = null;
+  if (lastRepoPage) {
+    location.replace(lastRepoPage);
+    return;
+  }
   const v = (view = {});
   crumb.textContent = '';
   document.title = 'rediff';
@@ -177,12 +187,15 @@ async function showHome() {
     el('div', { class: 'empty' }, 'Nothing tracked yet. Open a repository to list its pull requests, or a single pull request.')));
 }
 
-// showRepo lists a page of the open pull requests of a repository right away,
-// then syncs that page and fills in the revisions.
-async function showRepo(owner, repo, page) {
+// showRepo lists a page of the open pull requests of a repository: at once
+// from memory when it was shown before, then as GitHub has it now, and last
+// syncs the pull requests of the page that changed.
+async function showRepo(owner, repo, pageNo) {
   current = null;
-  const v = (view = {});
   const key = `${owner}/${repo}`;
+  const pageKey = `${key}?${pageNo}`;
+  lastRepoPage = `#/r/${key}${pageNo > 1 ? `?page=${pageNo}` : ''}`;
+  const v = (view = { page: repoPages.get(pageKey) });
   crumb.textContent = key;
   document.title = `${key} · rediff`;
   const tabs = el('nav', { class: 'repo-tabs' });
@@ -194,6 +207,8 @@ async function showRepo(owner, repo, page) {
       if (!confirm(`Stop watching ${key}? rediff forgets its tracked pull requests and review marks.`)) return;
       try {
         await api(`/repos/${owner}/${repo}`, { method: 'DELETE' });
+        lastRepoPage = null;
+        for (const k of repoPages.keys()) if (k.startsWith(`${key}?`)) repoPages.delete(k);
         location.hash = '#/';
       } catch (err) {
         alert(err.message);
@@ -204,11 +219,22 @@ async function showRepo(owner, repo, page) {
     el('div', { class: 'home-head' }, el('h1', {}, 'Open pull requests'), unwatch),
     ...trackForm(), tabs, body));
   api('/repos').then((repos) => view === v && renderRepoTabs(tabs, repos, owner, repo)).catch(() => {});
+  const render = (page) => body.replaceChildren(...[pager(owner, repo, page.data), repoTable(owner, repo, page.rows),
+    pager(owner, repo, page.data), closedTable(page.data.closed, 'Tracked, no longer open')].filter(Boolean));
+  if (v.page) {
+    render(v.page);
+    window.scrollTo(0, v.page.scroll || 0);
+  }
 
   let data;
   try {
-    data = await api(`/repos/${owner}/${repo}/open?page=${page}`);
+    data = await api(`/repos/${owner}/${repo}/open?page=${pageNo}`);
   } catch (err) {
+    if (view !== v) return;
+    if (v.page) {
+      body.prepend(errorBox(`Could not refresh the list from GitHub: ${err.message}`));
+      return;
+    }
     // Without GitHub the tracked pull requests are still on disk.
     const tracked = await api('/prs').catch(() => []);
     if (view === v) {
@@ -221,10 +247,14 @@ async function showRepo(owner, repo, page) {
   // Only pull requests that are new, moved or failed last time need GitHub's details.
   const stale = (p) => !p.tracked || p.tracked.syncError || headOf(p.tracked) !== p.headOid
     || p.tracked.forcePushes !== p.forcePushes;
-  const rows = new Map(data.prs.map((p) => [p.number, { sum: p, tracked: p.tracked || null, status: stale(p) ? 'syncing' : null }]));
-  const render = () => body.replaceChildren(...[pager(owner, repo, data), repoTable(owner, repo, rows), pager(owner, repo, data),
-    closedTable(data.closed, 'Tracked, no longer open')].filter(Boolean));
-  render();
+  const page = {
+    data,
+    rows: new Map(data.prs.map((p) => [p.number, { sum: p, tracked: p.tracked || null, status: stale(p) ? 'syncing' : null }])),
+    scroll: window.scrollY,
+  };
+  v.page = page;
+  repoPages.set(pageKey, page);
+  render(page);
   // Tracked pull requests that left the open list but still say OPEN got merged or closed.
   const numbers = [
     ...data.prs.filter(stale).map((p) => p.number),
@@ -235,20 +265,20 @@ async function showRepo(owner, repo, page) {
   try {
     const res = await api(`/repos/${owner}/${repo}/sync`, { method: 'POST', body: { numbers } });
     for (const pr of res.prs) {
-      const row = rows.get(pr.number);
+      const row = page.rows.get(pr.number);
       if (row) Object.assign(row, { tracked: pr, status: null });
       const i = data.closed.findIndex((c) => c.number === pr.number);
       if (i >= 0) data.closed[i] = pr;
     }
     for (const [n, msg] of Object.entries(res.errors)) {
-      const row = rows.get(Number(n));
+      const row = page.rows.get(Number(n));
       if (row) row.status = { error: msg };
     }
   } catch (err) {
-    for (const [n, row] of rows) if (sent.has(n)) row.status = { error: err.message };
+    for (const [n, row] of page.rows) if (sent.has(n)) row.status = { error: err.message };
   }
-  for (const row of rows.values()) if (row.status === 'syncing') row.status = null;
-  if (view === v) render();
+  for (const row of page.rows.values()) if (row.status === 'syncing') row.status = null;
+  if (view === v) render(page);
 }
 
 function renderRepoTabs(nav, repos, owner, repo) {
@@ -340,7 +370,8 @@ async function openPR(owner, repo, number) {
     return;
   }
   const page = (current = { key, pr: null, openRevs: new Set(), cache: null });
-  crumb.textContent = key;
+  const listHash = lastRepoPage?.startsWith(`#/r/${owner}/${repo}`) ? lastRepoPage : `#/r/${owner}/${repo}`;
+  crumb.replaceChildren(el('a', { href: listHash, title: 'Back to the open pull requests' }, `${owner}/${repo}`), `#${number}`);
   document.title = key;
   app.replaceChildren(el('div', { class: 'loading' }, 'Loading'));
   try {
@@ -362,7 +393,7 @@ async function openPR(owner, repo, number) {
   if (current !== page) return;
   renderPage(page);
   showSelection();
-  if (Date.now() - Date.parse(page.pr.syncedAt) > 60_000) syncNow(page);
+  if (Date.now() - Date.parse(page.pr.syncedAt) > 60_000) syncNow(page, false);
 }
 
 function renderPage(page) {
@@ -388,19 +419,21 @@ function renderHeader(page) {
       el('span', {}, `${pr.owner}/${pr.repo}`), '·',
       el('span', {}, pr.author || 'ghost', ' wants to merge ', el('code', {}, pr.headRef), ' into ', el('code', {}, pr.baseRef)), '·',
       el('span', { title: when(pr.syncedAt) }, syncing ? 'syncing…' : `synced ${ago(pr.syncedAt)}`),
-      el('button', { class: 'btn small', disabled: syncing, onclick: () => syncNow(page) }, 'Sync'),
+      el('button', { class: 'btn small', disabled: syncing, title: 'Fetch it again from GitHub and rebuild every revision', onclick: () => syncNow(page, true) }, 'Sync'),
       el('a', { class: 'btn small', href: pr.url, target: '_blank', rel: 'noopener' }, 'Open on GitHub ↗')),
     pr.syncError && el('div', { class: 'warn' }, `Last sync failed: ${pr.syncError}`)));
 }
 
 const revKey = (pr) => (pr.revisions || []).map((r) => r.sha + (r.missing ? '?' : '')).join();
 
-async function syncNow(page) {
+// syncNow brings the pull request up to date. Unless forced, revisions are
+// rebuilt only when GitHub has new ones.
+async function syncNow(page, force) {
   if (page.syncing) return;
   page.syncing = true;
   renderHeader(page);
   try {
-    const pr = await api(prPath(page.pr) + '/sync', { method: 'POST' });
+    const pr = await api(prPath(page.pr) + '/sync' + (force ? '?force=1' : ''), { method: 'POST' });
     if (revKey(pr) !== revKey(page.pr)) page.cache = null;
     page.pr = pr;
   } catch (err) {

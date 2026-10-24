@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -118,7 +120,7 @@ func TestBuildRevisions(t *testing.T) {
 	r3 := g.commit(map[string]string{"g": "new, amended\n"})
 
 	seeds := headSequence([]ForcePush{{Before: r2, After: r3, Actor: "alice"}}, r3)
-	revs, err := buildRevisions(context.Background(), g.repo, []string{upstream}, append([]revSeed{{SHA: r1}}, seeds...), nil)
+	revs, err := buildRevisions(context.Background(), g.repo, []string{upstream}, append([]revSeed{{SHA: r1}}, seeds...), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,6 +142,198 @@ func TestBuildRevisions(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+func TestMergePushes(t *testing.T) {
+	t0 := time.Date(2026, 10, 20, 10, 0, 0, 0, time.UTC)
+	t1, t2 := t0.Add(time.Hour), t0.Add(2*time.Hour)
+	push := func(before, after string, at time.Time) ForcePush {
+		return ForcePush{Before: before, After: after, Actor: "alice", At: at}
+	}
+	tests := []struct {
+		name          string
+		known, listed []ForcePush
+		want          []ForcePush
+	}{
+		{name: "nothing known or listed", want: nil},
+		{name: "nothing known takes the listed ones", listed: []ForcePush{push("a", "b", t0)}, want: []ForcePush{push("a", "b", t0)}},
+		{
+			name:   "newest known one listed again is kept once",
+			known:  []ForcePush{push("a", "b", t0), push("b", "c", t1)},
+			listed: []ForcePush{push("b", "c", t1), push("c", "d", t2)},
+			want:   []ForcePush{push("a", "b", t0), push("b", "c", t1), push("c", "d", t2)},
+		},
+		{
+			name:   "known one keeps a commit GitHub dropped since",
+			known:  []ForcePush{push("a", "b", t1)},
+			listed: []ForcePush{push("", "b", t1)},
+			want:   []ForcePush{push("a", "b", t1)},
+		},
+		{
+			name:   "new push in the same second as the newest known one",
+			known:  []ForcePush{push("a", "b", t1)},
+			listed: []ForcePush{push("a", "b", t1), push("b", "c", t1)},
+			want:   []ForcePush{push("a", "b", t1), push("b", "c", t1)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := mergePushes(tt.known, tt.listed); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got  %+v\nwant %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTimelineSince(t *testing.T) {
+	t0 := time.Date(2026, 10, 20, 10, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name string
+		pr   PR
+		want time.Time
+	}{
+		{name: "nothing known asks for everything", want: time.Time{}},
+		{
+			name: "a second before the newest push of the head or the base",
+			pr:   PR{Pushes: []ForcePush{{At: t0}}, BasePushes: []ForcePush{{At: t0.Add(time.Hour)}}},
+			want: t0.Add(time.Hour - time.Second),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.pr.timelineSince(); !got.Equal(tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReusable(t *testing.T) {
+	t1 := time.Date(2026, 10, 20, 10, 0, 0, 0, time.UTC)
+	t2 := t1.Add(time.Hour)
+	byAlice := func(before, after string, at time.Time) *ForcePush {
+		return &ForcePush{Before: before, After: after, Actor: "alice", At: at}
+	}
+	built := []Revision{
+		{N: 1, SHA: "a", Kind: KindInitial, Missing: true},
+		{N: 2, SHA: "b", Kind: KindForcePush, Actor: "alice", At: t1},
+		{N: 3, SHA: "c", Kind: KindPush},
+	}
+	tests := []struct {
+		name  string
+		seeds []revSeed
+		want  int
+	}{
+		{name: "nothing new", seeds: []revSeed{{SHA: "a"}, {SHA: "b", Push: byAlice("a", "b", t1)}, {SHA: "c"}}, want: 3},
+		{
+			name:  "force push on top keeps every revision, a missing one too",
+			seeds: []revSeed{{SHA: "a"}, {SHA: "b", Push: byAlice("a", "b", t1)}, {SHA: "c"}, {SHA: "d", Push: byAlice("c", "d", t2)}},
+			want:  3,
+		},
+		{name: "head pushed over is built again", seeds: []revSeed{{SHA: "a"}, {SHA: "b", Push: byAlice("a", "b", t1)}, {SHA: "e"}}, want: 2},
+		{name: "same commit reached by another push", seeds: []revSeed{{SHA: "a"}, {SHA: "b", Push: byAlice("a", "b", t2)}}, want: 1},
+		{name: "force push no longer a revision of its own", seeds: []revSeed{{SHA: "a"}, {SHA: "b"}}, want: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := reusable(built, tt.seeds); !reflect.DeepEqual(got, built[:tt.want]) {
+				t.Errorf("reused %+v, want the first %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSyncInfosRebuild(t *testing.T) {
+	src := newTestRepo(t)
+	src.git("config", "uploadpack.allowAnySHA1InWant", "true")
+	base := src.commit(map[string]string{"f": "base\n"})
+	r1 := src.commit(map[string]string{"f": "r1\n"})
+	src.checkout(base)
+	r2 := src.commit(map[string]string{"f": "r2\n"})
+	const gone = "1111111111111111111111111111111111111111"
+	at := time.Date(2026, 10, 20, 10, 0, 0, 0, time.UTC)
+	ref := PRRef{Owner: "o", Repo: "r", Number: 7}
+	// A revision built before, with a stat no rebuild would compute.
+	kept := Revision{N: 1, SHA: r1, Base: base, Kind: KindInitial, Commits: []Commit{}, Stat: Stat{Files: 99}}
+
+	type summary struct {
+		SHA, Kind string
+		Missing   bool
+		Stat      Stat
+	}
+	tests := []struct {
+		name   string
+		stored *PR
+		pushes []ForcePush
+		force  bool
+		want   []summary
+	}{
+		{
+			name:   "force push keeps the revision built before",
+			stored: &PR{PRRef: ref, State: "OPEN", Revisions: []Revision{kept}, Reviewed: r1},
+			pushes: []ForcePush{{Before: r1, After: r2, Actor: "alice", At: at}},
+			want:   []summary{{r1, KindInitial, false, Stat{Files: 99}}, {r2, KindForcePush, false, Stat{Files: 1, Additions: 1, Deletions: 1}}},
+		},
+		{
+			name:   "forced sync builds every revision again",
+			stored: &PR{PRRef: ref, State: "OPEN", Revisions: []Revision{kept}, Reviewed: r1},
+			pushes: []ForcePush{{Before: r1, After: r2, Actor: "alice", At: at}},
+			force:  true,
+			want: []summary{
+				{r1, KindInitial, false, Stat{Files: 1, Additions: 1, Deletions: 1}},
+				{r2, KindForcePush, false, Stat{Files: 1, Additions: 1, Deletions: 1}},
+			},
+		},
+		{
+			name:   "new pull request with a revision GitHub dropped",
+			pushes: []ForcePush{{Before: gone, After: r1, Actor: "alice", At: at}, {Before: r1, After: r2, Actor: "alice", At: at.Add(time.Hour)}},
+			want: []summary{
+				{gone, KindInitial, true, Stat{}},
+				{r1, KindForcePush, false, Stat{Files: 1, Additions: 1, Deletions: 1}},
+				{r2, KindForcePush, false, Stat{Files: 1, Additions: 1, Deletions: 1}},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tracker := &Tracker{store: store, reposDir: t.TempDir()}
+			// The mirror fetches from src; a tracked pull request has its commits pinned.
+			mirror, err := OpenRepo(ctx, filepath.Join(tracker.reposDir, "o", "r.git"), src.dir, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.stored != nil {
+				if err := mirror.Fetch(ctx, base, r1); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := store.Upsert(ref.Key(), func(p *PR) { *p = *tt.stored }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			info := PRInfo{Number: 7, State: "OPEN", BaseOID: base, HeadOID: r2, ForcePushes: tt.pushes}
+
+			prs, errs := tracker.syncInfos(ctx, "o", "r", []PRInfo{info}, time.Now(), tt.force)
+
+			if len(errs) != 0 || len(prs) != 1 {
+				t.Fatalf("prs %v, errs %v", prs, errs)
+			}
+			var got []summary
+			for _, r := range prs[0].Revisions {
+				got = append(got, summary{r.SHA, r.Kind, r.Missing, r.Stat})
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got  %+v\nwant %+v", got, tt.want)
+			}
+			if tt.stored != nil && prs[0].Reviewed != tt.stored.Reviewed {
+				t.Errorf("reviewed = %q, want %q", prs[0].Reviewed, tt.stored.Reviewed)
+			}
+		})
 	}
 }
 
@@ -215,7 +409,11 @@ func TestBuildKeepsMarks(t *testing.T) {
 			tracker := &Tracker{store: store}
 
 			info := PRInfo{Number: 1, Title: "fresh", State: "OPEN", BaseOID: base, HeadOID: head}
-			got, err := tracker.build(context.Background(), g.repo, "o", "r", info, headSequence(nil, head), nil)
+			update, err := tracker.build(context.Background(), g.repo, "o", "r", info, headSequence(nil, head), nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := store.Upsert(ref.Key(), update)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -228,31 +426,130 @@ func TestBuildKeepsMarks(t *testing.T) {
 }
 
 func TestSyncInfosUnmovedHead(t *testing.T) {
-	store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	asked := time.Now().Add(-time.Minute)
 	ref := PRRef{Owner: "o", Repo: "r", Number: 7}
 	revs := []Revision{{N: 1, SHA: "old"}, {N: 2, SHA: "head"}}
-	if _, err := store.Upsert(ref.Key(), func(p *PR) {
-		*p = PR{PRRef: ref, Title: "old title", State: "OPEN", Revisions: revs, Reviewed: "old", SyncError: "boom"}
-	}); err != nil {
-		t.Fatal(err)
+	stored := PR{PRRef: ref, Title: "old title", State: "OPEN", Revisions: revs, Reviewed: "old", SyncError: "boom"}
+	type summary struct {
+		Title, SyncError, Reviewed string
+		Draft                      bool
+		SyncedAt                   time.Time
 	}
-	// No GitHub client and no mirror: an unmoved head must not need either.
-	tracker := &Tracker{store: store, reposDir: filepath.Join(t.TempDir(), "unused")}
+	tests := []struct {
+		name     string
+		syncedAt time.Time
+		head     string
+		want     summary
+	}{
+		{
+			name: "unmoved head takes the new metadata",
+			head: "head",
+			want: summary{Title: "new title", Reviewed: "old", Draft: true, SyncedAt: asked},
+		},
+		{
+			name:     "data asked before another sync stored its own is left out",
+			syncedAt: asked.Add(time.Second),
+			head:     "older head",
+			want:     summary{Title: "old title", SyncError: "boom", Reviewed: "old", SyncedAt: asked.Add(time.Second)},
+		},
+		{
+			name:     "sync time ahead of a clock that went back leaves nothing out",
+			syncedAt: time.Now().Add(time.Hour),
+			head:     "head",
+			want:     summary{Title: "new title", Reviewed: "old", Draft: true, SyncedAt: asked},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.Upsert(ref.Key(), func(p *PR) { *p, p.SyncedAt = stored, tt.syncedAt }); err != nil {
+				t.Fatal(err)
+			}
+			// No GitHub client and no mirror: an unmoved head must not need either.
+			tracker := &Tracker{store: store, reposDir: filepath.Join(t.TempDir(), "unused")}
+			info := PRInfo{Number: 7, Title: "new title", State: "OPEN", Draft: true, HeadOID: tt.head}
 
-	prs, errs := tracker.syncInfos(context.Background(), "o", "r", []PRInfo{{Number: 7, Title: "new title", State: "OPEN", Draft: true, HeadOID: "head"}}, false)
+			prs, errs := tracker.syncInfos(context.Background(), "o", "r", []PRInfo{info}, asked, false)
 
-	if len(errs) != 0 || len(prs) != 1 {
-		t.Fatalf("prs %v, errs %v", prs, errs)
+			if len(errs) != 0 || len(prs) != 1 {
+				t.Fatalf("prs %v, errs %v", prs, errs)
+			}
+			p := prs[0]
+			if got := (summary{p.Title, p.SyncError, p.Reviewed, p.Draft, p.SyncedAt}); got != tt.want || !reflect.DeepEqual(p.Revisions, revs) {
+				t.Errorf("got %+v with revisions %v\nwant %+v", got, p.Revisions, tt.want)
+			}
+			if _, err := os.Stat(tracker.reposDir); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("mirror directory touched: %v", err)
+			}
+		})
 	}
-	got := prs[0]
-	if got.Title != "new title" || !got.Draft || got.SyncError != "" || got.Reviewed != "old" || !reflect.DeepEqual(got.Revisions, revs) {
-		t.Errorf("got %+v", got)
+}
+
+func TestSyncAsksGitHubOutsideTheLock(t *testing.T) {
+	src := newTestRepo(t)
+	src.git("config", "uploadpack.allowAnySHA1InWant", "true")
+	base := src.commit(map[string]string{"f": "base\n"})
+	head := src.commit(map[string]string{"f": "head\n"})
+	ref := PRRef{Owner: "o", Repo: "r", Number: 7}
+	answer := func(title string) string {
+		return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"number":7,"title":%q,"state":"OPEN","baseRefOid":%q,"headRefOid":%q,`+
+			`"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}`, title, base, head)
 	}
-	if _, err := os.Stat(tracker.reposDir); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("mirror directory touched: %v", err)
+	tests := []struct {
+		name        string
+		force       bool
+		wantQueries int
+		wantTitle   string
+	}{
+		{name: "a sync keeps what another one stored while it asked GitHub", wantQueries: 1, wantTitle: "stored meanwhile"},
+		{name: "a forced sync asks again under the lock", force: true, wantQueries: 2, wantTitle: "asked again"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.Upsert(ref.Key(), func(p *PR) {
+				p.PRRef, p.Title, p.State, p.Revisions = ref, "old", "OPEN", []Revision{{N: 1, SHA: head, Kind: KindInitial}}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			tracker := &Tracker{store: store, reposDir: t.TempDir()}
+			queries := 0
+			tracker.gh = fakeGitHub(t, func(string, map[string]any) string {
+				queries++
+				if queries > 1 {
+					return answer("asked again")
+				}
+				if !tracker.syncMu.TryLock() {
+					t.Error("GitHub asked under the sync lock")
+				} else {
+					tracker.syncMu.Unlock()
+				}
+				// Another sync stores the pull request while this one waits for GitHub.
+				if _, err := store.Update(ref.Key(), func(p *PR) { p.Title, p.SyncedAt = "stored meanwhile", time.Now() }); err != nil {
+					t.Error(err)
+				}
+				return answer("first answer")
+			})
+			if _, err := OpenRepo(ctx, filepath.Join(tracker.reposDir, "o", "r.git"), src.dir, nil); err != nil {
+				t.Fatal(err)
+			}
+
+			pr, err := tracker.Sync(ctx, ref, tt.force)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+			if queries != tt.wantQueries || pr.Title != tt.wantTitle {
+				t.Errorf("%d queries, title %q; want %d, %q", queries, pr.Title, tt.wantQueries, tt.wantTitle)
+			}
+		})
 	}
 }
 
@@ -290,6 +587,117 @@ func TestSyncRepo(t *testing.T) {
 			}
 			if queries != tt.wantQueries || len(store.Repos()) != tt.wantRepos {
 				t.Errorf("ran %d queries, watched repos %v; want %d queries, %d repos", queries, store.Repos(), tt.wantQueries, tt.wantRepos)
+			}
+		})
+	}
+}
+
+func TestMergeOpen(t *testing.T) {
+	at := func(minute int) time.Time { return time.Date(2026, 10, 24, 10, minute, 0, 0, time.UTC) }
+	open := []PRSummary{{Number: 3, State: "OPEN", UpdatedAt: at(3)}, {Number: 2, State: "OPEN", UpdatedAt: at(2)}, {Number: 1, State: "OPEN", UpdatedAt: at(1)}}
+	tests := []struct {
+		name    string
+		updated []PRSummary
+		want    []int
+	}{
+		{name: "nothing updated", want: []int{3, 2, 1}},
+		{name: "updated one moves first", updated: []PRSummary{{Number: 1, State: "OPEN", UpdatedAt: at(9)}}, want: []int{1, 3, 2}},
+		{name: "closed and merged ones leave", updated: []PRSummary{{Number: 2, State: "MERGED", UpdatedAt: at(9)}, {Number: 3, State: "CLOSED", UpdatedAt: at(8)}}, want: []int{1}},
+		{name: "new one joins", updated: []PRSummary{{Number: 4, State: "OPEN", UpdatedAt: at(9)}}, want: []int{4, 3, 2, 1}},
+		{name: "closed one that was not open stays out", updated: []PRSummary{{Number: 5, State: "CLOSED", UpdatedAt: at(9)}}, want: []int{3, 2, 1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []int
+			for _, s := range mergeOpen(open, tt.updated) {
+				got = append(got, s.Number)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTrackerOpenPullRequests(t *testing.T) {
+	at := func(minute int) time.Time { return time.Date(2026, 10, 24, 10, minute, 0, 0, time.UTC) }
+	row := func(n int, state string, minute int) string {
+		return fmt.Sprintf(`{"number":%d,"title":"PR %d","state":%q,"updatedAt":%q,"headRefOid":"h%d","timelineItems":{"filteredCount":0}}`,
+			n, n, state, at(minute).Format(time.RFC3339), n)
+	}
+	page := func(rows ...string) string {
+		return `{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[` + strings.Join(rows, ",") + `]}}}}`
+	}
+	listed := openList{prs: []PRSummary{{Number: 2, State: "OPEN", HeadOID: "h2", UpdatedAt: at(2)}, {Number: 1, State: "OPEN", HeadOID: "h1", UpdatedAt: at(1)}}, upTo: at(2)}
+	tests := []struct {
+		name      string
+		last      *openList
+		lastAge   time.Duration
+		wantQuery string // "states: OPEN" for a whole listing, "UPDATED_AT" for the updates only, "" for none
+		want      []int
+		// wantChecked tells whether #1, tracked and unmoved, now counts as synced.
+		wantChecked bool
+	}{
+		{name: "first listing asks for every open pull request", wantQuery: "states: OPEN", want: []int{2, 1}, wantChecked: true},
+		{name: "fresh listing stands", last: &listed, lastAge: time.Second, want: []int{2, 1}},
+		{
+			name: "older listing asks only for the updates since", last: &listed, lastAge: time.Minute,
+			wantQuery: "UPDATED_AT", want: []int{3, 1}, wantChecked: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var queries []string
+			g := fakeGitHub(t, func(query string, vars map[string]any) string {
+				queries = append(queries, query)
+				if strings.Contains(query, "UPDATED_AT") {
+					if got := vars["cursor"]; got != nil {
+						t.Errorf("cursor %v", got)
+					}
+					return page(row(3, "OPEN", 5), row(2, "MERGED", 4), row(1, "OPEN", 1))
+				}
+				return page(row(1, "OPEN", 1), row(2, "OPEN", 2))
+			})
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for n, head := range map[int]string{1: "h1", 2: "moved"} {
+				ref := PRRef{Owner: "o", Repo: "r", Number: n}
+				if _, err := store.Upsert(ref.Key(), func(p *PR) {
+					p.PRRef, p.Title, p.State, p.Revisions, p.SyncedAt = ref, "old", "OPEN", []Revision{{SHA: head}}, at(0)
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tracker := &Tracker{gh: g, store: store}
+			if tt.last != nil {
+				last := *tt.last
+				last.at = time.Now().Add(-tt.lastAge)
+				tracker.lists = map[RepoRef]openList{{Owner: "o", Repo: "r"}: last}
+			}
+
+			prs, err := tracker.OpenPullRequests(context.Background(), "o", "r")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var got []int
+			for _, s := range prs {
+				got = append(got, s.Number)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("listed %v, want %v", got, tt.want)
+			}
+			if tt.wantQuery == "" && len(queries) > 0 || tt.wantQuery != "" && (len(queries) != 1 || !strings.Contains(queries[0], tt.wantQuery)) {
+				t.Errorf("asked %d queries, want one with %q", len(queries), tt.wantQuery)
+			}
+			one, _ := store.Get("o/r#1")
+			if checked := one.Title == "PR 1" && one.SyncedAt.After(at(0)); checked != tt.wantChecked {
+				t.Errorf("#1 is %+v, checked %v, want %v", one, checked, tt.wantChecked)
+			}
+			if two, _ := store.Get("o/r#2"); two.Title != "old" || !two.SyncedAt.Equal(at(0)) {
+				t.Errorf("moved #2 changed: %+v", two)
 			}
 		})
 	}

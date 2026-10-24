@@ -33,10 +33,14 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   away when dejadiff starts and on every poll; another page is synced when you
   open it, and after that the poller keeps its pull requests current. A sync
   only asks GitHub for the pull requests that are new or got pushed to, all
-  of a page in one query and one fetch. "Stop watching" forgets a repository.
-  Each row shows the size of the latest revision, its revisions and force
-  pushes, the last push, and how many revisions came after the one you
-  marked reviewed. Filter by text, author, labels (a searchable picker),
+  of a page in one query and one fetch. The list itself is shared by the
+  poller and the pages: asked for again within 15 seconds it stands as it
+  is, later GitHub is asked only for the pull requests updated since. The
+  tracked pull requests it shows unmoved count as synced, so opening one
+  from the list does not ask GitHub again. "Stop watching" forgets a
+  repository. Each row shows the size of the latest revision, its revisions
+  and force pushes, the last push, and how many revisions came after the one
+  you marked reviewed. Filter by text, author, labels (a searchable picker),
   drafts, force pushes, pushes since you looked or since your review;
   clicking a label on a row filters by it too. Labels are tinted with their
   GitHub colour, and their `:emoji:` codes show as emoji.
@@ -88,6 +92,11 @@ so commits dropped by a force push stay around locally even after GitHub
 garbage-collects them. The background poller makes sure that happens soon
 after each push of a tracked pull request. Revisions GitHub had already
 dropped before dejadiff saw them show up as unavailable.
+
+Nothing is downloaded twice: a sync asks GitHub only for the force pushes
+newer than the ones it keeps, fetches only the commits the mirror lacks,
+all of them in one fetch, and computes only the new revisions. The Sync
+button of a pull request computes all its revisions again.
 
 Tracked pull requests live in `<data>/state.json`. The server only answers on
 localhost, because it acts with your GitHub token.

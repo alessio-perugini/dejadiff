@@ -188,7 +188,7 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	open, err := s.tracker.gh.OpenPullRequests(r.Context(), repo.Owner, repo.Repo)
+	open, err := s.tracker.OpenPullRequests(r.Context(), repo.Owner, repo.Repo)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return

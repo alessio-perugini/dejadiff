@@ -469,12 +469,14 @@ func TestTrackerOpenPullRequests(t *testing.T) {
 		lastAge   time.Duration
 		wantQuery string // "states: OPEN" for a whole listing, "UPDATED_AT" for the updates only, "" for none
 		want      []int
+		// wantChecked tells whether #1, tracked and unmoved, now counts as synced.
+		wantChecked bool
 	}{
-		{name: "first listing asks for every open pull request", wantQuery: "states: OPEN", want: []int{2, 1}},
+		{name: "first listing asks for every open pull request", wantQuery: "states: OPEN", want: []int{2, 1}, wantChecked: true},
 		{name: "fresh listing stands", last: &listed, lastAge: time.Second, want: []int{2, 1}},
 		{
 			name: "older listing asks only for the updates since", last: &listed, lastAge: time.Minute,
-			wantQuery: "UPDATED_AT", want: []int{3, 1},
+			wantQuery: "UPDATED_AT", want: []int{3, 1}, wantChecked: true,
 		},
 	}
 	for _, tt := range tests {
@@ -490,7 +492,19 @@ func TestTrackerOpenPullRequests(t *testing.T) {
 				}
 				return page(row(1, "OPEN", 1), row(2, "OPEN", 2))
 			})
-			tracker := &Tracker{gh: g}
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for n, head := range map[int]string{1: "h1", 2: "moved"} {
+				ref := PRRef{Owner: "o", Repo: "r", Number: n}
+				if _, err := store.Upsert(ref.Key(), func(p *PR) {
+					p.PRRef, p.Title, p.State, p.Revisions, p.SyncedAt = ref, "old", "OPEN", []Revision{{SHA: head}}, at(0)
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tracker := &Tracker{gh: g, store: store}
 			if tt.last != nil {
 				last := *tt.last
 				last.at = time.Now().Add(-tt.lastAge)
@@ -511,6 +525,13 @@ func TestTrackerOpenPullRequests(t *testing.T) {
 			}
 			if tt.wantQuery == "" && len(queries) > 0 || tt.wantQuery != "" && (len(queries) != 1 || !strings.Contains(queries[0], tt.wantQuery)) {
 				t.Errorf("asked %d queries, want one with %q", len(queries), tt.wantQuery)
+			}
+			one, _ := store.Get("o/r#1")
+			if checked := one.Title == "PR 1" && one.SyncedAt.After(at(0)); checked != tt.wantChecked {
+				t.Errorf("#1 is %+v, checked %v, want %v", one, checked, tt.wantChecked)
+			}
+			if two, _ := store.Get("o/r#2"); two.Title != "old" || !two.SyncedAt.Equal(at(0)) {
+				t.Errorf("moved #2 changed: %+v", two)
 			}
 		})
 	}

@@ -140,6 +140,13 @@ func (p *PR) setInfo(info PRInfo) {
 	p.Pushes, p.BasePushes = info.ForcePushes, info.BasePushes
 }
 
+// setSummary takes what a listing shows of the pull request.
+func (p *PR) setSummary(s PRSummary) {
+	p.Title, p.URL, p.State, p.Draft, p.Author = s.Title, s.URL, s.State, s.Draft, s.Author
+	p.Labels = s.Labels
+	p.BaseRef, p.HeadRef = s.BaseRef, s.HeadRef
+}
+
 // timelineSince is where a sync asks GitHub for force pushes from: a second
 // before the newest known one, which GitHub then lists again, so that a push
 // in that same second is not missed. Zero asks for all of them.
@@ -471,7 +478,8 @@ func (t *Tracker) recordError(ref PRRef, err error) {
 // OpenPullRequests lists the open pull requests of a repository, most recently
 // updated first. The poller and the pages share the latest listing: younger
 // than listFresh it stands, and after that GitHub is asked only for the pull
-// requests updated since.
+// requests updated since. The tracked pull requests it shows unmoved count
+// as synced: a sync would only take the same metadata.
 func (t *Tracker) OpenPullRequests(ctx context.Context, owner, repo string) ([]PRSummary, error) {
 	r := RepoRef{Owner: owner, Repo: repo}
 	t.listMu.Lock()
@@ -506,6 +514,19 @@ func (t *Tracker) OpenPullRequests(ctx context.Context, owner, repo string) ([]P
 		t.lists[r] = next
 	}
 	t.listMu.Unlock()
+
+	checked := map[string]func(*PR){}
+	for _, s := range next.prs {
+		checked[PRRef{Owner: owner, Repo: repo, Number: s.Number}.Key()] = func(p *PR) {
+			if !p.moved(s.HeadOID, s.ForcePushes) && p.SyncedAt.Before(next.at) {
+				p.setSummary(s)
+				p.SyncedAt = next.at
+			}
+		}
+	}
+	if _, err := t.store.UpdateAll(checked); err != nil {
+		log.Printf("store %s/%s listing: %v", owner, repo, err)
+	}
 	return next.prs, nil
 }
 

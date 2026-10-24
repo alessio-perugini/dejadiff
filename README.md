@@ -68,6 +68,16 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
 - **Mark reviewed**: next time, the pull request opens on the changes since
   the revision you marked. The pull request list flags the ones with newer
   pushes and counts them.
+- **Review effort**: how long a careful review takes, from XS (a quick look,
+  up to 50 lines) through S (200), M (400, one sitting) and L (1,200, half a
+  day) to XL. It counts added lines, removed lines at half and a minute a
+  file, at 300 lines an hour, after the code review research of SmartBear and
+  Cisco, Kemerer and Paulk, and Google. Generated, vendored and lock files,
+  pure renames and the lines of deleted files are left out. The list shows it
+  for the latest revision and, once you marked one reviewed, for what changed
+  since; the compare view for the diff it shows. Hover a chip for what it
+  counted. Revisions synced before dejadiff estimated effort get one with the
+  next push, or with Sync.
 - **Massive diffs**: a diff arrives as its list of files with their line
   counts; a file's patch is fetched when the file is open and near the
   screen, batched with its neighbours, and a big patch is drawn 400 lines at

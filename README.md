@@ -19,7 +19,8 @@ Flags: `-addr` (default `127.0.0.1:7777`), `-data` (default
 `~/.local/share/rediff`), `-poll` (background sync of the watched
 repositories, default `10m`, `0` disables).
 
-It authenticates with `GH_TOKEN`/`GITHUB_TOKEN`, or with `gh auth token`.
+It needs git 2.40 or newer (`git merge-tree --merge-base`) and authenticates
+with `GH_TOKEN`/`GITHUB_TOKEN`, or with `gh auth token`.
 
 Open a repository (`owner/repo`) or a single pull request (its URL or
 `owner/repo#123`) from the home page, or swap `github.com` for
@@ -39,9 +40,10 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   tag when its merge base moved.
 - **Diff between any two revisions** (`r2 → r5`) or of a revision against its
   merge base (`base → r5`). When the base moved, the left revision is replayed
-  onto the right one's base without touching a work tree (`git read-tree -m`
-  plus `git merge-file`). Files that don't replay cleanly are flagged and keep
-  git's conflict markers, so you see how the conflict was resolved.
+  onto the right one's base with `git merge-tree`, without touching a work
+  tree, so renames on the base branch are followed. Files that don't replay
+  cleanly are flagged and keep git's conflict markers, so you see how the
+  conflict was resolved.
 - **Commits tab**: `git range-diff` between two revisions, which pairs the
   commits and shows how each patch changed.
 - **Commit-by-commit diffs** of any revision, with prev/next navigation.

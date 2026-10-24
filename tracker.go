@@ -126,6 +126,13 @@ func (p PR) head() string {
 	return p.Revisions[len(p.Revisions)-1].SHA
 }
 
+// syncedSince tells whether a sync stored the pull request with what it asked
+// GitHub after asked, while the caller waited for the lock. A sync time
+// ahead of the clock, which went back since, is not one of those.
+func (p PR) syncedSince(asked time.Time) bool {
+	return p.SyncedAt.After(asked) && p.SyncedAt.Before(time.Now())
+}
+
 // moved tells whether the branch got new revisions since the last rebuild.
 // Comparing the head alone misses force pushes that came back to the same
 // commit, so the number of force pushes counts too.
@@ -223,7 +230,7 @@ type Tracker struct {
 	store    *Store
 	reposDir string
 	gitEnv   []string
-	syncMu   sync.Mutex // one sync at a time keeps concurrent fetches off the same mirror
+	syncMu   sync.Mutex // one sync at a time keeps concurrent fetches off the same mirror; GitHub is asked outside it
 	listMu   sync.Mutex
 	lists    map[RepoRef]openList // the latest listing of each repository
 }
@@ -247,31 +254,55 @@ func (t *Tracker) Repo(ctx context.Context, ref PRRef) (*Repo, error) {
 // Sync refreshes one pull request, starting to track it if needed. Its
 // revisions are rebuilt when GitHub has new ones, or always with force.
 func (t *Tracker) Sync(ctx context.Context, ref PRRef, force bool) (PR, error) {
-	t.syncMu.Lock()
-	defer t.syncMu.Unlock()
-	old, _ := t.store.Get(ref.Key())
-	info, err := t.gh.PullRequest(ctx, ref, old.timelineSince())
+	// GitHub is asked before taking the lock, which a sync in progress may
+	// hold for seconds.
+	info, asked, err := t.pullRequest(ctx, ref)
 	if err != nil {
 		t.recordError(ref, err)
 		return PR{}, err
 	}
-	prs, errs := t.syncInfos(ctx, ref.Owner, ref.Repo, []PRInfo{info}, force)
+	t.syncMu.Lock()
+	defer t.syncMu.Unlock()
+	if old, ok := t.store.Get(ref.Key()); ok && force && old.syncedSince(asked) {
+		// What another sync stored meanwhile is newer than info, which
+		// would be skipped: a rebuild asks again, now that nothing else syncs.
+		if info, asked, err = t.pullRequest(ctx, ref); err != nil {
+			t.recordError(ref, err)
+			return PR{}, err
+		}
+	}
+	prs, errs := t.syncInfos(ctx, ref.Owner, ref.Repo, []PRInfo{info}, asked, force)
 	if err := errs[ref.Number]; err != nil {
 		return PR{}, err
 	}
 	return prs[0], nil
 }
 
+// pullRequest asks GitHub for a pull request with the force pushes since the
+// known ones, and tells when it asked.
+func (t *Tracker) pullRequest(ctx context.Context, ref PRRef) (PRInfo, time.Time, error) {
+	old, _ := t.store.Get(ref.Key())
+	asked := time.Now()
+	info, err := t.gh.PullRequest(ctx, ref, old.timelineSince())
+	return info, asked, err
+}
+
 // SyncNumbers brings pull requests of one repository up to date with one
 // GitHub query and one fetch. Only those that got new revisions since the
 // last sync are rebuilt; the others just refresh their metadata.
 func (t *Tracker) SyncNumbers(ctx context.Context, owner, repo string, numbers []int) ([]PR, map[int]error) {
+	infos, asked, errs := t.pullRequests(ctx, owner, repo, numbers)
 	t.syncMu.Lock()
 	defer t.syncMu.Unlock()
-	return t.syncNumbers(ctx, owner, repo, numbers)
+	prs, syncErrs := t.syncInfos(ctx, owner, repo, infos, asked, false)
+	maps.Copy(errs, syncErrs)
+	return prs, errs
 }
 
-func (t *Tracker) syncNumbers(ctx context.Context, owner, repo string, numbers []int) ([]PR, map[int]error) {
+// pullRequests asks GitHub for pull requests of one repository, each with the
+// force pushes since the known ones, and tells when it asked. It returns the
+// errors of the numbers it could not get.
+func (t *Tracker) pullRequests(ctx context.Context, owner, repo string, numbers []int) ([]PRInfo, time.Time, map[int]error) {
 	numbers = slices.Compact(slices.Sorted(slices.Values(numbers)))
 	errs := map[int]error{}
 	since := map[int]time.Time{}
@@ -280,13 +311,14 @@ func (t *Tracker) syncNumbers(ctx context.Context, owner, repo string, numbers [
 			since[n] = pr.timelineSince()
 		}
 	}
+	asked := time.Now()
 	infos, err := t.gh.PullRequests(ctx, owner, repo, numbers, since)
 	if err != nil {
 		for _, n := range numbers {
 			errs[n] = err
 			t.recordError(PRRef{Owner: owner, Repo: repo, Number: n}, err)
 		}
-		return nil, errs
+		return nil, asked, errs
 	}
 	var found []PRInfo
 	for _, n := range numbers {
@@ -296,43 +328,55 @@ func (t *Tracker) syncNumbers(ctx context.Context, owner, repo string, numbers [
 			errs[n] = fmt.Errorf("pull request %s not found", PRRef{Owner: owner, Repo: repo, Number: n}.Key())
 		}
 	}
-	prs, syncErrs := t.syncInfos(ctx, owner, repo, found, false)
-	maps.Copy(errs, syncErrs)
-	return prs, errs
+	return found, asked, errs
 }
 
 // syncInfos stores pull requests of one repository, all in one write. Their
-// infos hold the force pushes GitHub listed since the known ones. One without
-// new revisions keeps the ones it has unless force is set.
-func (t *Tracker) syncInfos(ctx context.Context, owner, repo string, infos []PRInfo, force bool) ([]PR, map[int]error) {
+// infos hold the force pushes GitHub listed since the known ones, when it was
+// asked. One a sync stored since keeps what that sync stored: its data is
+// newer. One without new revisions keeps the ones it has unless force is set.
+func (t *Tracker) syncInfos(ctx context.Context, owner, repo string, infos []PRInfo, asked time.Time, force bool) ([]PR, map[int]error) {
 	errs := map[int]error{}
 	fail := func(n int, err error) {
 		errs[n] = err
 		t.recordError(PRRef{Owner: owner, Repo: repo, Number: n}, err)
 	}
+	newer := map[string]PR{}
 	updates := map[string]func(*PR){}
 	var stale []PRInfo
 	for _, info := range infos {
 		key := PRRef{Owner: owner, Repo: repo, Number: info.Number}.Key()
 		old, ok := t.store.Get(key)
+		if ok && old.syncedSince(asked) {
+			newer[key] = old
+			continue
+		}
 		info.ForcePushes = mergePushes(old.Pushes, info.ForcePushes)
 		info.BasePushes = mergePushes(old.BasePushes, info.BasePushes)
 		if force || !ok || old.moved(info.HeadOID, len(info.ForcePushes)) {
 			stale = append(stale, info)
 			continue
 		}
-		updates[key] = func(p *PR) {
-			p.setInfo(info)
-			p.SyncedAt, p.SyncError = time.Now(), ""
-		}
+		updates[key] = func(p *PR) { p.setInfo(info) }
 	}
 	if len(stale) > 0 {
 		maps.Copy(updates, t.rebuild(ctx, owner, repo, stale, force, fail))
 	}
+	for key, update := range updates {
+		updates[key] = func(p *PR) {
+			update(p)
+			p.SyncedAt, p.SyncError = asked, ""
+		}
+	}
 	stored, err := t.store.UpsertAll(updates)
 	var prs []PR
 	for _, info := range infos {
-		pr, ok := stored[PRRef{Owner: owner, Repo: repo, Number: info.Number}.Key()]
+		key := PRRef{Owner: owner, Repo: repo, Number: info.Number}.Key()
+		if pr, ok := newer[key]; ok {
+			prs = append(prs, pr)
+			continue
+		}
+		pr, ok := stored[key]
 		switch {
 		case err != nil && ok:
 			fail(info.Number, err)
@@ -462,12 +506,11 @@ func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, i
 	if err != nil {
 		return nil, err
 	}
-	ref, syncedAt := PRRef{Owner: owner, Repo: repo, Number: info.Number}, time.Now()
+	ref := PRRef{Owner: owner, Repo: repo, Number: info.Number}
 	return func(p *PR) {
 		p.PRRef = ref
 		p.setInfo(info)
 		p.Revisions, p.ForcePushes = revs, len(info.ForcePushes)
-		p.SyncedAt, p.SyncError = syncedAt, ""
 	}, nil
 }
 
@@ -568,7 +611,7 @@ func (t *Tracker) SyncRepo(ctx context.Context, owner, repo string) error {
 	if !watched() {
 		return nil
 	}
-	// Listing needs no lock; the page syncs of the UI go on meanwhile.
+	// Asking GitHub needs no lock; the page syncs of the UI go on meanwhile.
 	open, err := t.OpenPullRequests(ctx, owner, repo)
 	if err != nil {
 		return err
@@ -587,12 +630,17 @@ func (t *Tracker) SyncRepo(ctx context.Context, owner, repo string) error {
 			numbers = append(numbers, pr.Number)
 		}
 	}
+	if len(numbers) == 0 {
+		return nil
+	}
+	infos, asked, errs := t.pullRequests(ctx, owner, repo, numbers)
 	t.syncMu.Lock()
 	defer t.syncMu.Unlock()
 	if !watched() {
 		return nil
 	}
-	_, errs := t.syncNumbers(ctx, owner, repo, numbers)
+	_, syncErrs := t.syncInfos(ctx, owner, repo, infos, asked, false)
+	maps.Copy(errs, syncErrs)
 	for n, err := range errs {
 		log.Printf("sync %s/%s#%d: %v", owner, repo, n, err)
 	}

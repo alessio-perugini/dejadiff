@@ -318,7 +318,7 @@ func TestSyncInfosRebuild(t *testing.T) {
 			}
 			info := PRInfo{Number: 7, State: "OPEN", BaseOID: base, HeadOID: r2, ForcePushes: tt.pushes}
 
-			prs, errs := tracker.syncInfos(ctx, "o", "r", []PRInfo{info}, tt.force)
+			prs, errs := tracker.syncInfos(ctx, "o", "r", []PRInfo{info}, time.Now(), tt.force)
 
 			if len(errs) != 0 || len(prs) != 1 {
 				t.Fatalf("prs %v, errs %v", prs, errs)
@@ -359,31 +359,130 @@ func TestPRMoved(t *testing.T) {
 }
 
 func TestSyncInfosUnmovedHead(t *testing.T) {
-	store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	asked := time.Now().Add(-time.Minute)
 	ref := PRRef{Owner: "o", Repo: "r", Number: 7}
 	revs := []Revision{{N: 1, SHA: "old"}, {N: 2, SHA: "head"}}
-	if _, err := store.Upsert(ref.Key(), func(p *PR) {
-		*p = PR{PRRef: ref, Title: "old title", State: "OPEN", Revisions: revs, Reviewed: "old", SyncError: "boom"}
-	}); err != nil {
-		t.Fatal(err)
+	stored := PR{PRRef: ref, Title: "old title", State: "OPEN", Revisions: revs, Reviewed: "old", SyncError: "boom"}
+	type summary struct {
+		Title, SyncError, Reviewed string
+		Draft                      bool
+		SyncedAt                   time.Time
 	}
-	// No GitHub client and no mirror: an unmoved head must not need either.
-	tracker := &Tracker{store: store, reposDir: filepath.Join(t.TempDir(), "unused")}
+	tests := []struct {
+		name     string
+		syncedAt time.Time
+		head     string
+		want     summary
+	}{
+		{
+			name: "unmoved head takes the new metadata",
+			head: "head",
+			want: summary{Title: "new title", Reviewed: "old", Draft: true, SyncedAt: asked},
+		},
+		{
+			name:     "data asked before another sync stored its own is left out",
+			syncedAt: asked.Add(time.Second),
+			head:     "older head",
+			want:     summary{Title: "old title", SyncError: "boom", Reviewed: "old", SyncedAt: asked.Add(time.Second)},
+		},
+		{
+			name:     "sync time ahead of a clock that went back leaves nothing out",
+			syncedAt: time.Now().Add(time.Hour),
+			head:     "head",
+			want:     summary{Title: "new title", Reviewed: "old", Draft: true, SyncedAt: asked},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.Upsert(ref.Key(), func(p *PR) { *p, p.SyncedAt = stored, tt.syncedAt }); err != nil {
+				t.Fatal(err)
+			}
+			// No GitHub client and no mirror: an unmoved head must not need either.
+			tracker := &Tracker{store: store, reposDir: filepath.Join(t.TempDir(), "unused")}
+			info := PRInfo{Number: 7, Title: "new title", State: "OPEN", Draft: true, HeadOID: tt.head}
 
-	prs, errs := tracker.syncInfos(context.Background(), "o", "r", []PRInfo{{Number: 7, Title: "new title", State: "OPEN", Draft: true, HeadOID: "head"}}, false)
+			prs, errs := tracker.syncInfos(context.Background(), "o", "r", []PRInfo{info}, asked, false)
 
-	if len(errs) != 0 || len(prs) != 1 {
-		t.Fatalf("prs %v, errs %v", prs, errs)
+			if len(errs) != 0 || len(prs) != 1 {
+				t.Fatalf("prs %v, errs %v", prs, errs)
+			}
+			p := prs[0]
+			if got := (summary{p.Title, p.SyncError, p.Reviewed, p.Draft, p.SyncedAt}); got != tt.want || !reflect.DeepEqual(p.Revisions, revs) {
+				t.Errorf("got %+v with revisions %v\nwant %+v", got, p.Revisions, tt.want)
+			}
+			if _, err := os.Stat(tracker.reposDir); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("mirror directory touched: %v", err)
+			}
+		})
 	}
-	got := prs[0]
-	if got.Title != "new title" || !got.Draft || got.SyncError != "" || got.Reviewed != "old" || !reflect.DeepEqual(got.Revisions, revs) {
-		t.Errorf("got %+v", got)
+}
+
+func TestSyncAsksGitHubOutsideTheLock(t *testing.T) {
+	src := newTestRepo(t)
+	src.git("config", "uploadpack.allowAnySHA1InWant", "true")
+	base := src.commit(map[string]string{"f": "base\n"})
+	head := src.commit(map[string]string{"f": "head\n"})
+	ref := PRRef{Owner: "o", Repo: "r", Number: 7}
+	answer := func(title string) string {
+		return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"number":7,"title":%q,"state":"OPEN","baseRefOid":%q,"headRefOid":%q,`+
+			`"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}`, title, base, head)
 	}
-	if _, err := os.Stat(tracker.reposDir); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("mirror directory touched: %v", err)
+	tests := []struct {
+		name        string
+		force       bool
+		wantQueries int
+		wantTitle   string
+	}{
+		{name: "a sync keeps what another one stored while it asked GitHub", wantQueries: 1, wantTitle: "stored meanwhile"},
+		{name: "a forced sync asks again under the lock", force: true, wantQueries: 2, wantTitle: "asked again"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.Upsert(ref.Key(), func(p *PR) {
+				p.PRRef, p.Title, p.State, p.Revisions = ref, "old", "OPEN", []Revision{{N: 1, SHA: head, Kind: KindInitial}}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			tracker := &Tracker{store: store, reposDir: t.TempDir()}
+			queries := 0
+			tracker.gh = fakeGitHub(t, func(string, map[string]any) string {
+				queries++
+				if queries > 1 {
+					return answer("asked again")
+				}
+				if !tracker.syncMu.TryLock() {
+					t.Error("GitHub asked under the sync lock")
+				} else {
+					tracker.syncMu.Unlock()
+				}
+				// Another sync stores the pull request while this one waits for GitHub.
+				if _, err := store.Update(ref.Key(), func(p *PR) { p.Title, p.SyncedAt = "stored meanwhile", time.Now() }); err != nil {
+					t.Error(err)
+				}
+				return answer("first answer")
+			})
+			if _, err := OpenRepo(ctx, filepath.Join(tracker.reposDir, "o", "r.git"), src.dir, nil); err != nil {
+				t.Fatal(err)
+			}
+
+			pr, err := tracker.Sync(ctx, ref, tt.force)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+			if queries != tt.wantQueries || pr.Title != tt.wantTitle {
+				t.Errorf("%d queries, title %q; want %d, %q", queries, pr.Title, tt.wantQueries, tt.wantTitle)
+			}
+		})
 	}
 }
 

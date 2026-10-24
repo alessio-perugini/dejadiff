@@ -35,8 +35,10 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   only asks GitHub for the pull requests that are new or got pushed to, all
   of a page in one query and one fetch. The list itself is shared by the
   poller and the pages: asked for again within 15 seconds it stands as it
-  is, later GitHub is asked only for the pull requests updated since.
-  "Stop watching" forgets a repository.
+  is, later GitHub is asked only for the pull requests updated since. The
+  tracked pull requests it shows unmoved count as synced, so opening one
+  from the list does not ask GitHub again. "Stop watching" forgets a
+  repository.
 - **Revisions**: every head the branch pointed to, from GitHub's
   force-push events plus the current head. Each one is marked *initial*,
   *pushed* (fast-forward) or *force-pushed*, with who and when, and a *rebased*

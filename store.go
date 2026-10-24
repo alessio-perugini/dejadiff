@@ -104,6 +104,12 @@ func (s *Store) Upsert(key string, fn func(*PR)) (PR, error) {
 	return prs[key], err
 }
 
+// UpdateAll changes several tracked pull requests, leaving out the keys not
+// tracked, and persists the store once. It returns them by key.
+func (s *Store) UpdateAll(fns map[string]func(*PR)) (map[string]PR, error) {
+	return s.update(fns, false)
+}
+
 // UpsertAll changes several pull requests, starting from a zero PR for a key
 // not tracked yet, and persists the store once. It returns them by key.
 func (s *Store) UpsertAll(fns map[string]func(*PR)) (map[string]PR, error) {

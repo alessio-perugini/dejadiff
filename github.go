@@ -94,6 +94,7 @@ type PRSummary struct {
 	Draft     bool      `json:"draft"`
 	Author    string    `json:"author"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	BaseRef   string    `json:"baseRef"`
 	HeadRef   string    `json:"headRef"`
 	HeadOID   string    `json:"headOid"`
 	Labels    []Label   `json:"labels"`
@@ -145,7 +146,7 @@ var pullRequestQuery = `query($owner: String!, $repo: String!, $number: Int!, $c
 // summaryFragment selects a row of the pull request lists.
 const summaryFragment = `
 fragment Summary on PullRequest {
-  number title url state isDraft updatedAt author { login } headRefName headRefOid
+  number title url state isDraft updatedAt author { login } baseRefName headRefName headRefOid
   labels(first: 50) { nodes { name color } }
   timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { filteredCount }
 }`
@@ -389,14 +390,15 @@ func (g *GitHub) listPullRequests(ctx context.Context, query, owner, repo string
 				PullRequests struct {
 					PageInfo gqlPageInfo
 					Nodes    []struct {
-						Number                  int
-						Title, URL, State       string
-						IsDraft                 bool
-						UpdatedAt               time.Time
-						Author                  *gqlLogin
-						Labels                  gqlLabels
-						HeadRefName, HeadRefOid string
-						TimelineItems           struct{ FilteredCount int }
+						Number                   int
+						Title, URL, State        string
+						IsDraft                  bool
+						UpdatedAt                time.Time
+						Author                   *gqlLogin
+						Labels                   gqlLabels
+						BaseRefName, HeadRefName string
+						HeadRefOid               string
+						TimelineItems            struct{ FilteredCount int }
 					}
 				}
 			}
@@ -422,7 +424,7 @@ func (g *GitHub) listPullRequests(ctx context.Context, query, owner, repo string
 		for _, n := range list.Nodes {
 			page = append(page, PRSummary{
 				Number: n.Number, Title: n.Title, URL: n.URL, State: n.State, Draft: n.IsDraft,
-				Author: login(n.Author), UpdatedAt: n.UpdatedAt, HeadRef: n.HeadRefName, HeadOID: n.HeadRefOid,
+				Author: login(n.Author), UpdatedAt: n.UpdatedAt, BaseRef: n.BaseRefName, HeadRef: n.HeadRefName, HeadOID: n.HeadRefOid,
 				Labels: n.Labels.Nodes, ForcePushes: n.TimelineItems.FilteredCount,
 			})
 			// A pull request opened or updated while paging can shift a page and show up twice.

@@ -70,9 +70,9 @@ after each push of a tracked pull request. Revisions GitHub had already
 dropped before dejadiff saw them show up as unavailable.
 
 Nothing is downloaded twice: a sync asks GitHub only for the force pushes
-newer than the ones it keeps, fetches only the commits the mirror lacks
-and computes only the new revisions. The Sync button of a pull request
-computes all its revisions again.
+newer than the ones it keeps, fetches only the commits the mirror lacks,
+all of them in one fetch, and computes only the new revisions. The Sync
+button of a pull request computes all its revisions again.
 
 Tracked pull requests live in `<data>/state.json`. The server only answers on
 localhost, because it acts with your GitHub token.

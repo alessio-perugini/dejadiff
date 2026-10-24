@@ -681,8 +681,8 @@ function diffNote(pr, from, to, d) {
   const conflicts = d.conflicts || [];
   if (conflicts.length) {
     lines.push(el('div', { class: 'warn' },
-      `${plural(conflicts.length, 'file')} did not replay cleanly onto the new base. There the left side holds git's conflict markers (`,
-      el('code', {}, '<<<<<<< new base'), ' … ', el('code', {}, '>>>>>>> old revision'),
+      `${plural(conflicts.length, 'file')} did not replay cleanly onto the new base. There the left side holds git's conflict markers between the new base (`,
+      el('code', {}, `<<<<<<< ${short(to.base)}…`), `) and r${from.n} (`, el('code', {}, `>>>>>>> ${short(from.sha)}…`),
       `), so you can see how r${to.n} resolved the conflict:`,
       el('ul', {}, conflicts.map((c) => el('li', {}, c)))));
   }

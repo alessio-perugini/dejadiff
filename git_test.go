@@ -191,7 +191,7 @@ func TestRebaseTreeInterdiff(t *testing.T) {
 			oldRev:        map[string]string{"f": "a\nB\nc\nd\ne\n"},
 			upstream:      map[string]string{"f": "a\nX\nc\nd\ne\n"},
 			newRev:        map[string]string{"f": "a\nY\nc\nd\ne\n"},
-			wantLines:     []string{"-<<<<<<< new base", "-X", "-=======", "-B", "->>>>>>> old revision", "+Y"},
+			wantLines:     []string{"-<<<<<<< {newBase}", "-X", "-=======", "-B", "->>>>>>> {oldRev}", "+Y"},
 			wantConflicts: []string{"f"},
 		},
 		{
@@ -207,8 +207,15 @@ func TestRebaseTreeInterdiff(t *testing.T) {
 			oldRev:        map[string]string{"g": ""},
 			upstream:      map[string]string{"g": "g upstream\n"},
 			newRev:        map[string]string{"g": ""},
-			wantLines:     nil,
+			wantLines:     []string{"-g upstream"},
 			wantConflicts: []string{"g"},
+		},
+		{
+			name:      "file renamed upstream follows the old revision's change",
+			oldRev:    map[string]string{"f": "a\nB\nc\nd\ne\n"},
+			upstream:  map[string]string{"f": "", "renamed": "a\nb\nc\nd\ne\n"},
+			newRev:    map[string]string{"renamed": "a\nB\nc\nd\nE\n"},
+			wantLines: []string{"-e", "+E"},
 		},
 	}
 	for _, tt := range tests {
@@ -232,8 +239,13 @@ func TestRebaseTreeInterdiff(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := changedLines(diff); !reflect.DeepEqual(got, tt.wantLines) {
-				t.Errorf("changed lines = %q, want %q\n%s", got, tt.wantLines, diff)
+			var want []string
+			ids := strings.NewReplacer("{newBase}", newBase, "{oldRev}", oldRev)
+			for _, l := range tt.wantLines {
+				want = append(want, ids.Replace(l))
+			}
+			if got := changedLines(diff); !reflect.DeepEqual(got, want) {
+				t.Errorf("changed lines = %q, want %q\n%s", got, want, diff)
 			}
 			if !reflect.DeepEqual(conflicts, tt.wantConflicts) {
 				t.Errorf("conflicts = %q, want %q", conflicts, tt.wantConflicts)

@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,14 +21,10 @@ import (
 const (
 	// emptyTree is git's well-known empty tree, the "parent" of a root commit.
 	emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
-	zeroOID   = "0000000000000000000000000000000000000000"
 	logFormat = "%H%x1f%an%x1f%aI%x1f%cI%x1f%s"
 )
 
-var (
-	shortstatRe    = regexp.MustCompile(`(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?`)
-	errCannotMerge = errors.New("git merge-file cannot merge these files")
-)
+var shortstatRe = regexp.MustCompile(`(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?`)
 
 // Repo is a bare mirror of a GitHub repository. It keeps every revision of the
 // tracked pull requests reachable through refs/rediff/*, so commits dropped by
@@ -323,136 +320,29 @@ func (r *Repo) RangeDiff(ctx context.Context, oldBase, oldHead, newBase, newHead
 	return string(out), err
 }
 
-// RebaseTree replays oldBase..head on top of newBase and returns the resulting
-// tree, without a work tree. Diffing that tree against a revision built on
-// newBase hides everything the rebase pulled in from the base branch. Paths
-// that do not replay cleanly keep git's conflict markers and are returned as
-// conflicts.
+// RebaseTree replays oldBase..head on top of newBase with git's own merge
+// (ort, which follows renames) and returns the resulting tree, without a work
+// tree. Diffing that tree against a revision built on newBase hides
+// everything the rebase pulled in from the base branch. Paths that do not
+// replay cleanly keep git's conflict markers, labelled with the newBase and
+// head commits, and are returned as conflicts.
 func (r *Repo) RebaseTree(ctx context.Context, oldBase, newBase, head string) (string, []string, error) {
 	if oldBase == newBase {
 		return head, nil, nil
 	}
-	tmp, err := os.MkdirTemp("", "rediff-")
-	if err != nil {
+	out, err := r.run(ctx, nil, nil, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z",
+		"--merge-base="+oldBase, newBase, head)
+	// Exit status 1 means conflicts: the tree is written all the same.
+	if err != nil && exitCode(err) != 1 {
 		return "", nil, err
 	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	env := []string{"GIT_INDEX_FILE=" + filepath.Join(tmp, "index")}
-
-	if _, err := r.run(ctx, env, nil, "read-tree", "-m", "-i", "--aggressive", oldBase, newBase, head); err != nil {
-		return "", nil, err
-	}
-	out, err := r.run(ctx, env, nil, "ls-files", "--unmerged", "-z")
-	if err != nil {
-		return "", nil, err
-	}
-	unmerged, paths := parseUnmerged(out)
+	// "<tree>\0<conflicted path>\0..."
+	fields := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
 	var conflicts []string
-	var resolved bytes.Buffer
-	for _, path := range paths {
-		mode, sha, clean, err := r.resolve(ctx, tmp, unmerged[path])
-		if err != nil {
-			return "", nil, fmt.Errorf("replay %s: %w", path, err)
-		}
-		if !clean {
+	for _, path := range fields[1:] {
+		if !slices.Contains(conflicts, path) {
 			conflicts = append(conflicts, path)
 		}
-		if sha == "" {
-			fmt.Fprintf(&resolved, "0 %s\t%s\x00", zeroOID, path)
-		} else {
-			fmt.Fprintf(&resolved, "%s %s 0\t%s\x00", mode, sha, path)
-		}
 	}
-	if resolved.Len() > 0 {
-		if _, err := r.run(ctx, env, &resolved, "update-index", "-z", "--index-info"); err != nil {
-			return "", nil, err
-		}
-	}
-	tree, err := r.run(ctx, env, nil, "write-tree")
-	if err != nil {
-		return "", nil, err
-	}
-	return strings.TrimSpace(string(tree)), conflicts, nil
-}
-
-type stage struct{ mode, sha string }
-
-// parseUnmerged reads `git ls-files --unmerged -z` records, "<mode> <sha> <stage>\t<path>",
-// into stages 1 (old base), 2 (new base) and 3 (old revision) per path.
-func parseUnmerged(out []byte) (map[string]*[4]stage, []string) {
-	entries := map[string]*[4]stage{}
-	var paths []string
-	for rec := range bytes.SplitSeq(out, []byte{0}) {
-		meta, path, ok := strings.Cut(string(rec), "\t")
-		f := strings.Fields(meta)
-		if !ok || len(f) != 3 {
-			continue
-		}
-		n, err := strconv.Atoi(f[2])
-		if err != nil || n < 1 || n > 3 {
-			continue
-		}
-		e := entries[path]
-		if e == nil {
-			e = &[4]stage{}
-			entries[path] = e
-			paths = append(paths, path)
-		}
-		e[n] = stage{mode: f[0], sha: f[1]}
-	}
-	return entries, paths
-}
-
-// resolve picks the content of an unmerged path. An empty sha means the path
-// is deleted.
-func (r *Repo) resolve(ctx context.Context, tmp string, s *[4]stage) (mode, sha string, clean bool, err error) {
-	base, ours, theirs := s[1], s[2], s[3]
-	switch {
-	case ours.sha != "" && theirs.sha != "" && isRegular(ours.mode) && isRegular(theirs.mode) &&
-		(base.sha == "" || isRegular(base.mode)):
-		sha, clean, err := r.mergeFile(ctx, tmp, base.sha, ours.sha, theirs.sha)
-		if errors.Is(err, errCannotMerge) {
-			return theirs.mode, theirs.sha, false, nil
-		}
-		return theirs.mode, sha, clean, err
-	case theirs.sha != "":
-		return theirs.mode, theirs.sha, false, nil
-	default:
-		return "", "", false, nil
-	}
-}
-
-func isRegular(mode string) bool { return mode == "100644" || mode == "100755" }
-
-func (r *Repo) mergeFile(ctx context.Context, tmp, base, ours, theirs string) (string, bool, error) {
-	var files [3]string
-	for i, sha := range [3]string{ours, base, theirs} {
-		var data []byte
-		if sha != "" {
-			out, err := r.run(ctx, nil, nil, "cat-file", "blob", sha)
-			if err != nil {
-				return "", false, err
-			}
-			data = out
-		}
-		files[i] = filepath.Join(tmp, "stage"+strconv.Itoa(i))
-		if err := os.WriteFile(files[i], data, 0o600); err != nil {
-			return "", false, err
-		}
-	}
-	merged, err := r.run(ctx, nil, nil, "merge-file", "-p",
-		"-L", "new base", "-L", "old base", "-L", "old revision", files[0], files[1], files[2])
-	// merge-file exits with the number of conflicts, or 255 when it cannot merge (binary files).
-	switch code := exitCode(err); {
-	case err == nil, code >= 1 && code <= 127:
-	case code == 255:
-		return "", false, errCannotMerge
-	default:
-		return "", false, err
-	}
-	out, hashErr := r.run(ctx, nil, bytes.NewReader(merged), "hash-object", "-w", "--stdin")
-	if hashErr != nil {
-		return "", false, hashErr
-	}
-	return strings.TrimSpace(string(out)), err == nil, nil
+	return fields[0], conflicts, nil
 }

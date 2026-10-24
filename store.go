@@ -91,24 +91,42 @@ func (s *Store) Get(key string) (PR, bool) {
 
 // Update changes a tracked pull request and persists the store.
 func (s *Store) Update(key string, fn func(*PR)) (PR, error) {
-	return s.update(key, false, fn)
+	prs, err := s.update(map[string]func(*PR){key: fn}, false)
+	if pr, ok := prs[key]; ok || err != nil {
+		return pr, err
+	}
+	return PR{}, errNotFound
 }
 
 // Upsert is Update starting from a zero PR when key is not tracked yet.
 func (s *Store) Upsert(key string, fn func(*PR)) (PR, error) {
-	return s.update(key, true, fn)
+	prs, err := s.UpsertAll(map[string]func(*PR){key: fn})
+	return prs[key], err
 }
 
-func (s *Store) update(key string, create bool, fn func(*PR)) (PR, error) {
+// UpsertAll changes several pull requests, starting from a zero PR for a key
+// not tracked yet, and persists the store once. It returns them by key.
+func (s *Store) UpsertAll(fns map[string]func(*PR)) (map[string]PR, error) {
+	return s.update(fns, true)
+}
+
+func (s *Store) update(fns map[string]func(*PR), create bool) (map[string]PR, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	pr, ok := s.prs[key]
-	if !ok && !create {
-		return PR{}, errNotFound
+	changed := map[string]PR{}
+	for key, fn := range fns {
+		pr, ok := s.prs[key]
+		if !ok && !create {
+			continue
+		}
+		fn(&pr)
+		s.prs[key] = pr
+		changed[key] = pr
 	}
-	fn(&pr)
-	s.prs[key] = pr
-	return pr, s.save()
+	if len(changed) == 0 {
+		return changed, nil
+	}
+	return changed, s.save()
 }
 
 // DeleteRepo stops tracking every pull request of a repository.

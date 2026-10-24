@@ -461,9 +461,10 @@ async function showRepo(owner, repo, filters, pageNo) {
       return;
     }
     if (!live()) return;
-    // Only pull requests that are new, moved or failed last time need GitHub's details.
+    // Only pull requests that are new, moved, failed last time or not estimated
+    // yet need a sync.
     const stale = (p) => !p.tracked || p.tracked.syncError || headOf(p.tracked) !== p.headOid
-      || p.tracked.forcePushes !== p.forcePushes;
+      || p.tracked.forcePushes !== p.forcePushes || !estimated(p.tracked);
     const page = {
       data,
       rows: new Map(data.prs.map((p) => [p.number, { sum: p, tracked: p.tracked || null, status: stale(p) ? 'syncing' : null }])),
@@ -538,8 +539,16 @@ const EFFORT_MEANING = {
   L: 'several sittings, up to half a day',
   XL: 'more than half a day: review it in parts, or ask to split it',
 };
-const NO_ESTIMATE = 'No review effort estimate yet: dejadiff synced this revision before it estimated effort. '
-  + 'The next push brings one, or Sync on the pull request page.';
+const NO_ESTIMATE = 'No review effort estimate yet: dejadiff synced this revision before it estimated effort, '
+  + 'and estimates it on its next sync.';
+
+// estimated tells whether the latest revision of a tracked pull request, the
+// one the list sizes, has its review effort estimate.
+function estimated(pr) {
+  const r = (pr.revisions || []).findLast((r) => !r.missing);
+  return !r || Boolean(r.effort);
+}
+
 
 const lines = (n) => `${n.toLocaleString()} ${n === 1 ? 'line' : 'lines'}`;
 

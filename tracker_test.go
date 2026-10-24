@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -238,13 +239,18 @@ func TestReusable(t *testing.T) {
 	byAlice := func(before, after string, at time.Time) *ForcePush {
 		return &ForcePush{Before: before, After: after, Actor: "alice", At: at}
 	}
+	estimate := Effort{Level: "S"}
 	built := []Revision{
 		{N: 1, SHA: "a", Kind: KindInitial, Missing: true},
-		{N: 2, SHA: "b", Kind: KindForcePush, Actor: "alice", At: t1},
-		{N: 3, SHA: "c", Kind: KindPush},
+		{N: 2, SHA: "b", Kind: KindForcePush, Actor: "alice", At: t1, Effort: estimate},
+		{N: 3, SHA: "c", Kind: KindPush, Effort: estimate},
 	}
+	// Built before dejadiff estimated effort.
+	unestimated := []Revision{built[0], {N: 2, SHA: "b", Kind: KindForcePush, Actor: "alice", At: t1}, {N: 3, SHA: "c", Kind: KindPush}}
+	headGone := []Revision{built[0], unestimated[1], {N: 3, SHA: "c", Kind: KindPush, Missing: true}}
 	tests := []struct {
 		name  string
+		built []Revision // built when nil
 		seeds []revSeed
 		want  int
 	}{
@@ -257,9 +263,25 @@ func TestReusable(t *testing.T) {
 		{name: "head pushed over is built again", seeds: []revSeed{{SHA: "a"}, {SHA: "b", Push: byAlice("a", "b", t1)}, {SHA: "e"}}, want: 2},
 		{name: "same commit reached by another push", seeds: []revSeed{{SHA: "a"}, {SHA: "b", Push: byAlice("a", "b", t2)}}, want: 1},
 		{name: "force push no longer a revision of its own", seeds: []revSeed{{SHA: "a"}, {SHA: "b"}}, want: 1},
+		{
+			name: "latest without an estimate is built again", built: unestimated,
+			seeds: []revSeed{{SHA: "a"}, {SHA: "b", Push: byAlice("a", "b", t1)}, {SHA: "c"}}, want: 2,
+		},
+		{
+			name: "latest not missing without an estimate is built again", built: headGone,
+			seeds: []revSeed{{SHA: "a"}, {SHA: "b", Push: byAlice("a", "b", t1)}, {SHA: "c"}}, want: 1,
+		},
+		{
+			name: "new push leaves older revisions without an estimate", built: unestimated,
+			seeds: []revSeed{{SHA: "a"}, {SHA: "b", Push: byAlice("a", "b", t1)}, {SHA: "c"}, {SHA: "d", Push: byAlice("c", "d", t2)}}, want: 3,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			built := built
+			if tt.built != nil {
+				built = tt.built
+			}
 			if got := reusable(built, tt.seeds); !reflect.DeepEqual(got, built[:tt.want]) {
 				t.Errorf("reused %+v, want the first %d", got, tt.want)
 			}
@@ -288,6 +310,7 @@ func TestSyncInfosRebuild(t *testing.T) {
 	tests := []struct {
 		name   string
 		stored *PR
+		head   string // r2 when empty
 		pushes []ForcePush
 		force  bool
 		want   []summary
@@ -307,6 +330,12 @@ func TestSyncInfosRebuild(t *testing.T) {
 				{r1, KindInitial, false, Stat{Files: 1, Additions: 1, Deletions: 1}},
 				{r2, KindForcePush, false, Stat{Files: 1, Additions: 1, Deletions: 1}},
 			},
+		},
+		{
+			name:   "unmoved head built before effort was estimated is built again",
+			stored: &PR{PRRef: ref, State: "OPEN", Revisions: []Revision{kept}, Reviewed: r1},
+			head:   r1,
+			want:   []summary{{r1, KindInitial, false, Stat{Files: 1, Additions: 1, Deletions: 1}}},
 		},
 		{
 			name:   "new pull request with a revision GitHub dropped",
@@ -339,9 +368,9 @@ func TestSyncInfosRebuild(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			info := PRInfo{Number: 7, State: "OPEN", BaseOID: base, HeadOID: r2, ForcePushes: tt.pushes}
+			info := PRInfo{Number: 7, State: "OPEN", BaseOID: base, HeadOID: cmp.Or(tt.head, r2), ForcePushes: tt.pushes}
 			// A listing from before the push, which the sync makes ask GitHub again.
-			tracker.lists = map[RepoRef]openList{{Owner: "o", Repo: "r"}: {prs: []PRSummary{{Number: 7, State: "OPEN", HeadOID: r1}}, at: time.Now()}}
+			tracker.lists = map[RepoRef]openList{{Owner: "o", Repo: "r"}: {prs: []PRSummary{{Number: 7, State: "OPEN", HeadOID: base}}, at: time.Now()}}
 
 			prs, errs := tracker.syncInfos(ctx, "o", "r", []PRInfo{info}, ask{at: time.Now()}, tt.force)
 
@@ -490,7 +519,7 @@ func TestBuildKeepsMarks(t *testing.T) {
 func TestSyncInfosUnmovedHead(t *testing.T) {
 	asked := time.Now().Add(-time.Minute)
 	ref := PRRef{Owner: "o", Repo: "r", Number: 7}
-	revs := []Revision{{N: 1, SHA: "old"}, {N: 2, SHA: "head"}}
+	revs := []Revision{{N: 1, SHA: "old", Effort: Effort{Level: "S"}}, {N: 2, SHA: "head", Effort: Effort{Level: "XS"}}}
 	stored := PR{PRRef: ref, Title: "old title", State: "OPEN", Revisions: revs, Reviewed: "old", SyncError: "boom"}
 	type summary struct {
 		Title, SyncError, Reviewed string

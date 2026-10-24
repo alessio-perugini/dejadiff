@@ -226,7 +226,7 @@ body:has(main .track-form) .topbar .track-form { display: none; }
 .track-form input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .track-form .btn { height: 34px; padding: 0 16px; }
 
-table.prs { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--border); border-radius: 8px; }
+table.prs { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 table.prs th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 500; padding: 8px 12px; background: var(--bg-subtle); border-bottom: 1px solid var(--border); }
 table.prs th:first-child { border-radius: 8px 0 0 0; }
 table.prs th:last-child { border-radius: 0 8px 0 0; }
@@ -491,8 +491,10 @@ table.diff .del .x { background: var(--del-x); border-radius: 2px; }
 .home-head .btn { align-self: center; }
 
 /* Pull requests pushed to since you last opened them stand out; the ones you
-   opened since their last push step back. */
-table.prs tr.seen-updated td { background: var(--accent-bg); }
+   opened since their last push step back. The tint goes on the row, which
+   the narrow layout lays out as a box. */
+table.prs tr.seen-updated { background: var(--accent-bg); }
+table.prs tbody tr.seen-updated:hover { background: color-mix(in srgb, var(--accent-bg), var(--accent) 10%); }
 table.prs tr.seen-updated td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 table.prs tr.seen-seen .pr-title { font-weight: 400; color: var(--muted); }
 .tag.updated { color: #fff; background: var(--accent); border-color: var(--accent); }
@@ -592,6 +594,8 @@ button.label:hover { border-color: currentColor; }
   table.prs td.num { text-align: left; font-size: 12px; color: var(--muted); }
   table.prs td.pr-cell { flex: 1 0 100%; }
   table.prs td.num .sub { display: inline; margin-left: 4px; }
+  table.prs tr.seen-updated { box-shadow: inset 3px 0 0 var(--accent); }
+  table.prs tr.seen-updated td:first-child { box-shadow: none; }
 }
 
 /* ---------- external diff engines ---------- */

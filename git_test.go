@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"os/exec"
@@ -100,6 +101,56 @@ func TestPin(t *testing.T) {
 			refs := g.git("for-each-ref", "--format=%(objectname)", "refs/rediff/pull/"+strconv.Itoa(i+1))
 			if want := a + "\n" + b; refs != want && refs != b+"\n"+a {
 				t.Errorf("pinned %q, want %s and %s", refs, a, b)
+			}
+		})
+	}
+}
+
+func TestFetchAvailable(t *testing.T) {
+	src := newTestRepo(t)
+	src.git("config", "uploadpack.allowAnySHA1InWant", "true")
+	var commits []string
+	for i := range 5 {
+		commits = append(commits, src.commit(map[string]string{"f": strconv.Itoa(i) + "\n"}))
+	}
+	const gone1, gone2 = "1111111111111111111111111111111111111111", "2222222222222222222222222222222222222222"
+	tests := []struct {
+		name        string
+		remote      string
+		shas        []string
+		wantMissing map[string]bool
+		wantErr     bool
+	}{
+		{name: "all on the remote", shas: commits, wantMissing: map[string]bool{}},
+		{name: "one gone", shas: []string{commits[0], commits[1], gone1, commits[3], commits[4]}, wantMissing: map[string]bool{gone1: true}},
+		{name: "two gone", shas: []string{gone1, commits[2], gone2}, wantMissing: map[string]bool{gone1: true, gone2: true}},
+		{
+			name:        "unreachable remote is an error, not missing commits",
+			remote:      filepath.Join(t.TempDir(), "nowhere"),
+			shas:        []string{commits[0], commits[1]},
+			wantMissing: map[string]bool{},
+			wantErr:     true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			remote := cmp.Or(tt.remote, src.dir)
+			mirror, err := OpenRepo(ctx, filepath.Join(t.TempDir(), "mirror.git"), remote, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			missing, err := mirror.FetchAvailable(ctx, tt.shas)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if !reflect.DeepEqual(missing, tt.wantMissing) {
+				t.Errorf("missing = %v, want %v", missing, tt.wantMissing)
+			}
+			for _, sha := range tt.shas {
+				if !tt.wantErr && !tt.wantMissing[sha] && len(mirror.absent(ctx, []string{sha})) > 0 {
+					t.Errorf("%s was not fetched", sha)
+				}
 			}
 		})
 	}

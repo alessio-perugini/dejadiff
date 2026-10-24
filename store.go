@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -66,6 +67,21 @@ func (s *Store) list() []PR {
 	return prs
 }
 
+// Repos lists the repositories with tracked pull requests: the ones rediff
+// keeps current and lists the open pull requests of.
+func (s *Store) Repos() []RepoRef {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	repos := []RepoRef{}
+	for _, pr := range s.list() {
+		r := RepoRef{Owner: pr.Owner, Repo: pr.Repo}
+		if !slices.Contains(repos, r) {
+			repos = append(repos, r)
+		}
+	}
+	return repos
+}
+
 func (s *Store) Get(key string) (PR, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -93,6 +109,14 @@ func (s *Store) update(key string, create bool, fn func(*PR)) (PR, error) {
 	fn(&pr)
 	s.prs[key] = pr
 	return pr, s.save()
+}
+
+// DeleteRepo stops tracking every pull request of a repository.
+func (s *Store) DeleteRepo(r RepoRef) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	maps.DeleteFunc(s.prs, func(_ string, pr PR) bool { return pr.Owner == r.Owner && pr.Repo == r.Repo })
+	return s.save()
 }
 
 func (s *Store) Delete(key string) error {

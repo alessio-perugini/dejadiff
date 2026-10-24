@@ -16,16 +16,23 @@ go run .            # http://localhost:7777
 ```
 
 Flags: `-addr` (default `127.0.0.1:7777`), `-data` (default
-`~/.local/share/rediff`), `-poll` (background re-sync of open pull requests,
-default `10m`, `0` disables).
+`~/.local/share/rediff`), `-poll` (background sync of the watched
+repositories, default `10m`, `0` disables).
 
 It authenticates with `GH_TOKEN`/`GITHUB_TOKEN`, or with `gh auth token`.
 
-Track a pull request by pasting its URL on the home page, or swap
-`github.com` for `localhost:7777` in the pull request URL.
+Open a repository (`owner/repo`) or a single pull request (its URL or
+`owner/repo#123`) from the home page, or swap `github.com` for
+`localhost:7777` in a repository or pull request URL.
 
 ## What you get
 
+- **Open pull requests** of every watched repository (one with tracked pull
+  requests), 25 per page, most recently updated first. Page 1 is synced right
+  away when rediff starts and on every poll; another page is synced when you
+  open it, and after that the poller keeps its pull requests current. A sync
+  only asks GitHub for the pull requests that are new or got pushed to, all
+  of a page in one query and one fetch. "Stop watching" forgets a repository.
 - **Revisions**: every head the branch pointed to, from GitHub's
   force-push events plus the current head. Each one is marked *initial*,
   *pushed* (fast-forward) or *force-pushed*, with who and when, and a *rebased*
@@ -40,7 +47,7 @@ Track a pull request by pasting its URL on the home page, or swap
 - **Commit-by-commit diffs** of any revision, with prev/next navigation.
   Commits that are new or rewritten since the previous revision are marked.
 - **Mark reviewed**: next time, the pull request opens on the changes since
-  the revision you marked. The home page flags pull requests with newer
+  the revision you marked. The pull request list flags the ones with newer
   pushes.
 - Unified/split view, word-level highlights, hide whitespace, per-file
   "Viewed", `j`/`k` to jump between files.
@@ -51,8 +58,8 @@ Each repository is mirrored as a bare repo under `<data>/repos/`. Every
 revision's commit is fetched by SHA and pinned under `refs/rediff/pull/<n>/`,
 so commits dropped by a force push stay around locally even after GitHub
 garbage-collects them. The background poller makes sure that happens soon
-after each push. Revisions GitHub had already dropped before rediff saw them
-show up as unavailable.
+after each push of a tracked pull request. Revisions GitHub had already
+dropped before rediff saw them show up as unavailable.
 
 Tracked pull requests live in `<data>/state.json`. The server only answers on
 localhost, because it acts with your GitHub token.

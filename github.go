@@ -4,25 +4,39 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 )
 
-const graphqlURL = "https://api.github.com/graphql"
+const (
+	graphqlURL = "https://api.github.com/graphql"
+	// batchSize bounds how many pull requests one query loads.
+	batchSize = 50
+	// timelineLimit guards against a GitHub limit: a query gets at most 310
+	// timeline events in all, and the rest are dropped without an error, with
+	// filteredCount and hasNextPage describing the cut-short result. A query
+	// whose events add up to this many is taken as cut short and made again
+	// over fewer pull requests. Real results that big only cost one more query.
+	timelineLimit = 250
+	listPageSize  = 100
+)
 
 // GitHub is a minimal GraphQL client for the pull request data rediff needs.
 type GitHub struct {
-	token  string
-	client *http.Client
+	token    string
+	endpoint string
+	client   *http.Client
 }
 
 func NewGitHub(token string) *GitHub {
-	return &GitHub{token: token, client: &http.Client{Timeout: 30 * time.Second}}
+	return &GitHub{token: token, endpoint: graphqlURL, client: &http.Client{Timeout: 30 * time.Second}}
 }
 
 // ForcePush is a head_ref_force_pushed event of the pull request timeline.
@@ -36,6 +50,7 @@ type ForcePush struct {
 
 // PRInfo is the pull request metadata plus every force push GitHub recorded.
 type PRInfo struct {
+	Number                    int
 	Title, URL, State, Author string
 	Draft                     bool
 	BaseRef, BaseOID          string
@@ -46,27 +61,58 @@ type PRInfo struct {
 	BaseTips []string
 }
 
+// PRSummary is a row of the open pull request list.
+type PRSummary struct {
+	Number    int       `json:"number"`
+	Title     string    `json:"title"`
+	URL       string    `json:"url"`
+	Draft     bool      `json:"draft"`
+	Author    string    `json:"author"`
+	UpdatedAt time.Time `json:"updatedAt"`
+	HeadOID   string    `json:"headOid"`
+	// ForcePushes counts the head force pushes, so a branch force-pushed back
+	// to the same commit still shows as changed.
+	ForcePushes int `json:"forcePushes"`
+}
+
+// prFragment selects everything a sync needs. Queries using it declare $cursor
+// for the timeline page; a null cursor is the first page.
+const prFragment = `
+fragment PR on PullRequest {
+  number title url state isDraft
+  author { login }
+  baseRefName baseRefOid headRefName headRefOid
+  timelineItems(first: 100, after: $cursor, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT, BASE_REF_FORCE_PUSHED_EVENT]) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      __typename
+      ... on HeadRefForcePushedEvent {
+        createdAt
+        actor { login }
+        beforeCommit { oid }
+        afterCommit { oid }
+      }
+      ... on BaseRefForcePushedEvent {
+        beforeCommit { oid }
+        afterCommit { oid }
+      }
+    }
+  }
+}`
+
 const pullRequestQuery = `query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
   repository(owner: $owner, name: $repo) {
-    pullRequest(number: $number) {
-      title url state isDraft
-      author { login }
-      baseRefName baseRefOid headRefName headRefOid
-      timelineItems(first: 100, after: $cursor, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT, BASE_REF_FORCE_PUSHED_EVENT]) {
-        pageInfo { hasNextPage endCursor }
-        nodes {
-          __typename
-          ... on HeadRefForcePushedEvent {
-            createdAt
-            actor { login }
-            beforeCommit { oid }
-            afterCommit { oid }
-          }
-          ... on BaseRefForcePushedEvent {
-            beforeCommit { oid }
-            afterCommit { oid }
-          }
-        }
+    pullRequest(number: $number) { ...PR }
+  }
+}` + prFragment
+
+const openPullRequestsQuery = `query($owner: String!, $repo: String!, $first: Int!, $cursor: String) {
+  repository(owner: $owner, name: $repo) {
+    pullRequests(states: OPEN, first: $first, after: $cursor, orderBy: {field: CREATED_AT, direction: ASC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number title url isDraft updatedAt author { login } headRefOid
+        timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { filteredCount }
       }
     }
   }
@@ -74,30 +120,67 @@ const pullRequestQuery = `query($owner: String!, $repo: String!, $number: Int!, 
 
 type gqlLogin struct{ Login string }
 
+// gqlError is one entry of the errors of a GraphQL response.
+type gqlError struct {
+	Type    string
+	Path    []any
+	Message string
+}
+
+type gqlErrors []gqlError
+
+func (e gqlErrors) Error() string { return "github: " + e[0].Message }
+
 type gqlOID struct{ OID string }
 
-type pullRequestData struct {
-	Repository *struct {
-		PullRequest *struct {
-			Title, URL, State       string
-			IsDraft                 bool
-			Author                  *gqlLogin
-			BaseRefName, BaseRefOid string
-			HeadRefName, HeadRefOid string
-			TimelineItems           struct {
-				PageInfo struct {
-					HasNextPage bool
-					EndCursor   string
-				}
-				Nodes []struct {
-					Typename     string `json:"__typename"`
-					CreatedAt    time.Time
-					Actor        *gqlLogin
-					BeforeCommit *gqlOID
-					AfterCommit  *gqlOID
+type gqlPageInfo struct {
+	HasNextPage bool
+	EndCursor   string
+}
+
+type prNode struct {
+	Number                  int
+	Title, URL, State       string
+	IsDraft                 bool
+	Author                  *gqlLogin
+	BaseRefName, BaseRefOid string
+	HeadRefName, HeadRefOid string
+	TimelineItems           struct {
+		PageInfo gqlPageInfo
+		Nodes    []struct {
+			Typename     string `json:"__typename"`
+			CreatedAt    time.Time
+			Actor        *gqlLogin
+			BeforeCommit *gqlOID
+			AfterCommit  *gqlOID
+		}
+	}
+}
+
+// merge takes the fields of one page of a pull request query and appends its
+// timeline events.
+func (info *PRInfo) merge(n *prNode) {
+	info.Number, info.Title, info.URL, info.State, info.Draft = n.Number, n.Title, n.URL, n.State, n.IsDraft
+	info.Author = login(n.Author)
+	info.BaseRef, info.BaseOID = n.BaseRefName, n.BaseRefOid
+	info.HeadRef, info.HeadOID = n.HeadRefName, n.HeadRefOid
+	for _, e := range n.TimelineItems.Nodes {
+		fp := ForcePush{Actor: login(e.Actor), At: e.CreatedAt}
+		if e.BeforeCommit != nil {
+			fp.Before = e.BeforeCommit.OID
+		}
+		if e.AfterCommit != nil {
+			fp.After = e.AfterCommit.OID
+		}
+		if e.Typename == "BaseRefForcePushedEvent" {
+			for _, sha := range []string{fp.Before, fp.After} {
+				if sha != "" {
+					info.BaseTips = append(info.BaseTips, sha)
 				}
 			}
+			continue
 		}
+		info.ForcePushes = append(info.ForcePushes, fp)
 	}
 }
 
@@ -106,40 +189,160 @@ func (g *GitHub) PullRequest(ctx context.Context, ref PRRef) (PRInfo, error) {
 	var info PRInfo
 	vars := map[string]any{"owner": ref.Owner, "repo": ref.Repo, "number": ref.Number}
 	for {
-		var data pullRequestData
+		var data struct {
+			Repository *struct{ PullRequest *prNode }
+		}
 		if err := g.graphql(ctx, pullRequestQuery, vars, &data); err != nil {
 			return PRInfo{}, err
 		}
 		if data.Repository == nil || data.Repository.PullRequest == nil {
 			return PRInfo{}, fmt.Errorf("pull request %s not found", ref.Key())
 		}
-		pr := data.Repository.PullRequest
-		info.Title, info.URL, info.State, info.Draft = pr.Title, pr.URL, pr.State, pr.IsDraft
-		info.Author = login(pr.Author)
-		info.BaseRef, info.BaseOID = pr.BaseRefName, pr.BaseRefOid
-		info.HeadRef, info.HeadOID = pr.HeadRefName, pr.HeadRefOid
-		for _, n := range pr.TimelineItems.Nodes {
-			fp := ForcePush{Actor: login(n.Actor), At: n.CreatedAt}
-			if n.BeforeCommit != nil {
-				fp.Before = n.BeforeCommit.OID
-			}
-			if n.AfterCommit != nil {
-				fp.After = n.AfterCommit.OID
-			}
-			if n.Typename == "BaseRefForcePushedEvent" {
-				for _, sha := range []string{fp.Before, fp.After} {
-					if sha != "" {
-						info.BaseTips = append(info.BaseTips, sha)
-					}
-				}
-				continue
-			}
-			info.ForcePushes = append(info.ForcePushes, fp)
-		}
-		if !pr.TimelineItems.PageInfo.HasNextPage {
+		n := data.Repository.PullRequest
+		info.merge(n)
+		if !n.TimelineItems.PageInfo.HasNextPage {
 			return info, nil
 		}
-		vars["cursor"] = pr.TimelineItems.PageInfo.EndCursor
+		vars["cursor"] = n.TimelineItems.PageInfo.EndCursor
+	}
+}
+
+// PullRequests loads several pull requests of one repository, batchSize per
+// query. Numbers GitHub does not resolve are left out of the result.
+func (g *GitHub) PullRequests(ctx context.Context, owner, repo string, numbers []int) (map[int]PRInfo, error) {
+	infos := map[int]PRInfo{}
+	numbers = slices.Compact(slices.Sorted(slices.Values(numbers)))
+	for chunk := range slices.Chunk(numbers, batchSize) {
+		if err := g.pullRequestBatch(ctx, owner, repo, chunk, infos); err != nil {
+			return nil, err
+		}
+	}
+	return infos, nil
+}
+
+// pullRequestBatch loads numbers with one query into infos, and in halves
+// when the query may have run into GitHub's timeline limit.
+func (g *GitHub) pullRequestBatch(ctx context.Context, owner, repo string, numbers []int, infos map[int]PRInfo) error {
+	var data struct {
+		Repository map[string]*prNode
+	}
+	err := g.graphql(ctx, pullRequestsQuery(numbers), map[string]any{"owner": owner, "repo": repo}, &data)
+	// An unresolved number only nulls its own alias. Any other error may have
+	// cut the data short, so the batch fails and gets retried later.
+	var gerrs gqlErrors
+	if errors.As(err, &gerrs) {
+		gerrs = slices.DeleteFunc(gerrs, func(e gqlError) bool { return e.Type == "NOT_FOUND" && len(e.Path) == 2 })
+		if len(gerrs) > 0 {
+			return gerrs
+		}
+	} else if err != nil {
+		return err
+	}
+	if data.Repository == nil {
+		return fmt.Errorf("repository %s/%s not found", owner, repo)
+	}
+	events := 0
+	for _, n := range data.Repository {
+		if n != nil {
+			events += len(n.TimelineItems.Nodes)
+		}
+	}
+	if events >= timelineLimit && len(numbers) > 1 {
+		if err := g.pullRequestBatch(ctx, owner, repo, numbers[:len(numbers)/2], infos); err != nil {
+			return err
+		}
+		return g.pullRequestBatch(ctx, owner, repo, numbers[len(numbers)/2:], infos)
+	}
+	for _, n := range data.Repository {
+		if n == nil {
+			continue
+		}
+		if !n.TimelineItems.PageInfo.HasNextPage {
+			var info PRInfo
+			info.merge(n)
+			infos[n.Number] = info
+			continue
+		}
+		// More force pushes than one timeline page holds: load it on its own.
+		info, err := g.PullRequest(ctx, PRRef{Owner: owner, Repo: repo, Number: n.Number})
+		if err != nil {
+			return err
+		}
+		infos[n.Number] = info
+	}
+	return nil
+}
+
+func pullRequestsQuery(numbers []int) string {
+	var b strings.Builder
+	b.WriteString("query($owner: String!, $repo: String!, $cursor: String) {\n  repository(owner: $owner, name: $repo) {\n")
+	for _, n := range numbers {
+		fmt.Fprintf(&b, "    pr%d: pullRequest(number: %d) { ...PR }\n", n, n)
+	}
+	b.WriteString("  }\n}")
+	b.WriteString(prFragment)
+	return b.String()
+}
+
+// OpenPullRequests lists the open pull requests of a repository, most recently
+// updated first. It pages in creation order, which stays put while pull
+// requests get updated, and sorts afterwards. A page whose force push counts
+// reach the timeline limit is read again in smaller pages.
+func (g *GitHub) OpenPullRequests(ctx context.Context, owner, repo string) ([]PRSummary, error) {
+	var prs []PRSummary
+	seen := map[int]bool{}
+	vars := map[string]any{"owner": owner, "repo": repo, "first": listPageSize}
+	for {
+		var data struct {
+			Repository *struct {
+				PullRequests struct {
+					PageInfo gqlPageInfo
+					Nodes    []struct {
+						Number        int
+						Title, URL    string
+						IsDraft       bool
+						UpdatedAt     time.Time
+						Author        *gqlLogin
+						HeadRefOid    string
+						TimelineItems struct{ FilteredCount int }
+					}
+				}
+			}
+		}
+		if err := g.graphql(ctx, openPullRequestsQuery, vars, &data); err != nil {
+			return nil, err
+		}
+		if data.Repository == nil {
+			return nil, fmt.Errorf("repository %s/%s not found", owner, repo)
+		}
+		list := data.Repository.PullRequests
+		events := 0
+		for _, n := range list.Nodes {
+			events += n.TimelineItems.FilteredCount
+		}
+		first := vars["first"].(int)
+		if events >= timelineLimit && first > 1 {
+			vars["first"] = first / 2
+			continue
+		}
+		vars["first"] = min(first*2, listPageSize)
+		for _, n := range list.Nodes {
+			// A pull request opened while paging can shift a page and show up twice.
+			if seen[n.Number] {
+				continue
+			}
+			seen[n.Number] = true
+			prs = append(prs, PRSummary{
+				Number: n.Number, Title: n.Title, URL: n.URL, Draft: n.IsDraft,
+				Author: login(n.Author), UpdatedAt: n.UpdatedAt, HeadOID: n.HeadRefOid,
+				ForcePushes: n.TimelineItems.FilteredCount,
+			})
+		}
+		if !list.PageInfo.HasNextPage {
+			slices.SortStableFunc(prs, func(a, b PRSummary) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+			return prs, nil
+		}
+		vars["cursor"] = list.PageInfo.EndCursor
 	}
 }
 
@@ -150,12 +353,14 @@ func login(l *gqlLogin) string {
 	return l.Login
 }
 
+// graphql runs a query and decodes its data into out. GraphQL can return data
+// and errors together, so out may be filled even when an error comes back.
 func (g *GitHub) graphql(ctx context.Context, query string, vars map[string]any, out any) error {
 	body, err := json.Marshal(map[string]any{"query": query, "variables": vars})
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, graphqlURL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -172,15 +377,20 @@ func (g *GitHub) graphql(ctx context.Context, query string, vars map[string]any,
 	}
 	var envelope struct {
 		Data   json.RawMessage
-		Errors []struct{ Message string }
+		Errors gqlErrors
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
 		return fmt.Errorf("github: decode response: %w", err)
 	}
-	if len(envelope.Errors) > 0 {
-		return fmt.Errorf("github: %s", envelope.Errors[0].Message)
+	if len(envelope.Data) > 0 {
+		if err := json.Unmarshal(envelope.Data, out); err != nil {
+			return fmt.Errorf("github: decode data: %w", err)
+		}
 	}
-	return json.Unmarshal(envelope.Data, out)
+	if len(envelope.Errors) > 0 {
+		return envelope.Errors
+	}
+	return nil
 }
 
 // githubToken takes the token from GH_TOKEN or GITHUB_TOKEN, else from the gh CLI.

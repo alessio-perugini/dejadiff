@@ -586,6 +586,7 @@ type fileDiffsRequest struct {
 	Split       bool   `json:"split"`
 	Width       int    `json:"width"`
 	Dark        bool   `json:"dark"`
+	Theme       string `json:"theme"` // the diff theme of the page
 }
 
 // fileDiff is the patch of one file and, with an external engine, its
@@ -735,6 +736,13 @@ func renderOptions(req fileDiffsRequest) (o RenderOptions, external bool, err er
 	o = RenderOptions{Engine: req.Engine, Split: req.Split, Width: cmp.Or(req.Width, 160), Dark: req.Dark}
 	if o.Width < 40 || o.Width > 1000 {
 		return RenderOptions{}, false, fmt.Errorf("invalid width %d", req.Width)
+	}
+	if req.Theme != "" {
+		syntax, known := deltaThemes[req.Theme]
+		if !known {
+			return RenderOptions{}, false, fmt.Errorf("unknown diff theme %q", req.Theme)
+		}
+		o.SyntaxTheme = syntax
 	}
 	return o, true, nil
 }

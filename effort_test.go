@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 func TestEstimateEffort(t *testing.T) {
 	// lines is one file read as n lines: n-5 added, plus the 5 a file adds.
@@ -101,5 +104,46 @@ func TestLeftOut(t *testing.T) {
 		if got := leftOut(tt.path); got != tt.want {
 			t.Errorf("leftOut(%q) = %v, want %v", tt.path, got, tt.want)
 		}
+	}
+}
+
+func TestSinceReview(t *testing.T) {
+	g := newTestRepo(t)
+	base := g.commit(map[string]string{"f": "a\n"})
+	r1 := g.commit(map[string]string{"f": "a\nb\n"})
+	r2 := g.commit(map[string]string{"g": "x\ny\nz\n"})
+	g.checkout(base)
+	upstream := g.commit(map[string]string{"h": "upstream\nchanges\n"})
+	r3 := g.commit(map[string]string{"f": "a\nb\n", "g": "x\ny\nz\nw\n"})
+	revs := []Revision{{N: 1, SHA: r1, Base: base}, {N: 2, SHA: r2, Base: base}, {N: 3, SHA: r3, Base: upstream}}
+	gone := []Revision{{N: 1, SHA: r1, Missing: true}, revs[1]}
+	tests := []struct {
+		name     string
+		revs     []Revision
+		reviewed string
+		want     SinceReview
+	}{
+		{name: "nothing reviewed", revs: revs},
+		{name: "head reviewed", revs: revs, reviewed: r3},
+		{name: "reviewed revision GitHub dropped", revs: gone, reviewed: r1},
+		{
+			name: "reviewed revision on the same base", revs: revs[:2], reviewed: r1,
+			want: SinceReview{From: r1, To: r2, Effort: Effort{Level: "XS", Minutes: 2, Additions: 3, Files: 1}},
+		},
+		{
+			name: "reviewed revision on an older base leaves out the base's changes", revs: revs, reviewed: r2,
+			want: SinceReview{From: r2, To: r3, Effort: Effort{Level: "XS", Minutes: 1, Additions: 1, Files: 1}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := sinceReview(context.Background(), g.repo, tt.revs, tt.reviewed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("got  %+v\nwant %+v", got, tt.want)
+			}
+		})
 	}
 }

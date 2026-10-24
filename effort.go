@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -110,4 +112,27 @@ func EstimateEffort(files []FileChange) Effort {
 		}
 	}
 	return e
+}
+
+// SinceReview is the review effort of what changed from the revision marked
+// as reviewed, From, to the head, To.
+type SinceReview struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+	Effort
+}
+
+// sinceReview estimates what changed from the revision reviewed to the last
+// of revs, as the compare view shows it. It is zero when there is nothing to
+// compare: no revision reviewed, the head reviewed or the one reviewed gone.
+func sinceReview(ctx context.Context, repo *Repo, revs []Revision, reviewed string) (SinceReview, error) {
+	i := slices.IndexFunc(revs, func(r Revision) bool { return r.SHA == reviewed && !r.Missing })
+	if i < 0 || i == len(revs)-1 || revs[len(revs)-1].Missing {
+		return SinceReview{}, nil
+	}
+	d, err := compare(ctx, repo, &revs[i], revs[len(revs)-1], DiffOptions{})
+	if err != nil {
+		return SinceReview{}, err
+	}
+	return SinceReview{From: reviewed, To: d.To, Effort: d.Effort}, nil
 }

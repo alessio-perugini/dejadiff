@@ -592,9 +592,9 @@ function repoTable(owner, repo, rows, onLabel) {
           sub(plural(sized.files, 'file'))]
         : el('span', { class: 'muted' }, '—')),
       el('td', { class: 'num' }, sized?.effort
-        ? [effortChip(sized.effort, `r${sized.n} against its base`),
-          since && sub(effortChip(since, `what changed since your review, r${revs[reviewedAt].n} → r${latest.n}`), ' since review')]
-        : el('span', { class: 'muted', title: sized ? NO_ESTIMATE : null }, '—')),
+        ? effortChip(sized.effort, `r${sized.n} against its base`)
+        : el('span', { class: 'muted', title: sized ? NO_ESTIMATE : null }, '—'),
+      since && sub(effortChip(since, `what changed since your review, r${revs[reviewedAt].n} → r${latest.n}`), ' since review')),
       el('td', { class: 'num' }, tracked
         ? [plural(revs.length, 'revision'), forced > 0 && sub(el('span', { class: 'forced' }, plural(forced, 'force push', 'force pushes')))]
         : el('span', { class: 'muted' }, '—')),

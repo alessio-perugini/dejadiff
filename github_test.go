@@ -174,7 +174,7 @@ func TestPullRequests(t *testing.T) {
 				if got == nil {
 					got = map[int]summary{}
 				}
-				got[n] = summary{Head: info.HeadOID, Pushes: len(info.ForcePushes), BaseTips: info.baseTips()}
+				got[n] = summary{Head: info.HeadOID, Pushes: len(info.ForcePushes), BaseTips: baseTips(info.BasePushes)}
 			}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("got %+v\nwant %+v", got, tt.want)

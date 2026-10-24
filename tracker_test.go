@@ -118,7 +118,7 @@ func TestBuildRevisions(t *testing.T) {
 	r3 := g.commit(map[string]string{"g": "new, amended\n"})
 
 	seeds := headSequence([]ForcePush{{Before: r2, After: r3, Actor: "alice"}}, r3)
-	revs, err := buildRevisions(context.Background(), g.repo, []string{upstream}, append([]revSeed{{SHA: r1}}, seeds...), nil)
+	revs, err := buildRevisions(context.Background(), g.repo, []string{upstream}, append([]revSeed{{SHA: r1}}, seeds...), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,6 +202,134 @@ func TestTimelineSince(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := tt.pr.timelineSince(); !got.Equal(tt.want) {
 				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReusable(t *testing.T) {
+	t1 := time.Date(2026, 10, 20, 10, 0, 0, 0, time.UTC)
+	t2 := t1.Add(time.Hour)
+	byAlice := func(before, after string, at time.Time) *ForcePush {
+		return &ForcePush{Before: before, After: after, Actor: "alice", At: at}
+	}
+	built := []Revision{
+		{N: 1, SHA: "a", Kind: KindInitial, Missing: true},
+		{N: 2, SHA: "b", Kind: KindForcePush, Actor: "alice", At: t1},
+		{N: 3, SHA: "c", Kind: KindPush},
+	}
+	tests := []struct {
+		name  string
+		seeds []revSeed
+		want  int
+	}{
+		{name: "nothing new", seeds: []revSeed{{SHA: "a"}, {SHA: "b", Push: byAlice("a", "b", t1)}, {SHA: "c"}}, want: 3},
+		{
+			name:  "force push on top keeps every revision, a missing one too",
+			seeds: []revSeed{{SHA: "a"}, {SHA: "b", Push: byAlice("a", "b", t1)}, {SHA: "c"}, {SHA: "d", Push: byAlice("c", "d", t2)}},
+			want:  3,
+		},
+		{name: "head pushed over is built again", seeds: []revSeed{{SHA: "a"}, {SHA: "b", Push: byAlice("a", "b", t1)}, {SHA: "e"}}, want: 2},
+		{name: "same commit reached by another push", seeds: []revSeed{{SHA: "a"}, {SHA: "b", Push: byAlice("a", "b", t2)}}, want: 1},
+		{name: "force push no longer a revision of its own", seeds: []revSeed{{SHA: "a"}, {SHA: "b"}}, want: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := reusable(built, tt.seeds); !reflect.DeepEqual(got, built[:tt.want]) {
+				t.Errorf("reused %+v, want the first %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSyncInfosRebuild(t *testing.T) {
+	src := newTestRepo(t)
+	src.git("config", "uploadpack.allowAnySHA1InWant", "true")
+	base := src.commit(map[string]string{"f": "base\n"})
+	r1 := src.commit(map[string]string{"f": "r1\n"})
+	src.checkout(base)
+	r2 := src.commit(map[string]string{"f": "r2\n"})
+	const gone = "1111111111111111111111111111111111111111"
+	at := time.Date(2026, 10, 20, 10, 0, 0, 0, time.UTC)
+	ref := PRRef{Owner: "o", Repo: "r", Number: 7}
+	// A revision built before, with a stat no rebuild would compute.
+	kept := Revision{N: 1, SHA: r1, Base: base, Kind: KindInitial, Commits: []Commit{}, Stat: Stat{Files: 99}}
+
+	type summary struct {
+		SHA, Kind string
+		Missing   bool
+		Stat      Stat
+	}
+	tests := []struct {
+		name   string
+		stored *PR
+		pushes []ForcePush
+		force  bool
+		want   []summary
+	}{
+		{
+			name:   "force push keeps the revision built before",
+			stored: &PR{PRRef: ref, State: "OPEN", Revisions: []Revision{kept}, Reviewed: r1},
+			pushes: []ForcePush{{Before: r1, After: r2, Actor: "alice", At: at}},
+			want:   []summary{{r1, KindInitial, false, Stat{Files: 99}}, {r2, KindForcePush, false, Stat{Files: 1, Additions: 1, Deletions: 1}}},
+		},
+		{
+			name:   "forced sync builds every revision again",
+			stored: &PR{PRRef: ref, State: "OPEN", Revisions: []Revision{kept}, Reviewed: r1},
+			pushes: []ForcePush{{Before: r1, After: r2, Actor: "alice", At: at}},
+			force:  true,
+			want: []summary{
+				{r1, KindInitial, false, Stat{Files: 1, Additions: 1, Deletions: 1}},
+				{r2, KindForcePush, false, Stat{Files: 1, Additions: 1, Deletions: 1}},
+			},
+		},
+		{
+			name:   "new pull request with a revision GitHub dropped",
+			pushes: []ForcePush{{Before: gone, After: r1, Actor: "alice", At: at}, {Before: r1, After: r2, Actor: "alice", At: at.Add(time.Hour)}},
+			want: []summary{
+				{gone, KindInitial, true, Stat{}},
+				{r1, KindForcePush, false, Stat{Files: 1, Additions: 1, Deletions: 1}},
+				{r2, KindForcePush, false, Stat{Files: 1, Additions: 1, Deletions: 1}},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tracker := &Tracker{store: store, reposDir: t.TempDir()}
+			// The mirror fetches from src; a tracked pull request has its commits pinned.
+			mirror, err := OpenRepo(ctx, filepath.Join(tracker.reposDir, "o", "r.git"), src.dir, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.stored != nil {
+				if err := mirror.Fetch(ctx, base, r1); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := store.Upsert(ref.Key(), func(p *PR) { *p = *tt.stored }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			info := PRInfo{Number: 7, State: "OPEN", BaseOID: base, HeadOID: r2, ForcePushes: tt.pushes}
+
+			prs, errs := tracker.syncInfos(ctx, "o", "r", []PRInfo{info}, tt.force)
+
+			if len(errs) != 0 || len(prs) != 1 {
+				t.Fatalf("prs %v, errs %v", prs, errs)
+			}
+			var got []summary
+			for _, r := range prs[0].Revisions {
+				got = append(got, summary{r.SHA, r.Kind, r.Missing, r.Stat})
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got  %+v\nwant %+v", got, tt.want)
+			}
+			if tt.stored != nil && prs[0].Reviewed != tt.stored.Reviewed {
+				t.Errorf("reviewed = %q, want %q", prs[0].Reviewed, tt.stored.Reviewed)
 			}
 		})
 	}

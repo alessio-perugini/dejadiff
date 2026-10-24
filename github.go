@@ -68,11 +68,11 @@ type PRInfo struct {
 	BasePushes                []ForcePush
 }
 
-// baseTips are the commits the base branch pointed to around its own force
-// pushes: where old revisions of a stacked pull request forked.
-func (info PRInfo) baseTips() []string {
+// baseTips are the commits a base branch pointed to around its force pushes:
+// where old revisions of a stacked pull request forked.
+func baseTips(pushes []ForcePush) []string {
 	var tips []string
-	for _, p := range info.BasePushes {
+	for _, p := range pushes {
 		for _, sha := range []string{p.Before, p.After} {
 			if sha != "" {
 				tips = append(tips, sha)

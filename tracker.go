@@ -301,7 +301,7 @@ func (t *Tracker) syncInfos(ctx context.Context, owner, repo string, infos []PRI
 		}
 	}
 	if len(stale) > 0 {
-		maps.Copy(updates, t.rebuild(ctx, owner, repo, stale, fail))
+		maps.Copy(updates, t.rebuild(ctx, owner, repo, stale, force, fail))
 	}
 	stored, err := t.store.UpsertAll(updates)
 	var prs []PR
@@ -318,9 +318,10 @@ func (t *Tracker) syncInfos(ctx context.Context, owner, repo string, infos []PRI
 }
 
 // rebuild fetches the commits of pull requests that got new revisions and
-// computes their revisions. It returns how to store each one it could build
-// and reports the others to fail.
-func (t *Tracker) rebuild(ctx context.Context, owner, repo string, stale []PRInfo, fail func(int, error)) map[string]func(*PR) {
+// computes their revisions. Unless forced, the revisions computed before
+// that still hold are kept, and only new commits are fetched. It returns how
+// to store each pull request it could build and reports the others to fail.
+func (t *Tracker) rebuild(ctx context.Context, owner, repo string, stale []PRInfo, force bool, fail func(int, error)) map[string]func(*PR) {
 	mirror, err := t.Repo(ctx, PRRef{Owner: owner, Repo: repo})
 	if err != nil {
 		for _, info := range stale {
@@ -328,56 +329,89 @@ func (t *Tracker) rebuild(ctx context.Context, owner, repo string, stale []PRInf
 		}
 		return nil
 	}
+	// job is a pull request to rebuild: the heads its branch went through,
+	// the revisions of the first ones it keeps and the commits it needs.
+	type job struct {
+		info  PRInfo
+		seeds []revSeed
+		known []Revision
+		older []string
+	}
+	jobs := make([]job, len(stale))
+	for i, info := range stale {
+		j := job{info: info, seeds: headSequence(info.ForcePushes, info.HeadOID)}
+		tips := baseTips(info.BasePushes)
+		if old, ok := t.store.Get(PRRef{Owner: owner, Repo: repo, Number: info.Number}.Key()); ok && !force {
+			j.known = reusable(old.Revisions, j.seeds)
+			// A base tip seen before is pinned already, or gone from GitHub.
+			seen := baseTips(old.BasePushes)
+			tips = slices.DeleteFunc(tips, func(sha string) bool { return slices.Contains(seen, sha) })
+		}
+		j.older = tips
+		for _, s := range j.seeds[len(j.known):] {
+			j.older = append(j.older, s.SHA)
+		}
+		jobs[i] = j
+	}
 	// Bases and heads exist on GitHub: fetch them in one go, and one pull
 	// request at a time only to single out the one that fails.
 	var heads []string
-	for _, info := range stale {
-		heads = append(heads, info.BaseOID, info.HeadOID)
+	for _, j := range jobs {
+		heads = append(heads, j.info.BaseOID, j.info.HeadOID)
 	}
 	if mirror.Fetch(ctx, heads...) != nil {
-		var fetched []PRInfo
-		for _, info := range stale {
-			if err := mirror.Fetch(ctx, info.BaseOID, info.HeadOID); err != nil {
-				fail(info.Number, err)
+		var fetched []job
+		for _, j := range jobs {
+			if err := mirror.Fetch(ctx, j.info.BaseOID, j.info.HeadOID); err != nil {
+				fail(j.info.Number, err)
 				continue
 			}
-			fetched = append(fetched, info)
+			fetched = append(fetched, j)
 		}
-		stale = fetched
+		jobs = fetched
 	}
 	// Older revisions and base tips may be gone from GitHub already.
-	seeds := make([][]revSeed, len(stale))
 	var older []string
-	for i, info := range stale {
-		seeds[i] = headSequence(info.ForcePushes, info.HeadOID)
-		older = append(older, info.baseTips()...)
-		for _, s := range seeds[i] {
-			older = append(older, s.SHA)
-		}
+	for _, j := range jobs {
+		older = append(older, j.older...)
 	}
-	missing, err := mirror.FetchAvailable(ctx, older)
-	if err != nil {
-		for _, info := range stale {
-			fail(info.Number, err)
+	if _, err := mirror.FetchAvailable(ctx, older); err != nil {
+		for _, j := range jobs {
+			fail(j.info.Number, err)
 		}
 		return nil
 	}
+	// What the mirror lacks now is gone from GitHub: commits it refused just
+	// now, and those it no longer had before.
+	var wanted []string
+	for _, j := range jobs {
+		wanted = append(wanted, baseTips(j.info.BasePushes)...)
+		for _, s := range j.seeds {
+			wanted = append(wanted, s.SHA)
+		}
+	}
+	missing := map[string]bool{}
+	for _, sha := range mirror.absent(ctx, wanted) {
+		missing[sha] = true
+	}
 	updates := map[string]func(*PR){}
-	for i, info := range stale {
-		update, err := t.build(ctx, mirror, owner, repo, info, seeds[i], missing)
+	for _, j := range jobs {
+		update, err := t.build(ctx, mirror, owner, repo, j.info, j.seeds, j.known, missing)
 		if err != nil {
-			fail(info.Number, err)
+			fail(j.info.Number, err)
 			continue
 		}
-		updates[PRRef{Owner: owner, Repo: repo, Number: info.Number}.Key()] = update
+		updates[PRRef{Owner: owner, Repo: repo, Number: j.info.Number}.Key()] = update
 	}
 	return updates
 }
 
-// build pins the commits of a pull request and computes its revisions. It
-// returns how to store them, keeping what the user set on the pull request.
-func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, info PRInfo, seeds []revSeed, missing map[string]bool) (func(*PR), error) {
-	shas := append([]string{info.BaseOID}, info.baseTips()...)
+// build pins the commits of a pull request and computes its revisions after
+// the known ones. It returns how to store them, keeping what the user set on
+// the pull request.
+func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, info PRInfo, seeds []revSeed, known []Revision, missing map[string]bool) (func(*PR), error) {
+	tips := baseTips(info.BasePushes)
+	shas := append([]string{info.BaseOID}, tips...)
 	for _, s := range seeds {
 		shas = append(shas, s.SHA)
 	}
@@ -391,12 +425,12 @@ func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, i
 		return nil, err
 	}
 	bases := []string{info.BaseOID}
-	for _, sha := range info.baseTips() {
+	for _, sha := range tips {
 		if !missing[sha] {
 			bases = append(bases, sha)
 		}
 	}
-	revs, err := buildRevisions(ctx, mirror, bases, seeds, missing)
+	revs, err := buildRevisions(ctx, mirror, bases, seeds, known, missing)
 	if err != nil {
 		return nil, err
 	}
@@ -509,12 +543,37 @@ func headSequence(pushes []ForcePush, head string) []revSeed {
 	return seq
 }
 
+// reusable returns the revisions built before that still describe the first
+// heads: what a revision holds depends only on its commit and on how the
+// branch got there, not on what came after it.
+func reusable(old []Revision, seeds []revSeed) []Revision {
+	n := 0
+	for n < len(old) && n < len(seeds) && old[n].builtFrom(seeds[n]) {
+		n++
+	}
+	return old[:n]
+}
+
+func (r Revision) builtFrom(s revSeed) bool {
+	if s.Push == nil {
+		return r.SHA == s.SHA && r.Actor == ""
+	}
+	return r.SHA == s.SHA && r.Kind == KindForcePush && r.Actor == s.Push.Actor && r.At.Equal(s.Push.At)
+}
+
 // buildRevisions describes each head. bases holds the current base tip first,
-// then earlier tips of the base branch.
-func buildRevisions(ctx context.Context, repo *Repo, bases []string, seeds []revSeed, missing map[string]bool) ([]Revision, error) {
-	revs := make([]Revision, 0, len(seeds))
+// then earlier tips of the base branch. known are revisions built before for
+// the first heads, kept as they are.
+func buildRevisions(ctx context.Context, repo *Repo, bases []string, seeds []revSeed, known []Revision, missing map[string]bool) ([]Revision, error) {
+	revs := append(make([]Revision, 0, len(seeds)), known...)
 	prev := -1 // index of the last available revision
-	for i, s := range seeds {
+	for i, r := range revs {
+		if !r.Missing {
+			prev = i
+		}
+	}
+	for i := len(known); i < len(seeds); i++ {
+		s := seeds[i]
 		rev := Revision{N: i + 1, SHA: s.SHA, Kind: KindPush}
 		switch {
 		case s.Push != nil:

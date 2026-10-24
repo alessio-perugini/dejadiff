@@ -51,11 +51,18 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
 - **Mark reviewed**: next time, the pull request opens on the changes since
   the revision you marked. The pull request list flags the ones with newer
   pushes.
+- **Massive diffs**: a diff arrives as its list of files with their line
+  counts; a file's patch is fetched when the file is open and near the
+  screen, batched with its neighbours, and a big patch is drawn 400 lines at
+  a time as you scroll, dropping what is far away. Files over 2000 changed
+  lines start closed, lines over 1000 characters are cut until clicked. A
+  diff of 2000 files and 280k changed lines opens in under half a second and
+  scrolls through a 120k-line file without stalling.
 - **Diff engines**: next to Unified/Split, pick the built-in view,
   [difftastic](https://difftastic.wilfred.me.uk/) (`difft`, syntax-aware) or
   [delta](https://dandavison.github.io/delta/) (`delta`, syntax highlighting).
-  An external engine renders each file on the server, laid out for the
-  page's width and theme; files over 256 KB and binaries keep the built-in
+  An external engine renders each file on the server when the page loads it,
+  laid out for the page's width and theme; files over 256 KB and binaries keep the built-in
   view. Engines that are not on `PATH` show as not installed.
 - Unified/split view, word-level highlights, hide whitespace, per-file
   "Viewed", `j`/`k` to jump between files.

@@ -518,3 +518,12 @@ pre.ansi { margin: 0; padding: 8px 12px; overflow-x: auto; font: 12px/18px var(-
 .k8 { background: var(--ansi-8); } .k9 { background: var(--ansi-9); } .k10 { background: var(--ansi-10); } .k11 { background: var(--ansi-11); }
 .k12 { background: var(--ansi-12); } .k13 { background: var(--ansi-13); } .k14 { background: var(--ansi-14); } .k15 { background: var(--ansi-15); }
 .mono-probe { position: absolute; visibility: hidden; font: 12px var(--mono); white-space: pre; }
+
+/* ---------- big diffs ---------- */
+
+.trunc { color: var(--accent); font-style: italic; cursor: pointer; user-select: none; }
+.trunc:hover { text-decoration: underline; }
+.file-note.error { color: var(--del-fg); }
+/* Off-screen files and file list rows are not laid out or painted. */
+section.file { content-visibility: auto; contain-intrinsic-size: auto 40px; }
+.filelist li { content-visibility: auto; contain-intrinsic-size: auto 20px; }

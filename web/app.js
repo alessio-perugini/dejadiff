@@ -108,7 +108,22 @@ function stickyOffset() {
   return parseFloat(css.getPropertyValue('--topbar-h')) + parseFloat(css.getPropertyValue('--bar-h'));
 }
 
+// A jump to a file (file list, j/k) keeps the file under the bars while the
+// files around it load and change size, until the reader scrolls, clicks or
+// presses a key.
+let pinned = null;
+const pinKeeper = new ResizeObserver(() => {
+  if (pinned?.isConnected) scrollToFile(pinned);
+});
+for (const type of ['wheel', 'touchstart', 'mousedown', 'keydown']) {
+  window.addEventListener(type, () => {
+    pinned = null;
+  }, { capture: true, passive: true });
+}
+
 function scrollToFile(section) {
+  pinned = section;
+  section.prepare?.();
   window.scrollTo({ top: window.scrollY + section.getBoundingClientRect().top - stickyOffset() });
 }
 
@@ -773,18 +788,20 @@ function setEngine(page, engine) {
   load(page, true);
 }
 
-// engineParams asks the server for an external engine's rendering, laid out
-// for the room the diff has on screen.
-function engineParams(page, params) {
-  if (prefs.engine === 'builtin') return;
+// engineOptions is how the server renders files with an external engine,
+// laid out for the room the diff has on screen; null for the built-in view.
+function engineOptions(page) {
+  if (prefs.engine === 'builtin') return null;
   const probe = el('span', { class: 'mono-probe' }, '0'.repeat(100));
   document.body.append(probe);
   const charWidth = probe.getBoundingClientRect().width / 100 || 7.2;
   probe.remove();
-  params.set('engine', prefs.engine);
-  params.set('width', String(Math.max(60, Math.min(400, Math.floor((page.content.clientWidth - 60) / charWidth)))));
-  if (prefs.split) params.set('split', '1');
-  if (matchMedia('(prefers-color-scheme: dark)').matches) params.set('theme', 'dark');
+  return {
+    engine: prefs.engine,
+    split: prefs.split,
+    width: Math.max(60, Math.min(400, Math.floor((page.content.clientWidth - 60) / charWidth))),
+    dark: matchMedia('(prefers-color-scheme: dark)').matches,
+  };
 }
 
 async function load(page, rerender = false) {
@@ -799,9 +816,8 @@ async function load(page, rerender = false) {
   let url;
   let render;
   if (sel.commit) {
-    engineParams(page, params);
     url = `${prPath(pr)}/commits/${sel.commit}?${params}`;
-    render = (d) => [commitHead(d), engineNote(d), diffView(d.diff, { key: `${page.key}@${sel.commit}`, rendered: d.rendered })];
+    render = (d, previous) => [commitHead(d), diffView(page, d, { key: `${page.key}@${sel.commit}`, previous })];
   } else {
     params.set('from', sel.from);
     params.set('to', sel.to);
@@ -811,19 +827,24 @@ async function load(page, rerender = false) {
       url = `${prPath(pr)}/rangediff?${params}`;
       render = (d) => [rangeDiffView(pr, d.text, from, to)];
     } else {
-      engineParams(page, params);
       url = `${prPath(pr)}/diff?${params}`;
       const key = `${page.key}@${from ? from.sha : 'base'}..${to.sha}`;
-      render = (d) => [diffNote(pr, from, to, d), engineNote(d), diffView(d.diff, {
+      render = (d, previous) => [diffNote(pr, from, to, d), diffView(page, d, {
         key,
+        previous,
         conflicts: d.conflicts,
-        rendered: d.rendered,
         empty: d.rebased ? `No changes: going from r${from.n} to r${to.n} only rebased the branch.` : undefined,
       })];
     }
   }
   if (!rerender && page.shown === url) return;
   page.shown = url;
+  // Drawing the same diff again (split, engine) keeps each file open or
+  // closed as it was and starts it at the height it had, so the reader stays
+  // on the file they were reading.
+  const sections = rerender ? [...page.content.querySelectorAll('section.file')] : [];
+  const previous = sections.map((sec) => ({ height: sec.offsetHeight, open: !sec.classList.contains('collapsed') }));
+  const reading = sections.findIndex((sec) => sec.getBoundingClientRect().bottom > stickyOffset());
   const seq = ++loadSeq;
   page.cache ||= new Map();
   let data = page.cache.get(url);
@@ -842,8 +863,10 @@ async function load(page, rerender = false) {
     if (page.cache.size > 20) page.cache.delete(page.cache.keys().next().value);
   }
   if (seq !== loadSeq || current !== page) return;
-  page.content.replaceChildren(...render(data).filter(Boolean));
+  page.observer?.disconnect(); // the previous diff's lazy loading stops with it
+  page.content.replaceChildren(...render(data, previous).filter(Boolean));
   if (!rerender) window.scrollTo({ top: 0 });
+  else if (reading > 0) scrollToFile(page.content.querySelectorAll('section.file')[reading]);
 }
 
 function diffNote(pr, from, to, d) {
@@ -881,233 +904,454 @@ function commitHead(d) {
       el('code', {}, d.sha), d.parent ? '' : ' · root commit'));
 }
 
-// ---------- unified diff parsing ----------
-
-function parseDiff(text) {
-  const files = [];
-  let file = null;
-  let hunk = null;
-  let oldNo = 0;
-  let newNo = 0;
-  for (const line of text.split('\n')) {
-    if (line.startsWith('diff --git ')) {
-      file = { from: null, to: null, status: 'M', binary: false, hunks: [], add: 0, del: 0, notes: [], gitLine: line };
-      files.push(file);
-      hunk = null;
-      continue;
-    }
-    if (!file) continue;
-    if (line.startsWith('@@')) {
-      const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
-      if (!m) continue;
-      oldNo = Number(m[1]);
-      newNo = Number(m[2]);
-      hunk = { header: line, lines: [] };
-      file.hunks.push(hunk);
-      continue;
-    }
-    if (!hunk) {
-      if (line.startsWith('new file mode')) file.status = 'A';
-      else if (line.startsWith('deleted file mode')) file.status = 'D';
-      else if (line.startsWith('rename from ')) { file.status = 'R'; file.from = line.slice(12); }
-      else if (line.startsWith('rename to ')) file.to = line.slice(10);
-      else if (line.startsWith('copy from ')) { file.status = 'C'; file.from = line.slice(10); }
-      else if (line.startsWith('copy to ')) file.to = line.slice(8);
-      else if (line.startsWith('old mode ')) file.notes.push(`mode ${line.slice(9)}`);
-      else if (line.startsWith('new mode ') && file.notes.length) file.notes[file.notes.length - 1] += ` → ${line.slice(9)}`;
-      else if (line.startsWith('Binary files ')) file.binary = true;
-      else if (line.startsWith('--- ')) file.from ??= stripPath(line.slice(4), 'a/');
-      else if (line.startsWith('+++ ')) file.to ??= stripPath(line.slice(4), 'b/');
-      continue;
-    }
-    switch (line[0]) {
-      case '+':
-        hunk.lines.push({ t: '+', s: line.slice(1), n: newNo++ });
-        file.add++;
-        break;
-      case '-':
-        hunk.lines.push({ t: '-', s: line.slice(1), o: oldNo++ });
-        file.del++;
-        break;
-      case ' ':
-        hunk.lines.push({ t: ' ', s: line.slice(1), o: oldNo++, n: newNo++ });
-        break;
-      case '\\': {
-        const last = hunk.lines[hunk.lines.length - 1];
-        if (last) last.nonl = true;
-        break;
-      }
-      default:
-    }
-  }
-  for (const f of files) {
-    if (f.from === '/dev/null') f.from = null;
-    if (f.to === '/dev/null') f.to = null;
-    if (!f.from && !f.to) f.from = f.to = pathFromGitLine(f.gitLine);
-    f.from ??= f.to;
-    f.to ??= f.from;
-    f.path = f.to;
-  }
-  return files;
-}
-
-function stripPath(p, prefix) {
-  p = p.replace(/\t$/, '');
-  if (p.length > 1 && p.startsWith('"') && p.endsWith('"')) {
-    try {
-      p = JSON.parse(p);
-    } catch {
-      p = p.slice(1, -1);
-    }
-  }
-  return p.startsWith(prefix) ? p.slice(prefix.length) : p;
-}
-
-// pathFromGitLine handles diffs without ---/+++ lines (binary, mode-only): "diff --git a/X b/X".
-function pathFromGitLine(line) {
-  const rest = line.slice('diff --git '.length);
-  const half = (rest.length - 1) / 2;
-  const left = rest.slice(0, half);
-  const right = rest.slice(half + 1);
-  if (left.slice(2) === right.slice(2)) return left.slice(2);
-  return stripPath(rest.split(' b/')[0], 'a/');
-}
-
 // ---------- diff rendering ----------
+//
+// A diff arrives as its list of files with their line counts. A file's patch
+// is fetched when the file is open and comes near the screen, batched with
+// its neighbours; a big patch is drawn in chunks, each when it comes near
+// the screen and dropped again when it goes far away. However big the diff,
+// the page only holds what is around the screen.
 
-const STATUS = { A: 'added', D: 'deleted', M: 'modified', R: 'renamed', C: 'copied' };
+const STATUS = { A: 'added', D: 'deleted', M: 'modified', R: 'renamed', C: 'copied', T: 'type changed' };
+const CHUNK = 400; // lines drawn together
+const MAX_BLOCK = 4 * CHUNK; // change blocks over this many lines are cut by pair
+const LINE_HEIGHT = 20; // px, as table.diff draws a line
+const ANSI_LINE_HEIGHT = 18; // px, as pre.ansi draws a line
+const LIST_SLICE = 1000; // file list rows built per task
+const MAX_LINE = 1000; // characters shown before a long line is cut
+const AUTO_OPEN_FILE = 2000; // changed lines over which a file starts closed
+const AUTO_OPEN_TOTAL = 100000; // changed lines opened before the rest start closed
+const BODY_CACHE = 64 << 20; // characters of patches kept per pull request page
+const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 
-// engineNote says when the external engine could not render the diff.
-function engineNote(d) {
-  return d.engineError ? el('div', { class: 'warn' }, `${prefs.engine} could not render it, so it is shown with the built-in view: ${d.engineError}`) : null;
+// nearObserver tells elements, through their onNear, when they come within
+// a few screens of the viewport and when they leave it.
+function nearObserver(page) {
+  page.observer?.disconnect();
+  page.observer = new IntersectionObserver((entries) => {
+    for (const e of entries) e.target.onNear?.(e.isIntersecting);
+  }, { rootMargin: '1500px 0px' });
+  return page.observer;
 }
 
-function diffView(text, { key, conflicts = [], empty = 'No changes.', rendered = null }) {
-  const files = parseDiff(text);
-  if (!files.length) return el('div', { class: 'empty' }, empty);
-  const conflicted = new Set(conflicts);
-  const add = files.reduce((n, f) => n + f.add, 0);
-  const del = files.reduce((n, f) => n + f.del, 0);
-  let budget = 8000; // lines rendered right away; the rest waits for a click
-  const sections = files.map((f, i) => {
-    const lines = f.hunks.reduce((n, h) => n + h.lines.length, 0);
-    const autoOpen = lines <= 2000 && budget > 0;
-    if (autoOpen) budget -= lines;
-    return fileSection(f, key, autoOpen, conflicted.has(f.path), rendered?.[i] ?? null);
-  });
-  const list = el('details', { class: 'filelist', open: files.length > 1 },
-    el('summary', {}, `${plural(files.length, 'file')} changed `,
-      el('span', { class: 'add' }, `+${add}`), ' ', el('span', { class: 'del' }, `−${del}`)),
-    el('ul', {}, sections.map((s) => s.listItem)));
-  return el('div', {}, list, sections);
-}
-
-// fileSection shows one file of a diff: html is an external engine's
-// rendering of it, or null for the built-in view.
-function fileSection(f, key, autoOpen, conflict, html) {
-  const storeKey = `dejadiff:viewed:${key}:${f.path}`;
-  const section = el('section', { class: 'file collapsed' });
-  const body = el('div', { class: 'file-body' });
-  let rendered = false;
-  const setOpen = (open) => {
-    section.classList.toggle('collapsed', !open);
-    if (open && !rendered) {
-      body.innerHTML = html == null ? fileBody(f) : `<pre class="ansi">${html}</pre>`;
-      rendered = true;
+// lazyBox holds drawn HTML only while it is near the screen; away from it
+// the box keeps its height and drops its content.
+function lazyBox(near, height, draw) {
+  const box = el('div', { class: 'chunk' });
+  box.style.height = `${height}px`;
+  let shown = false;
+  box.onNear = (isNear) => {
+    if (isNear && !shown) {
+      box.innerHTML = draw();
+      box.style.height = '';
+      shown = true;
+    } else if (!isNear && shown && box.offsetParent !== null) { // a closed file's box measures 0: leave it
+      box.style.height = `${box.offsetHeight}px`;
+      box.textContent = '';
+      shown = false;
     }
   };
-  const viewed = el('input', { type: 'checkbox', checked: local.get(storeKey, false) });
-  viewed.addEventListener('change', () => {
-    local.set(storeKey, viewed.checked);
-    section.listItem.classList.toggle('viewed', viewed.checked);
-    setOpen(!viewed.checked);
-    if (viewed.checked && section.getBoundingClientRect().top < stickyOffset()) scrollToFile(section);
+  near.observe(box);
+  return box;
+}
+
+function diffView(page, d, { key, previous = [], conflicts = [], empty = 'No changes.' }) {
+  const near = nearObserver(page);
+  if (!d.files?.length) return el('div', { class: 'empty' }, empty);
+  const loader = bodyLoader(page, d);
+  const conflicted = new Set(conflicts);
+  let add = 0;
+  let del = 0;
+  let budget = AUTO_OPEN_TOTAL;
+  const sections = d.files.map((f, i) => {
+    add += f.add;
+    del += f.del;
+    const lines = f.add + f.del;
+    const autoOpen = lines <= AUTO_OPEN_FILE && budget > 0;
+    if (autoOpen) budget -= lines;
+    return fileSection(f, { key, autoOpen, conflict: conflicted.has(f.new), near, loader, previous: previous[i] });
   });
-  const name = f.status === 'R' || f.status === 'C' ? `${f.from} → ${f.to}` : f.path;
+  const ul = el('ul');
+  const list = el('details', { class: 'filelist', open: d.files.length > 1 },
+    el('summary', {}, `${plural(d.files.length, 'file')} changed `,
+      el('span', { class: 'add' }, `+${add}`), ' ', el('span', { class: 'del' }, `−${del}`)),
+    ul);
+  // A long list is built a slice per task, so the page shows at once.
+  let next = 0;
+  const fill = () => {
+    if (page.observer !== near) return; // the view was replaced
+    const end = Math.min(next + LIST_SLICE, sections.length);
+    ul.append(...sections.slice(next, end).map((sec) => sec.listItem()));
+    next = end;
+    if (next < sections.length) setTimeout(fill, 0);
+  };
+  fill();
+  const box = el('div', {}, list, sections);
+  pinKeeper.disconnect();
+  pinKeeper.observe(box);
+  return box;
+}
+
+// fileSection is one file of a diff. Its header and body are built when it
+// first comes near the screen or is jumped to: until then a file costs one
+// empty element, however many files the diff has.
+function fileSection(f, { key, autoOpen, conflict, near, loader, previous }) {
+  const storeKey = `dejadiff:viewed:${key}:${f.new}`;
+  const wasViewed = local.get(storeKey, false);
+  // What the file stands for before it is drawn: its height when this diff
+  // was last drawn, else a guess from its line counts.
+  const estimate = previous?.open && previous.height > 60 ? previous.height - 40
+    : Math.min(LINE_HEIGHT * Math.ceil((f.add + f.del) * 1.3 + 4), 200000);
+  const name = f.old !== f.new ? `${f.old} → ${f.new}` : f.new;
+  const section = el('section', { class: 'file collapsed' });
+  let body = null;
+  let li = null;
+  let state = 'idle'; // idle, loading, shown
+  let isNear = false;
+  const isOpen = () => !section.classList.contains('collapsed');
+  const show = async () => {
+    if (!body || state !== 'idle' || !isOpen()) return;
+    if (f.binary) {
+      body.innerHTML = '<div class="file-note">Binary file changed.</div>';
+      state = 'shown';
+      return;
+    }
+    state = 'loading';
+    body.style.minHeight = `${estimate}px`;
+    const res = await loader(f, () => isNear && section.isConnected && isOpen());
+    if (!res) {
+      state = 'idle'; // it left the screen before its turn: asked again when back
+      return;
+    }
+    body.style.minHeight = '';
+    if (res.failed) {
+      state = 'idle';
+      body.innerHTML = `<div class="file-note error">Could not load this file: ${esc(res.error)}</div>`;
+      return;
+    }
+    state = 'shown';
+    renderBody(body, f, res, near);
+  };
+  const setOpen = (open) => {
+    section.classList.toggle('collapsed', !open);
+    const room = `${open && state !== 'shown' ? estimate + 40 : 40}px`;
+    // Off screen the browser sizes the section from contain-intrinsic-size;
+    // on screen but not built yet, min-height keeps its room.
+    section.style.containIntrinsicSize = `auto ${room}`;
+    if (!body) section.style.minHeight = room;
+    if (open && isNear) show();
+  };
   const badge = () => el('span', { class: `fstatus s-${f.status}`, title: STATUS[f.status] }, f.status);
   const conflictTag = () => conflict && el('span', { class: 'tag conflict', title: 'Did not replay cleanly onto the new base' }, 'conflict');
   const stat = () => el('span', { class: 'fstat' }, el('span', { class: 'add' }, `+${f.add}`), ' ', el('span', { class: 'del' }, `−${f.del}`));
-  const head = el('header', {
-    class: 'file-head',
-    onclick: (e) => {
-      if (!e.target.closest('label')) setOpen(section.classList.contains('collapsed'));
-    },
-  }, el('span', { class: 'chevron' }), badge(), el('span', { class: 'fpath' }, name), conflictTag(), stat(),
-  el('label', { class: 'viewed' }, viewed, 'Viewed'));
-  section.append(head, body);
-  section.listItem = el('li', { class: viewed.checked ? 'viewed' : '' }, el('a', {
+  section.prepare = () => {
+    if (body) return;
+    section.style.minHeight = '';
+    body = el('div', { class: 'file-body' });
+    if (isOpen()) body.style.minHeight = `${estimate}px`;
+    const viewed = el('input', { type: 'checkbox', checked: local.get(storeKey, false) });
+    viewed.addEventListener('change', () => {
+      local.set(storeKey, viewed.checked);
+      li?.classList.toggle('viewed', viewed.checked);
+      setOpen(!viewed.checked);
+      if (viewed.checked && section.getBoundingClientRect().top < stickyOffset()) scrollToFile(section);
+    });
+    const big = f.add + f.del > AUTO_OPEN_FILE && el('span', { class: 'tag', title: 'Big diffs start closed; open it to load it' }, 'large');
+    const head = el('header', {
+      class: 'file-head',
+      onclick: (e) => {
+        if (!e.target.closest('label')) setOpen(!isOpen());
+      },
+    }, el('span', { class: 'chevron' }), badge(), el('span', { class: 'fpath' }, name), conflictTag(), big, stat(),
+    el('label', { class: 'viewed' }, viewed, 'Viewed'));
+    section.append(head, body);
+  };
+  section.onNear = (n) => {
+    isNear = n;
+    if (n) {
+      section.prepare();
+      show();
+    }
+  };
+  section.listItem = () => (li = el('li', { class: wasViewed ? 'viewed' : '' }, el('a', {
     href: '#',
     onclick: (e) => {
       e.preventDefault();
+      section.prepare();
       setOpen(true);
       scrollToFile(section);
     },
-  }, badge(), el('span', { class: 'fpath' }, name), conflictTag(), stat()));
-  setOpen(autoOpen && !viewed.checked);
+  }, badge(), el('span', { class: 'fpath' }, name), conflictTag(), stat())));
+  setOpen(previous ? previous.open : autoOpen && !wasViewed);
+  near.observe(section);
   return section;
 }
 
-function fileBody(f) {
-  if (f.binary) return '<div class="file-note">Binary file changed.</div>';
-  const notes = f.notes.length ? `<div class="file-note">${esc(f.notes.join(', '))}</div>` : '';
-  if (!f.hunks.length) {
-    if (notes) return notes;
-    const what = { R: 'File renamed without changes.', C: 'File copied without changes.', A: 'Empty file added.', D: 'Empty file deleted.' };
-    return `<div class="file-note">${what[f.status] || 'No textual changes.'}</div>`;
+// bodyLoader fetches the patches of files, batching the ones asked for in
+// the same moment, and keeps them for the page so drawing the diff again
+// (split view, coming back to it) does not fetch them again. A file that is
+// no longer wanted (it left the screen, the view was replaced) when its turn
+// comes is dropped, so the file on screen never waits behind them.
+function bodyLoader(page, d) {
+  const engine = engineOptions(page);
+  const ws = prefs.ws;
+  const prefix = `${d.from}..${d.to}|${ws ? 'ws' : ''}|${engine ? JSON.stringify(engine) : 'builtin'}`;
+  page.bodies ||= new Map();
+  page.bodiesSize ||= 0;
+  const size = (res) => res.diff.length + (res.html?.length || 0);
+  const remember = (key, res) => {
+    const old = page.bodies.get(key);
+    if (old) {
+      page.bodies.delete(key);
+      page.bodiesSize -= size(old);
+    }
+    page.bodies.set(key, res);
+    page.bodiesSize += size(res);
+    for (const [k, v] of page.bodies) {
+      if (page.bodiesSize <= BODY_CACHE || k === key) break;
+      page.bodies.delete(k);
+      page.bodiesSize -= size(v);
+    }
+  };
+  const weight = (f) => f.add + f.del + 10;
+  const queue = [];
+  let inFlight = 0;
+  let scheduled = false;
+  const drop = () => {
+    while (queue.length && !queue[0].wanted()) queue.shift().resolve(null);
+  };
+  const pump = () => {
+    scheduled = false;
+    for (drop(); queue.length && inFlight < 2; drop()) {
+      const batch = [];
+      let lines = 0;
+      while (queue.length && batch.length < 100 && (!batch.length || lines + weight(queue[0].f) <= 20000)) {
+        lines += weight(queue[0].f);
+        batch.push(queue.shift());
+        drop();
+      }
+      inFlight++;
+      api(`${prPath(page.pr)}/files`, {
+        method: 'POST',
+        body: { from: d.from, to: d.to, files: batch.map(({ f }) => ({ old: f.old, new: f.new })), ws, ...engine },
+      }).then((res) => batch.forEach((item, i) => {
+        remember(item.key, res.files[i]);
+        item.resolve(res.files[i]);
+      })).catch((err) => batch.forEach((item) => item.resolve({ diff: '', failed: true, error: err.message })))
+        .finally(() => {
+          inFlight--;
+          pump();
+        });
+    }
+  };
+  return (f, wanted = () => true) => {
+    const key = `${prefix}|${f.old}|${f.new}`;
+    const hit = page.bodies.get(key);
+    if (hit) return Promise.resolve(hit);
+    return new Promise((resolve) => {
+      queue.push({ f, key, resolve, wanted });
+      if (!scheduled) {
+        scheduled = true;
+        setTimeout(pump, 0);
+      }
+    });
+  };
+}
+
+function renderBody(body, f, res, near) {
+  if (res.html != null) {
+    const lines = (res.html.match(/\n/g) || []).length + 1;
+    body.replaceChildren(lazyBox(near, lines * ANSI_LINE_HEIGHT + 16, () => `<pre class="ansi">${res.html}</pre>`));
+    return;
   }
-  return notes + (prefs.split ? splitTable(f) : unifiedTable(f));
+  const model = fileModel(res.diff);
+  const notes = [
+    res.error && `${prefs.engine} could not render this file, so it is shown with the built-in view: ${res.error}`,
+    model.notes.length && `File ${model.notes.join(', ')}.`,
+  ].filter(Boolean).map((n) => `<div class="file-note">${esc(n)}</div>`).join('');
+  if (!model.chunks.length) {
+    const what = model.binary ? 'Binary file changed.'
+      : { R: 'File renamed without changes.', A: 'Empty file added.', D: 'Empty file deleted.' }[f.status] || 'No textual changes.';
+    body.innerHTML = notes || `<div class="file-note">${what}</div>`;
+    return;
+  }
+  body.innerHTML = notes;
+  for (const chunk of model.chunks) {
+    body.append(lazyBox(near, chunkRows(chunk) * LINE_HEIGHT, () => chunkTable(model, chunk)));
+  }
+  // A cut long line shows in full on click.
+  body.onclick = (e) => {
+    const cut = e.target.closest('.trunc');
+    if (cut) cut.parentElement.innerHTML = esc(model.lines[Number(cut.dataset.i)].slice(1));
+  };
+}
+
+// fileModel reads one file's patch: its header notes, its lines, and its
+// chunks. A chunk is either a run of about CHUNK lines that ends where a
+// context line or hunk header starts, or a slice of a change block too big
+// for one chunk, cut by pair so split view keeps old and new lines side by
+// side. Each chunk knows the line numbers it starts at.
+function fileModel(text) {
+  const lines = text.split('\n');
+  if (lines[lines.length - 1] === '') lines.pop();
+  const model = { lines, notes: [], binary: false, chunks: [] };
+  let i = 0;
+  for (; i < lines.length && !lines[i].startsWith('@@'); i++) {
+    const l = lines[i];
+    if (l.startsWith('old mode ')) model.notes.push(`mode ${l.slice(9)}`);
+    else if (l.startsWith('new mode ') && model.notes.length) model.notes[model.notes.length - 1] += ` → ${l.slice(9)}`;
+    else if (l.startsWith('Binary files ') || l.startsWith('GIT binary patch')) model.binary = true;
+  }
+  let from = i;
+  let oldNo = 0;
+  let newNo = 0;
+  let startOld = 0;
+  let startNew = 0;
+  const close = (to) => {
+    if (to > from) model.chunks.push({ from, to, oldNo: startOld, newNo: startNew });
+  };
+  while (i < lines.length) {
+    const c = lines[i][0];
+    if (c === '-' || c === '+') {
+      // A change block: deletions, then additions, each maybe followed by "\ No newline".
+      const dels = [];
+      const adds = [];
+      let j = i;
+      for (; j < lines.length && lines[j][0] === '-'; j++) {
+        dels.push(j);
+        if (lines[j + 1]?.[0] === '\\') j++;
+      }
+      for (; j < lines.length && lines[j][0] === '+'; j++) {
+        adds.push(j);
+        if (lines[j + 1]?.[0] === '\\') j++;
+      }
+      if (j - i > MAX_BLOCK) {
+        close(i);
+        for (let p = 0; p < Math.max(dels.length, adds.length); p += MAX_BLOCK) {
+          model.chunks.push({
+            slice: { dels: dels.slice(p, p + MAX_BLOCK), adds: adds.slice(p, p + MAX_BLOCK) },
+            oldNo: oldNo + p,
+            newNo: newNo + p,
+          });
+        }
+        [from, startOld, startNew] = [j, oldNo + dels.length, newNo + adds.length];
+      }
+      oldNo += dels.length;
+      newNo += adds.length;
+      i = j;
+      continue;
+    }
+    if (c !== '\\' && i - from >= CHUNK) {
+      close(i);
+      [from, startOld, startNew] = [i, oldNo, newNo];
+    }
+    if (c === '@') {
+      const m = HUNK.exec(lines[i]);
+      if (m) [oldNo, newNo] = [Number(m[1]), Number(m[2])];
+      if (i === from) [startOld, startNew] = [oldNo, newNo];
+    } else if (c === ' ') {
+      oldNo++;
+      newNo++;
+    }
+    i++;
+  }
+  close(i);
+  return model;
+}
+
+// chunkRows is how many table rows a chunk takes, for its placeholder.
+function chunkRows(chunk) {
+  if (!chunk.slice) return chunk.to - chunk.from;
+  const { dels, adds } = chunk.slice;
+  return prefs.split ? Math.max(dels.length, adds.length) : dels.length + adds.length;
+}
+
+// chunkTable draws the lines of one chunk as a table.
+function chunkTable(model, chunk) {
+  const rows = [];
+  let run = [];
+  const flush = () => {
+    for (const b of blocks(run)) rows.push(prefs.split ? splitRows(b) : unifiedRows(b));
+    run = [];
+  };
+  const nonlAfter = (i) => model.lines[i + 1]?.[0] === '\\';
+  if (chunk.slice) {
+    run = [
+      ...chunk.slice.dels.map((i, k) => ({ t: '-', s: model.lines[i].slice(1), o: chunk.oldNo + k, i, nonl: nonlAfter(i) })),
+      ...chunk.slice.adds.map((i, k) => ({ t: '+', s: model.lines[i].slice(1), n: chunk.newNo + k, i, nonl: nonlAfter(i) })),
+    ];
+  } else {
+    let oldNo = chunk.oldNo;
+    let newNo = chunk.newNo;
+    for (let i = chunk.from; i < chunk.to; i++) {
+      const line = model.lines[i];
+      switch (line[0]) {
+        case '@': {
+          flush();
+          const m = HUNK.exec(line);
+          if (m) [oldNo, newNo] = [Number(m[1]), Number(m[2])];
+          rows.push(prefs.split
+            ? `<tr class="hunk"><td class="ln"></td><td class="code" colspan="3">${lineHTML(line, i)}</td></tr>`
+            : `<tr class="hunk"><td class="ln"></td><td class="ln"></td><td class="code">${lineHTML(line, i)}</td></tr>`);
+          break;
+        }
+        case '+':
+          run.push({ t: '+', s: line.slice(1), n: newNo++, i });
+          break;
+        case '-':
+          run.push({ t: '-', s: line.slice(1), o: oldNo++, i });
+          break;
+        case ' ':
+          run.push({ t: ' ', s: line.slice(1), o: oldNo++, n: newNo++, i });
+          break;
+        case '\\':
+          if (run.length) run[run.length - 1].nonl = true;
+          break;
+        default:
+      }
+    }
+  }
+  flush();
+  const cols = prefs.split ? '<col class="c-ln"><col><col class="c-ln"><col>' : '<col class="c-ln"><col class="c-ln"><col>';
+  return `<table class="diff ${prefs.split ? 'split' : 'unified'}"><colgroup>${cols}</colgroup><tbody>${rows.join('')}</tbody></table>`;
+}
+
+// lineHTML escapes a line, cutting it when it is too long to draw.
+function lineHTML(s, i) {
+  if (s.length <= MAX_LINE) return esc(s);
+  return `${esc(s.slice(0, MAX_LINE))}<span class="trunc" data-i="${i}" title="Show the whole line">… ${(s.length - MAX_LINE).toLocaleString()} more characters</span>`;
 }
 
 const nonl = (l) => (l.nonl ? '<span class="nonl" title="No newline at end of file">⊘</span>' : '');
 
-function unifiedTable(f) {
-  let html = '<table class="diff unified"><colgroup><col class="c-ln"><col class="c-ln"><col></colgroup><tbody>';
-  for (const h of f.hunks) {
-    html += `<tr class="hunk"><td class="ln"></td><td class="ln"></td><td class="code">${esc(h.header)}</td></tr>`;
-    for (const b of blocks(h.lines)) {
-      if (b.ctx) {
-        for (const l of b.ctx) {
-          html += `<tr><td class="ln">${l.o}</td><td class="ln">${l.n}</td><td class="code">${esc(l.s)}${nonl(l)}</td></tr>`;
-        }
-        continue;
-      }
-      const [dels, adds] = highlight(b);
-      b.dels.forEach((l, i) => {
-        html += `<tr><td class="ln del">${l.o}</td><td class="ln del"></td><td class="code del" data-s="-">${dels[i]}${nonl(l)}</td></tr>`;
-      });
-      b.adds.forEach((l, i) => {
-        html += `<tr><td class="ln add"></td><td class="ln add">${l.n}</td><td class="code add" data-s="+">${adds[i]}${nonl(l)}</td></tr>`;
-      });
-    }
+function unifiedRows(b) {
+  if (b.ctx) {
+    return b.ctx.map((l) => `<tr><td class="ln">${l.o}</td><td class="ln">${l.n}</td><td class="code">${lineHTML(l.s, l.i)}${nonl(l)}</td></tr>`).join('');
   }
-  return html + '</tbody></table>';
+  const [dels, adds] = highlight(b);
+  return b.dels.map((l, i) => `<tr><td class="ln del">${l.o}</td><td class="ln del"></td><td class="code del" data-s="-">${dels[i]}${nonl(l)}</td></tr>`).join('')
+    + b.adds.map((l, i) => `<tr><td class="ln add"></td><td class="ln add">${l.n}</td><td class="code add" data-s="+">${adds[i]}${nonl(l)}</td></tr>`).join('');
 }
 
-function splitTable(f) {
-  const EMPTY = '<td class="ln empty"></td><td class="code empty"></td>';
-  let html = '<table class="diff split"><colgroup><col class="c-ln"><col><col class="c-ln"><col></colgroup><tbody>';
-  for (const h of f.hunks) {
-    html += `<tr class="hunk"><td class="ln"></td><td class="code" colspan="3">${esc(h.header)}</td></tr>`;
-    for (const b of blocks(h.lines)) {
-      if (b.ctx) {
-        for (const l of b.ctx) {
-          const s = esc(l.s) + nonl(l);
-          html += `<tr><td class="ln">${l.o}</td><td class="code">${s}</td><td class="ln">${l.n}</td><td class="code">${s}</td></tr>`;
-        }
-        continue;
-      }
-      const [dels, adds] = highlight(b);
-      for (let i = 0; i < Math.max(b.dels.length, b.adds.length); i++) {
-        const d = b.dels[i];
-        const a = b.adds[i];
-        html += '<tr>'
-          + (d ? `<td class="ln del">${d.o}</td><td class="code del" data-s="-">${dels[i]}${nonl(d)}</td>` : EMPTY)
-          + (a ? `<td class="ln add">${a.n}</td><td class="code add" data-s="+">${adds[i]}${nonl(a)}</td>` : EMPTY)
-          + '</tr>';
-      }
-    }
+function splitRows(b) {
+  if (b.ctx) {
+    return b.ctx.map((l) => {
+      const s = lineHTML(l.s, l.i) + nonl(l);
+      return `<tr><td class="ln">${l.o}</td><td class="code">${s}</td><td class="ln">${l.n}</td><td class="code">${s}</td></tr>`;
+    }).join('');
   }
-  return html + '</tbody></table>';
+  const EMPTY = '<td class="ln empty"></td><td class="code empty"></td>';
+  const [dels, adds] = highlight(b);
+  let html = '';
+  for (let i = 0; i < Math.max(b.dels.length, b.adds.length); i++) {
+    const d = b.dels[i];
+    const a = b.adds[i];
+    html += '<tr>'
+      + (d ? `<td class="ln del">${d.o}</td><td class="code del" data-s="-">${dels[i]}${nonl(d)}</td>` : EMPTY)
+      + (a ? `<td class="ln add">${a.n}</td><td class="code add" data-s="+">${adds[i]}${nonl(a)}</td>` : EMPTY)
+      + '</tr>';
+  }
+  return html;
 }
 
 // blocks groups hunk lines into context runs and change runs (deletions, then additions).
@@ -1128,8 +1372,8 @@ function blocks(lines) {
 
 // highlight marks the words that changed between paired deleted and added lines.
 function highlight(b) {
-  const dels = b.dels.map((l) => esc(l.s));
-  const adds = b.adds.map((l) => esc(l.s));
+  const dels = b.dels.map((l) => lineHTML(l.s, l.i));
+  const adds = b.adds.map((l) => lineHTML(l.s, l.i));
   for (let i = 0; i < Math.min(dels.length, adds.length); i++) {
     const w = wordDiff(b.dels[i].s, b.adds[i].s);
     if (w) [dels[i], adds[i]] = w;
@@ -1140,6 +1384,7 @@ function highlight(b) {
 const TOKEN = /\w+|\s+|[^\w\s]/g;
 
 function wordDiff(a, b) {
+  if (a.length > MAX_LINE || b.length > MAX_LINE) return null;
   const ta = a.match(TOKEN) || [];
   const tb = b.match(TOKEN) || [];
   const n = ta.length;

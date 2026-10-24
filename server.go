@@ -318,7 +318,7 @@ func (s *Server) deletePR(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.store.Delete(pr.Key()); err != nil {
+	if err := s.tracker.Remove(pr.PRRef); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}

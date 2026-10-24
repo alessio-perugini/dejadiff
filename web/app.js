@@ -308,9 +308,10 @@ async function showRepo(owner, repo, filters, pageNo) {
   document.title = `${key} · dejadiff`;
   const tabs = el('nav', { class: 'repo-tabs' });
   const bar = el('div', { class: 'filters' });
+  const count = el('span', { class: 'muted' });
   const body = el('div', {}, el('div', { class: 'loading' }, 'Loading the open pull requests'));
   const unwatch = el('button', {
-    class: 'btn small',
+    class: 'btn small quiet',
     title: 'Forget the tracked pull requests of this repository; its local mirror stays on disk',
     onclick: async () => {
       if (!confirm(`Stop watching ${key}? dejadiff forgets its tracked pull requests and review marks.`)) return;
@@ -325,7 +326,7 @@ async function showRepo(owner, repo, filters, pageNo) {
     },
   }, 'Stop watching');
   app.replaceChildren(el('section', { class: 'home' },
-    el('div', { class: 'home-head' }, el('h1', {}, 'Open pull requests'), unwatch),
+    el('div', { class: 'home-head' }, el('h1', {}, key), count, el('span', { class: 'spacer' }), unwatch),
     ...trackForm(), tabs, bar, body));
   api('/repos').then((repos) => view === v && renderRepoTabs(tabs, repos, owner, repo)).catch(() => {});
 
@@ -346,25 +347,29 @@ async function showRepo(owner, repo, filters, pageNo) {
   const picker = labelPicker(toggleLabel);
 
   const renderFilters = (data) => {
-    const select = (value, options, onchange) => el('select', { onchange: (e) => onchange(e.target.value) },
+    const select = (value, options, title, onchange) => el('select', { title, onchange: (e) => onchange(e.target.value) },
       options.map(([val, text]) => el('option', { value: val, selected: val === value }, text)));
-    const check = (on, text, title, onchange) => el('label', { title },
-      el('input', { type: 'checkbox', checked: on, onchange: (e) => onchange(e.target.checked) }), text);
+    const toggle = (on, text, title, onchange) => el('button', {
+      class: `btn toggle${on ? ' on' : ''}`,
+      'aria-pressed': String(on),
+      title,
+      onclick: () => onchange(!on),
+    }, text);
     const known = new Map(data.labels.map((l) => [l.name, l]));
     if (document.activeElement !== search) search.value = f.q;
     picker.update(data.labels, f.labels);
+    count.textContent = filtering(f) ? `${data.total} of ${plural(data.open, 'open pull request')}` : plural(data.open, 'open pull request');
     // Moving a text box in the DOM drops its focus: give it back.
     const focused = bar.contains(document.activeElement) && document.activeElement.type === 'search' && document.activeElement;
     const range = focused && [focused.selectionStart, focused.selectionEnd];
     bar.replaceChildren(...[
       el('div', { class: 'filter-row' },
         search,
-        select(f.author, [['', 'Any author'], ...data.authors.map((a) => [a, a])], (author) => apply({ ...f, author })),
+        select(f.author, [['', 'Author'], ...data.authors.map((a) => [a, a])], 'Author', (author) => apply({ ...f, author })),
         picker,
-        select(f.draft, [['', 'Drafts and ready'], ['ready', 'Ready for review'], ['draft', 'Drafts']], (draft) => apply({ ...f, draft })),
-        check(f.forced, 'Force-pushed', 'Only pull requests that were force-pushed', (forced) => apply({ ...f, forced })),
-        check(f.unseen, 'New since my review', 'Pushed after the revision you marked as reviewed', (unseen) => apply({ ...f, unseen })),
-        el('span', { class: 'filter-count' }, filtering(f) ? `${data.total} of ${data.open}` : `${data.open} open`)),
+        select(f.draft, [['', 'Drafts and ready'], ['ready', 'Ready for review'], ['draft', 'Drafts']], 'Draft', (draft) => apply({ ...f, draft })),
+        toggle(f.forced, 'Force-pushed', 'Only pull requests that were force-pushed', (forced) => apply({ ...f, forced })),
+        toggle(f.unseen, 'New since my review', 'Pushed after the revision you marked as reviewed', (unseen) => apply({ ...f, unseen }))),
       filtering(f) && el('div', { class: 'filter-row active-filters' },
         f.labels.map((name) => labelChip(known.get(name) || { name }, { onclick: () => toggleLabel(name), title: `Stop filtering by ${name}`, remove: true })),
         el('button', { class: 'linkish', onclick: () => apply(filtersFrom(new URLSearchParams())) }, 'Clear filters')),
@@ -465,31 +470,37 @@ function repoTable(owner, repo, rows, onLabel) {
   const trs = [...rows.values()].map(({ sum, tracked, status }) => {
     const revs = tracked?.revisions || [];
     const latest = revs[revs.length - 1];
+    const sized = revs.findLast((r) => !r.missing);
     const forced = revs.filter((r) => r.kind === 'force-push').length;
+    const reviewedAt = tracked?.reviewed ? revs.findLastIndex((r) => r.sha === tracked.reviewed) : -1;
     const unseen = latest && tracked.reviewed && latest.sha !== tracked.reviewed;
-    const state = sum.draft ? 'draft' : 'open';
+    const fresh = reviewedAt >= 0 ? revs.length - 1 - reviewedAt : 0;
     const syncing = status === 'syncing';
     const failed = status?.error || tracked?.syncError;
+    const sub = (...children) => el('span', { class: 'sub' }, children);
     return el('tr', {},
-      el('td', {}, el('span', { class: `state state-${state}` }, state)),
       el('td', { class: 'pr-cell' },
-        el('a', { href: prHash({ owner, repo, number: sum.number }) }, sum.title),
-        el('div', { class: 'muted small' }, `#${sum.number} · ${sum.author || 'ghost'} · updated `,
-          el('span', { title: when(sum.updatedAt) }, ago(sum.updatedAt))),
-        labelChips(sum.labels, 3, onLabel)),
-      el('td', {}, tracked
-        ? [plural(revs.length, 'revision'), forced > 0 && el('div', { class: 'muted small' }, plural(forced, 'force push', 'force pushes'))]
-        : el('span', { class: syncing ? 'muted syncing' : 'muted' }, syncing ? 'syncing' : '—')),
-      el('td', { title: latest ? when(latest.at) : '' }, latest ? ago(latest.at) : '',
-        unseen && el('span', { class: 'tag new', title: 'Pushed after the revision you marked as reviewed' }, 'new')),
-      el('td', { class: 'small' }, syncing
-        ? el('span', { class: 'muted syncing' }, 'syncing')
-        : failed
-          ? el('span', { class: 'error', title: failed }, 'sync failed')
-          : el('span', { class: 'muted', title: when(tracked?.syncedAt) }, tracked ? ago(tracked.syncedAt) : '')));
+        el('div', { class: 'pr-line' },
+          sum.draft && el('span', { class: 'tag draft' }, 'Draft'),
+          el('a', { class: 'pr-title', href: prHash({ owner, repo, number: sum.number }) }, sum.title),
+          labelChips(sum.labels, 3, onLabel)),
+        sub(`#${sum.number} · ${sum.author || 'ghost'} · updated `, el('span', { title: when(sum.updatedAt) }, ago(sum.updatedAt)),
+          syncing && el('span', { class: 'syncing' }, ' · syncing'),
+          !syncing && failed && [' · ', el('span', { class: 'error', title: failed }, 'sync failed')])),
+      el('td', { class: 'num' }, sized
+        ? [el('span', { class: 'add' }, `+${sized.additions}`), ' ', el('span', { class: 'del' }, `−${sized.deletions}`),
+          sub(plural(sized.files, 'file'))]
+        : el('span', { class: 'muted' }, '—')),
+      el('td', { class: 'num' }, tracked
+        ? [plural(revs.length, 'revision'), forced > 0 && sub(el('span', { class: 'forced' }, plural(forced, 'force push', 'force pushes')))]
+        : el('span', { class: 'muted' }, '—')),
+      el('td', { class: 'num', title: latest ? `Pushed ${when(latest.at)}\nSynced ${when(tracked.syncedAt)}` : '' },
+        latest ? ago(latest.at) : '',
+        unseen && sub(el('span', { class: 'tag new', title: 'Pushed after the revision you marked as reviewed' },
+          fresh > 0 ? `${fresh} new since review` : 'new since review'))));
   });
   return el('table', { class: 'prs' },
-    el('thead', {}, el('tr', {}, ['', 'Pull request', 'Revisions', 'Last push', 'Synced'].map((h) => el('th', {}, h)))),
+    el('thead', {}, el('tr', {}, ['Pull request', 'Size', 'Revisions', 'Last push'].map((h) => el('th', {}, h)))),
     el('tbody', {}, trs));
 }
 
@@ -521,12 +532,13 @@ function closedTable(closed, title) {
       },
     }, 'Remove');
     return el('tr', {},
-      el('td', {}, el('span', { class: `state state-${stateOf(pr)}` }, stateOf(pr))),
       el('td', { class: 'pr-cell' },
-        el('a', { href: prHash(pr) }, pr.title || '(untitled)'),
-        el('div', { class: 'muted small' }, `#${pr.number} · ${pr.author || 'ghost'}`)),
-      el('td', {}, plural((pr.revisions || []).length, 'revision')),
-      el('td', {}, remove));
+        el('div', { class: 'pr-line' },
+          el('span', { class: `state small state-${stateOf(pr)}` }, stateOf(pr)),
+          el('a', { class: 'pr-title', href: prHash(pr) }, pr.title || '(untitled)')),
+        el('span', { class: 'sub' }, `#${pr.number} · ${pr.author || 'ghost'}`)),
+      el('td', { class: 'num' }, plural((pr.revisions || []).length, 'revision')),
+      el('td', { class: 'num' }, remove));
   });
   return el('div', { class: 'closed' }, el('h2', {}, title),
     el('table', { class: 'prs' }, el('tbody', {}, rows)));

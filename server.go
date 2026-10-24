@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -22,8 +23,10 @@ var webFS embed.FS
 
 var (
 	shaRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	// githubPathRe lets you swap github.com for the rediff address in a pull request URL.
-	githubPathRe = regexp.MustCompile(`^/([\w.-]+)/([\w.-]+)/pull/(\d+)`)
+	// githubPRPathRe and githubRepoPathRe let you swap github.com for the
+	// rediff address in a pull request or repository URL.
+	githubPRPathRe   = regexp.MustCompile(`^/([\w.-]+)/([\w.-]+)/pull/(\d+)`)
+	githubRepoPathRe = regexp.MustCompile(`^/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/pulls)?/?$`)
 )
 
 type Server struct {
@@ -37,6 +40,10 @@ func NewServer(tracker *Tracker, store *Store) *Server {
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/repos", s.listRepos)
+	mux.HandleFunc("GET /api/repos/{owner}/{repo}/open", s.openPRs)
+	mux.HandleFunc("POST /api/repos/{owner}/{repo}/sync", s.syncNumbers)
+	mux.HandleFunc("DELETE /api/repos/{owner}/{repo}", s.unwatchRepo)
 	mux.HandleFunc("GET /api/prs", s.listPRs)
 	mux.HandleFunc("POST /api/prs", s.addPR)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}", s.getPR)
@@ -79,9 +86,14 @@ func (s *Server) static() http.Handler {
 	}
 	files := http.FileServerFS(sub)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if m := githubPathRe.FindStringSubmatch(r.URL.Path); m != nil {
+		if m := githubPRPathRe.FindStringSubmatch(r.URL.Path); m != nil {
 			// #nosec G710 -- same-origin path built from regexp-checked segments.
 			http.Redirect(w, r, fmt.Sprintf("/#/pr/%s/%s/%s", m[1], m[2], m[3]), http.StatusFound)
+			return
+		}
+		if m := githubRepoPathRe.FindStringSubmatch(r.URL.Path); m != nil && validName(m[1]) && validName(m[2]) {
+			// #nosec G710 -- same-origin path built from regexp-checked segments.
+			http.Redirect(w, r, fmt.Sprintf("/#/r/%s/%s", m[1], m[2]), http.StatusFound)
 			return
 		}
 		files.ServeHTTP(w, r)
@@ -90,6 +102,115 @@ func (s *Server) static() http.Handler {
 
 func (s *Server) listPRs(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.store.List())
+}
+
+func (s *Server) listRepos(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.store.Repos())
+}
+
+type openRow struct {
+	PRSummary
+	Tracked *PR `json:"tracked,omitempty"`
+}
+
+type openPage struct {
+	RepoRef
+	Page  int       `json:"page"`
+	Pages int       `json:"pages"`
+	Total int       `json:"total"`
+	PRs   []openRow `json:"prs"`
+	// Closed holds the tracked pull requests that are no longer open.
+	Closed []PR `json:"closed"`
+}
+
+// openPRs lists one page of the open pull requests of a repository, as GitHub
+// has them now, with what rediff tracked of each. It does not sync anything.
+func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
+	repo, ok := repoFromPath(w, r)
+	if !ok {
+		return
+	}
+	open, err := s.tracker.gh.OpenPullRequests(r.Context(), repo.Owner, repo.Repo)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	resp := openPage{RepoRef: repo, Total: len(open), Pages: max(1, (len(open)+PageSize-1)/PageSize), PRs: []openRow{}, Closed: []PR{}}
+	resp.Page, _ = strconv.Atoi(r.URL.Query().Get("page"))
+	resp.Page = min(max(resp.Page, 1), resp.Pages)
+	isOpen := map[int]bool{}
+	for i, sum := range open {
+		isOpen[sum.Number] = true
+		if i/PageSize != resp.Page-1 {
+			continue
+		}
+		row := openRow{PRSummary: sum}
+		if pr, ok := s.store.Get(PRRef{Owner: repo.Owner, Repo: repo.Repo, Number: sum.Number}.Key()); ok {
+			row.Tracked = &pr
+		}
+		resp.PRs = append(resp.PRs, row)
+	}
+	for _, pr := range s.store.List() {
+		if pr.Owner == repo.Owner && pr.Repo == repo.Repo && !isOpen[pr.Number] {
+			resp.Closed = append(resp.Closed, pr)
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// syncNumbers syncs the given pull requests of a repository, typically the
+// page the user is looking at.
+func (s *Server) syncNumbers(w http.ResponseWriter, r *http.Request) {
+	repo, ok := repoFromPath(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Numbers []int `json:"numbers"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if len(body.Numbers) == 0 || len(body.Numbers) > 4*PageSize || slices.ContainsFunc(body.Numbers, func(n int) bool { return n <= 0 }) {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("expected 1 to %d pull request numbers", 4*PageSize))
+		return
+	}
+	prs, errs := s.tracker.SyncNumbers(context.WithoutCancel(r.Context()), repo.Owner, repo.Repo, body.Numbers)
+	resp := struct {
+		PRs    []PR           `json:"prs"`
+		Errors map[int]string `json:"errors"`
+	}{PRs: prs, Errors: map[int]string{}}
+	if resp.PRs == nil {
+		resp.PRs = []PR{}
+	}
+	for n, err := range errs {
+		resp.Errors[n] = err.Error()
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// unwatchRepo stops tracking a repository's pull requests. Its mirror stays on
+// disk, so watching it again does not download it again.
+func (s *Server) unwatchRepo(w http.ResponseWriter, r *http.Request) {
+	repo, ok := repoFromPath(w, r)
+	if !ok {
+		return
+	}
+	if err := s.tracker.Unwatch(repo); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func repoFromPath(w http.ResponseWriter, r *http.Request) (RepoRef, bool) {
+	repo := RepoRef{Owner: canonical(r.PathValue("owner")), Repo: canonical(r.PathValue("repo"))}
+	if !validName(repo.Owner) || !validName(repo.Repo) {
+		writeError(w, http.StatusBadRequest, errors.New("invalid repository"))
+		return RepoRef{}, false
+	}
+	return repo, true
 }
 
 func (s *Server) addPR(w http.ResponseWriter, r *http.Request) {
@@ -291,7 +412,7 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) lookup(w http.ResponseWriter, r *http.Request) (PR, bool) {
 	n, _ := strconv.Atoi(r.PathValue("number"))
-	ref := PRRef{Owner: r.PathValue("owner"), Repo: r.PathValue("repo"), Number: n}
+	ref := PRRef{Owner: canonical(r.PathValue("owner")), Repo: canonical(r.PathValue("repo")), Number: n}
 	if !ref.valid() {
 		writeError(w, http.StatusBadRequest, errors.New("invalid pull request reference"))
 		return PR{}, false

@@ -424,3 +424,13 @@ table.diff .del .x { background: var(--del-x); border-radius: 2px; }
   .timeline { position: static; height: auto; max-height: 50vh; border-right: 0; border-bottom: 1px solid var(--border); }
   .hint { display: none; }
 }
+
+/* ---------- repository pages ---------- */
+
+.repo-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.repo-tabs .btn.on, .pager .btn.on { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
+.pager { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 12px 0; }
+.closed { margin-top: 32px; }
+.closed h2 { font-size: 14px; color: var(--muted); margin-bottom: 8px; }
+.syncing::after { content: ""; animation: dots 1.2s steps(4, end) infinite; }
+.home-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }

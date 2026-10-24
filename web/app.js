@@ -29,7 +29,7 @@ const prefs = { split: local.get('rediff:split', false), ws: local.get('rediff:w
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
 const short = (sha) => (sha || '').slice(0, 7);
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -88,6 +88,7 @@ function prHash(pr, params = {}) {
 
 const hashQuery = () => new URLSearchParams(location.hash.split('?')[1] || '');
 const available = (pr) => (pr.revisions || []).filter((r) => !r.missing);
+const headOf = (pr) => (pr.revisions || []).at(-1)?.sha;
 const revByN = (pr, n) => (pr.revisions || []).find((r) => r.n === Number(n));
 const stateOf = (pr) => (pr.state === 'OPEN' && pr.draft ? 'draft' : (pr.state || 'unknown').toLowerCase());
 const errorBox = (msg) => el('div', { class: 'error-box' }, msg);
@@ -104,82 +105,213 @@ function scrollToFile(section) {
 // ---------- routing ----------
 
 let current = null; // the open pull request page
+let view = null; // the open home or repository page
 let loadSeq = 0;
 
 function route() {
+  view = null;
   const parts = location.hash.replace(/^#/, '').split('?')[0].split('/').filter(Boolean);
+  // GitHub ignores case in names; the server keeps them in lower case.
+  const [owner, repo] = [parts[1]?.toLowerCase(), parts[2]?.toLowerCase()];
   if (parts[0] === 'pr' && parts.length === 4 && /^\d+$/.test(parts[3])) {
-    openPR(parts[1], parts[2], Number(parts[3]));
+    openPR(owner, repo, Number(parts[3]));
+  } else if (parts[0] === 'r' && parts.length === 3) {
+    showRepo(owner, repo, Number(hashQuery().get('page')) || 1);
   } else {
     showHome();
   }
 }
 
-// ---------- home ----------
+// ---------- home and repository pages ----------
 
-async function showHome() {
-  current = null;
-  crumb.textContent = '';
-  document.title = 'rediff';
+// TRACK_INPUT reads a pull request (owner/repo#123, a GitHub URL) or a repository (owner/repo).
+const TRACK_INPUT = /^(?:(?:https?:\/\/)?github\.com\/)?([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:(?:\/pulls?\/|#)(\d+))?(?:[/?#].*)?$/;
+
+function trackForm() {
   const input = el('input', {
     type: 'text',
-    placeholder: 'https://github.com/owner/repo/pull/123  or  owner/repo#123',
+    placeholder: 'Open a pull request or a repository: owner/repo#123, owner/repo or a GitHub URL',
     autocomplete: 'off',
     spellcheck: 'false',
   });
-  const button = el('button', { class: 'btn primary', type: 'submit' }, 'Track');
   const msg = el('div', { class: 'form-msg' });
   const form = el('form', {
     class: 'track-form',
-    onsubmit: async (e) => {
+    onsubmit: (e) => {
       e.preventDefault();
-      const url = input.value.trim();
-      if (!url) return;
-      button.disabled = true;
-      msg.className = 'form-msg muted';
-      msg.textContent = 'Fetching the pull request and its push history. The first pull request of a repository downloads the repository, which can take a while…';
-      try {
-        const pr = await api('/prs', { method: 'POST', body: { url } });
-        location.hash = prHash(pr);
-      } catch (err) {
+      const m = TRACK_INPUT.exec(input.value.trim());
+      if (!m) {
         msg.className = 'form-msg error';
-        msg.textContent = err.message;
-        button.disabled = false;
+        msg.textContent = 'Expected a pull request or a repository, like owner/repo#123 or owner/repo.';
+        return;
       }
+      location.hash = m[3] ? `#/pr/${m[1]}/${m[2]}/${m[3]}` : `#/r/${m[1]}/${m[2]}`;
     },
-  }, input, button);
-  const list = el('div', {}, el('div', { class: 'loading' }, 'Loading'));
-  app.replaceChildren(el('section', { class: 'home' },
-    el('h1', {}, 'Tracked pull requests'),
-    el('p', { class: 'muted lead' },
-      'rediff records every push to a pull request, force pushes included, and shows what changed between any two of them. ',
-      'Tip: swap ', el('code', {}, 'github.com'), ' for ', el('code', {}, location.host), ' in a pull request URL to open it here.'),
-    form, msg, list));
-  input.focus();
-  try {
-    renderPRList(list, await api('/prs'));
-  } catch (err) {
-    list.replaceChildren(errorBox(err.message));
-  }
+  }, input, el('button', { class: 'btn primary', type: 'submit' }, 'Open'));
+  return [form, msg];
 }
 
-function renderPRList(list, prs) {
-  if (!prs.length) {
-    list.replaceChildren(el('div', { class: 'empty' }, 'Nothing tracked yet.'));
+// showHome opens the first repository with tracked pull requests.
+async function showHome() {
+  current = null;
+  const v = (view = {});
+  crumb.textContent = '';
+  document.title = 'rediff';
+  let repos = [];
+  try {
+    repos = await api('/repos');
+  } catch {
+    // show the empty page
+  }
+  if (view !== v) return;
+  if (repos.length) {
+    location.replace(`#/r/${repos[0].owner}/${repos[0].repo}`);
     return;
   }
-  const rows = prs.map((pr) => {
-    const revs = pr.revisions || [];
+  app.replaceChildren(el('section', { class: 'home' },
+    el('h1', {}, 'rediff'),
+    el('p', { class: 'muted lead' },
+      'rediff records every push to a pull request, force pushes included, and shows what changed between any two of them. ',
+      'Tip: swap ', el('code', {}, 'github.com'), ' for ', el('code', {}, location.host), ' in a pull request or repository URL to open it here.'),
+    ...trackForm(),
+    el('div', { class: 'empty' }, 'Nothing tracked yet. Open a repository to list its pull requests, or a single pull request.')));
+}
+
+// showRepo lists a page of the open pull requests of a repository right away,
+// then syncs that page and fills in the revisions.
+async function showRepo(owner, repo, page) {
+  current = null;
+  const v = (view = {});
+  const key = `${owner}/${repo}`;
+  crumb.textContent = key;
+  document.title = `${key} · rediff`;
+  const tabs = el('nav', { class: 'repo-tabs' });
+  const body = el('div', {}, el('div', { class: 'loading' }, 'Loading the open pull requests'));
+  const unwatch = el('button', {
+    class: 'btn small',
+    title: 'Forget the tracked pull requests of this repository; its local mirror stays on disk',
+    onclick: async () => {
+      if (!confirm(`Stop watching ${key}? rediff forgets its tracked pull requests and review marks.`)) return;
+      try {
+        await api(`/repos/${owner}/${repo}`, { method: 'DELETE' });
+        location.hash = '#/';
+      } catch (err) {
+        alert(err.message);
+      }
+    },
+  }, 'Stop watching');
+  app.replaceChildren(el('section', { class: 'home' },
+    el('div', { class: 'home-head' }, el('h1', {}, 'Open pull requests'), unwatch),
+    ...trackForm(), tabs, body));
+  api('/repos').then((repos) => view === v && renderRepoTabs(tabs, repos, owner, repo)).catch(() => {});
+
+  let data;
+  try {
+    data = await api(`/repos/${owner}/${repo}/open?page=${page}`);
+  } catch (err) {
+    // Without GitHub the tracked pull requests are still on disk.
+    const tracked = await api('/prs').catch(() => []);
+    if (view === v) {
+      body.replaceChildren(...[errorBox(err.message),
+        closedTable(tracked.filter((p) => p.owner === owner && p.repo === repo), 'Tracked pull requests')].filter(Boolean));
+    }
+    return;
+  }
+  if (view !== v) return;
+  // Only pull requests that are new, moved or failed last time need GitHub's details.
+  const stale = (p) => !p.tracked || p.tracked.syncError || headOf(p.tracked) !== p.headOid
+    || p.tracked.forcePushes !== p.forcePushes;
+  const rows = new Map(data.prs.map((p) => [p.number, { sum: p, tracked: p.tracked || null, status: stale(p) ? 'syncing' : null }]));
+  const render = () => body.replaceChildren(...[pager(owner, repo, data), repoTable(owner, repo, rows), pager(owner, repo, data),
+    closedTable(data.closed, 'Tracked, no longer open')].filter(Boolean));
+  render();
+  // Tracked pull requests that left the open list but still say OPEN got merged or closed.
+  const numbers = [
+    ...data.prs.filter(stale).map((p) => p.number),
+    ...data.closed.filter((p) => p.state === 'OPEN').map((p) => p.number),
+  ].slice(0, 4 * 25);
+  if (!numbers.length) return;
+  const sent = new Set(numbers);
+  try {
+    const res = await api(`/repos/${owner}/${repo}/sync`, { method: 'POST', body: { numbers } });
+    for (const pr of res.prs) {
+      const row = rows.get(pr.number);
+      if (row) Object.assign(row, { tracked: pr, status: null });
+      const i = data.closed.findIndex((c) => c.number === pr.number);
+      if (i >= 0) data.closed[i] = pr;
+    }
+    for (const [n, msg] of Object.entries(res.errors)) {
+      const row = rows.get(Number(n));
+      if (row) row.status = { error: msg };
+    }
+  } catch (err) {
+    for (const [n, row] of rows) if (sent.has(n)) row.status = { error: err.message };
+  }
+  for (const row of rows.values()) if (row.status === 'syncing') row.status = null;
+  if (view === v) render();
+}
+
+function renderRepoTabs(nav, repos, owner, repo) {
+  const here = (r) => r.owner === owner && r.repo === repo;
+  const all = repos.some(here) ? repos : [...repos, { owner, repo }];
+  nav.replaceChildren(...(all.length < 2 ? [] : all.map((r) =>
+    el('a', { class: `btn small${here(r) ? ' on' : ''}`, href: `#/r/${r.owner}/${r.repo}` }, `${r.owner}/${r.repo}`))));
+}
+
+function repoTable(owner, repo, rows) {
+  if (!rows.size) return el('div', { class: 'empty' }, `No open pull requests in ${owner}/${repo}.`);
+  const trs = [...rows.values()].map(({ sum, tracked, status }) => {
+    const revs = tracked?.revisions || [];
     const latest = revs[revs.length - 1];
     const forced = revs.filter((r) => r.kind === 'force-push').length;
-    const unseen = latest && pr.reviewed && latest.sha !== pr.reviewed;
+    const unseen = latest && tracked.reviewed && latest.sha !== tracked.reviewed;
+    const state = sum.draft ? 'draft' : 'open';
+    const syncing = status === 'syncing';
+    const failed = status?.error || tracked?.syncError;
+    return el('tr', {},
+      el('td', {}, el('span', { class: `state state-${state}` }, state)),
+      el('td', { class: 'pr-cell' },
+        el('a', { href: prHash({ owner, repo, number: sum.number }) }, sum.title),
+        el('div', { class: 'muted small' }, `#${sum.number} · ${sum.author || 'ghost'} · updated `,
+          el('span', { title: when(sum.updatedAt) }, ago(sum.updatedAt)))),
+      el('td', {}, tracked
+        ? [plural(revs.length, 'revision'), forced > 0 && el('div', { class: 'muted small' }, plural(forced, 'force push', 'force pushes'))]
+        : el('span', { class: syncing ? 'muted syncing' : 'muted' }, syncing ? 'syncing' : '—')),
+      el('td', { title: latest ? when(latest.at) : '' }, latest ? ago(latest.at) : '',
+        unseen && el('span', { class: 'tag new', title: 'Pushed after the revision you marked as reviewed' }, 'new')),
+      el('td', { class: 'small' }, syncing
+        ? el('span', { class: 'muted syncing' }, 'syncing')
+        : failed
+          ? el('span', { class: 'error', title: failed }, 'sync failed')
+          : el('span', { class: 'muted', title: when(tracked?.syncedAt) }, tracked ? ago(tracked.syncedAt) : '')));
+  });
+  return el('table', { class: 'prs' },
+    el('thead', {}, el('tr', {}, ['', 'Pull request', 'Revisions', 'Last push', 'Synced'].map((h) => el('th', {}, h)))),
+    el('tbody', {}, trs));
+}
+
+function pager(owner, repo, data) {
+  if (data.pages <= 1) return null;
+  const link = (p, label) => (p < 1 || p > data.pages || p === data.page
+    ? el('span', { class: `btn small${p === data.page && !label ? ' on' : ' disabled'}` }, label || String(p))
+    : el('a', { class: 'btn small', href: `#/r/${owner}/${repo}?page=${p}` }, label || String(p)));
+  const pages = Array.from({ length: data.pages }, (_, i) => link(i + 1));
+  return el('nav', { class: 'pager' },
+    el('span', { class: 'muted small' }, `${data.total} open · page ${data.page} of ${data.pages}`),
+    el('span', { class: 'spacer' }),
+    link(data.page - 1, '‹ Prev'), pages, link(data.page + 1, 'Next ›'));
+}
+
+function closedTable(closed, title) {
+  if (!closed.length) return null;
+  const rows = closed.map((pr) => {
     const remove = el('button', {
       class: 'btn small',
       onclick: async () => {
         if (!confirm(`Stop tracking ${pr.owner}/${pr.repo}#${pr.number}?`)) return;
         try {
           await api(prPath(pr), { method: 'DELETE' });
-          renderPRList(list, await api('/prs'));
+          route();
         } catch (err) {
           alert(err.message);
         }
@@ -189,17 +321,12 @@ function renderPRList(list, prs) {
       el('td', {}, el('span', { class: `state state-${stateOf(pr)}` }, stateOf(pr))),
       el('td', { class: 'pr-cell' },
         el('a', { href: prHash(pr) }, pr.title || '(untitled)'),
-        el('div', { class: 'muted small' }, `${pr.owner}/${pr.repo}#${pr.number} · ${pr.author || 'ghost'}`)),
-      el('td', {}, plural(revs.length, 'revision'), forced > 0 && el('div', { class: 'muted small' }, plural(forced, 'force push'))),
-      el('td', { title: latest ? when(latest.at) : '' }, latest ? ago(latest.at) : '', unseen && el('span', { class: 'tag new', title: 'Pushed after the revision you marked as reviewed' }, 'new')),
-      el('td', { class: 'small' }, pr.syncError
-        ? el('span', { class: 'error', title: pr.syncError }, 'sync failed')
-        : el('span', { class: 'muted', title: when(pr.syncedAt) }, ago(pr.syncedAt))),
+        el('div', { class: 'muted small' }, `#${pr.number} · ${pr.author || 'ghost'}`)),
+      el('td', {}, plural((pr.revisions || []).length, 'revision')),
       el('td', {}, remove));
   });
-  list.replaceChildren(el('table', { class: 'prs' },
-    el('thead', {}, el('tr', {}, ['', 'Pull request', 'Revisions', 'Last push', 'Synced', ''].map((h) => el('th', {}, h)))),
-    el('tbody', {}, rows)));
+  return el('div', { class: 'closed' }, el('h2', {}, title),
+    el('table', { class: 'prs' }, el('tbody', {}, rows)));
 }
 
 // ---------- pull request page ----------

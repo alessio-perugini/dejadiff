@@ -159,19 +159,35 @@ func (r *Repo) Fetch(ctx context.Context, shas ...string) error {
 
 // FetchAvailable downloads what it can of the given commits and reports the
 // ones GitHub no longer has: commits overwritten by a force push that were
-// garbage collected before rediff pinned them.
-func (r *Repo) FetchAvailable(ctx context.Context, shas []string) map[string]bool {
+// garbage collected before rediff pinned them. Any other failure, like the
+// network going away, is an error rather than a missing commit.
+func (r *Repo) FetchAvailable(ctx context.Context, shas []string) (map[string]bool, error) {
 	missing := map[string]bool{}
-	need := r.absent(ctx, shas)
-	if len(need) == 0 || r.fetch(ctx, need) == nil {
-		return missing
+	return missing, r.fetchSplit(ctx, r.absent(ctx, shas), missing)
+}
+
+// fetchSplit fetches shas in one round trip and, when the remote refuses one
+// of them, halves the batch until the refused ones are isolated.
+func (r *Repo) fetchSplit(ctx context.Context, shas []string, missing map[string]bool) error {
+	if len(shas) == 0 {
+		return nil
 	}
-	for _, sha := range need {
-		if r.fetch(ctx, []string{sha}) != nil {
-			missing[sha] = true
+	err := r.fetch(ctx, shas)
+	if err == nil {
+		return nil
+	}
+	if len(shas) == 1 {
+		// upload-pack's answer for a commit it does not have.
+		if ge := (*GitError)(nil); errors.As(err, &ge) && strings.Contains(ge.Stderr, "not our ref") {
+			missing[shas[0]] = true
+			return nil
 		}
+		return err
 	}
-	return missing
+	if err := r.fetchSplit(ctx, shas[:len(shas)/2], missing); err != nil {
+		return err
+	}
+	return r.fetchSplit(ctx, shas[len(shas)/2:], missing)
 }
 
 func (r *Repo) fetch(ctx context.Context, shas []string) error {

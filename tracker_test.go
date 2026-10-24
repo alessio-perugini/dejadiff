@@ -2,6 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -17,6 +21,7 @@ func TestParsePRRef(t *testing.T) {
 		{in: "github.com/acme/widgets/pull/7", want: PRRef{"acme", "widgets", 7}},
 		{in: " acme/widgets#42 ", want: PRRef{"acme", "widgets", 42}},
 		{in: "acme/my.repo-x/pull/1", want: PRRef{"acme", "my.repo-x", 1}},
+		{in: "https://github.com/Acme/Widgets/pull/5", want: PRRef{"acme", "widgets", 5}},
 		{in: "https://github.com/acme/widgets/issues/1", wantErr: true},
 		{in: "../meta#1", wantErr: true},
 		{in: "acme/widgets#0", wantErr: true},
@@ -134,6 +139,95 @@ func TestBuildRevisions(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+func TestPRMoved(t *testing.T) {
+	pr := PR{Revisions: []Revision{{SHA: "a"}, {SHA: "b"}}, ForcePushes: 1}
+	tests := []struct {
+		name        string
+		head        string
+		forcePushes int
+		want        bool
+	}{
+		{name: "same head and history", head: "b", forcePushes: 1, want: false},
+		{name: "new head", head: "c", forcePushes: 1, want: true},
+		{name: "force-pushed away and back to the same head", head: "b", forcePushes: 3, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := pr.moved(tt.head, tt.forcePushes); got != tt.want {
+				t.Errorf("moved = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSyncInfosUnmovedHead(t *testing.T) {
+	store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := PRRef{Owner: "o", Repo: "r", Number: 7}
+	revs := []Revision{{N: 1, SHA: "old"}, {N: 2, SHA: "head"}}
+	if _, err := store.Upsert(ref.Key(), func(p *PR) {
+		*p = PR{PRRef: ref, Title: "old title", State: "OPEN", Revisions: revs, Reviewed: "old", SyncError: "boom"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// No GitHub client and no mirror: an unmoved head must not need either.
+	tracker := &Tracker{store: store, reposDir: filepath.Join(t.TempDir(), "unused")}
+
+	prs, errs := tracker.syncInfos(context.Background(), "o", "r", []PRInfo{{Number: 7, Title: "new title", State: "OPEN", Draft: true, HeadOID: "head"}}, false)
+
+	if len(errs) != 0 || len(prs) != 1 {
+		t.Fatalf("prs %v, errs %v", prs, errs)
+	}
+	got := prs[0]
+	if got.Title != "new title" || !got.Draft || got.SyncError != "" || got.Reviewed != "old" || !reflect.DeepEqual(got.Revisions, revs) {
+		t.Errorf("got %+v", got)
+	}
+	if _, err := os.Stat(tracker.reposDir); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("mirror directory touched: %v", err)
+	}
+}
+
+func TestSyncRepo(t *testing.T) {
+	tests := []struct {
+		name        string
+		watched     bool
+		wantQueries int
+		wantRepos   int
+	}{
+		{name: "watched repository asks GitHub for its open pull requests", watched: true, wantQueries: 1, wantRepos: 1},
+		{name: "repository unwatched since the poll round started is left alone", watched: false, wantQueries: 0, wantRepos: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			queries := 0
+			g := fakeGitHub(t, func(string, map[string]any) string {
+				queries++
+				return `{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}`
+			})
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref := PRRef{Owner: "o", Repo: "r", Number: 1}
+			if tt.watched {
+				if _, err := store.Upsert(ref.Key(), func(p *PR) { p.PRRef, p.State = ref, "CLOSED" }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tracker := &Tracker{gh: g, store: store}
+
+			if err := tracker.SyncRepo(context.Background(), "o", "r"); err != nil {
+				t.Fatal(err)
+			}
+			if queries != tt.wantQueries || len(store.Repos()) != tt.wantRepos {
+				t.Errorf("ran %d queries, watched repos %v; want %d queries, %d repos", queries, store.Repos(), tt.wantQueries, tt.wantRepos)
+			}
+		})
 	}
 }
 

@@ -434,3 +434,52 @@ table.diff .del .x { background: var(--del-x); border-radius: 2px; }
 .closed h2 { font-size: 14px; color: var(--muted); margin-bottom: 8px; }
 .syncing::after { content: ""; animation: dots 1.2s steps(4, end) infinite; }
 .home-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+
+/* ---------- filters and labels ---------- */
+
+.filters { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.filter-text {
+  flex: 1;
+  min-width: 220px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 13px var(--sans);
+}
+.filter-text:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.filters select {
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--fg);
+  font: 12px var(--sans);
+}
+.filters label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; cursor: pointer; }
+.filter-count { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.label-row, .pr-cell .labels, .pr-labels { display: flex; flex-wrap: wrap; gap: 4px; }
+.pr-cell .labels { margin-top: 4px; }
+.pr-labels { margin-top: 8px; }
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--label);
+  color: var(--label-fg);
+  font: 600 11px/20px var(--sans);
+  white-space: nowrap;
+}
+button.label { cursor: pointer; }
+.label.pick { opacity: 0.5; }
+.label.pick:hover, .label.pick.active { opacity: 1; }
+.label.active { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+.label .count { font-weight: 400; opacity: 0.85; }
+.stale { opacity: 0.55; transition: opacity 0.15s; }

@@ -48,11 +48,18 @@ type ForcePush struct {
 	At     time.Time
 }
 
+// Label is a GitHub label; Color is hex without the leading #.
+type Label struct {
+	Name  string `json:"name"`
+	Color string `json:"color"`
+}
+
 // PRInfo is the pull request metadata plus every force push GitHub recorded.
 type PRInfo struct {
 	Number                    int
 	Title, URL, State, Author string
 	Draft                     bool
+	Labels                    []Label
 	BaseRef, BaseOID          string
 	HeadRef, HeadOID          string
 	ForcePushes               []ForcePush
@@ -69,7 +76,9 @@ type PRSummary struct {
 	Draft     bool      `json:"draft"`
 	Author    string    `json:"author"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	HeadRef   string    `json:"headRef"`
 	HeadOID   string    `json:"headOid"`
+	Labels    []Label   `json:"labels"`
 	// ForcePushes counts the head force pushes, so a branch force-pushed back
 	// to the same commit still shows as changed.
 	ForcePushes int `json:"forcePushes"`
@@ -81,6 +90,7 @@ const prFragment = `
 fragment PR on PullRequest {
   number title url state isDraft
   author { login }
+  labels(first: 50) { nodes { name color } }
   baseRefName baseRefOid headRefName headRefOid
   timelineItems(first: 100, after: $cursor, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT, BASE_REF_FORCE_PUSHED_EVENT]) {
     pageInfo { hasNextPage endCursor }
@@ -111,7 +121,8 @@ const openPullRequestsQuery = `query($owner: String!, $repo: String!, $first: In
     pullRequests(states: OPEN, first: $first, after: $cursor, orderBy: {field: CREATED_AT, direction: ASC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        number title url isDraft updatedAt author { login } headRefOid
+        number title url isDraft updatedAt author { login } headRefName headRefOid
+        labels(first: 50) { nodes { name color } }
         timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { filteredCount }
       }
     }
@@ -133,6 +144,8 @@ func (e gqlErrors) Error() string { return "github: " + e[0].Message }
 
 type gqlOID struct{ OID string }
 
+type gqlLabels struct{ Nodes []Label }
+
 type gqlPageInfo struct {
 	HasNextPage bool
 	EndCursor   string
@@ -143,6 +156,7 @@ type prNode struct {
 	Title, URL, State       string
 	IsDraft                 bool
 	Author                  *gqlLogin
+	Labels                  gqlLabels
 	BaseRefName, BaseRefOid string
 	HeadRefName, HeadRefOid string
 	TimelineItems           struct {
@@ -161,7 +175,7 @@ type prNode struct {
 // timeline events.
 func (info *PRInfo) merge(n *prNode) {
 	info.Number, info.Title, info.URL, info.State, info.Draft = n.Number, n.Title, n.URL, n.State, n.IsDraft
-	info.Author = login(n.Author)
+	info.Author, info.Labels = login(n.Author), n.Labels.Nodes
 	info.BaseRef, info.BaseOID = n.BaseRefName, n.BaseRefOid
 	info.HeadRef, info.HeadOID = n.HeadRefName, n.HeadRefOid
 	for _, e := range n.TimelineItems.Nodes {
@@ -303,6 +317,8 @@ func (g *GitHub) OpenPullRequests(ctx context.Context, owner, repo string) ([]PR
 						IsDraft       bool
 						UpdatedAt     time.Time
 						Author        *gqlLogin
+						Labels        gqlLabels
+						HeadRefName   string
 						HeadRefOid    string
 						TimelineItems struct{ FilteredCount int }
 					}
@@ -334,8 +350,8 @@ func (g *GitHub) OpenPullRequests(ctx context.Context, owner, repo string) ([]PR
 			seen[n.Number] = true
 			prs = append(prs, PRSummary{
 				Number: n.Number, Title: n.Title, URL: n.URL, Draft: n.IsDraft,
-				Author: login(n.Author), UpdatedAt: n.UpdatedAt, HeadOID: n.HeadRefOid,
-				ForcePushes: n.TimelineItems.FilteredCount,
+				Author: login(n.Author), UpdatedAt: n.UpdatedAt, HeadRef: n.HeadRefName, HeadOID: n.HeadRefOid,
+				Labels: n.Labels.Nodes, ForcePushes: n.TimelineItems.FilteredCount,
 			})
 		}
 		if !list.PageInfo.HasNextPage {

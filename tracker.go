@@ -72,6 +72,7 @@ type PR struct {
 	State     string     `json:"state"`
 	Draft     bool       `json:"draft"`
 	Author    string     `json:"author"`
+	Labels    []Label    `json:"labels"`
 	BaseRef   string     `json:"baseRef"`
 	HeadRef   string     `json:"headRef"`
 	Revisions []Revision `json:"revisions"`
@@ -130,6 +131,7 @@ func (p PR) moved(head string, forcePushes int) bool {
 
 func (p *PR) setInfo(info PRInfo) {
 	p.Title, p.URL, p.State, p.Draft, p.Author = info.Title, info.URL, info.State, info.Draft, info.Author
+	p.Labels = info.Labels
 	p.BaseRef, p.HeadRef = info.BaseRef, info.HeadRef
 }
 

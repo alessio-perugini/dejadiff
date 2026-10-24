@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -12,11 +11,23 @@ import (
 )
 
 func TestOpenPRsPage(t *testing.T) {
-	// 30 open pull requests, #30 most recently updated first.
+	// 30 open pull requests, #30 most recently updated. Odd ones are labelled
+	// bug, multiples of 3 sign-it; alice wrote the even ones; multiples of 5
+	// are drafts; multiples of 4 were never force-pushed.
 	g := fakeGitHub(t, func(string, map[string]any) string {
 		var nodes []string
 		for n := 30; n >= 1; n-- {
-			nodes = append(nodes, fmt.Sprintf(`{"number":%d,"title":"PR %d","headRefOid":"h%d","updatedAt":"2026-10-24T10:00:00Z"}`, n, n, n))
+			var labels []string
+			if n%2 == 1 {
+				labels = append(labels, `{"name":"bug :bug:","color":"d73a4a"}`)
+			}
+			if n%3 == 0 {
+				labels = append(labels, `{"name":"sign-it","color":"0e8a16"}`)
+			}
+			author := map[bool]string{true: "alice", false: "bob"}[n%2 == 0]
+			nodes = append(nodes, fmt.Sprintf(`{"number":%d,"title":"PR %d","isDraft":%t,"author":{"login":%q},"headRefName":"branch-%d",`+
+				`"headRefOid":"h%d","updatedAt":"2026-10-24T10:%02d:00Z","labels":{"nodes":[%s]},"timelineItems":{"filteredCount":%d}}`,
+				n, n, n%5 == 0, author, n, n, n, strings.Join(labels, ","), n%4))
 		}
 		return `{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[` + strings.Join(nodes, ",") + `]}}}}`
 	})
@@ -24,34 +35,43 @@ func TestOpenPRsPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, n := range []int{3, 999} {
-		if _, err := store.Upsert(PRRef{Owner: "o", Repo: "r", Number: n}.Key(), func(p *PR) {
-			p.PRRef, p.State = PRRef{Owner: "o", Repo: "r", Number: n}, "OPEN"
-		}); err != nil {
+	// #3 was reviewed at an older head, #6 at its current one; #999 is closed.
+	for n, reviewed := range map[int]string{3: "old", 6: "h6", 999: ""} {
+		ref := PRRef{Owner: "o", Repo: "r", Number: n}
+		if _, err := store.Upsert(ref.Key(), func(p *PR) { p.PRRef, p.State, p.Reviewed = ref, "OPEN", reviewed }); err != nil {
 			t.Fatal(err)
 		}
 	}
 	handler := NewServer(&Tracker{gh: g, store: store}, store).Handler()
 
 	tests := []struct {
-		repo        string
-		page        string
-		wantPage    int
-		wantFirst   int
-		wantRows    int
-		wantTracked []int
+		name      string
+		path      string
+		wantPage  int
+		wantPages int
+		wantTotal int
+		wantFirst int
+		wantRows  int
 	}{
-		{page: "1", wantPage: 1, wantFirst: 30, wantRows: 25},
-		{page: "2", wantPage: 2, wantFirst: 5, wantRows: 5, wantTracked: []int{3}},
-		{page: "9", wantPage: 2, wantFirst: 5, wantRows: 5, wantTracked: []int{3}},
-		{page: "", wantPage: 1, wantFirst: 30, wantRows: 25},
-		{repo: "O/R", page: "2", wantPage: 2, wantFirst: 5, wantRows: 5, wantTracked: []int{3}},
+		{name: "first page", path: "o/r/open?page=1", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25},
+		{name: "second page", path: "o/r/open?page=2", wantPage: 2, wantPages: 2, wantTotal: 30, wantFirst: 5, wantRows: 5},
+		{name: "page past the end", path: "o/r/open?page=9", wantPage: 2, wantPages: 2, wantTotal: 30, wantFirst: 5, wantRows: 5},
+		{name: "names in another case", path: "O/R/open?page=2", wantPage: 2, wantPages: 2, wantTotal: 30, wantFirst: 5, wantRows: 5},
+		{name: "label", path: "o/r/open?label=bug+:bug:", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 29, wantRows: 15},
+		{name: "every label", path: "o/r/open?label=bug+:bug:&label=sign-it", wantPage: 1, wantPages: 1, wantTotal: 5, wantFirst: 27, wantRows: 5},
+		{name: "author", path: "o/r/open?author=Alice", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 30, wantRows: 15},
+		{name: "drafts", path: "o/r/open?draft=draft", wantPage: 1, wantPages: 1, wantTotal: 6, wantFirst: 30, wantRows: 6},
+		{name: "ready for review", path: "o/r/open?draft=ready", wantPage: 1, wantPages: 1, wantTotal: 24, wantFirst: 29, wantRows: 24},
+		{name: "force-pushed", path: "o/r/open?forced=1", wantPage: 1, wantPages: 1, wantTotal: 23, wantFirst: 30, wantRows: 23},
+		{name: "new since my review", path: "o/r/open?unseen=1", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 3, wantRows: 1},
+		{name: "text in the title", path: "o/r/open?q=pr+1", wantPage: 1, wantPages: 1, wantTotal: 11, wantFirst: 19, wantRows: 11},
+		{name: "number and branch", path: "o/r/open?q=branch-27", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 27, wantRows: 1},
+		{name: "nothing matches", path: "o/r/open?q=nope", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0},
 	}
 	for _, tt := range tests {
-		t.Run(tt.repo+" page "+tt.page, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodGet, "http://localhost/api/repos/"+cmp.Or(tt.repo, "o/r")+"/open?page="+tt.page, nil)
-			handler.ServeHTTP(rec, req)
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost/api/repos/"+tt.path, nil))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status %d: %s", rec.Code, rec.Body)
 			}
@@ -59,20 +79,22 @@ func TestOpenPRsPage(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 				t.Fatal(err)
 			}
-			var tracked []int
-			for _, row := range got.PRs {
-				if row.Tracked != nil {
-					tracked = append(tracked, row.Number)
-				}
+			first := 0
+			if len(got.PRs) > 0 {
+				first = got.PRs[0].Number
 			}
-			if got.Page != tt.wantPage || got.Pages != 2 || got.Total != 30 || len(got.PRs) != tt.wantRows ||
-				got.PRs[0].Number != tt.wantFirst || fmt.Sprint(tracked) != fmt.Sprint(tt.wantTracked) {
-				t.Errorf("page %d/%d of %d, %d rows from #%d, tracked %v; want page %d/2 of 30, %d rows from #%d, tracked %v",
-					got.Page, got.Pages, got.Total, len(got.PRs), got.PRs[0].Number, tracked,
-					tt.wantPage, tt.wantRows, tt.wantFirst, tt.wantTracked)
+			if got.Page != tt.wantPage || got.Pages != tt.wantPages || got.Total != tt.wantTotal || got.Open != 30 ||
+				len(got.PRs) != tt.wantRows || first != tt.wantFirst {
+				t.Errorf("page %d/%d, %d of %d open, %d rows from #%d; want page %d/%d, %d of 30, %d rows from #%d",
+					got.Page, got.Pages, got.Total, got.Open, len(got.PRs), first,
+					tt.wantPage, tt.wantPages, tt.wantTotal, tt.wantRows, tt.wantFirst)
 			}
 			if len(got.Closed) != 1 || got.Closed[0].Number != 999 {
 				t.Errorf("closed = %+v, want only #999", got.Closed)
+			}
+			labels := fmt.Sprint(got.Labels)
+			if labels != "[{{bug :bug: d73a4a} 15} {{sign-it 0e8a16} 10}]" || fmt.Sprint(got.Authors) != "[alice bob]" {
+				t.Errorf("labels %s, authors %v", labels, got.Authors)
 			}
 		})
 	}

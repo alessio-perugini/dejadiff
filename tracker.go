@@ -108,6 +108,7 @@ type Revision struct {
 	Missing bool      `json:"missing,omitempty"` // GitHub no longer has the commit
 	Commits []Commit  `json:"commits"`
 	Stat
+	Effort Effort `json:"effort,omitzero"` // against Base; none when built before dejadiff estimated effort
 }
 
 func (p PR) revision(arg string) (Revision, error) {
@@ -773,9 +774,11 @@ func buildRevisions(ctx context.Context, repo *Repo, bases []string, seeds []rev
 		if rev.Commits, err = repo.Log(ctx, base, s.SHA); err != nil {
 			return nil, err
 		}
-		if rev.Stat, err = repo.ShortStat(ctx, base, s.SHA); err != nil {
+		files, err := repo.Changes(ctx, base, s.SHA, DiffOptions{})
+		if err != nil {
 			return nil, err
 		}
+		rev.Stat, rev.Effort = statOf(files), EstimateEffort(files)
 		if prev >= 0 {
 			rev.Rebased = revs[prev].Base != base
 			if rev.Kind == KindPush {

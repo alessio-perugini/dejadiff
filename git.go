@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,8 +23,6 @@ const (
 	emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 	logFormat = "%H%x1f%an%x1f%aI%x1f%cI%x1f%s"
 )
-
-var shortstatRe = regexp.MustCompile(`(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?`)
 
 // Repo is a bare mirror of a GitHub repository. It keeps every revision of the
 // tracked pull requests reachable through refs/dejadiff/*, so commits dropped
@@ -56,6 +53,15 @@ type Stat struct {
 	Files     int `json:"files"`
 	Additions int `json:"additions"`
 	Deletions int `json:"deletions"`
+}
+
+func statOf(files []FileChange) Stat {
+	s := Stat{Files: len(files)}
+	for _, f := range files {
+		s.Additions += f.Additions
+		s.Deletions += f.Deletions
+	}
+	return s
 }
 
 // DiffOptions tweaks the textual diff.
@@ -311,19 +317,6 @@ func (r *Repo) CommitDetail(ctx context.Context, sha string) (CommitDetail, erro
 	}
 	parent, _, _ := strings.Cut(parts[0], " ")
 	return CommitDetail{Commit: c, Parent: parent, Message: strings.TrimSpace(parts[2])}, nil
-}
-
-func (r *Repo) ShortStat(ctx context.Context, from, to string) (Stat, error) {
-	out, err := r.git(ctx, "diff", "--shortstat", from, to)
-	if err != nil {
-		return Stat{}, err
-	}
-	m := shortstatRe.FindStringSubmatch(out)
-	if m == nil {
-		return Stat{}, nil
-	}
-	atoi := func(s string) int { n, _ := strconv.Atoi(s); return n }
-	return Stat{Files: atoi(m[1]), Additions: atoi(m[2]), Deletions: atoi(m[3])}, nil
 }
 
 func (r *Repo) Diff(ctx context.Context, from, to string, o DiffOptions) (string, error) {

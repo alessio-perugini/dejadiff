@@ -500,7 +500,7 @@ function seenState(tracked, head, forcePushes) {
 function seenTitle(tracked, seen) {
   if (seen === 'updated') return `Pushed to since you opened it ${ago(tracked.seen.at)}`;
   if (seen === 'seen') return `You opened it ${ago(tracked.seen.at)}, nothing pushed since`;
-  return null;
+  return 'Not opened yet';
 }
 
 const seenTag = (tracked, seen) => seen === 'updated'

@@ -43,6 +43,7 @@ func NewServer(tracker *Tracker, store *Store) *Server {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/engines", s.engines)
+	mux.HandleFunc("GET /api/emojis", s.emojis)
 	mux.HandleFunc("GET /api/repos", s.listRepos)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/open", s.openPRs)
 	mux.HandleFunc("POST /api/repos/{owner}/{repo}/sync", s.syncNumbers)
@@ -681,6 +682,18 @@ func patches(ctx context.Context, repo *Repo, req fileDiffsRequest) (string, err
 		text.WriteString(out)
 	}
 	return text.String(), nil
+}
+
+// emojis maps GitHub's :emoji: codes to text for label names. The browser
+// keeps the answer for a day, so GitHub is rarely asked.
+func (s *Server) emojis(w http.ResponseWriter, r *http.Request) {
+	emojis, err := s.tracker.gh.Emojis(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	writeJSON(w, http.StatusOK, emojis)
 }
 
 // renderOptions reads which diff engine to use and how it lays the diff out;

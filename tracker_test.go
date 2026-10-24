@@ -355,8 +355,8 @@ func TestSyncInfosRebuild(t *testing.T) {
 			if tt.stored != nil && prs[0].Reviewed != tt.stored.Reviewed {
 				t.Errorf("reviewed = %q, want %q", prs[0].Reviewed, tt.stored.Reviewed)
 			}
-			if listing := tracker.lists[RepoRef{Owner: "o", Repo: "r"}]; !listing.at.IsZero() {
-				t.Errorf("listing at %s still stands after the sync moved #7", listing.at)
+			if listing := tracker.lists[RepoRef{Owner: "o", Repo: "r"}]; listing.expired.IsZero() {
+				t.Error("listing not expired after the sync moved #7")
 			}
 		})
 	}
@@ -753,22 +753,29 @@ func TestListSynced(t *testing.T) {
 	}
 	tests := []struct {
 		name        string
+		listed      bool
 		stored      map[string]PR
 		wantExpired bool
 	}{
-		{name: "pull request stored as listed keeps the listing", stored: stored(1, "OPEN", "h1", 1)},
-		{name: "pull request stored at another head expires it", stored: stored(1, "OPEN", "h1b", 1), wantExpired: true},
-		{name: "pull request stored with another force push expires it", stored: stored(1, "OPEN", "h1", 2), wantExpired: true},
-		{name: "pull request stored merged expires it", stored: stored(2, "MERGED", "h2", 0), wantExpired: true},
-		{name: "pull request the listing does not show keeps it", stored: stored(3, "OPEN", "h3", 0)},
+		{name: "pull request stored as listed keeps the listing", listed: true, stored: stored(1, "OPEN", "h1", 1)},
+		{name: "pull request stored at another head expires it", listed: true, stored: stored(1, "OPEN", "h1b", 1), wantExpired: true},
+		{name: "pull request stored with another force push expires it", listed: true, stored: stored(1, "OPEN", "h1", 2), wantExpired: true},
+		{name: "pull request stored merged expires it", listed: true, stored: stored(2, "MERGED", "h2", 0), wantExpired: true},
+		{name: "pull request the listing does not show keeps it", listed: true, stored: stored(3, "OPEN", "h3", 0)},
+		{name: "no listing yet expires the one GitHub may be asked for", stored: stored(1, "OPEN", "h1", 1), wantExpired: true},
+		{name: "sync that stored nothing leaves no listing", stored: map[string]PR{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tracker := &Tracker{lists: map[RepoRef]openList{r: {prs: listed, at: time.Now(), upTo: time.Now()}}}
+			at := time.Now().Add(-time.Second)
+			tracker := &Tracker{}
+			if tt.listed {
+				tracker.lists = map[RepoRef]openList{r: {prs: listed, at: at, upTo: at}}
+			}
 			tracker.listSynced("o", "r", tt.stored)
 			got := tracker.lists[r]
-			if got.at.IsZero() != tt.wantExpired || len(got.prs) != len(listed) || got.upTo.IsZero() {
-				t.Errorf("listing %+v, want expired %v with its pull requests and last update", got, tt.wantExpired)
+			if got.expired.After(at) != tt.wantExpired || tt.listed && (len(got.prs) != len(listed) || !got.at.Equal(at) || !got.upTo.Equal(at)) {
+				t.Errorf("listing %+v, want expired %v with what it listed", got, tt.wantExpired)
 			}
 		})
 	}
@@ -859,14 +866,18 @@ func TestTrackerOpenPullRequests(t *testing.T) {
 	}
 	listed := openList{prs: []PRSummary{{Number: 2, State: "OPEN", HeadOID: "h2", UpdatedAt: at(2)}, {Number: 1, State: "OPEN", HeadOID: "h1", UpdatedAt: at(1)}}, upTo: at(2)}
 	tests := []struct {
-		name      string
-		last      *openList
-		lastAge   time.Duration
-		full      bool
-		wantQuery string // "states: OPEN" for a whole listing, "UPDATED_AT" for the updates only, "" for none
-		want      []int
+		name    string
+		last    *openList
+		lastAge time.Duration
+		full    bool
+		expired bool // a sync expired the last listing since it was asked
+		// syncMeanwhile has a sync store #1 at a new head while GitHub is asked.
+		syncMeanwhile bool
+		wantQuery     string // "states: OPEN" for a whole listing, "UPDATED_AT" for the updates only, "" for none
+		want          []int
 		// wantChecked tells whether #1, tracked and unmoved, now counts as synced.
 		wantChecked bool
+		wantAgain   bool // the next listing asks GitHub again
 	}{
 		{name: "first listing asks for every open pull request", wantQuery: "states: OPEN", want: []int{2, 1}, wantChecked: true},
 		{name: "fresh listing stands", last: &listed, lastAge: time.Second, want: []int{2, 1}},
@@ -875,12 +886,29 @@ func TestTrackerOpenPullRequests(t *testing.T) {
 			name: "older listing asks only for the updates since", last: &listed, lastAge: time.Minute,
 			wantQuery: "UPDATED_AT", want: []int{3, 1}, wantChecked: true,
 		},
+		{
+			name: "listing a sync expired since asks for the updates", last: &listed, lastAge: time.Second, expired: true,
+			wantQuery: "UPDATED_AT", want: []int{3, 1}, wantChecked: true,
+		},
+		{
+			name: "listing asked while a sync stored a newer head does not stand", syncMeanwhile: true,
+			wantQuery: "states: OPEN", want: []int{2, 1}, wantChecked: true, wantAgain: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tracker := &Tracker{store: store}
 			var queries []string
-			g := fakeGitHub(t, func(query string, vars map[string]any) string {
+			tracker.gh = fakeGitHub(t, func(query string, vars map[string]any) string {
 				queries = append(queries, query)
+				if tt.syncMeanwhile && len(queries) == 1 {
+					ref := PRRef{Owner: "o", Repo: "r", Number: 1}
+					tracker.listSynced("o", "r", map[string]PR{ref.Key(): {PRRef: ref, State: "OPEN", Revisions: []Revision{{SHA: "h1b"}}}})
+				}
 				if strings.Contains(query, "UPDATED_AT") {
 					if got := vars["cursor"]; got != nil {
 						t.Errorf("cursor %v", got)
@@ -889,10 +917,6 @@ func TestTrackerOpenPullRequests(t *testing.T) {
 				}
 				return page(row(1, "OPEN", 1), row(2, "OPEN", 2))
 			})
-			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
 			for n, head := range map[int]string{1: "h1", 2: "moved"} {
 				ref := PRRef{Owner: "o", Repo: "r", Number: n}
 				if _, err := store.Upsert(ref.Key(), func(p *PR) {
@@ -901,10 +925,12 @@ func TestTrackerOpenPullRequests(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			tracker := &Tracker{gh: g, store: store}
 			if tt.last != nil {
 				last := *tt.last
 				last.at = time.Now().Add(-tt.lastAge)
+				if tt.expired {
+					last.expired = time.Now()
+				}
 				tracker.lists = map[RepoRef]openList{{Owner: "o", Repo: "r"}: last}
 			}
 
@@ -929,6 +955,13 @@ func TestTrackerOpenPullRequests(t *testing.T) {
 			}
 			if two, _ := store.Get("o/r#2"); two.Title != "old" || !two.SyncedAt.Equal(at(0)) {
 				t.Errorf("moved #2 changed: %+v", two)
+			}
+			asked := len(queries)
+			if _, err := tracker.OpenPullRequests(context.Background(), "o", "r", false); err != nil {
+				t.Fatal(err)
+			}
+			if again := len(queries) > asked; again != tt.wantAgain {
+				t.Errorf("next listing asked GitHub: %v, want %v", again, tt.wantAgain)
 			}
 		})
 	}

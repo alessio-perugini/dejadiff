@@ -273,6 +273,9 @@ type openList struct {
 	prs  []PRSummary // most recently updated first
 	at   time.Time   // when GitHub was asked
 	upTo time.Time   // the last update GitHub showed
+	// expired is when a sync stored pull requests newer than the listing:
+	// one asked before stands no longer, even if GitHub answered later.
+	expired time.Time
 }
 
 func NewTracker(gh *GitHub, store *Store, reposDir string, gitEnv []string) *Tracker {
@@ -600,7 +603,7 @@ func (t *Tracker) OpenPullRequests(ctx context.Context, owner, repo string, full
 	t.listMu.Lock()
 	last, ok := t.lists[r]
 	t.listMu.Unlock()
-	if ok && !full && time.Since(last.at) < listFresh {
+	if ok && !full && last.at.After(last.expired) && time.Since(last.at) < listFresh {
 		return last.prs, nil
 	}
 	next := openList{at: time.Now()}
@@ -623,7 +626,9 @@ func (t *Tracker) OpenPullRequests(ctx context.Context, owner, repo string, full
 		}
 	}
 	t.listMu.Lock()
-	if cur, ok := t.lists[r]; !ok || cur.at.Before(next.at) {
+	cur, had := t.lists[r]
+	next.expired = cur.expired
+	if !had || cur.at.Before(next.at) {
 		if t.lists == nil {
 			t.lists = map[RepoRef]openList{}
 		}
@@ -646,25 +651,35 @@ func (t *Tracker) OpenPullRequests(ctx context.Context, owner, repo string, full
 	return next.prs, nil
 }
 
-// listSynced makes the next listing of a repository ask GitHub again when a
-// sync stored one of the pull requests it shows at another head, with other
-// force pushes or no longer open: the listing is older than that sync.
+// listSynced expires the listing of a repository when a sync stored one of the
+// pull requests it shows at another head, with other force pushes or no
+// longer open: the next listing asks GitHub again, and a listing asked before
+// now does not stand when it ends. With no listing yet, the one GitHub may be
+// asked for right now is expired too.
 func (t *Tracker) listSynced(owner, repo string, stored map[string]PR) {
+	if len(stored) == 0 {
+		return
+	}
 	r := RepoRef{Owner: owner, Repo: repo}
 	t.listMu.Lock()
 	defer t.listMu.Unlock()
 	l, ok := t.lists[r]
-	if !ok {
-		return
-	}
+	expire := !ok
 	for _, s := range l.prs {
 		pr, ok := stored[PRRef{Owner: owner, Repo: repo, Number: s.Number}.Key()]
 		if ok && (pr.State != "OPEN" || pr.moved(s.HeadOID, s.ForcePushes)) {
-			l.at = time.Time{}
-			t.lists[r] = l
-			return
+			expire = true
+			break
 		}
 	}
+	if !expire {
+		return
+	}
+	l.expired = time.Now()
+	if t.lists == nil {
+		t.lists = map[RepoRef]openList{}
+	}
+	t.lists[r] = l
 }
 
 // mergeOpen brings a listing of open pull requests up to date with the pull

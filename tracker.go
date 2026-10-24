@@ -174,9 +174,9 @@ func (t *Tracker) Repo(ctx context.Context, ref PRRef) (*Repo, error) {
 	return OpenRepo(ctx, dir, fmt.Sprintf("https://github.com/%s/%s.git", ref.Owner, ref.Repo), t.gitEnv)
 }
 
-// Sync refreshes one pull request, starting to track it if needed, and always
-// rebuilds its revisions.
-func (t *Tracker) Sync(ctx context.Context, ref PRRef) (PR, error) {
+// Sync refreshes one pull request, starting to track it if needed. Its
+// revisions are rebuilt when GitHub has new ones, or always with force.
+func (t *Tracker) Sync(ctx context.Context, ref PRRef, force bool) (PR, error) {
 	t.syncMu.Lock()
 	defer t.syncMu.Unlock()
 	info, err := t.gh.PullRequest(ctx, ref)
@@ -184,7 +184,7 @@ func (t *Tracker) Sync(ctx context.Context, ref PRRef) (PR, error) {
 		t.recordError(ref, err)
 		return PR{}, err
 	}
-	prs, errs := t.syncInfos(ctx, ref.Owner, ref.Repo, []PRInfo{info}, true)
+	prs, errs := t.syncInfos(ctx, ref.Owner, ref.Repo, []PRInfo{info}, force)
 	if err := errs[ref.Number]; err != nil {
 		return PR{}, err
 	}
@@ -356,12 +356,13 @@ func (t *Tracker) Unwatch(r RepoRef) error {
 // the tracked ones that got closed. The other pages wait until someone opens
 // them.
 func (t *Tracker) SyncRepo(ctx context.Context, owner, repo string) error {
-	t.syncMu.Lock()
-	defer t.syncMu.Unlock()
 	// The repository may have been unwatched since the poll round started.
-	if !slices.Contains(t.store.Repos(), RepoRef{Owner: owner, Repo: repo}) {
+	watched := func() bool { return slices.Contains(t.store.Repos(), RepoRef{Owner: owner, Repo: repo}) }
+	if !watched() {
 		return nil
 	}
+	// Listing takes a couple of seconds and needs no lock; the page syncs of
+	// the UI go on meanwhile.
 	open, err := t.gh.OpenPullRequests(ctx, owner, repo)
 	if err != nil {
 		return err
@@ -379,6 +380,11 @@ func (t *Tracker) SyncRepo(ctx context.Context, owner, repo string) error {
 		if pr.Owner == owner && pr.Repo == repo && pr.State == "OPEN" && !isOpen[pr.Number] {
 			numbers = append(numbers, pr.Number)
 		}
+	}
+	t.syncMu.Lock()
+	defer t.syncMu.Unlock()
+	if !watched() {
+		return nil
 	}
 	_, errs := t.syncNumbers(ctx, owner, repo, numbers)
 	for n, err := range errs {

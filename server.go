@@ -226,7 +226,7 @@ func (s *Server) addPR(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	s.sync(w, r, ref)
+	s.sync(w, r, ref, false)
 }
 
 func (s *Server) getPR(w http.ResponseWriter, r *http.Request) {
@@ -247,15 +247,17 @@ func (s *Server) deletePR(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// syncPR refreshes a pull request; ?force=1 rebuilds its revisions even when
+// GitHub has no new ones.
 func (s *Server) syncPR(w http.ResponseWriter, r *http.Request) {
 	if pr, ok := s.lookup(w, r); ok {
-		s.sync(w, r, pr.PRRef)
+		s.sync(w, r, pr.PRRef, r.URL.Query().Get("force") == "1")
 	}
 }
 
-func (s *Server) sync(w http.ResponseWriter, r *http.Request, ref PRRef) {
+func (s *Server) sync(w http.ResponseWriter, r *http.Request, ref PRRef, force bool) {
 	// The first sync of a repository downloads it; let it finish even if the page goes away.
-	pr, err := s.tracker.Sync(context.WithoutCancel(r.Context()), ref)
+	pr, err := s.tracker.Sync(context.WithoutCancel(r.Context()), ref, force)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return

@@ -951,22 +951,22 @@ section.file { content-visibility: auto; contain-intrinsic-size: auto 40px; }
    its dot in the stack and its tag on the files it touches. */
 
 .stack-strip, .stack-chip, .pr-tag, .rev.member, .rd-member { --member: oklch(0.62 0.15 var(--hue, 250)); }
-.stack-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--bg-subtle); font-size: 13px; }
-.stack-label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
+.stack-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--bg-subtle); font-size: var(--fs-md); }
+.stack-label { font-size: var(--fs-sm); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
 .stack-path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.stack-path code { padding: 1px 6px; border-radius: 6px; background: var(--accent-bg); color: var(--accent); }
+.stack-path code { padding: 1px 6px; border-radius: var(--radius-md); background: var(--accent-bg); color: var(--accent); }
 .stack-sep { color: var(--muted); }
-.stack-fork { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 2px; border: 1px dashed var(--border); border-radius: 14px; }
+.stack-fork { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 2px; border: 1px dashed var(--border); border-radius: var(--radius-pill); }
 .stack-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--fg);
-  font: 600 12px/22px var(--mono);
+  font: 600 var(--fs-sm)/calc(var(--ctl-sm) - 2px) var(--mono);
 }
 .stack-chip::before, .pr-tag::before, .rd-member h3::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--member); }
 a.stack-chip:hover { border-color: var(--accent); text-decoration: none; }
@@ -980,7 +980,7 @@ a.stack-chip:hover { border-color: var(--accent); text-decoration: none; }
 .stack-base code { color: var(--accent); }
 .rev.member::before { background: var(--member); box-shadow: 0 0 0 1px var(--member); }
 .rev.member:not(.shown) .rev-card { opacity: 0.7; }
-.member-title { margin-top: 2px; font-size: 13px; font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.member-title { margin-top: 2px; font-size: var(--fs-md); font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .rev.member .rev-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
 
 .pr-tags { display: inline-flex; flex: none; gap: 3px; }
@@ -990,7 +990,7 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 .filelist .tag.pr-tag { line-height: 14px; }
 
 .rd-member { margin-bottom: 20px; }
-.rd-member h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 14px; }
+.rd-member h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; font-size: var(--fs-base); }
 
 /* ---------- style: compact ----------
 
@@ -1064,11 +1064,12 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 
 /* Pull request page: a lower header, a narrower timeline. */
 :root[data-style="compact"] .pr-header { padding: 10px 12px 8px; }
+:root[data-style="compact"] .stack-strip { padding: 6px 12px; }
 :root[data-style="compact"] .pr-title { gap: 4px 8px; }
 :root[data-style="compact"] .pr-title h1 { line-height: 1.25; }
 :root[data-style="compact"] .pr-actions { gap: 6px; }
 :root[data-style="compact"] .pr-sub { gap: 4px 6px; margin-top: 5px; }
-:root[data-style="compact"] .pr-sub code { padding: 0 5px; }
+:root[data-style="compact"] :is(.pr-sub, .stack-path) code { padding: 0 5px; }
 :root[data-style="compact"] .timeline { flex-basis: 272px; padding: 8px 8px 32px; }
 :root[data-style="compact"] .timeline h2 { margin: 2px 4px 8px; }
 :root[data-style="compact"] .rev { margin-bottom: 6px; padding-left: 28px; }
@@ -1191,7 +1192,7 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 }
 
 /* Chunky outlines on cards, buttons and fields. */
-:root[data-style="playful"] :is(table.prs, .rev-card, .commit-head, .filelist, .file, .rd-entry, .picker-panel, .warn, .error-box,
+:root[data-style="playful"] :is(table.prs, .rev-card, .commit-head, .filelist, .file, .rd-entry, .picker-panel, .warn, .error-box, .stack-chip,
   .btn, label.viewed, .track-form input, .filter-text, .filters select, .bar select, .theme-picker select) { border-width: 2px; }
 :root[data-style="playful"] :is(table.prs, .rev-card, .commit-head, .filelist, .file, .rd-entry) { border-color: var(--ink-soft); }
 :root[data-style="playful"] :is(.btn:not(.on, .primary), label.viewed:not(:has(input:checked)), .picker-panel) { border-color: var(--ink); }
@@ -1243,7 +1244,7 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 :root[data-style="playful"] .label { padding: 0 9px; border-width: 1.5px; font-weight: 600; line-height: 20px; }
 :root[data-style="playful"] .state { padding: 0 11px; font-weight: 750; line-height: 26px; box-shadow: 2px 2px 0 var(--ink); }
 :root[data-style="playful"] .state.small { padding: 0 8px; line-height: 20px; }
-:root[data-style="playful"] .filelist .tag.generated { line-height: 15px; }
+:root[data-style="playful"] .filelist :is(.tag.generated, .tag.pr-tag) { line-height: 15px; }
 :root[data-style="playful"] kbd { padding: 0 6px; border-width: 1.5px 1.5px 3px; border-radius: var(--radius-sm); }
 :root[data-style="playful"] .fstatus { width: 18px; height: 18px; border-radius: var(--radius-sm); font-size: 11px; line-height: 18px; }
 
@@ -1252,7 +1253,9 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 :root[data-style="playful"] .pr-header { padding: 20px 20px 16px; }
 :root[data-style="playful"] .pr-title h1 { font-weight: 800; letter-spacing: -0.3px; }
 :root[data-style="playful"] .pr-title { font-weight: 700; }
-:root[data-style="playful"] .pr-sub code { padding: 1px 9px; border-radius: var(--radius-pill); }
+:root[data-style="playful"] :is(.pr-sub, .stack-path) code { padding: 1px 9px; border-radius: var(--radius-pill); }
+:root[data-style="playful"] .stack-strip { padding: 10px 20px; border-bottom-width: 2px; }
+:root[data-style="playful"] .stack-chip { line-height: calc(var(--ctl-sm) - 4px); }
 :root[data-style="playful"] table.prs th { padding: 11px 16px; font-weight: 700; }
 :root[data-style="playful"] table.prs tr:is(.seen-unopened, .seen-updated) td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
 :root[data-style="playful"] .bar { gap: 8px; }
@@ -1269,12 +1272,13 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 :root[data-style="playful"] .gen-divider::after { border-top-width: 2px; }
 
 /* The timeline: bigger beads on the rail, and the revisions compared stand out as stickers. */
-:root[data-style="playful"] .timeline h2 { font-weight: 800; letter-spacing: 1px; }
+:root[data-style="playful"] :is(.timeline h2, .stack-label) { font-weight: 800; letter-spacing: 1px; }
 :root[data-style="playful"] .rev { margin-bottom: 12px; }
 :root[data-style="playful"] .rev::before { left: 8px; top: 12px; width: 16px; height: 16px; border-width: 3px; box-shadow: 0 0 0 2px var(--push); }
 :root[data-style="playful"] .rev.kind-force-push::before { box-shadow: 0 0 0 2px var(--force); }
 :root[data-style="playful"] .rev.kind-initial::before { box-shadow: 0 0 0 2px var(--initial); }
 :root[data-style="playful"] .rev.missing::before { box-shadow: 0 0 0 2px var(--muted); }
+:root[data-style="playful"] .rev.member::before { box-shadow: 0 0 0 2px var(--member); }
 :root[data-style="playful"] .rev.in-range::after { top: 20px; bottom: -32px; }
 :root[data-style="playful"] .rev.is-to .rev-card { border-color: var(--accent); box-shadow: 3px 3px 0 var(--accent); }
 :root[data-style="playful"] .rev.is-from .rev-card { border-color: var(--accent); box-shadow: none; }
@@ -1353,8 +1357,9 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 :root[data-style="terminal"] .rev::before { width: 9px; height: 9px; border-radius: 0; }
 :root[data-style="terminal"] .rev.is-to .rev-card { box-shadow: none; }
 :root[data-style="terminal"] :is(.commits .dot, .label-dot, .theme-icon) { border-radius: 0; }
+:root[data-style="terminal"] :is(.stack-chip, .pr-tag, .rd-member h3)::before { border-radius: 0; }
 /* Labels and table headers in small, spaced-out capitals. */
-:root[data-style="terminal"] :is(table.prs th, .timeline h2, .closed h2, .gen-divider, .theme-picker label, .filelist .gen-group > details > summary, .state) {
+:root[data-style="terminal"] :is(table.prs th, .timeline h2, .stack-label, .closed h2, .gen-divider, .theme-picker label, .filelist .gen-group > details > summary, .state) {
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.08em;

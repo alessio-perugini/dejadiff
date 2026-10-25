@@ -215,6 +215,13 @@ builder that keeps multi-platform images.
   follows it. The style shapes the page: Classic; Compact, smaller and
   denser, for big reviews; Cyber, a heads-up display with cut corners and a
   glow; and Terminal, all monospace and square.
+- **Syntax colours**: the built-in view colours code by its language, told
+  by the file's name: Go, TypeScript and JavaScript (JSX too), Python,
+  shell, YAML, JSON, SQL, Markdown (its fenced code too), HTML and XML,
+  CSS, Terraform, Dockerfile, Makefile, TOML and INI, Protobuf, Hurl, and
+  more; other files stay plain. Each side of a hunk is coloured from its
+  first line on, so a comment or string that opened above the hunk is not
+  known. Moved code stays dimmed.
 - Unified/split view, word-level highlights, hide whitespace, per-file
   "Viewed".
 - **Keys, as in vim**: every page works from the keyboard. `?` lists the

@@ -141,7 +141,9 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   place), and their diffs start closed. The counts keep their lines apart.
 - **Massive diffs**: a diff arrives as its list of files with their line
   counts; a file's patch is fetched when the file is open and near the
-  screen, batched with its neighbours, and a big patch is drawn 400 lines at
+  screen, the files on screen first, batched with its neighbours (with an
+  external engine each file on its own, so it shows as soon as it is
+  rendered), and a big patch is drawn 400 lines at
   a time as you scroll, dropping what is far away. Files over 2000 changed
   lines start closed, lines over 1000 characters are cut until clicked. A
   diff of 2000 files and 280k changed lines opens in under half a second and

@@ -1004,6 +1004,8 @@ function renderHeader(page) {
 }
 
 const revKey = (pr) => (pr.revisions || []).map((r) => r.sha + (r.missing ? '?' : '')).join();
+// drawn is what the timeline, the diff and the stack show of a pull request.
+const drawn = (pr) => JSON.stringify([pr.revisions, pr.baseRef, pr.state, pr.reviewed, Boolean(pr.syncError)]);
 
 // syncNow brings the pull request up to date. Unless forced, revisions are
 // rebuilt only when GitHub has new ones.
@@ -1011,6 +1013,7 @@ async function syncNow(page, force) {
   if (page.syncing) return;
   page.syncing = true;
   renderHeader(page);
+  const before = drawn(page.pr);
   try {
     const pr = await api(prPath(page.pr) + '/sync' + (force ? '?force=1' : ''), { method: 'POST' });
     if (revKey(pr) !== revKey(page.pr)) page.cache = null;
@@ -1023,6 +1026,14 @@ async function syncNow(page, force) {
   page.syncing = false;
   if (current !== page) return;
   renderHeader(page);
+  // A sync that found nothing new leaves the page as it is: drawing it again
+  // would close a menu the reader opened, and the stack asked again would
+  // ask GitHub again for the listing the first ask is still waiting for.
+  // Only a stack GitHub could not list is asked again.
+  if (!force && drawn(page.pr) === before) {
+    if (page.stack?.error) loadStack(page);
+    return;
+  }
   showSelection();
   loadStack(page);
 }

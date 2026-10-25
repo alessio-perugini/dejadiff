@@ -140,7 +140,10 @@ func OpenRepo(ctx context.Context, dir, remote string, env []string) (*Repo, err
 }
 
 func (r *Repo) command(ctx context.Context, env []string, args ...string) *exec.Cmd {
-	full := append([]string{"--git-dir", r.dir, "-c", "core.quotePath=false"}, args...)
+	// git on macOS turns the paths given as arguments to NFC in a mirror on
+	// APFS, where git init turned core.precomposeUnicode on, so a path stored
+	// decomposed would match nothing.
+	full := append([]string{"--git-dir", r.dir, "-c", "core.quotePath=false", "-c", "core.precomposeUnicode=false"}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...) // #nosec G204 G702 -- arguments are assembled by this package (revisions are validated SHAs) and never reach a shell.
 	cmd.Env = append(append(os.Environ(), r.env...), env...)
 	return cmd

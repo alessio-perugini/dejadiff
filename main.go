@@ -29,6 +29,9 @@ func main() {
 }
 
 func run(ctx context.Context, addr, dataDir string, poll time.Duration) error {
+	if err := checkGit(ctx); err != nil {
+		return err
+	}
 	token, err := githubToken(ctx)
 	if err != nil {
 		return err

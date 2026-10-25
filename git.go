@@ -100,6 +100,29 @@ func exitCode(err error) int {
 	return -1
 }
 
+// checkGit makes sure the git on PATH is new enough, so that an older one,
+// like the git of Xcode or of Debian, stops dejadiff at the start rather
+// than a sync with git's usage.
+func checkGit(ctx context.Context) error {
+	cmd := exec.CommandContext(ctx, "git", "version")
+	out, err := cmd.Output() // stdout only: GIT_TRACE writes to stderr first
+	if err != nil {
+		return fmt.Errorf("dejadiff needs git 2.52 or newer on PATH: %w", err)
+	}
+	if !gitVersionOK(string(out)) {
+		return fmt.Errorf("dejadiff needs git 2.52 or newer, and %s is %s", cmd.Path, bytes.TrimSpace(out))
+	}
+	return nil
+}
+
+// gitVersionOK tells whether git version printed 2.52 or newer, the first
+// with git diff --max-depth.
+func gitVersionOK(version string) bool {
+	var major, minor int
+	_, err := fmt.Sscanf(version, "git version %d.%d", &major, &minor)
+	return err == nil && (major > 2 || major == 2 && minor >= 52)
+}
+
 // gitEnv isolates git from the user's configuration, whose url rewrites,
 // signing or diff settings would change fetch auth and output formats, and
 // authenticates to GitHub with the API token.

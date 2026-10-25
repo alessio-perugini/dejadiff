@@ -2265,6 +2265,7 @@ function readSizes() {
 }
 const LIST_SLICE = 1000; // file list rows built per task
 const MAX_LINE = 1000; // characters shown before a long line is cut
+const LEX_LINE = 4 * MAX_LINE; // characters of a line its syntax colours are found in
 const AUTO_OPEN_FILE = 2000; // changed lines over which a file starts closed
 const AUTO_OPEN_TOTAL = 100000; // changed lines opened before the rest start closed
 const BODY_CACHE = 64 << 20; // characters of patches kept per pull request page
@@ -2630,6 +2631,7 @@ function renderBody(body, f, res, near, moves) {
   }
   model.moved = movedLines(f);
   model.moveLabel = (m) => moves.label(f, m);
+  model.lang = syntax.languageOf(f.new);
   body.innerHTML = notes;
   const boxes = model.chunks.map((chunk) => {
     const box = lazyBox(near, chunkRows(chunk) * sizes.line, () => chunkTable(model, chunk));
@@ -2787,10 +2789,27 @@ function chunkTable(model, chunk) {
     const m = model.moved[side].get(no);
     return m && { label: m !== true && model.moveLabel(m) };
   };
+  // tk is the syntax tokens of a line of a side, which goes on from the
+  // state the side's line before left, from the start of the chunk or hunk.
+  // A line cut on screen is lexed whole, so that a string it closes past the
+  // cut stays closed; past LEX_LINE its state is not known, and dropped.
+  const states = { '-': null, '+': null };
+  const tk = (side, s) => {
+    if (!model.lang) return undefined;
+    const [tokens, next] = syntax.lex(model.lang, s.length > LEX_LINE ? s.slice(0, LEX_LINE) : s, states[side]);
+    states[side] = s.length > LEX_LINE ? null : next;
+    return tokens;
+  };
   if (chunk.slice) {
     run = [
-      ...chunk.slice.dels.map((i, k) => ({ t: '-', s: model.lines[i].slice(1), o: chunk.oldNo + k, i, nonl: nonlAfter(i), mv: mv('-', chunk.oldNo + k) })),
-      ...chunk.slice.adds.map((i, k) => ({ t: '+', s: model.lines[i].slice(1), n: chunk.newNo + k, i, nonl: nonlAfter(i), mv: mv('+', chunk.newNo + k) })),
+      ...chunk.slice.dels.map((i, k) => {
+        const s = model.lines[i].slice(1);
+        return { t: '-', s, o: chunk.oldNo + k, i, nonl: nonlAfter(i), mv: mv('-', chunk.oldNo + k), tk: tk('-', s) };
+      }),
+      ...chunk.slice.adds.map((i, k) => {
+        const s = model.lines[i].slice(1);
+        return { t: '+', s, n: chunk.newNo + k, i, nonl: nonlAfter(i), mv: mv('+', chunk.newNo + k), tk: tk('+', s) };
+      }),
     ];
   } else {
     let oldNo = chunk.oldNo;
@@ -2802,22 +2821,30 @@ function chunkTable(model, chunk) {
           flush();
           const m = HUNK.exec(line);
           if (m) [oldNo, newNo] = [Number(m[1]), Number(m[2])];
+          states['-'] = states['+'] = null;
           rows.push(prefs.split
             ? `<tr class="hunk"><td class="ln"></td><td class="code" colspan="3">${lineHTML(line, i)}</td></tr>`
             : `<tr class="hunk"><td class="ln"></td><td class="ln"></td><td class="code">${lineHTML(line, i)}</td></tr>`);
           break;
         }
-        case '+':
-          run.push({ t: '+', s: line.slice(1), n: newNo, i, mv: mv('+', newNo) });
+        case '+': {
+          const s = line.slice(1);
+          run.push({ t: '+', s, n: newNo, i, mv: mv('+', newNo), tk: tk('+', s) });
           newNo++;
           break;
-        case '-':
-          run.push({ t: '-', s: line.slice(1), o: oldNo, i, mv: mv('-', oldNo) });
+        }
+        case '-': {
+          const s = line.slice(1);
+          run.push({ t: '-', s, o: oldNo, i, mv: mv('-', oldNo), tk: tk('-', s) });
           oldNo++;
           break;
-        case ' ':
-          run.push({ t: ' ', s: line.slice(1), o: oldNo++, n: newNo++, i });
+        }
+        case ' ': {
+          // A context line is on both sides, each coloured in its own run of lines.
+          const s = line.slice(1);
+          run.push({ t: ' ', s, o: oldNo++, n: newNo++, i, tko: tk('-', s), tk: tk('+', s) });
           break;
+        }
         case '\\':
           if (run.length) run[run.length - 1].nonl = true;
           break;
@@ -2830,10 +2857,11 @@ function chunkTable(model, chunk) {
   return `<table class="diff ${prefs.split ? 'split' : 'unified'}"><colgroup>${cols}</colgroup><tbody>${rows.join('')}</tbody></table>`;
 }
 
-// lineHTML escapes a line, cutting it when it is too long to draw.
-function lineHTML(s, i) {
-  if (s.length <= MAX_LINE) return esc(s);
-  return `${esc(s.slice(0, MAX_LINE))}<button type="button" class="trunc" data-i="${i}" title="Show the whole line">… ${(s.length - MAX_LINE).toLocaleString()} more characters</button>`;
+// lineHTML escapes a line, coloured by its syntax tokens and with the changed
+// words of marks, cutting it when it is too long to draw.
+function lineHTML(s, i, tokens = [], marks = []) {
+  if (s.length <= MAX_LINE) return syntax.paint(s, tokens, marks);
+  return `${syntax.paint(s.slice(0, MAX_LINE), tokens, marks)}<button type="button" class="trunc" data-i="${i}" title="Show the whole line">… ${(s.length - MAX_LINE).toLocaleString()} more characters</button>`;
 }
 
 const nonl = (l) => (l.nonl ? '<span class="nonl" title="No newline at end of file">⊘</span>' : '');
@@ -2850,7 +2878,7 @@ function codeCell(l, html) {
 
 function unifiedRows(b) {
   if (b.ctx) {
-    return b.ctx.map((l) => `<tr><td class="ln">${l.o}</td><td class="ln">${l.n}</td><td class="code">${lineHTML(l.s, l.i)}${nonl(l)}</td></tr>`).join('');
+    return b.ctx.map((l) => `<tr><td class="ln">${l.o}</td><td class="ln">${l.n}</td><td class="code">${lineHTML(l.s, l.i, l.tk)}${nonl(l)}</td></tr>`).join('');
   }
   const [dels, adds] = highlight(b);
   return b.dels.map((l, i) => `<tr><td class="ln del">${l.o}</td><td class="ln del"></td>${codeCell(l, dels[i])}</tr>`).join('')
@@ -2859,10 +2887,8 @@ function unifiedRows(b) {
 
 function splitRows(b) {
   if (b.ctx) {
-    return b.ctx.map((l) => {
-      const s = lineHTML(l.s, l.i) + nonl(l);
-      return `<tr><td class="ln">${l.o}</td><td class="code">${s}</td><td class="ln">${l.n}</td><td class="code">${s}</td></tr>`;
-    }).join('');
+    return b.ctx.map((l) => `<tr><td class="ln">${l.o}</td><td class="code">${lineHTML(l.s, l.i, l.tko)}${nonl(l)}</td>`
+      + `<td class="ln">${l.n}</td><td class="code">${lineHTML(l.s, l.i, l.tk)}${nonl(l)}</td></tr>`).join('');
   }
   const EMPTY = '<td class="ln empty"></td><td class="code empty"></td>';
   const [dels, adds] = highlight(b);
@@ -2894,23 +2920,25 @@ function blocks(lines) {
   return out;
 }
 
-// highlight marks the words that changed between paired deleted and added
-// lines. A moved line pairs with its other end, elsewhere: the lines that did
-// not move pair in order.
+// highlight draws the deleted and added lines of a block, marking the words
+// that changed between paired ones. A moved line pairs with its other end,
+// elsewhere: the lines that did not move pair in order.
 function highlight(b) {
-  const dels = b.dels.map((l) => lineHTML(l.s, l.i));
-  const adds = b.adds.map((l) => lineHTML(l.s, l.i));
+  const delMarks = [];
+  const addMarks = [];
   const stay = (ls) => ls.flatMap((l, i) => (l.mv ? [] : [i]));
   const [d, a] = [stay(b.dels), stay(b.adds)];
   for (let k = 0; k < Math.min(d.length, a.length); k++) {
     const w = wordDiff(b.dels[d[k]].s, b.adds[a[k]].s);
-    if (w) [dels[d[k]], adds[a[k]]] = w;
+    if (w) [delMarks[d[k]], addMarks[a[k]]] = w;
   }
-  return [dels, adds];
+  return [b.dels.map((l, i) => lineHTML(l.s, l.i, l.tk, delMarks[i])), b.adds.map((l, i) => lineHTML(l.s, l.i, l.tk, addMarks[i]))];
 }
 
 const TOKEN = /\w+|\s+|[^\w\s]/g;
 
+// wordDiff finds the words that changed between two lines: the runs of
+// characters of each, as [start, end], that the other lacks.
 function wordDiff(a, b) {
   if (a.length > MAX_LINE || b.length > MAX_LINE) return null;
   const ta = a.match(TOKEN) || [];
@@ -2925,33 +2953,33 @@ function wordDiff(a, b) {
     }
   }
   if (dp[0][0] * 3 < Math.max(n, m)) return null; // lines too different for word highlights to help
-  let oa = '';
-  let ob = '';
-  let ba = '';
-  let bb = '';
-  const flush = () => {
-    if (ba) oa += `<span class="x">${esc(ba)}</span>`;
-    if (bb) ob += `<span class="x">${esc(bb)}</span>`;
-    ba = '';
-    bb = '';
+  const ma = [];
+  const mb = [];
+  // mark adds a changed word at p to the run it follows, or starts a run.
+  const mark = (marks, p, word) => {
+    const last = marks[marks.length - 1];
+    if (last?.[1] === p) last[1] += word.length;
+    else marks.push([p, p + word.length]);
   };
   let i = 0;
   let j = 0;
+  let pa = 0;
+  let pb = 0;
   while (i < n && j < m) {
     if (ta[i] === tb[j]) {
-      flush();
-      oa += esc(ta[i++]);
-      ob += esc(tb[j++]);
+      pa += ta[i++].length;
+      pb += tb[j++].length;
     } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      ba += ta[i++];
+      mark(ma, pa, ta[i]);
+      pa += ta[i++].length;
     } else {
-      bb += tb[j++];
+      mark(mb, pb, tb[j]);
+      pb += tb[j++].length;
     }
   }
-  while (i < n) ba += ta[i++];
-  while (j < m) bb += tb[j++];
-  flush();
-  return [oa, ob];
+  for (; i < n; pa += ta[i++].length) mark(ma, pa, ta[i]);
+  for (; j < m; pb += tb[j++].length) mark(mb, pb, tb[j]);
+  return [ma, mb];
 }
 
 // ---------- range-diff ----------

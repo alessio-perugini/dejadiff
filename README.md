@@ -64,20 +64,21 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   says how many still wait, and which failed. Clicking a label on a row
   filters by it too. Labels are tinted with their GitHub colour, and their
   `:emoji:` codes show as emoji.
-- **Saved filters**: *Save filters…* names the filters of a repository's
-  list and keeps them for that repository, on the server, so every browser,
-  `localhost` and `127.0.0.1` alike, sees them. They line up in a sidebar on
-  the left of the list, above it in a narrow window, under *All open pull
-  requests*: a click applies one, each is a link to open in another tab, and
-  the one the list shows is lit, with *Make default*, *Rename…* and *Delete*
-  under it. The button left of the repository's name hides the sidebar and
-  brings it back, and the browser remembers. Change the filters of the one
-  you applied and *Update* puts the change in it; saving under a name in use
-  replaces that one's filters. The default applies when you open the
-  repository: from its tab, the box in the top bar or a GitHub URL. The link
-  back from a pull request returns to the list as you left it, when that was
-  the last list you looked at, and opens the repository otherwise. A link
-  that carries filters keeps them, and *Clear filters* shows every open pull
+- **Saved filters**: *Save filters…* opens a box next to the filters to name
+  them, and keeps them for that repository, on the server, so every browser,
+  `localhost` and `127.0.0.1` alike, sees them; a name in use replaces that
+  one's filters, as the button says. They line up in a sidebar on the left
+  of the list, above it in a narrow window, under *All open pull requests*:
+  a click applies one, each is a link to open in another tab, and the one
+  the list shows is lit. Next to each, ☆ makes it the default, ✎ renames it
+  in place and × deletes it once you confirm, in place too. The button left
+  of the repository's name hides the sidebar and brings it back, and the
+  browser remembers. Change the filters of the one you applied and *Update*
+  puts the change in it. The default applies when you open the repository:
+  from its tab, the box in the top bar or a GitHub URL. The link back from a
+  pull request returns to the list as you left it, when that was the last
+  list you looked at, and opens the repository otherwise. A link that
+  carries filters keeps them, and *Clear filters* shows every open pull
   request, reload included, as its address says (`all=1`).
 - **Revisions**: every head the branch pointed to, from GitHub's
   force-push events plus the current head. Each one is marked *initial*,

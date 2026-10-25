@@ -40,9 +40,10 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   since. Every poll lists them all again, which also picks up labels
   renamed, recoloured or deleted. The tracked pull requests it shows unmoved
   count as synced, so opening one from the list does not ask GitHub again.
-  "Stop watching" forgets a repository. Each row shows the size of the
-  latest revision, with its generated files counted apart, its revisions and
-  force pushes, the last push, and how many revisions came after the one you
+  "Stop watching" forgets the tracked pull requests of a repository; its
+  mirror and saved filters stay. Each row shows the size of the latest
+  revision, with its generated files counted apart, its revisions and force
+  pushes, the last push, and how many revisions came after the one you
   marked reviewed. Filter by text, authors, labels, drafts, force pushes,
   pushes since you looked or since your review, and review effort. Authors
   and labels are picked from searchable lists: a tick keeps the pull
@@ -58,6 +59,19 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   says how many still wait, and which failed. Clicking a label on a row
   filters by it too. Labels are tinted with their GitHub colour, and their
   `:emoji:` codes show as emoji.
+- **Saved filters**: *Save filters…* names the filters of a repository's
+  list and keeps them for that repository, on the server, so every browser,
+  `localhost` and `127.0.0.1` alike, sees them. They line up above the
+  filters: a click applies one, a second click shows every pull request
+  again, and the one the list shows is lit, with *Make default*,
+  *Rename…* and *Delete*. Change the filters of the one you applied and
+  *Update* puts the change in it; saving under a name in use replaces that
+  one's filters. The default applies when you open the repository: from its
+  tab, the box in the top bar or a GitHub URL. The link back from a pull
+  request returns to the list as you left it, when that was the last list
+  you looked at, and opens the repository otherwise. A link that carries
+  filters keeps them, and *Clear filters* shows every open pull request,
+  reload included, as its address says (`all=1`).
 - **Revisions**: every head the branch pointed to, from GitHub's
   force-push events plus the current head. Each one is marked *initial*,
   *pushed* (fast-forward) or *force-pushed*, with who and when, and a *rebased*
@@ -158,5 +172,6 @@ newer than the ones it keeps, fetches only the commits the mirror lacks,
 all of them in one fetch, and computes only the new revisions. The Sync
 button of a pull request computes all its revisions again.
 
-Tracked pull requests live in `<data>/state.json`. The server only answers on
-localhost, because it acts with your GitHub token.
+Tracked pull requests live in `<data>/state.json`, saved filters in
+`<data>/filters.json`. The server only answers on localhost, because it acts
+with your GitHub token.

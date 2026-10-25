@@ -46,6 +46,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/emojis", s.emojis)
 	mux.HandleFunc("GET /api/repos", s.listRepos)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/open", s.openPRs)
+	mux.HandleFunc("GET /api/repos/{owner}/{repo}/filters", s.savedFilters)
+	mux.HandleFunc("PUT /api/repos/{owner}/{repo}/filters", s.saveFilters)
 	mux.HandleFunc("POST /api/repos/{owner}/{repo}/sync", s.syncNumbers)
 	mux.HandleFunc("DELETE /api/repos/{owner}/{repo}", s.unwatchRepo)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/stack/diff", s.stackDiff)
@@ -337,6 +339,41 @@ func (s *Server) unwatchRepo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// savedFilters lists the saved filters of a repository, in the order saved.
+func (s *Server) savedFilters(w http.ResponseWriter, r *http.Request) {
+	repo, ok := repoFromPath(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, s.store.SavedFilters(repo))
+}
+
+// saveFilters replaces the saved filters of a repository with the list in
+// the body. The page reads them right before it changes them, so what
+// another page saved stays. Their names tell them apart, in any case.
+func (s *Server) saveFilters(w http.ResponseWriter, r *http.Request) {
+	repo, ok := repoFromPath(w, r)
+	if !ok {
+		return
+	}
+	var saved []SavedFilter
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&saved); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	for i, f := range saved {
+		if slices.ContainsFunc(saved[:i], func(g SavedFilter) bool { return strings.EqualFold(g.Name, f.Name) }) {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("%s/%s already has a saved filter named %q", repo.Owner, repo.Repo, f.Name))
+			return
+		}
+	}
+	if err := s.store.SaveFilters(repo, saved); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.store.SavedFilters(repo))
 }
 
 func repoFromPath(w http.ResponseWriter, r *http.Request) (RepoRef, bool) {

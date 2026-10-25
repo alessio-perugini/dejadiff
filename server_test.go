@@ -196,6 +196,80 @@ func TestEffortFilter(t *testing.T) {
 	}
 }
 
+func TestSavedFilters(t *testing.T) {
+	const seed = `[{"name":"Mine","query":"author=alice","default":true}]`
+	tests := []struct {
+		name        string
+		method      string
+		path        string
+		contentType string
+		body        string
+		wantCode    int
+		// want is what o/r has saved after a fresh load of the files.
+		want string
+	}{
+		{name: "lists them", method: http.MethodGet, path: "o/r/filters", wantCode: http.StatusOK, want: seed},
+		{
+			name: "replaces the list", method: http.MethodPut, path: "o/r/filters",
+			body:     `[{"name":"Mine","query":"author=alice"},{"name":"No wip","query":"notlabel=wip","default":true}]`,
+			wantCode: http.StatusOK, want: `[{"name":"Mine","query":"author=alice"},{"name":"No wip","query":"notlabel=wip","default":true}]`,
+		},
+		{
+			name: "names in another case", method: http.MethodPut, path: "O/R/filters", body: `[{"name":"Small","query":"effort=XS&effort=S"}]`,
+			wantCode: http.StatusOK, want: `[{"name":"Small","query":"effort=XS&effort=S"}]`,
+		},
+		{name: "empty list forgets them", method: http.MethodPut, path: "o/r/filters", body: `[]`, wantCode: http.StatusOK, want: `[]`},
+		{
+			name: "same name in another case", method: http.MethodPut, path: "o/r/filters",
+			body: `[{"name":"Mine","query":"a=1"},{"name":"mine","query":"b=1"}]`, wantCode: http.StatusBadRequest, want: seed,
+		},
+		{name: "not a list", method: http.MethodPut, path: "o/r/filters", body: `{"name":"Mine"}`, wantCode: http.StatusBadRequest, want: seed},
+		{
+			name: "cross-site form post", method: http.MethodPut, path: "o/r/filters", contentType: "text/plain", body: `[]`,
+			wantCode: http.StatusUnsupportedMediaType, want: seed,
+		},
+		{
+			name: "another repository's stay apart", method: http.MethodPut, path: "o/s/filters", body: `[{"name":"Other","query":"draft=ready"}]`,
+			wantCode: http.StatusOK, want: seed,
+		},
+		{name: "stop watching keeps them", method: http.MethodDelete, path: "o/r", wantCode: http.StatusNoContent, want: seed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "state.json")
+			store, err := LoadStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SaveFilters(RepoRef{Owner: "o", Repo: "r"}, []SavedFilter{{Name: "Mine", Query: "author=alice", Default: true}}); err != nil {
+				t.Fatal(err)
+			}
+			ref := PRRef{Owner: "o", Repo: "r", Number: 1}
+			if _, err := store.Upsert(ref.Key(), func(p *PR) { p.PRRef = ref }); err != nil {
+				t.Fatal(err)
+			}
+
+			req := httptest.NewRequest(tt.method, "http://localhost/api/repos/"+tt.path, strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", cmp.Or(tt.contentType, "application/json"))
+			rec := httptest.NewRecorder()
+			NewServer(&Tracker{store: store}, store).Handler().ServeHTTP(rec, req)
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tt.wantCode, rec.Body)
+			}
+
+			reloaded, err := LoadStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec = httptest.NewRecorder()
+			NewServer(&Tracker{store: reloaded}, reloaded).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost/api/repos/o/r/filters", nil))
+			if got := strings.TrimSpace(rec.Body.String()); got != tt.want {
+				t.Errorf("saved %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestMarkSeen(t *testing.T) {
 	tests := []struct {
 		name        string

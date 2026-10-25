@@ -49,9 +49,9 @@ const DIFF_THEMES = [['auto', 'Auto'], ['light', 'GitHub light'], ['dark', 'GitH
   ['light-hc', 'Light high contrast'], ['dark-hc', 'Dark high contrast'], ['solarized-light', 'Solarized light'],
   ['solarized-dark', 'Solarized dark'], ['dracula', 'Dracula']];
 // STYLES are the shapes of the page, apart from its colours: fonts, sizes,
-// corners and density (style.css). Compact fits more on screen, Playful
-// takes after the logo, Terminal is all monospace and square.
-const STYLES = [['classic', 'Classic'], ['compact', 'Compact'], ['playful', 'Playful'], ['terminal', 'Terminal']];
+// corners and density (style.css). Compact fits more on screen, Terminal is
+// all monospace and square.
+const STYLES = [['classic', 'Classic'], ['compact', 'Compact'], ['terminal', 'Terminal']];
 const DARK_THEMES = new Set(['dark', 'dark-dimmed', 'dark-hc', 'solarized-dark', 'dracula']);
 // DELTA_SYNTAX is the syntax theme delta colours code with in each diff theme.
 // The Coldark ones keep the most code readable; ansi has delta use the

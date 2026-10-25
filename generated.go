@@ -237,20 +237,23 @@ func (r *Repo) attributes(ctx context.Context, rev string, paths []string, names
 	}
 	var in strings.Builder
 	for _, p := range paths {
-		in.WriteString(p + "\x00")
+		// "./" keeps the path relative: Git for Windows takes "x:..." or "\..."
+		// for an absolute path outside the repository and gives up on them all.
+		in.WriteString("./" + p + "\x00")
 	}
 	args := append([]string{"check-attr", "--source=" + rev, "-z", "--stdin"}, names...)
 	out, err := r.run(ctx, nil, strings.NewReader(in.String()), args...)
 	if err != nil {
 		return nil, err
 	}
-	// "<path>\0<name>\0<value>\0" for every path and name.
+	// "<path>\0<name>\0<value>\0" for every path and name, the path as asked.
 	fields := strings.Split(string(out), "\x00")
 	for i := 0; i+2 < len(fields); i += 3 {
-		if attrs[fields[i]] == nil {
-			attrs[fields[i]] = map[string]string{}
+		p := strings.TrimPrefix(fields[i], "./")
+		if attrs[p] == nil {
+			attrs[p] = map[string]string{}
 		}
-		attrs[fields[i]][fields[i+1]] = fields[i+2]
+		attrs[p][fields[i+1]] = fields[i+2]
 	}
 	return attrs, nil
 }

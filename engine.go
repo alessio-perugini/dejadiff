@@ -112,9 +112,9 @@ func (r *Repo) renderSection(ctx context.Context, from, to, section string, o Re
 		if oldPath != newPath {
 			paths = []string{oldPath, newPath}
 		}
-		env := []string{"GIT_LITERAL_PATHSPECS=1", "DFT_COLOR=always", "DFT_DISPLAY=" + display,
+		env := []string{"GIT_LITERAL_PATHSPECS=0", "DFT_COLOR=always", "DFT_DISPLAY=" + display,
 			"DFT_WIDTH=" + strconv.Itoa(o.Width), "DFT_BACKGROUND=" + background}
-		args := append([]string{"-c", "diff.external=difft", "diff", "--ext-diff", "--find-renames", "--max-depth=0", from, to, "--"}, paths...)
+		args := append([]string{"-c", "diff.external=difft", "diff", "--ext-diff", "--find-renames", "--max-depth=0", from, to, "--"}, literalPathspecs(paths)...)
 		out, err := r.run(ctx, env, nil, args...)
 		// difftastic starts with its own header line; the page has one already.
 		_, body, _ := strings.Cut(string(out), "\n")

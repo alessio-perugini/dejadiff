@@ -609,6 +609,8 @@ table.prs tbody tr:hover { background: var(--bg-subtle); }
   height: var(--bar-h);
   padding: 0 16px;
   overflow-x: auto;
+  /* A classic scrollbar, 17px on Windows, would make the controls overflow down too. */
+  overflow-y: hidden;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
@@ -1225,7 +1227,7 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 :root[data-style="terminal"] .home { max-width: 1240px; }
 :root[data-style="terminal"] .btn { padding: 0 8px; }
 :root[data-style="terminal"] .btn.small { padding: 0 6px; }
-:root[data-style="terminal"] .bar { gap: 6px; }
+:root[data-style="terminal"] .bar { gap: 6px; scrollbar-width: thin; }
 :root[data-style="terminal"] .filters select { max-width: 160px; }
 :root[data-style="terminal"] .filter-text { text-overflow: ellipsis; }
 /* The face sits its text a little high: the check boxes follow it. */

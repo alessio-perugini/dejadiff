@@ -769,7 +769,11 @@ table.diff .del .x { background: var(--del-x); border-radius: var(--radius-xs); 
    on hover and focus, always where nothing hovers, and the default's star
    always. Renaming and deleting take the entry's place. */
 .sidebar.saved-filters { flex-basis: 240px; }
-.sidebar[hidden] { display: none; }
+.saved-filters h2 { padding-right: 28px; }
+/* Folded, it is a strip with the button that opens it, in every style. */
+.layout > .sidebar.saved-filters.folded { flex-basis: 40px; }
+.saved-filters.folded h2,
+.saved-filters.folded .side-body { display: none; }
 .saved-list { display: grid; gap: 2px; }
 .saved-item { display: flex; align-items: center; gap: 2px; min-height: 30px; padding-right: 4px; border-radius: var(--radius-md); font-size: var(--fs-md); }
 .saved-item:hover { background: var(--bg-inset); }
@@ -797,16 +801,20 @@ table.diff .del .x { background: var(--del-x); border-radius: var(--radius-xs); 
 .name-form { display: flex; align-items: center; gap: 6px; }
 .name-form .filter-text { flex: 0 1 220px; min-width: 140px; }
 
-/* The button that hides the saved filters or shows them: a window with its
-   sidebar, lit while it shows. */
+/* The button at the top of the sidebar that folds it and opens it: a
+   window with its sidebar. */
 .side-icon { width: 14px; height: 11px; border: 1.5px solid currentColor; border-radius: var(--radius-xs); background: linear-gradient(90deg, currentColor 4px, transparent 4px); }
-.side-toggle { padding: 0 6px; }
-.side-toggle[aria-expanded="true"] { color: var(--accent); }
+.btn.side-toggle { position: absolute; top: 12px; right: 6px; padding: 0 6px; }
+.saved-filters.folded .side-toggle { right: auto; left: 50%; transform: translateX(-50%); }
 /* The list needs its width more than the pull request page does: below
    1100px the saved filters go above it. */
 @media (max-width: 1100px) {
   .layout:has(> .saved-filters) { display: block; }
-  .sidebar.saved-filters { position: static; height: auto; max-height: 50vh; border-right: 0; border-bottom: 1px solid var(--border); }
+  .sidebar.saved-filters { position: relative; top: 0; height: auto; max-height: 50vh; padding-bottom: 12px; border-right: 0; border-bottom: 1px solid var(--border); }
+  /* Folded above the list, it keeps its title, and the button its place. */
+  .saved-filters.folded h2 { display: block; }
+  .saved-filters.folded .side-toggle { right: 6px; left: auto; transform: none; }
+  :root[data-style="compact"] .sidebar.saved-filters { padding-bottom: 8px; }
 }
 
 /* A bar on the left marks the pull requests not viewed yet, like GitHub's
@@ -1109,9 +1117,10 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 :root[data-style="compact"] .filters { gap: 6px; margin-bottom: 8px; }
 :root[data-style="compact"] .filter-row { gap: 6px; }
 :root[data-style="compact"] .filter-text { min-width: 200px; padding: 0 8px; }
-:root[data-style="compact"] .sidebar.saved-filters { flex-basis: 220px; }
+:root[data-style="compact"] .sidebar.saved-filters:not(.folded) { flex-basis: 220px; }
 :root[data-style="compact"] .saved-item { min-height: 24px; }
 :root[data-style="compact"] .saved-item > a { padding: 3px 6px; }
+:root[data-style="compact"] .side-toggle { top: 8px; }
 :root[data-style="compact"] .pager { margin: 8px 0; }
 :root[data-style="compact"] table.prs th { padding: 5px var(--row-px); }
 :root[data-style="compact"] .pr-line { gap: 3px 6px; }

@@ -32,6 +32,7 @@ const prefs = {
   diffTheme: local.get('dejadiff:diff-theme', 'auto'),
   style: local.get('dejadiff:style', 'classic'),
   genInPlace: local.get('dejadiff:generated-in-place', false),
+  savedHidden: local.get('dejadiff:saved-hidden', false),
 };
 
 // ENGINES are the diff engines; the external ones render each file on the
@@ -416,9 +417,25 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       }
     },
   }, 'Stop watching');
-  const side = el('aside', { class: 'sidebar saved-filters' }, el('h2', {}, 'Saved filters'));
+  const side = el('aside', { class: 'sidebar saved-filters', hidden: prefs.savedHidden }, el('h2', {}, 'Saved filters'));
+  // sideToggle hides the saved filters or shows them again; the browser remembers.
+  const sideToggle = el('button', {
+    class: 'btn small quiet side-toggle',
+    'aria-label': 'Saved filters',
+    onclick: () => {
+      prefs.savedHidden = !prefs.savedHidden;
+      local.set('dejadiff:saved-hidden', prefs.savedHidden);
+      showSide();
+    },
+  }, el('span', { class: 'side-icon', 'aria-hidden': 'true' }));
+  const showSide = () => {
+    side.hidden = prefs.savedHidden;
+    sideToggle.setAttribute('aria-expanded', String(!prefs.savedHidden));
+    sideToggle.title = prefs.savedHidden ? 'Show the saved filters' : 'Hide the saved filters';
+  };
+  showSide();
   app.replaceChildren(el('div', { class: 'layout' }, side, el('div', { class: 'main' }, el('section', { class: 'home' },
-    el('div', { class: 'home-head' }, el('h1', {}, key), count, refreshing, el('span', { class: 'spacer' }), unwatch),
+    el('div', { class: 'home-head' }, sideToggle, el('h1', {}, key), count, refreshing, el('span', { class: 'spacer' }), unwatch),
     tabs, bar, body))));
   api('/repos').then((repos) => view === v && renderRepoTabs(tabs, repos, owner, repo)).catch(() => {});
 
@@ -476,82 +493,237 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   });
 
   // editSaved changes the saved filters as the server has them now, so that
-  // what another page saved meanwhile stays, and shows the result.
+  // what another page saved meanwhile stays, and tells whether it stored the
+  // change. One that fails says why, in the sidebar and next to the filters.
+  let saveError = '';
   const editSaved = async (change) => {
     try {
       const next = change(await api(`/repos/${owner}/${repo}/filters`));
       saved = await api(`/repos/${owner}/${repo}/filters`, { method: 'PUT', body: next });
+      saveError = '';
+      return true;
     } catch (err) {
-      alert(err.message);
+      saveError = `Could not change the saved filters: ${err.message}`;
+      return false;
+    }
+  };
+  // redraw shows the saved filters as they are now, in the sidebar and next
+  // to the filters.
+  const redraw = () => {
+    renderSaved();
+    if (v.page) renderFilters(v.page.data);
+    showName();
+  };
+
+  // naming shows, in place of Save filters…, the box that names the filters
+  // to save. It lives across reloads of the list, like the search box. A name
+  // in use replaces that saved filter's filters, as its button says.
+  let naming = false;
+  const nameInput = el('input', {
+    type: 'text', class: 'filter-text', required: true, maxlength: 100,
+    placeholder: 'Name these filters', 'aria-label': 'Name of the saved filter',
+  });
+  const nameButton = el('button', { class: 'btn primary', type: 'submit' }, 'Save');
+  const named = (name) => saved.find((s) => s.name.toLowerCase() === name.trim().toLowerCase());
+  const nameForm = el('form', {
+    class: 'name-form',
+    onsubmit: (e) => {
+      e.preventDefault();
+      saveAs(nameInput.value.trim());
+    },
+  }, nameInput, nameButton, el('button', { class: 'btn quiet', type: 'button', onclick: () => stopNaming() }, 'Cancel'));
+  const showName = () => {
+    const same = named(nameInput.value);
+    nameButton.textContent = same ? 'Replace' : 'Save';
+    nameButton.title = same ? `Replace the filters of “${same.name}” with these` : `Keep these filters for ${key}`;
+  };
+  nameInput.addEventListener('input', () => {
+    nameInput.setCustomValidity('');
+    showName();
+  });
+  nameInput.addEventListener('keydown', (e) => e.key === 'Escape' && stopNaming());
+  const startNaming = () => {
+    naming = true;
+    nameInput.value = '';
+    saveError = '';
+    redraw();
+    nameInput.focus();
+  };
+  // stopNaming closes the name box and gives the focus back to Save filters….
+  const stopNaming = () => {
+    naming = false;
+    saveError = '';
+    redraw();
+    bar.querySelector('.save-filters')?.focus();
+  };
+  const saveAs = async (name) => {
+    if (!name) {
+      nameInput.setCustomValidity('Give these filters a name');
+      nameInput.reportValidity();
       return;
     }
-    if (view !== v) return;
-    if (v.page) renderFilters(v.page.data);
-    else renderSaved();
-  };
-  // saveAs asks before it reads the saved filters again, so that no dialog
-  // holds up their change.
-  const saveAs = () => {
-    const name = prompt(`Save these filters of ${key} as`)?.trim();
-    if (!name) return;
-    const named = (s) => s.name.toLowerCase() === name.toLowerCase();
-    const same = saved.find(named);
-    if (same && !confirm(`${key} has a saved filter named “${same.name}” already. Replace its filters with these?`)) return;
     const query = filterKey(f);
-    editSaved((list) => {
-      const i = list.findIndex(named);
+    const stored = await editSaved((list) => {
+      const i = list.findIndex((s) => s.name.toLowerCase() === name.toLowerCase());
       return i < 0 ? [...list, { name, query }] : list.with(i, { ...list[i], query });
     });
+    if (view !== v) return;
+    if (stored) naming = false;
+    redraw();
+    if (stored && !side.hidden) side.querySelector('a[aria-current]')?.focus();
   };
-  const update = (name) => {
+  const update = async (name) => {
     const query = filterKey(f);
-    editSaved((list) => list.map((s) => (s.name === name ? { ...s, query } : s)));
+    await editSaved((list) => list.map((s) => (s.name === name ? { ...s, query } : s)));
+    if (view === v) redraw();
   };
-  const rename = (name) => {
-    const to = prompt(`Rename the saved filter “${name}” to`, name)?.trim();
-    if (!to || to === name) return;
-    editSaved((list) => list.map((s) => (s.name === name ? { ...s, name: to } : s)));
+  const setDefault = async (name, on) => {
+    await editSaved((list) => list.map((s) => ({ ...s, default: on && s.name === name })));
+    if (view === v) redraw();
   };
-  const remove = (name) => {
-    if (!confirm(`Delete the saved filter “${name}”? The list keeps its filters until you change them.`)) return;
-    editSaved((list) => list.filter((s) => s.name !== name));
+
+  // editing is the saved filter the sidebar renames or asks to delete, in
+  // place of its entry: { name, how: 'rename' | 'delete' }.
+  let editing = null;
+  const renameInput = el('input', { type: 'text', class: 'filter-text', required: true, maxlength: 100, 'aria-label': 'New name', 'data-act': 'name' });
+  renameInput.addEventListener('input', () => renameInput.setCustomValidity(''));
+  renameInput.addEventListener('keydown', (e) => e.key === 'Escape' && stopEditing(true));
+  // Clicking or tabbing away leaves the name as it was.
+  renameInput.addEventListener('blur', () => setTimeout(() => {
+    if (editing?.how === 'rename' && document.activeElement !== renameInput) stopEditing(false);
+  }));
+  const startEditing = (name, how) => {
+    editing = { name, how };
+    saveError = '';
+    renameInput.value = name;
+    renameInput.setCustomValidity('');
+    renderSaved();
+    if (how === 'rename') {
+      renameInput.focus();
+      renameInput.select();
+    } else {
+      side.querySelector('.deleting [data-act="cancel"]').focus();
+    }
   };
-  const setDefault = (name, on) => editSaved((list) => list.map((s) => ({ ...s, default: on && s.name === name })));
+  // stopEditing puts the entry back in place of its rename box or question.
+  // The rest of the sidebar stays as it is, so a click that ended the rename
+  // lands where it was aimed; refocus gives the focus back to the entry.
+  const stopEditing = (refocus) => {
+    const row = side.querySelector('.editing, .deleting');
+    const s = editing && saved.find((x) => x.name === editing.name);
+    const how = editing?.how;
+    editing = null;
+    if (!row || !s) {
+      renderSaved();
+      return;
+    }
+    const entry = savedEntry(s);
+    row.replaceWith(entry);
+    if (refocus) entry.querySelector(`[data-act="${how}"]`).focus();
+  };
+  const rename = async (name) => {
+    const to = renameInput.value.trim();
+    if (!to || to === name) {
+      stopEditing(true);
+      return;
+    }
+    const taken = saved.find((s) => s.name !== name && s.name.toLowerCase() === to.toLowerCase());
+    if (taken) {
+      renameInput.setCustomValidity(`${key} has a saved filter named “${taken.name}” already`);
+      renameInput.reportValidity();
+      return;
+    }
+    const stored = await editSaved((list) => list.map((s) => (s.name === name ? { ...s, name: to } : s)));
+    if (view !== v) return;
+    if (stored) {
+      editing = null;
+      if (picked === name) picked = to;
+    }
+    redraw();
+    if (stored) side.querySelector(`[data-name="${CSS.escape(to)}"] [data-act="rename"]`)?.focus();
+  };
+  const remove = async (name) => {
+    const at = saved.findIndex((s) => s.name === name);
+    const stored = await editSaved((list) => list.filter((s) => s.name !== name));
+    if (view !== v) return;
+    if (stored) editing = null;
+    redraw();
+    // The focus goes to the entry that took its place, or the one above.
+    const links = side.querySelectorAll('.saved-list a');
+    if (stored) (links[at + 1] || links[links.length - 1]).focus();
+  };
+
   const savedTitle = (s) => [...new URLSearchParams(s.query)].map(([k, val]) => `${k}=${val}`)
     .concat(s.default ? [`${key} opens with it`] : []).join('\n');
+  // savedLink opens filters: it is a link, so it opens in a new tab as any
+  // link does, and a plain click applies the filters in place.
+  const savedLink = (name, query, title, on) => el('a', {
+    href: repoHash(owner, repo, filtersFrom(new URLSearchParams(query)), 1),
+    title,
+    'aria-current': on ? 'true' : null,
+    'data-act': 'open',
+    onclick: (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      apply(filtersFrom(new URLSearchParams(query)));
+    },
+  }, el('span', { class: 'name' }, name));
+  const icon = (text, title, act, onclick, cls = '') => el('button', {
+    class: `icon-btn ${cls}`, type: 'button', title, 'aria-label': title, 'data-act': act, onclick,
+  }, text);
+  // savedEntry is a saved filter in the sidebar, lit when the list shows it,
+  // with buttons that make it the default, rename it and delete it; or, while
+  // it is renamed or deleted, the box for its new name or the question.
+  const savedEntry = (s) => {
+    if (editing?.name === s.name && editing.how === 'rename') {
+      return el('form', {
+        class: 'saved-item editing',
+        'data-name': s.name,
+        onsubmit: (e) => {
+          e.preventDefault();
+          rename(s.name);
+        },
+      }, renameInput);
+    }
+    if (editing?.name === s.name && editing.how === 'delete') {
+      const question = `Delete “${s.name}”?`;
+      return el('div', {
+        class: 'saved-item deleting',
+        'data-name': s.name,
+        role: 'group',
+        'aria-label': question,
+        onkeydown: (e) => e.key === 'Escape' && stopEditing(true),
+      }, el('span', { class: 'name' }, question),
+      el('button', { class: 'btn small danger', 'data-act': 'confirm', onclick: () => remove(s.name) }, 'Delete'),
+      el('button', { class: 'btn small quiet', 'data-act': 'cancel', onclick: () => stopEditing(true) }, 'Cancel'));
+    }
+    const on = savedKey(s) === filterKey(f);
+    return el('div', { class: `saved-item${on ? ' on' : ''}`, 'data-name': s.name },
+      savedLink(s.name, s.query, savedTitle(s), on),
+      icon(s.default ? '★' : '☆', s.default ? `Default: ${key} opens with it. Click to open it on every open pull request`
+        : `Make it the default: ${key} opens with it`, 'default', () => setDefault(s.name, !s.default), s.default ? 'on' : ''),
+      icon('✎', `Rename “${s.name}”`, 'rename', () => startEditing(s.name, 'rename')),
+      icon('×', `Delete “${s.name}”`, 'delete', () => startEditing(s.name, 'delete'), 'danger'));
+  };
   // renderSaved draws the sidebar: every open pull request first, then the
-  // saved filters, the one the list shows lit with what can be done to it.
-  // They are links, so they open in a new tab as any link does; a plain
-  // click applies the filters in place.
+  // saved filters. Drawing it again drops the focus, so it goes back to the
+  // same control of the same entry.
   const renderSaved = () => {
-    const lit = saved.find((s) => savedKey(s) === filterKey(f));
-    const item = (name, query, on, title, ...extra) => el('a', {
-      class: `saved-item${on ? ' on' : ''}`,
-      href: repoHash(owner, repo, filtersFrom(new URLSearchParams(query)), 1),
-      title,
-      'aria-current': on ? 'true' : null,
-      onclick: (e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-        e.preventDefault();
-        apply(filtersFrom(new URLSearchParams(query)));
-      },
-    }, el('span', { class: 'name' }, name), extra);
+    const at = side.contains(document.activeElement) && document.activeElement;
+    const was = at && [at.closest('[data-name]')?.dataset.name, at.dataset.act];
+    const range = at === renameInput && [renameInput.selectionStart, renameInput.selectionEnd];
     side.replaceChildren(...[el('h2', {}, 'Saved filters'),
       el('nav', { class: 'saved-list', 'aria-label': 'Saved filters' },
-        item('All open pull requests', '', !filtering(f), `Every open pull request of ${key}`),
-        saved.map((s) => [
-          item(s.name, s.query, s === lit, savedTitle(s), s.default && el('span', { class: 'tag' }, 'default')),
-          s === lit && el('div', { class: 'saved-actions' },
-            el('button', {
-              class: 'linkish',
-              title: s.default ? `Open ${key} on every open pull request` : `Open ${key} on these filters`,
-              onclick: () => setDefault(s.name, !s.default),
-            }, s.default ? 'Unset default' : 'Make default'),
-            el('button', { class: 'linkish', onclick: () => rename(s.name) }, 'Rename…'),
-            el('button', { class: 'linkish', onclick: () => remove(s.name) }, 'Delete')),
-        ])),
+        el('div', { class: `saved-item${filtering(f) ? '' : ' on'}`, 'data-name': '' },
+          savedLink('All open pull requests', '', `Every open pull request of ${key}`, !filtering(f))),
+        saved.map(savedEntry)),
       saved.length === 0 && el('p', { class: 'muted small' }, 'None yet: set some filters, then Save filters… keeps them here.'),
+      saveError && el('p', { class: 'error small', role: 'alert' }, saveError),
     ].filter(Boolean));
+    if (!was || was[0] === undefined) return;
+    const back = side.querySelector(`[data-name="${CSS.escape(was[0])}"] [data-act="${was[1]}"]`);
+    back?.focus();
+    if (back && range) renameInput.setSelectionRange(...range);
   };
 
   const renderFilters = (data) => {
@@ -564,12 +736,13 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       onclick: () => onchange(!on),
     }, text);
     const known = new Map(data.labels.map((l) => [l.name, l]));
-    renderSaved();
     // The saved filter the list shows is lit; after a change to the filters
     // of the one picked last, Update puts the change in it.
     const lit = saved.find((s) => savedKey(s) === filterKey(f));
     if (lit) picked = lit.name;
     else if (!filtering(f)) picked = null;
+    // Filters saved already need no name.
+    if (lit || !filtering(f)) naming = false;
     const base = !lit && saved.find((s) => s.name === picked);
     if (document.activeElement !== search) search.value = f.q;
     labels.update(data.labels, f.labels, f.notLabels);
@@ -583,7 +756,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       Object.keys(data.failed).length > 0 && el('span', { class: 'error' }, `, ${Object.keys(data.failed).length} failed to sync`)),
     ].filter(Boolean));
     // Moving a text box in the DOM drops its focus: give it back.
-    const focused = bar.contains(document.activeElement) && document.activeElement.type === 'search' && document.activeElement;
+    const focused = bar.contains(document.activeElement) && ['search', 'text'].includes(document.activeElement.type) && document.activeElement;
     const range = focused && [focused.selectionStart, focused.selectionEnd];
     bar.replaceChildren(...[
       // The pickers come first, so their panels open over the page.
@@ -610,9 +783,12 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
         f.authors.map((name) => labelChip({ name }, { prefix: 'by', onclick: () => pickAuthor(name, ''), title: `Stop filtering by ${name}`, remove: true })),
         f.notAuthors.map((name) => labelChip({ name },
           { prefix: 'not by', onclick: () => pickAuthor(name, ''), title: `Stop leaving out ${name}`, remove: true })),
-        !lit && el('button', { class: 'linkish', title: `Name these filters and keep them for ${key}`, onclick: saveAs }, 'Save filters…'),
+        !lit && !naming && el('button', { class: 'linkish save-filters', title: `Name these filters and keep them for ${key}`, onclick: startNaming },
+          'Save filters…'),
+        !lit && naming && nameForm,
         base && el('button', { class: 'linkish', title: `Save the filters set now in “${base.name}”`, onclick: () => update(base.name) },
           `Update “${base.name}”`),
+        (naming || base) && saveError && el('span', { class: 'error', role: 'alert' }, saveError),
         el('button', { class: 'linkish', onclick: () => apply(filtersFrom(new URLSearchParams())) }, 'Clear filters')),
     ].filter(Boolean));
     if (focused) {

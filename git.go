@@ -339,6 +339,9 @@ type FileChange struct {
 	Binary    bool   `json:"binary,omitempty"`
 	// Generated is set by ChangesMarked for a generated file.
 	Generated *Generated `json:"generated,omitempty"`
+	// PRs are, in the diff of a stack, the pull requests of the stack whose
+	// own changes touch the file.
+	PRs []int `json:"prs,omitempty"`
 	// oldBlob and newBlob are the file's blobs on either side, the null id
 	// on the side where it does not exist.
 	oldBlob, newBlob string
@@ -352,6 +355,22 @@ func (r *Repo) Changes(ctx context.Context, from, to string, o DiffOptions) ([]F
 		return nil, err
 	}
 	return parseChanges(string(out))
+}
+
+// Paths lists the paths that differ between from and to, a renamed file by
+// both of its paths, spelled as Changes spells them.
+func (r *Repo) Paths(ctx context.Context, from, to string) ([]string, error) {
+	out, err := r.run(ctx, nil, nil, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", from, to)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for p := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		if p != "" {
+			paths = append(paths, jsonPath(p))
+		}
+	}
+	return paths, nil
 }
 
 // changesArgs is the git diff that lists the files between two revisions,
@@ -484,7 +503,16 @@ func gitPath(p string) string {
 
 // RangeDiff pairs the commits of two revisions and shows how each patch changed.
 func (r *Repo) RangeDiff(ctx context.Context, oldBase, oldHead, newBase, newHead string) (string, error) {
-	out, err := r.run(ctx, nil, nil, "range-diff", "--no-color", oldBase+".."+oldHead, newBase+".."+newHead)
+	// git does not take an empty range, base..base, for one: a side without
+	// commits goes as the base of the other side's range instead.
+	args := []string{oldBase + ".." + oldHead, newBase + ".." + newHead}
+	switch {
+	case oldBase == oldHead:
+		args = []string{newBase, newBase, newHead}
+	case newBase == newHead:
+		args = []string{oldBase, oldHead, oldBase}
+	}
+	out, err := r.run(ctx, nil, nil, append([]string{"range-diff", "--no-color"}, args...)...)
 	return string(out), err
 }
 

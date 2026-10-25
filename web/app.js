@@ -466,13 +466,9 @@ async function showRepo(owner, repo, filters, pageNo) {
       return;
     }
     if (!live()) return;
-    // Only pull requests that are new, moved, failed last time or not estimated
-    // yet need a sync.
-    const stale = (p) => !p.tracked || p.tracked.syncError || headOf(p.tracked) !== p.headOid
-      || p.tracked.forcePushes !== p.forcePushes || !estimated(p.tracked);
     const page = {
       data,
-      rows: new Map(data.prs.map((p) => [p.number, { sum: p, tracked: p.tracked || null, status: stale(p) ? 'syncing' : null }])),
+      rows: new Map(data.prs.map((p) => [p.number, { sum: p, tracked: p.tracked || null, status: needsSync(p) ? 'syncing' : null }])),
       scroll: window.scrollY,
     };
     v.page = page;
@@ -480,7 +476,7 @@ async function showRepo(owner, repo, filters, pageNo) {
     render(page);
     // Tracked pull requests that left the open list but still say OPEN got merged or closed.
     const numbers = [
-      ...data.prs.filter(stale).map((p) => p.number),
+      ...data.prs.filter(needsSync).map((p) => p.number),
       ...data.closed.filter((p) => p.state === 'OPEN').map((p) => p.number),
     ].slice(0, 4 * 25);
     if (!numbers.length) return;
@@ -505,6 +501,12 @@ async function showRepo(owner, repo, filters, pageNo) {
   };
   await load(true);
 }
+
+// needsSync tells whether a pull request as GitHub lists it, with what
+// dejadiff tracked of it, needs a sync: it is new, moved, failed last time or
+// has no review effort estimate yet.
+const needsSync = (p) => !p.tracked || Boolean(p.tracked.syncError) || headOf(p.tracked) !== p.headOid
+  || p.tracked.forcePushes !== p.forcePushes || !estimated(p.tracked);
 
 function renderRepoTabs(nav, repos, owner, repo) {
   const here = (r) => r.owner === owner && r.repo === repo;
@@ -622,6 +624,10 @@ function repoTable(owner, repo, rows, onLabel) {
           seenTag(tracked, seen),
           labelChips(sum.labels, 3, onLabel)),
         sub(`#${sum.number} · ${sum.author || 'ghost'} · updated `, el('span', { title: when(sum.updatedAt) }, ago(sum.updatedAt)),
+          sum.stackedOn > 0 && [' · on ', el('a', {
+            href: prHash({ owner, repo, number: sum.stackedOn }),
+            title: `Stacked: based on the branch of #${sum.stackedOn}`,
+          }, `#${sum.stackedOn}`)],
           syncing && el('span', { class: 'syncing' }, ' · syncing'),
           !syncing && failed && [' · ', el('span', { class: 'error', title: failed }, 'sync failed')])),
       el('td', { class: 'num' }, sized ? sizeCell(sized, sub) : el('span', { class: 'muted' }, '—')),
@@ -720,18 +726,20 @@ async function openPR(owner, repo, number) {
   showSelection();
   markSeen(page.pr);
   if (Date.now() - Date.parse(page.pr.syncedAt) > 60_000) syncNow(page, false);
+  loadStack(page);
 }
 
 // markSeen records the head the page shows as seen, in the repository pages
-// kept in memory too, so going back to the list shows it at once.
+// kept in memory too, so going back to the list shows it at once. It returns
+// the pull request so marked, or nothing when that failed.
 async function markSeen(pr) {
   const head = headOf(pr);
-  if (!head) return;
+  if (!head) return null;
   let marked;
   try {
     marked = await api(prPath(pr) + '/seen', { method: 'POST', body: { head, forcePushes: pr.forcePushes } });
   } catch {
-    return; // the list keeps flagging it until the next time
+    return null; // the list keeps flagging it until the next time
   }
   for (const [k, page] of repoPages) {
     if (!k.startsWith(`${marked.owner}/${marked.repo}?`)) continue;
@@ -740,15 +748,17 @@ async function markSeen(pr) {
     const i = page.data.closed.findIndex((c) => c.number === marked.number);
     if (i >= 0) page.data.closed[i] = marked;
   }
+  return marked;
 }
 
 function renderPage(page) {
   page.header = el('div');
+  page.stackStrip = el('div');
   page.timeline = el('aside', { class: 'timeline' });
   page.bar = el('div', { class: 'bar' });
   page.content = el('div', { class: 'content' });
   page.shown = null;
-  app.replaceChildren(page.header,
+  app.replaceChildren(page.header, page.stackStrip,
     el('div', { class: 'layout' }, page.timeline, el('div', { class: 'main' }, page.bar, page.content)));
   renderHeader(page);
 }
@@ -792,11 +802,14 @@ async function syncNow(page, force) {
   if (current !== page) return;
   renderHeader(page);
   showSelection();
+  loadStack(page);
 }
 
 async function markReviewed(page, sha) {
   try {
     page.pr = await api(prPath(page.pr) + '/reviewed', { method: 'POST', body: { sha } });
+    const member = page.stack?.members.find((m) => m.number === page.pr.number);
+    if (member) member.tracked = page.pr;
     if (current === page) showSelection();
   } catch (err) {
     alert(err.message);
@@ -805,10 +818,13 @@ async function markReviewed(page, sha) {
 
 function showSelection() {
   const page = current;
-  page.sel = selection(page.pr, hashQuery());
+  const q = hashQuery();
+  page.sel = q.has('stack') && stacked(page) !== false ? stackSelection(page, q) : selection(page.pr, q);
+  renderStackStrip(page);
   renderTimeline(page);
   renderBar(page);
   load(page);
+  if (page.sel.stack) markStackSeen(page);
 }
 
 // selection reads what to show from the URL: a commit, or a "from" revision
@@ -839,6 +855,10 @@ function defaultFrom(pr, revs, to) {
 }
 
 function renderTimeline(page) {
+  if (page.sel.stack) {
+    renderStackTimeline(page);
+    return;
+  }
   const { pr, sel } = page;
   const revs = pr.revisions || [];
   if (sel.rev) page.openRevs.add(sel.rev);
@@ -948,6 +968,10 @@ function renderBar(page) {
         title: engines[name] ? null : `${ENGINE_COMMANDS[name]} is not installed`,
       }, engines[name] ? text : `${text} (not installed)`))),
   ];
+  if (sel.stack) {
+    renderStackBar(page, toggles);
+    return;
+  }
   if (sel.empty) {
     page.bar.replaceChildren(el('span', { class: 'spacer' }), ...toggles);
     return;
@@ -1085,16 +1109,27 @@ function engineOptions(page) {
 
 async function load(page, rerender = false) {
   const { pr, sel } = page;
-  if (sel.empty) {
+  // A diff still on its way must not replace these.
+  if (sel.stack && !sel.stack.to && !sel.empty) {
+    loadSeq++;
     page.shown = null;
-    page.content.replaceChildren(el('div', { class: 'empty' }, 'No revision of this pull request is available any more.'));
+    page.content.replaceChildren(stackWaiting(page));
+    return;
+  }
+  if (sel.empty) {
+    loadSeq++;
+    page.shown = null;
+    page.content.replaceChildren(el('div', { class: 'empty' },
+      `No revision of ${sel.stack ? `#${sel.stack.gone}` : 'this pull request'} is available any more.`));
     return;
   }
   const params = new URLSearchParams();
   if (prefs.ws) params.set('ws', '1');
   let url;
   let render;
-  if (sel.commit) {
+  if (sel.stack) {
+    ({ url, render } = stackDiff(page, params));
+  } else if (sel.commit) {
     url = `${prPath(pr)}/commits/${sel.commit}?${params}`;
     render = (d, previous) => [commitHead(d), diffView(page, d, { key: `${page.key}@${sel.commit}`, previous, what: 'this commit' })];
   } else {
@@ -1185,6 +1220,412 @@ function commitHead(d) {
       el('code', {}, d.sha), d.parent ? '' : ' · root commit'));
 }
 
+// ---------- stacks ----------
+//
+// A pull request based on the branch of another one is stacked on it. The
+// page keeps the pull requests stacked with this one in page.stack, bottom
+// first, each with the member it is stacked on. The whole stack mode
+// (stack=<bottom>-<top> in the URL) shows the members from a bottom one up to
+// a top one in one diff: each at its latest revision, replayed onto the one
+// below it when it is not stacked on its latest, against where the stack
+// left the base branch of the bottom, or since review (since=review) against
+// the members at the revisions marked reviewed, replayed alike.
+
+// stacked tells whether the pull request is stacked with others, undefined
+// until the page knows.
+const stacked = (page) => (page.stack ? page.stack.members.length > 1 : undefined);
+
+const stackHash = (pr, bottom, top, params = {}) => prHash(pr, { stack: `${bottom}-${top}`, ...params });
+const stackSpan = (range) => (range.length > 1 ? `#${range[0].number} … #${range[range.length - 1].number}` : `#${range[0].number}`);
+// stackState names members at a revision each, as the server takes them.
+const stackState = (revs) => revs.map((r) => `${r.number}.${r.rev.n}`).join(',');
+
+// reviewedRev is the revision of a pull request marked reviewed, while GitHub still has it.
+const reviewedRev = (pr) => (pr.reviewed ? available(pr).findLast((r) => r.sha === pr.reviewed) : undefined);
+
+// stackPath lists the members from the bottom of the stack up to number.
+function stackPath(members, number) {
+  const byNumber = new Map(members.map((m) => [m.number, m]));
+  const path = [];
+  for (let m = byNumber.get(number); m; m = byNumber.get(m.stackedOn)) path.unshift(m);
+  return path;
+}
+
+// stackTop follows the members stacked on number while there is only one:
+// the top of its branch of the stack.
+function stackTop(members, number) {
+  for (;;) {
+    const above = members.filter((m) => m.stackedOn === number);
+    if (above.length !== 1) return number;
+    number = above[0].number;
+  }
+}
+
+// memberStyle gives each member of the stack a hue of its own, which tags
+// the files it touches.
+function memberStyle(page, number) {
+  const i = Math.max(0, page.stack?.members.findIndex((m) => m.number === number) ?? 0);
+  return `--hue: ${Math.round((i * 137.5) % 360)}`;
+}
+
+// loadStack asks for the stack, then syncs the members that are new or moved
+// since dejadiff saw them, as the list does, and asks again.
+async function loadStack(page) {
+  const seq = (page.stackSeq = (page.stackSeq || 0) + 1);
+  const live = () => current === page && page.stackSeq === seq;
+  const ask = () => api(`${prPath(page.pr)}/stack`).catch((err) => ({ members: [], error: err.message }));
+  const stack = await ask();
+  // Without GitHub the stack shown stays as it was.
+  if (!live() || (stack.error && stacked(page))) return;
+  // The page syncs this pull request itself.
+  const stale = stack.members.length < 2 ? []
+    : stack.members.filter((m) => m.number !== page.pr.number && needsSync(m)).map((m) => m.number).slice(0, 100);
+  setStack(page, stack, stale.length > 0);
+  if (!stale.length) return;
+  let errors;
+  try {
+    ({ errors } = await api(`/repos/${page.pr.owner}/${page.pr.repo}/sync`, { method: 'POST', body: { numbers: stale } }));
+  } catch (err) {
+    errors = Object.fromEntries(stale.map((n) => [n, err.message]));
+  }
+  const again = await ask();
+  if (!live()) return;
+  setStack(page, { ...(again.error ? stack : again), errors }, false);
+}
+
+// setStack keeps the stack the server listed and shows it. The diff of a
+// stack names the revision of each member, so a member that moved asks for
+// another one.
+function setStack(page, stack, syncing) {
+  page.stack = stack;
+  page.stackSyncing = syncing;
+  if (hashQuery().has('stack')) showSelection();
+  else renderStackStrip(page);
+}
+
+// stackSelection reads what to show of the stack from the URL: the members
+// from a bottom one up to a top one stacked on it, by default the stack this
+// pull request is in, and since when. A stack with a review mark opens on
+// what changed since.
+function stackSelection(page, q) {
+  if (!page.stack) return { stack: { loading: true } };
+  const { members } = page.stack;
+  const [b, t] = (q.get('stack') || '').split('-').map(Number);
+  const path = stackPath(members, members.some((m) => m.number === t) ? t : stackTop(members, page.pr.number));
+  const range = path.slice(Math.max(0, path.findIndex((m) => m.number === b)));
+  // A member being synced may have moved since the stack was listed.
+  const waiting = range.filter((m) => !m.tracked || (page.stackSyncing && m.number !== page.pr.number && needsSync(m)));
+  if (waiting.length) return { stack: { range, waiting } };
+  const latest = range.map((m) => available(m.tracked).at(-1));
+  const gone = range.find((m, i) => !latest[i]);
+  if (gone) return { stack: { range, gone: gone.number }, empty: true };
+  const to = range.map((m, i) => ({ number: m.number, rev: latest[i] }));
+  // Since review, the left side holds the members marked from the bottom
+  // up: a member without a mark, and the ones above it, show in full.
+  const reviewed = [];
+  for (const m of range) {
+    const rev = reviewedRev(m.tracked);
+    if (!rev) break;
+    reviewed.push({ number: m.number, rev });
+  }
+  const since = reviewed.length > 0 && q.get('since') !== 'base' ? 'review' : 'base';
+  const tab = q.get('tab') === 'commits' && since === 'review' ? 'commits' : 'files';
+  return { stack: { range, to, from: since === 'review' ? reviewed : [], marked: reviewed.length > 0 }, since, tab };
+}
+
+// renderStackStrip shows under the header the pull requests stacked with
+// this one, from the bottom to the top of its branch of the stack, and
+// switches between this pull request and the whole stack.
+function renderStackStrip(page) {
+  const { pr, stack, sel } = page;
+  if (!stack || stack.members.length < 2) {
+    page.stackStrip.replaceChildren(...(stack?.error
+      ? [el('div', { class: 'stack-strip muted small' }, `Could not tell whether this pull request is stacked: ${stack.error}`)]
+      : []));
+    return;
+  }
+  const { members } = stack;
+  const top = stackTop(members, pr.number);
+  const path = stackPath(members, top);
+  // Where the stack branches, each branch is a stack of its own.
+  const fork = members.filter((m) => m.stackedOn === top);
+  const me = members.find((m) => m.number === pr.number);
+  const others = members.length - path.length - fork.length;
+  const shown = new Set((sel?.stack?.range || []).map((m) => m.number));
+  const chip = (m) => el(m.number === pr.number ? 'span' : 'a', {
+    class: ['stack-chip', m.number === pr.number && 'here', shown.has(m.number) && 'shown', m.behind && 'behind'].filter(Boolean).join(' '),
+    href: m.number === pr.number ? null : prHash({ owner: pr.owner, repo: pr.repo, number: m.number }),
+    style: memberStyle(page, m.number),
+    title: [`#${m.number} ${m.title}`, `${m.author || 'ghost'} wants to merge ${m.headRef} into ${m.baseRef}`,
+      m.behind && `Not stacked on the latest revision of #${m.stackedOn}`].filter(Boolean).join('\n'),
+  }, `#${m.number}`);
+  page.stackStrip.replaceChildren(el('div', { class: 'stack-strip' },
+    el('span', { class: 'stack-label', title: `Pull requests based on each other's branches, from ${path[0].baseRef} up` }, 'Stack'),
+    el('span', { class: 'stack-path' }, el('code', {}, path[0].baseRef),
+      path.map((m) => [el('span', { class: 'stack-sep', 'aria-hidden': 'true' }, '›'), chip(m)]),
+      fork.length > 0 && [el('span', { class: 'stack-sep', 'aria-hidden': 'true' }, '›'),
+        el('span', { class: 'stack-fork', title: `The stack branches at #${top}: open a branch, or pick one in the whole stack` }, fork.map(chip))]),
+    others > 0 && el('span', { class: 'muted small', title: 'Pull requests stacked on those branches; the whole stack lists them' },
+      `+${others} above them`),
+    me?.behind && el('span', { class: 'tag behind', title: `#${me.stackedOn} got pushed to since this branch was stacked on it` },
+      `not on the latest #${me.stackedOn}`),
+    page.stackSyncing && el('span', { class: 'muted small syncing' }, 'syncing the stack'),
+    el('span', { class: 'spacer' }),
+    el('div', { class: 'seg' },
+      el('a', { class: `btn small${sel?.stack ? '' : ' on'}`, href: prHash(pr), title: 'This pull request, revision by revision' }, 'This pull request'),
+      el('a', {
+        class: `btn small${sel?.stack ? ' on' : ''}`,
+        href: stackHash(pr, path[0].number, top),
+        title: `All the changes of ${stackSpan(path)} in one diff`,
+      }, 'Whole stack'))));
+}
+
+// renderStackTimeline lists the members of the stack, bottom first, the ones
+// shown joined from the bottom to the top.
+function renderStackTimeline(page) {
+  const { stack, sel } = page;
+  if (!stack) {
+    page.timeline.replaceChildren(el('h2', {}, 'Stack'), el('div', { class: 'loading' }, 'Loading the stack'));
+    return;
+  }
+  const { members } = stack;
+  const { range } = sel.stack;
+  const shown = new Set(range.map((m) => m.number));
+  const items = members.map((m, i) => {
+    const cls = ['rev', 'member'];
+    if (shown.has(m.number)) cls.push('shown');
+    if (m.number === range[0].number) cls.push('is-from');
+    if (m.number === range[range.length - 1].number) cls.push('is-to');
+    const next = members[i + 1];
+    if (next && shown.has(m.number) && shown.has(next.number) && next.stackedOn === m.number) cls.push('in-range');
+    return memberItem(page, m, cls);
+  });
+  const scroll = page.timeline.scrollTop;
+  page.timeline.replaceChildren(el('h2', {}, `Stack · ${plural(members.length, 'pull request')}`),
+    el('div', { class: 'stack-base muted small' }, 'on ', el('code', {}, members[0].baseRef)),
+    el('ol', { class: 'revs' }, items));
+  page.timeline.scrollTop = scroll;
+  const selKey = JSON.stringify([...shown, sel.since]);
+  if (page.revealed !== selKey) {
+    page.revealed = selKey;
+    revealSelected(page.timeline);
+  }
+}
+
+function memberItem(page, m, cls) {
+  const { pr, stack, sel } = page;
+  const t = m.tracked;
+  const latest = t && available(t).at(-1);
+  const seen = seenState(t, m.headOid, m.forcePushes);
+  const { range, from } = sel.stack;
+  const [bottom, top] = [range[0].number, range[range.length - 1].number];
+  const upTo = stackPath(stack.members, m.number).some((p) => p.number === bottom) ? bottom : stackPath(stack.members, m.number)[0].number;
+  const upFrom = stackPath(stack.members, top).some((p) => p.number === m.number) ? top : stackTop(stack.members, m.number);
+  const error = stack.errors?.[m.number] || t?.syncError;
+  const failed = t && error && el('span', { class: 'tag behind', title: `Its last sync failed, so the stack holds it as it was before: ${error}` }, 'sync failed');
+  const since = from && cls.includes('shown') && sel.since === 'review' && (from.find((f) => f.number === m.number)?.rev || 'full');
+  const head = el('div', { class: 'rev-head' },
+    el('span', { class: 'rev-n' }, `#${m.number}`),
+    m.draft && el('span', { class: 'tag draft' }, 'Draft'),
+    m.number === pr.number && el('span', { class: 'tag here', title: 'The pull request of this page' }, 'this'),
+    m.behind && el('span', { class: 'tag behind', title: `Not stacked on the latest revision of #${m.stackedOn}: the stack replays it onto that one` }, 'behind'),
+    failed,
+    seenTag(t, seen),
+    t?.reviewed && latest && (t.reviewed === latest.sha
+      ? el('span', { class: 'tag reviewed', title: 'Its latest revision is marked reviewed' }, '✓ reviewed')
+      : el('span', { class: 'tag new', title: 'Pushed after the revision you marked as reviewed' }, 'new since review')),
+    m.number === bottom && el('span', { class: 'side', title: 'The bottom of the stack shown' }, m.number === top ? 'shown' : 'bottom'),
+    m.number === top && m.number !== bottom && el('span', { class: 'side', title: 'The top of the stack shown' }, 'top'));
+  const meta = latest
+    ? [el('code', {}, `r${latest.n}`), ' · ', plural(latest.files, 'file'), ' · ',
+      el('span', { class: 'add' }, `+${latest.additions}`), ' ', el('span', { class: 'del' }, `−${latest.deletions}`),
+      latest.effort && [' ', effortChip(latest.effort, `#${m.number} r${latest.n} against its base`)],
+      since && el('span', { class: 'muted', title: 'What the diff holds of it' }, since === 'full' ? ' · in full' : ` · since r${since.n}`)]
+    : t ? 'no revision available'
+      : page.stackSyncing ? el('span', { class: 'syncing' }, 'syncing') : error ? el('span', { class: 'error', title: error }, 'sync failed') : 'not synced';
+  const main = el('a', {
+    class: 'rev-main',
+    href: stackHash(pr, upTo, m.number, { since: sel.since }),
+    title: upTo === m.number ? `#${m.number} alone` : `The stack from #${upTo} up to #${m.number}`,
+  }, head, el('div', { class: 'member-title' }, m.title), el('div', { class: 'rev-meta' }, meta));
+  const links = el('div', { class: 'rev-links' },
+    el('a', { href: stackHash(pr, m.number, upFrom, { since: sel.since }), title: `The stack from #${m.number} up to #${upFrom}` }, 'from here up'),
+    el('a', { href: prHash({ owner: pr.owner, repo: pr.repo, number: m.number }), title: 'Its own page, revision by revision' },
+      m.number === pr.number ? 'this pull request' : `open #${m.number}`));
+  return el('li', { class: cls.join(' '), style: memberStyle(page, m.number) }, el('div', { class: 'rev-card' }, main, links));
+}
+
+function renderStackBar(page, toggles) {
+  const { pr, sel } = page;
+  const { range, to } = sel.stack;
+  if (!to || sel.empty) {
+    page.bar.replaceChildren(el('span', { class: 'spacer' }), ...toggles);
+    return;
+  }
+  const href = (patch) => stackHash(pr, range[0].number, range[range.length - 1].number,
+    { since: sel.since, tab: sel.tab === 'commits' ? 'commits' : null, ...patch });
+  const since = el('div', { class: 'seg' },
+    el('a', { class: `btn${sel.since === 'base' ? ' on' : ''}`, href: href({ since: 'base', tab: null }), title: 'All the changes of the stack against its base' }, 'All changes'),
+    el('a', {
+      class: `btn${sel.since === 'review' ? ' on' : ''}${sel.stack.marked ? '' : ' disabled'}`,
+      href: href({ since: 'review' }),
+      title: sel.stack.marked ? 'What changed since the revisions you marked reviewed; a pull request without a mark, and the ones above it, show in full'
+        : `Mark #${range[0].number} reviewed first: what you reviewed starts from the bottom of the stack`,
+    }, 'Since my review'));
+  const tabs = el('div', { class: 'seg' },
+    el('a', { class: `btn${sel.tab === 'files' ? ' on' : ''}`, href: href({ tab: null }) }, 'Files'),
+    el('a', {
+      class: `btn${sel.tab === 'commits' ? ' on' : ''}${sel.since === 'review' ? '' : ' disabled'}`,
+      href: href({ tab: 'commits' }),
+      title: 'Pair the commits of each pull request with those you reviewed and show how each one changed (git range-diff)',
+    }, 'Commits'));
+  const reviewed = range.every((m, i) => m.tracked.reviewed === to[i].rev.sha);
+  const mark = el('button', {
+    class: `btn${reviewed ? '' : ' primary'}`,
+    disabled: page.markingStack,
+    title: reviewed ? 'Click to clear the marks of its pull requests'
+      : `Mark the latest revision of each of its ${plural(range.length, 'pull request')} reviewed: from now on the stack opens on what changed since`,
+    onclick: () => markStackReviewed(page, range, reviewed ? null : to),
+  }, page.markingStack ? 'Marking…' : reviewed ? '✓ Stack reviewed' : 'Mark stack reviewed');
+  page.bar.replaceChildren(el('span', { class: 'bar-title', title: 'The pull requests shown' }, stackSpan(range)),
+    since, tabs, el('span', { class: 'spacer' }), ...toggles, mark);
+}
+
+// markStackReviewed marks the members shown reviewed at the revisions to
+// holds, or clears their marks. The diff being read stays.
+async function markStackReviewed(page, range, to) {
+  const { since, tab } = page.sel;
+  page.markingStack = true;
+  renderBar(page);
+  try {
+    for (const [i, m] of range.entries()) {
+      m.tracked = await api(prPath(m.tracked) + '/reviewed', { method: 'POST', body: { sha: to ? to[i].rev.sha : '' } });
+      if (m.number === page.pr.number) page.pr = m.tracked;
+    }
+  } catch (err) {
+    alert(err.message);
+  }
+  page.markingStack = false;
+  if (current !== page) return;
+  history.replaceState(null, '', stackHash(page.pr, range[0].number, range[range.length - 1].number,
+    { since: to || since === 'base' ? since : null, tab: tab === 'commits' ? tab : null }));
+  showSelection();
+}
+
+// markStackSeen records the members shown as seen: the diff holds each at
+// its latest revision.
+function markStackSeen(page) {
+  const { range, to } = page.sel.stack;
+  if (!to) return;
+  for (const m of range) {
+    const t = m.tracked;
+    if (m.marking || seenState(t, headOf(t), t.forcePushes) === 'seen') continue;
+    m.marking = true;
+    markSeen(t).then((marked) => {
+      if (marked) m.tracked = marked;
+    });
+  }
+}
+
+// stackWaiting tells why the stack is not shown yet.
+function stackWaiting(page) {
+  const { stack, sel } = page;
+  if (sel.stack.loading) return el('div', { class: 'loading' }, 'Loading the stack');
+  const names = sel.stack.waiting.map((m) => `#${m.number}`).join(', ');
+  if (page.stackSyncing) return el('div', { class: 'loading' }, `Syncing ${names}`);
+  const errors = sel.stack.waiting.map((m) => stack.errors?.[m.number] && `#${m.number}: ${stack.errors[m.number]}`).filter(Boolean);
+  return errorBox(`Could not sync ${names}${errors.length ? `\n${errors.join('\n')}` : ''}`);
+}
+
+// stackDiff is what load asks for and draws in the whole stack mode.
+function stackDiff(page, params) {
+  const { pr, sel } = page;
+  const { range, to, from } = sel.stack;
+  params.set('to', stackState(to));
+  if (from.length) params.set('from', stackState(from));
+  const span = stackSpan(range);
+  const path = `/repos/${pr.owner}/${pr.repo}/stack`;
+  if (sel.tab === 'commits') return { url: `${path}/rangediff?${params}`, render: (d) => [stackRangeDiffView(page, d)] };
+  const byNumber = new Map(range.map((m) => [m.number, m]));
+  const prTag = (n, link) => el(link ? 'a' : 'span', {
+    class: 'tag pr-tag',
+    href: link ? prHash({ owner: pr.owner, repo: pr.repo, number: n }) : null,
+    style: memberStyle(page, n),
+    title: `Changed by #${n} ${byNumber.get(n)?.title || ''}`,
+  }, `#${n}`);
+  return {
+    url: `${path}/diff?${params}`,
+    render: (d, previous) => [stackNote(page, d), diffView(page, d, {
+      key: `${pr.owner}/${pr.repo}#${span}@${from.length ? stackState(from) : 'base'}..${stackState(to)}`,
+      previous,
+      what: from.length ? `what changed in ${span} since your review` : span,
+      conflicts: d.conflicts,
+      replays: d.replays,
+      empty: !from.length ? undefined
+        : d.rebased ? 'No changes since your review: the stack only moved to a new base.' : 'No changes since your review.',
+      prTag: range.length > 1 ? prTag : null,
+    })],
+  };
+}
+
+function stackNote(page, d) {
+  const { range, from } = page.sel.stack;
+  const b = (t) => el('b', {}, t);
+  const base = range[0].baseRef;
+  const what = range.length > 1 ? [`the ${range.length} pull requests `, b(stackSpan(range))] : [b(`#${range[0].number}`)];
+  const lines = [];
+  if (!from.length) {
+    lines.push(el('p', {}, 'All the changes of ', what, ' in one diff, each at its latest revision, against where the stack left ',
+      el('code', {}, base), ` (${short(d.base)})`, range.length > 1 ? '. Each file is tagged with the pull requests that change it.' : '.'));
+  } else {
+    const sides = d.members.map((m) => (!m.from ? `#${m.number} in full`
+      : m.from === m.to ? `#${m.number} unchanged at r${m.to}` : `#${m.number} r${m.from} → r${m.to}`));
+    const p = el('p', {}, 'What changed in ', what, ' since your review: ', sides.join(', '), '.');
+    if (d.rebased) {
+      p.append(` The stack moved to a new base in between (${short(d.fromBase)} → ${short(d.base)}): what you reviewed was replayed onto it first, `,
+        `so the changes that came from ${base} are left out.`);
+    }
+    lines.push(p);
+  }
+  const below = new Map(range.slice(1).map((m, i) => [m.number, range[i].number]));
+  const behind = d.members.filter((m) => m.behind);
+  if (behind.length) {
+    lines.push(el('div', { class: 'warn' },
+      behind.map((m) => el('div', {}, `#${m.number} is not stacked on the latest revision of #${below.get(m.number)}: `,
+        'its own changes are replayed onto it here, as stacking it again would.')),
+      d.replays.length > 0 && [`${plural(d.replays.length, 'file')} did not replay cleanly; there the right side holds git's conflict markers, or the side git kept:`,
+        el('ul', {}, d.replays.map((c) => el('li', {}, c)))]));
+  }
+  const failed = range.filter((m) => page.stack.errors?.[m.number] || m.tracked.syncError);
+  if (failed.length) {
+    lines.push(el('div', { class: 'warn' }, `The last sync of ${failed.map((m) => `#${m.number}`).join(', ')} failed, `,
+      'so the stack holds them as dejadiff last saw them, maybe without their latest push.'));
+  }
+  if (d.conflicts.length) {
+    lines.push(el('div', { class: 'warn' },
+      `${plural(d.conflicts.length, 'file')} of what you reviewed did not replay cleanly onto the stack as it is now, so the left side holds git's conflict markers there:`,
+      el('ul', {}, d.conflicts.map((c) => el('li', {}, c)))));
+  }
+  return el('div', { class: 'note' }, lines);
+}
+
+// stackRangeDiffView shows the range-diff of each member shown, between the
+// revision you reviewed and its latest.
+function stackRangeDiffView(page, d) {
+  const { pr } = page;
+  const byNumber = new Map(page.sel.stack.range.map((m) => [m.number, m.tracked]));
+  const intro = el('p', { class: 'note' }, 'The commits of each pull request of ', el('b', {}, stackSpan(page.sel.stack.range)),
+    ' paired with the commits you reviewed (git range-diff). For a changed commit the first column says how its patch changed, the second is the patch itself.');
+  return el('div', {}, intro, d.members.map((m) => {
+    const tracked = byNumber.get(m.number);
+    const rev = (n) => n && revByN(tracked, n);
+    return el('section', { class: 'rd-member', style: memberStyle(page, m.number) },
+      el('h3', {}, el('a', { href: prHash({ owner: pr.owner, repo: pr.repo, number: m.number }) }, `#${m.number}`), ' ', tracked.title,
+        el('span', { class: 'muted' }, m.from ? ` · r${m.from} → r${m.to}` : ` · r${m.to}, every commit new since your review`)),
+      rangeDiffEntries(tracked, m.text, rev(m.from), rev(m.to)));
+  }));
+}
+
 // ---------- diff rendering ----------
 //
 // A diff arrives as its list of files with their line counts. A file's patch
@@ -1252,11 +1693,15 @@ function lazyBox(near, height, draw) {
   return box;
 }
 
-function diffView(page, d, { key, previous = new Map(), what, conflicts = [], empty = 'No changes.' }) {
+// diffView shows a diff: its file list and its files. In the diff of a stack,
+// prTag tags each file with the pull requests that touch it, and replays are
+// the files whose right side holds conflict markers.
+function diffView(page, d, { key, previous = new Map(), what, conflicts = [], replays = [], empty = 'No changes.', prTag }) {
   const near = nearObserver(page);
   if (!d.files?.length) return el('div', { class: 'empty' }, empty);
   const loader = bodyLoader(page, d);
   const conflicted = new Set(conflicts);
+  const replayed = new Set(replays);
   const written = d.files.filter((f) => !f.generated);
   const generated = d.files.filter((f) => f.generated);
   // Grouped, the generated files come last, in the file list and in the diff.
@@ -1268,7 +1713,9 @@ function diffView(page, d, { key, previous = new Map(), what, conflicts = [], em
     // Generated files start closed and are fetched once opened, like GitHub's "Load diff".
     const autoOpen = !f.generated && lines <= AUTO_OPEN_FILE && budget > 0;
     if (autoOpen) budget -= lines;
-    return fileSection(f, { key, autoOpen, conflict: conflicted.has(f.new), near, loader, previous: previous.get(fileKey(f)) });
+    const conflict = (conflicted.has(f.new) && 'Did not replay cleanly onto the new base: the left side holds conflict markers')
+      || (replayed.has(f.new) && 'Did not replay cleanly onto the pull request below: the right side holds conflict markers, or the side git kept');
+    return fileSection(f, { key, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag });
   });
   const stat = (fs) => [el('span', { class: 'add' }, `+${fs.reduce((n, f) => n + f.add, 0)}`), ' ',
     el('span', { class: 'del' }, `−${fs.reduce((n, f) => n + f.del, 0)}`)];
@@ -1324,7 +1771,7 @@ function diffView(page, d, { key, previous = new Map(), what, conflicts = [], em
 // fileSection is one file of a diff. Its header and body are built when it
 // first comes near the screen or is jumped to: until then a file costs one
 // empty element, however many files the diff has.
-function fileSection(f, { key, autoOpen, conflict, near, loader, previous }) {
+function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag }) {
   const storeKey = `dejadiff:viewed:${key}:${f.new}`;
   const wasViewed = local.get(storeKey, false);
   // What the file stands for before it is drawn: its height when this diff
@@ -1374,12 +1821,14 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous }) {
     if (open && isNear) show();
   };
   const badge = () => el('span', { class: `fstatus s-${f.status}`, title: STATUS[f.status] }, f.status);
-  const conflictTag = () => conflict && el('span', { class: 'tag conflict', title: 'Did not replay cleanly onto the new base' }, 'conflict');
+  const conflictTag = () => conflict && el('span', { class: 'tag conflict', title: conflict }, 'conflict');
   const genTag = () => f.generated && el('span', {
     class: 'tag generated',
     title: `${f.generated.detail}\nGenerated files start closed; open one to load it.`,
   }, 'generated');
   const stat = () => el('span', { class: 'fstat' }, el('span', { class: 'add' }, `+${f.add}`), ' ', el('span', { class: 'del' }, `−${f.del}`));
+  // The file list is made of links, which cannot hold the tags' own.
+  const prTags = (link) => prTag && f.prs?.length > 0 && el('span', { class: 'pr-tags' }, f.prs.map((n) => prTag(n, link)));
   section.prepare = () => {
     if (body) return;
     section.style.minHeight = '';
@@ -1398,9 +1847,9 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous }) {
     const head = el('header', {
       class: 'file-head',
       onclick: (e) => {
-        if (!e.target.closest('label')) setOpen(!isOpen());
+        if (!e.target.closest('label, a')) setOpen(!isOpen());
       },
-    }, el('span', { class: 'chevron' }), badge(), el('span', { class: 'fpath' }, name), conflictTag(), genTag(), big, loadHint, stat(),
+    }, el('span', { class: 'chevron' }), badge(), el('span', { class: 'fpath' }, name), prTags(true), conflictTag(), genTag(), big, loadHint, stat(),
     el('label', { class: 'viewed' }, viewed, 'Viewed'));
     section.append(head, body);
   };
@@ -1419,7 +1868,7 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous }) {
       setOpen(true);
       scrollToFile(section);
     },
-  }, badge(), el('span', { class: 'fpath' }, name), conflictTag(), genTag(), stat())));
+  }, badge(), el('span', { class: 'fpath' }, name), prTags(false), conflictTag(), genTag(), stat())));
   setOpen(previous ? previous.open : autoOpen && !wasViewed);
   near.observe(section);
   return section;
@@ -1770,10 +2219,18 @@ const RD_HEAD = /^\s*(-|\d+):\s+(-+|[0-9a-f]+)\s+([=!<>])\s+(-|\d+):\s+(-+|[0-9a
 const RD_STATUS = { '=': 'unchanged', '!': 'changed', '<': 'dropped', '>': 'added' };
 
 function rangeDiffView(pr, text, from, to) {
+  const intro = el('p', { class: 'note' }, 'The commits of ', el('b', {}, `r${from.n}`), ' paired with the commits of ',
+    el('b', {}, `r${to.n}`), ' (git range-diff). For a changed commit the first column says how its patch changed, the second is the patch itself.');
+  return el('div', {}, intro, rangeDiffEntries(pr, text, from, to));
+}
+
+// rangeDiffEntries shows the commits a range-diff paired, each linked to its
+// diff in its revision of pr; from is null when every commit is new.
+function rangeDiffEntries(pr, text, from, to) {
   // side links "3: abc1234" to that commit's diff within its revision.
   const side = (rev, n, sha) => {
     if (n === '-') return el('code', {}, '—');
-    const c = (rev.commits || []).find((x) => x.sha.startsWith(sha));
+    const c = (rev?.commits || []).find((x) => x.sha.startsWith(sha));
     const label = `${n}: ${sha}`;
     return c ? el('a', { href: prHash(pr, { commit: c.sha, rev: rev.n }), title: `Commit diff in r${rev.n}` }, el('code', {}, label)) : el('code', {}, label);
   };
@@ -1792,15 +2249,13 @@ function rangeDiffView(pr, text, from, to) {
       entries[entries.length - 1].body.push(line.slice(4));
     }
   }
-  const intro = el('p', { class: 'note' }, 'The commits of ', el('b', {}, `r${from.n}`), ' paired with the commits of ',
-    el('b', {}, `r${to.n}`), ' (git range-diff). For a changed commit the first column says how its patch changed, the second is the patch itself.');
-  if (!entries.length) return el('div', {}, intro, el('div', { class: 'empty' }, 'No commits to compare.'));
-  return el('div', {}, intro, entries.map((e) => el('div', { class: 'rd-entry' },
+  if (!entries.length) return el('div', { class: 'empty' }, 'No commits to compare.');
+  return entries.map((e) => el('div', { class: 'rd-entry' },
     el('div', { class: 'rd-head' },
       el('span', { class: `tag rd-${e.status}` }, e.status),
       e.left, '→', e.right,
       el('span', { class: 'rd-subject' }, e.subject)),
-    e.body.length > 0 && el('pre', { class: 'rd-body', html: e.body.map(rdLine).join('') }))));
+    e.body.length > 0 && el('pre', { class: 'rd-body', html: e.body.map(rdLine).join('') })));
 }
 
 function rdLine(line) {

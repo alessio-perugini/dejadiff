@@ -16,6 +16,7 @@ import (
 type testRepo struct {
 	t    *testing.T
 	dir  string
+	head string
 	repo *Repo
 }
 
@@ -38,8 +39,14 @@ func newTestRepo(t *testing.T) *testRepo {
 
 func (g *testRepo) git(args ...string) string {
 	g.t.Helper()
+	return g.gitIn("", args...)
+}
+
+func (g *testRepo) gitIn(stdin string, args ...string) string {
+	g.t.Helper()
 	cmd := exec.Command("git", args...) // #nosec G204 -- test helper with fixed arguments.
 	cmd.Dir = g.dir
+	cmd.Stdin = strings.NewReader(stdin)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		g.t.Fatalf("git %v: %v\n%s", args, err, out)
@@ -47,30 +54,47 @@ func (g *testRepo) git(args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// commit writes the files, deleting those mapped to "", and commits them.
-func (g *testRepo) commit(files map[string]string) string {
+// stage puts the files in the index with mode, taking out those mapped to "".
+// They never reach the work tree, so names Windows or macOS would refuse on
+// disk, like "a*b" or one that is not UTF-8, work everywhere.
+func (g *testRepo) stage(mode string, files map[string]string) {
 	g.t.Helper()
+	var info strings.Builder
 	for name, content := range files {
-		path := filepath.Join(g.dir, name)
+		m, blob := mode, strings.Repeat("0", 40)
 		if content == "" {
-			if err := os.Remove(path); err != nil {
-				g.t.Fatal(err)
-			}
-			continue
+			m = "0"
+		} else {
+			blob = g.gitIn(content, "hash-object", "-w", "--stdin")
 		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-			g.t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			g.t.Fatal(err)
-		}
+		info.WriteString(m + " " + blob + "\t" + name + "\x00")
 	}
-	g.git("add", "--all")
-	g.git("commit", "--quiet", "--allow-empty", "--message", "change")
-	return g.git("rev-parse", "HEAD")
+	// Git for Windows refuses such names in the index unless told otherwise.
+	// It only says "Ignoring path" for a name it refuses, like "c:d" on Windows.
+	if out := g.gitIn(info.String(), "-c", "core.protectNTFS=false", "update-index", "--add", "--replace", "-z", "--index-info"); out != "" {
+		g.t.Fatal(out)
+	}
 }
 
-func (g *testRepo) checkout(rev string) { g.git("checkout", "--quiet", "--detach", rev) }
+// commit stages the files, taking out those mapped to "", and commits them.
+func (g *testRepo) commit(files map[string]string) string {
+	g.t.Helper()
+	g.stage("100644", files)
+	args := []string{"commit-tree", "-m", "change", g.git("write-tree")}
+	if g.head != "" {
+		args = append(args, "-p", g.head)
+	}
+	g.head = g.git(args...)
+	g.git("update-ref", "HEAD", g.head)
+	return g.head
+}
+
+func (g *testRepo) checkout(rev string) {
+	g.t.Helper()
+	g.git("read-tree", rev)
+	g.git("update-ref", "--no-deref", "HEAD", rev)
+	g.head = rev
+}
 
 // changedLines keeps the +/- lines of a diff, without file headers.
 func changedLines(diff string) []string {

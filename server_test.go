@@ -82,6 +82,11 @@ func TestOpenPRsPage(t *testing.T) {
 		{name: "text in the title", path: "o/r/open?q=pr+1", wantPage: 1, wantPages: 1, wantTotal: 11, wantFirst: 19, wantRows: 11},
 		{name: "number and branch", path: "o/r/open?q=branch-27", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 27, wantRows: 1},
 		{name: "nothing matches", path: "o/r/open?q=nope", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0},
+		{name: "label left out", path: "o/r/open?notlabel=bug+:bug:", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 30, wantRows: 15},
+		{name: "label kept and another left out", path: "o/r/open?label=sign-it&notlabel=bug+:bug:", wantPage: 1, wantPages: 1, wantTotal: 5, wantFirst: 30, wantRows: 5},
+		{name: "any of the authors", path: "o/r/open?author=alice&author=BOB", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25},
+		{name: "author left out", path: "o/r/open?notauthor=Alice", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 29, wantRows: 15},
+		{name: "none of the authors", path: "o/r/open?notauthor=alice&notauthor=bob", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

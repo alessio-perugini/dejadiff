@@ -145,19 +145,22 @@ type labelCount struct {
 }
 
 // prFilter narrows the open pull request list, like GitHub's filters: every
-// condition must hold, every label must be on the pull request.
+// condition must hold. A pull request needs every label kept and none left
+// out, and an author among those kept, when any, and none of those left out.
 type prFilter struct {
-	text, author, draft         string
-	labels                      []string
-	forced, updated, unreviewed bool
+	text, draft                            string
+	labels, notLabels, authors, notAuthors []string
+	forced, updated, unreviewed            bool
 }
 
 func filterFrom(q url.Values) prFilter {
 	return prFilter{
 		text:       strings.ToLower(strings.TrimSpace(q.Get("q"))),
-		author:     q.Get("author"),
 		draft:      q.Get("draft"),
 		labels:     q["label"],
+		notLabels:  q["notlabel"],
+		authors:    q["author"],
+		notAuthors: q["notauthor"],
 		forced:     q.Get("forced") == "1",
 		updated:    q.Get("updated") == "1",
 		unreviewed: q.Get("unreviewed") == "1",
@@ -166,15 +169,18 @@ func filterFrom(q url.Values) prFilter {
 
 func (f prFilter) match(sum PRSummary, tracked *PR) bool {
 	haystack := strings.ToLower(fmt.Sprintf("#%d %s %s %s", sum.Number, sum.Title, sum.Author, sum.HeadRef))
+	is := func(a string) func(string) bool { return func(b string) bool { return strings.EqualFold(a, b) } }
 	hasLabel := func(name string) bool {
 		return slices.ContainsFunc(sum.Labels, func(l Label) bool { return strings.EqualFold(l.Name, name) })
 	}
 	switch {
 	case f.text != "" && !strings.Contains(haystack, f.text),
-		f.author != "" && !strings.EqualFold(sum.Author, f.author),
+		len(f.authors) > 0 && !slices.ContainsFunc(f.authors, is(sum.Author)),
+		slices.ContainsFunc(f.notAuthors, is(sum.Author)),
 		f.draft == "draft" && !sum.Draft,
 		f.draft == "ready" && sum.Draft,
 		slices.ContainsFunc(f.labels, func(name string) bool { return !hasLabel(name) }),
+		slices.ContainsFunc(f.notLabels, hasLabel),
 		f.forced && sum.ForcePushes == 0,
 		// Updated since I looked: pushed since the user last opened it.
 		f.updated && (tracked == nil || !tracked.updatedSinceSeen(sum.HeadOID, sum.ForcePushes)),

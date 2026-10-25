@@ -244,11 +244,15 @@ async function showHome() {
 
 // ---------- filters and labels ----------
 
+// The filters keep pull requests with every label of labels and none of
+// notLabels, by one of authors, when any, and none of notAuthors.
 function filtersFrom(q) {
   return {
     q: q.get('q') || '',
     labels: q.getAll('label'),
-    author: q.get('author') || '',
+    notLabels: q.getAll('notlabel'),
+    authors: q.getAll('author'),
+    notAuthors: q.getAll('notauthor'),
     draft: q.get('draft') || '',
     forced: q.get('forced') === '1',
     updated: q.get('updated') === '1',
@@ -261,7 +265,9 @@ function filterParams(f, pageNo) {
   if (pageNo > 1) qs.set('page', pageNo);
   if (f.q) qs.set('q', f.q);
   for (const l of f.labels) qs.append('label', l);
-  if (f.author) qs.set('author', f.author);
+  for (const l of f.notLabels) qs.append('notlabel', l);
+  for (const a of f.authors) qs.append('author', a);
+  for (const a of f.notAuthors) qs.append('notauthor', a);
   if (f.draft) qs.set('draft', f.draft);
   if (f.forced) qs.set('forced', '1');
   if (f.updated) qs.set('updated', '1');
@@ -274,7 +280,7 @@ function repoHash(owner, repo, f, pageNo) {
   return `#/r/${owner}/${repo}${qs ? '?' + qs : ''}`;
 }
 
-const filtering = (f) => Boolean(f.q || f.labels.length || f.author || f.draft || f.forced || f.updated || f.unreviewed);
+const filtering = (f) => filterParams(f, 1).toString() !== '';
 
 // emoji maps GitHub's :emoji: codes to text. Until it arrives, or without
 // GitHub, label names drop the codes.
@@ -284,15 +290,15 @@ const labelName = (name) => name.replace(/\s*:([\w+-]+):/g, (_, code) => (emoji[
 const labelText = (name) => el('span', { class: 'label-name', 'data-name': name }, labelName(name));
 const labelColor = (label) => `--label: #${/^[0-9a-f]{6}$/i.test(label.color) ? label.color : '8c959f'}`;
 
-// labelChip shows a label tinted with its GitHub colour.
-function labelChip(label, { onclick, title, remove = false } = {}) {
+// labelChip shows a label tinted with its GitHub colour, after prefix.
+function labelChip(label, { onclick, title, remove = false, prefix } = {}) {
   return el(onclick ? 'button' : 'span', {
     class: 'label',
     type: onclick ? 'button' : null,
     title: title || label.name,
     style: labelColor(label),
     onclick,
-  }, labelText(label.name), remove && el('span', { class: 'x', 'aria-hidden': 'true' }, '×'));
+  }, prefix && el('span', { class: 'prefix' }, prefix), labelText(label.name), remove && el('span', { class: 'x', 'aria-hidden': 'true' }, '×'));
 }
 
 // labelChips shows the first max labels and how many more there are.
@@ -304,22 +310,37 @@ function labelChips(labels, max, onLabel) {
     rest.length > 0 && el('span', { class: 'label more', title: rest.map((l) => labelName(l.name)).join('\n') }, `+${rest.length}`));
 }
 
-// labelPicker picks labels to filter on from a searchable list. It lives
-// across reloads of the list, like the search box, so it stays open.
-function labelPicker(onToggle) {
-  const query = el('input', { type: 'search', class: 'filter-text', placeholder: 'Filter labels', 'aria-label': 'Filter labels' });
+// picker picks labels or authors to filter on from a searchable list: a
+// tick keeps the pull requests with one, "not" leaves them out. It lives
+// across reloads of the list, like the search box, so it stays open. item
+// draws an entry, notTitle says what leaving one out does, and onPick(name,
+// how) keeps it ('keep'), leaves it out ('leave') or stops filtering by it ('').
+function picker({ title, noun, item, notTitle, onPick }) {
+  const query = el('input', { type: 'search', class: 'filter-text', placeholder: `Filter ${noun}s`, 'aria-label': `Filter ${noun}s` });
   const list = el('ul', { class: 'picker-list' });
   const summary = el('summary', { class: 'btn' });
   const picker = el('details', { class: 'picker' }, summary, el('div', { class: 'picker-panel' }, query, list));
-  let labels = [];
-  let active = [];
+  let items = [];
+  let kept = [];
+  let left = [];
   const renderList = () => {
     const q = query.value.trim().toLowerCase();
-    const shown = labels.filter((l) => !q || `${l.name} ${labelName(l.name)}`.toLowerCase().includes(q));
-    list.replaceChildren(...shown.map((l) => el('li', {}, el('label', {},
-      el('input', { type: 'checkbox', checked: active.includes(l.name), onchange: () => onToggle(l.name) }),
-      el('span', { class: 'label-dot', style: labelColor(l) }), labelText(l.name), el('span', { class: 'count' }, l.count)))));
-    if (!shown.length) list.append(el('li', { class: 'muted' }, 'No label matches.'));
+    const shown = items.filter((i) => !q || `${i.name} ${labelName(i.name)}`.toLowerCase().includes(q));
+    list.replaceChildren(...shown.map((i) => {
+      const out = left.includes(i.name);
+      return el('li', {},
+        el('label', {},
+          el('input', { type: 'checkbox', checked: kept.includes(i.name), onchange: (e) => onPick(i.name, e.target.checked ? 'keep' : '') }),
+          item(i)),
+        el('button', {
+          class: `btn small toggle${out ? ' on' : ''}`,
+          type: 'button',
+          'aria-pressed': String(out),
+          title: out ? `Stop leaving out ${labelName(i.name)}` : notTitle(i.name),
+          onclick: () => onPick(i.name, out ? '' : 'leave'),
+        }, 'not'));
+    }));
+    if (!shown.length) list.append(el('li', { class: 'muted' }, `No ${noun} matches.`));
   };
   query.addEventListener('input', renderList);
   picker.addEventListener('toggle', () => picker.open && query.focus());
@@ -328,18 +349,21 @@ function labelPicker(onToggle) {
     picker.open = false;
     summary.focus();
   });
-  picker.update = (all, on) => {
-    labels = all;
-    active = on;
-    summary.replaceChildren(...['Labels', on.length > 0 && el('span', { class: 'count' }, on.length)].filter(Boolean));
+  picker.update = (all, on, off) => {
+    items = all;
+    kept = on;
+    left = off;
+    const n = on.length + off.length;
+    summary.replaceChildren(...[title, n > 0 && el('span', { class: 'count' }, n)].filter(Boolean));
     renderList();
   };
   return picker;
 }
 
-// Clicking outside an open picker closes it.
+// Clicking outside an open picker closes it. The path the click took tells,
+// as a click in the picker can redraw the entry it landed on.
 document.addEventListener('click', (e) => {
-  for (const picker of document.querySelectorAll('details.picker[open]')) if (!picker.contains(e.target)) picker.open = false;
+  for (const picker of document.querySelectorAll('details.picker[open]')) if (!e.composedPath().includes(picker)) picker.open = false;
 });
 
 // showRepo lists a page of the open pull requests of a repository that pass
@@ -390,8 +414,33 @@ async function showRepo(owner, repo, filters, pageNo) {
     history.replaceState(null, '', repoHash(owner, repo, f, pageNo));
     load(false);
   };
-  const toggleLabel = (name) => apply({ ...f, labels: f.labels.includes(name) ? f.labels.filter((l) => l !== name) : [...f.labels, name] });
-  const picker = labelPicker(toggleLabel);
+  // pick keeps a label or author ('keep'), leaves it out ('leave') or stops
+  // filtering by it (''): no name is both kept and left out.
+  const pick = (keep, leave) => (name, how) => {
+    const without = (names) => names.filter((n) => n !== name);
+    apply({
+      ...f,
+      [keep]: [...without(f[keep]), ...(how === 'keep' ? [name] : [])],
+      [leave]: [...without(f[leave]), ...(how === 'leave' ? [name] : [])],
+    });
+  };
+  const pickLabel = pick('labels', 'notLabels');
+  const pickAuthor = pick('authors', 'notAuthors');
+  const toggleLabel = (name) => pickLabel(name, f.labels.includes(name) ? '' : 'keep');
+  const labels = picker({
+    title: 'Labels',
+    noun: 'label',
+    item: (l) => [el('span', { class: 'label-dot', style: labelColor(l) }), labelText(l.name), el('span', { class: 'count' }, l.count)],
+    notTitle: (name) => `Leave out the pull requests labelled ${labelName(name)}`,
+    onPick: pickLabel,
+  });
+  const authors = picker({
+    title: 'Authors',
+    noun: 'author',
+    item: (a) => labelText(a.name),
+    notTitle: (name) => `Leave out the pull requests by ${name}`,
+    onPick: pickAuthor,
+  });
 
   const renderFilters = (data) => {
     const select = (value, options, title, onchange) => el('select', { title, onchange: (e) => onchange(e.target.value) },
@@ -404,22 +453,30 @@ async function showRepo(owner, repo, filters, pageNo) {
     }, text);
     const known = new Map(data.labels.map((l) => [l.name, l]));
     if (document.activeElement !== search) search.value = f.q;
-    picker.update(data.labels, f.labels);
+    labels.update(data.labels, f.labels, f.notLabels);
+    authors.update(data.authors.map((name) => ({ name })), f.authors, f.notAuthors);
     count.textContent = filtering(f) ? `${data.total} of ${plural(data.open, 'open pull request')}` : plural(data.open, 'open pull request');
     // Moving a text box in the DOM drops its focus: give it back.
     const focused = bar.contains(document.activeElement) && document.activeElement.type === 'search' && document.activeElement;
     const range = focused && [focused.selectionStart, focused.selectionEnd];
     bar.replaceChildren(...[
+      // The pickers come first, so their panels open over the page.
       el('div', { class: 'filter-row' },
-        search,
-        select(f.author, [['', 'Author'], ...data.authors.map((a) => [a, a])], 'Author', (author) => apply({ ...f, author })),
-        picker,
+        authors,
+        labels,
         select(f.draft, [['', 'Drafts and ready'], ['ready', 'Ready for review'], ['draft', 'Drafts']], 'Draft', (draft) => apply({ ...f, draft })),
+        search),
+      el('div', { class: 'filter-row' },
         toggle(f.forced, 'Force-pushed', 'Only pull requests that were force-pushed', (forced) => apply({ ...f, forced })),
         toggle(f.updated, 'Updated since I looked', 'Pushed since you last opened it', (updated) => apply({ ...f, updated })),
         toggle(f.unreviewed, 'New since my review', 'Pushed after the revision you marked as reviewed', (unreviewed) => apply({ ...f, unreviewed }))),
       filtering(f) && el('div', { class: 'filter-row active-filters' },
-        f.labels.map((name) => labelChip(known.get(name) || { name }, { onclick: () => toggleLabel(name), title: `Stop filtering by ${name}`, remove: true })),
+        f.labels.map((name) => labelChip(known.get(name) || { name }, { onclick: () => pickLabel(name, ''), title: `Stop filtering by ${name}`, remove: true })),
+        f.notLabels.map((name) => labelChip(known.get(name) || { name },
+          { prefix: 'not', onclick: () => pickLabel(name, ''), title: `Stop leaving out ${name}`, remove: true })),
+        f.authors.map((name) => labelChip({ name }, { prefix: 'by', onclick: () => pickAuthor(name, ''), title: `Stop filtering by ${name}`, remove: true })),
+        f.notAuthors.map((name) => labelChip({ name },
+          { prefix: 'not by', onclick: () => pickAuthor(name, ''), title: `Stop leaving out ${name}`, remove: true })),
         el('button', { class: 'linkish', onclick: () => apply(filtersFrom(new URLSearchParams())) }, 'Clear filters')),
     ].filter(Boolean));
     if (focused) {

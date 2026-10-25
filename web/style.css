@@ -767,6 +767,7 @@ table.diff .del .x { background: var(--del-x); border-radius: var(--radius-xs); 
 /* The saved filters: a sidebar of links, the one the list shows lit, with
    what can be done to it under it. */
 .sidebar.saved-filters { flex-basis: 240px; }
+.sidebar[hidden] { display: none; }
 .saved-list { display: grid; gap: 2px; }
 .saved-item { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: var(--radius-md); color: var(--fg); font-size: var(--fs-md); }
 .saved-item:hover { background: var(--bg-inset); text-decoration: none; }
@@ -774,6 +775,12 @@ table.diff .del .x { background: var(--del-x); border-radius: var(--radius-xs); 
 .saved-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .saved-actions { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 2px 8px 6px; font-size: var(--fs-sm); }
 .saved-filters p { margin: 10px 8px; }
+
+/* The button that hides the saved filters or shows them: a window with its
+   sidebar, lit while it shows. */
+.side-icon { width: 14px; height: 11px; border: 1.5px solid currentColor; border-radius: var(--radius-xs); background: linear-gradient(90deg, currentColor 4px, transparent 4px); }
+.side-toggle { padding: 0 6px; }
+.side-toggle[aria-expanded="true"] { color: var(--accent); }
 /* The list needs its width more than the pull request page does: below
    1100px the saved filters go above it. */
 @media (max-width: 1100px) {

@@ -32,6 +32,7 @@ const prefs = {
   diffTheme: local.get('dejadiff:diff-theme', 'auto'),
   style: local.get('dejadiff:style', 'classic'),
   genInPlace: local.get('dejadiff:generated-in-place', false),
+  savedHidden: local.get('dejadiff:saved-hidden', false),
 };
 
 // ENGINES are the diff engines; the external ones render each file on the
@@ -416,9 +417,25 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       }
     },
   }, 'Stop watching');
-  const side = el('aside', { class: 'sidebar saved-filters' }, el('h2', {}, 'Saved filters'));
+  const side = el('aside', { class: 'sidebar saved-filters', hidden: prefs.savedHidden }, el('h2', {}, 'Saved filters'));
+  // sideToggle hides the saved filters or shows them again; the browser remembers.
+  const sideToggle = el('button', {
+    class: 'btn small quiet side-toggle',
+    'aria-label': 'Saved filters',
+    onclick: () => {
+      prefs.savedHidden = !prefs.savedHidden;
+      local.set('dejadiff:saved-hidden', prefs.savedHidden);
+      showSide();
+    },
+  }, el('span', { class: 'side-icon', 'aria-hidden': 'true' }));
+  const showSide = () => {
+    side.hidden = prefs.savedHidden;
+    sideToggle.setAttribute('aria-expanded', String(!prefs.savedHidden));
+    sideToggle.title = prefs.savedHidden ? 'Show the saved filters' : 'Hide the saved filters';
+  };
+  showSide();
   app.replaceChildren(el('div', { class: 'layout' }, side, el('div', { class: 'main' }, el('section', { class: 'home' },
-    el('div', { class: 'home-head' }, el('h1', {}, key), count, refreshing, el('span', { class: 'spacer' }), unwatch),
+    el('div', { class: 'home-head' }, sideToggle, el('h1', {}, key), count, refreshing, el('span', { class: 'spacer' }), unwatch),
     tabs, bar, body))));
   api('/repos').then((repos) => view === v && renderRepoTabs(tabs, repos, owner, repo)).catch(() => {});
 

@@ -70,14 +70,15 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   the left of the list, above it in a narrow window, under *All open pull
   requests*: a click applies one, each is a link to open in another tab, and
   the one the list shows is lit, with *Make default*, *Rename…* and *Delete*
-  under it. Change the filters of the one you applied and *Update* puts the
-  change in it; saving under a name in use replaces that one's filters. The
-  default applies when you open the repository: from its tab, the box in the
-  top bar or a GitHub URL. The link back from a pull request returns to the
-  list as you left it, when that was the last list you looked at, and opens
-  the repository otherwise. A link that carries filters keeps them, and
-  *Clear filters* shows every open pull request, reload included, as its
-  address says (`all=1`).
+  under it. The button left of the repository's name hides the sidebar and
+  brings it back, and the browser remembers. Change the filters of the one
+  you applied and *Update* puts the change in it; saving under a name in use
+  replaces that one's filters. The default applies when you open the
+  repository: from its tab, the box in the top bar or a GitHub URL. The link
+  back from a pull request returns to the list as you left it, when that was
+  the last list you looked at, and opens the repository otherwise. A link
+  that carries filters keeps them, and *Clear filters* shows every open pull
+  request, reload included, as its address says (`all=1`).
 - **Revisions**: every head the branch pointed to, from GitHub's
   force-push events plus the current head. Each one is marked *initial*,
   *pushed* (fast-forward) or *force-pushed*, with who and when, and a *rebased*

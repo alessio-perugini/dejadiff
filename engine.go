@@ -195,8 +195,33 @@ func sectionPaths(section string) (oldPath, newPath string) {
 // diffPath unquotes a path of a ---/+++ line and drops its a/ or b/ prefix.
 func diffPath(s, prefix string) string {
 	s = strings.TrimSuffix(s, "\t")
-	if unquoted, err := strconv.Unquote(s); err == nil && strings.HasPrefix(s, `"`) {
-		s = unquoted
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		s = unquoteC(s[1 : len(s)-1])
 	}
 	return strings.TrimPrefix(s, prefix)
+}
+
+// cEscapes maps the letter of an escape git writes in a quoted path to its byte.
+var cEscapes = map[byte]byte{'a': '\a', 'b': '\b', 't': '\t', 'n': '\n', 'v': '\v', 'f': '\f', 'r': '\r', '"': '"', '\\': '\\'}
+
+// unquoteC undoes git's C quoting of a path, byte by byte: the escapes of
+// cEscapes and \ooo octal ones. Every other byte stays as it is, so a byte
+// that is not UTF-8, which git leaves raw with core.quotePath=false, does
+// not turn into U+FFFD as with strconv.Unquote.
+func unquoteC(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '\\' && i+1 < len(s) {
+			if e, ok := cEscapes[s[i+1]]; ok {
+				c = e
+				i++
+			} else if n, err := strconv.ParseUint(s[i+1:min(i+4, len(s))], 8, 8); err == nil && i+4 <= len(s) {
+				c = byte(n)
+				i += 3
+			}
+		}
+		b.WriteByte(c)
+	}
+	return b.String()
 }

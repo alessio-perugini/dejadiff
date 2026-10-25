@@ -216,7 +216,59 @@ builder that keeps multi-platform images.
   denser, for big reviews; Cyber, a heads-up display with cut corners and a
   glow; and Terminal, all monospace and square.
 - Unified/split view, word-level highlights, hide whitespace, per-file
-  "Viewed", `j`/`k` to jump between files.
+  "Viewed".
+- **Keys, as in vim**: every page works from the keyboard. `?` lists the
+  keys, or the button in the top bar does.
+
+## Keys
+
+The keys work as vim's normal mode whenever the focus is not in a text box
+or a list box; `Esc` leaves one and keeps its text. A count before a key
+repeats it, as `5j`, and the keys typed half way show at the bottom right.
+
+- **Moving**: `j`/`k` go to the next or previous item: a pull request of the
+  list, a file of the diff, a commit of the Commits tab, a link of the
+  sidebar or of the file list. `gg` and `G` go to the first and the last,
+  `12G` to the twelfth, and `Ctrl-d`/`Ctrl-u` half a screen. In a diff the
+  current file is the one under the bars, as it always was, or the one the
+  keys put the focus on; `Enter` opens or closes it.
+- **Panes**: `h` goes to the sidebar, on what the page shows: the revision
+  on the right, the commit, the stack shown, the saved filter lit. `l` goes
+  back to the list or the diff. `Enter` opens the link with the focus, and
+  the focus stays on it, so `j Enter j Enter` steps through the revisions.
+- **Folds**: `za` opens or closes the file, the commits of a revision in the
+  sidebar, or the saved filters sidebar; `zo` and `zc` open and close it,
+  `zR` and `zM` all the files, or the commits of every revision.
+- **Reviewing**: `]c`/`[c` go to the next or previous hunk, through the open
+  files; with difftastic or delta, which draw no hunks, from file to file.
+  `v` ticks Viewed. `]r`/`[r`, or `J`/`K`, step through the pushes, showing
+  what each one changed; in a commit, through the commits of its revision.
+  `gt`/`gT` switch Files and Commits, or the repository on a list, and `gs`
+  this pull request and the whole stack. `-` goes up, as in vim-vinegar:
+  from a commit to its revisions, from a pull request to the list, where
+  the focus is on its row. `Ctrl-o`/`Ctrl-i` go back and forward.
+- **Searching**: `/` focuses the filter box of the list, and `Enter` there
+  goes to the first pull request. On a pull request it finds a file by its
+  path, or a commit by its subject, as you type (lower case matches either
+  case), and `n`/`N` find the next and the previous. `]]`/`[[` turn the
+  pages of the list.
+- **Commands**, after `:`: `:w` marks the revision on the right, or the
+  stack, reviewed; on the list `:w name` saves the filters (`:w! name`
+  replaces them) and `:w` alone updates the ones picked. `:wq` (or `:x`)
+  marks and goes up, `:q` goes up. `:e owner/repo#123` opens a pull request
+  or a repository, `:e` alone syncs this one, `:e!` rebuilds every
+  revision. `:12` goes to item 12. `:set split`, `nosplit`, `ws`
+  (`iwhite`), `nows`, `engine=delta`, `theme=dark`, `difftheme=dracula`,
+  `style=terminal` change the options, `:set` alone lists them, and
+  `:colo dracula` sets the diff theme.
+- **Everything else**: `Tab` reaches every control, `Space` and `Enter` use
+  it. In an author or label picker, `↓` or `Enter` goes from its box to the
+  entries, `j`/`k` move among them and `/` goes back to the box; a picker
+  closes when the focus leaves it.
+
+The keys take `Ctrl-d`, `Ctrl-u`, `Ctrl-o` and `Ctrl-i` from the browser,
+never in a text box. Extensions such as Vimium and Tridactyl take the keys
+first: exclude dejadiff's address in them.
 
 ## How it keeps old revisions
 

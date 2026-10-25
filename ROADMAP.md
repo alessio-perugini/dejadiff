@@ -106,25 +106,25 @@ Show them on each row as small chips (approved, changes requested, checks failin
 
 #### Problem
 
-The only shortcuts are `j`/`k` between files (`onKey` in `web/app.js`). Switching revision, marking a file viewed or marking a revision reviewed needs the mouse. Commenting still happens on GitHub, and finding the same line there by hand is slow.
+Switching revision, marking a file viewed or marking a revision reviewed needed the mouse, with `j`/`k` between files the only shortcuts; the shortcuts below now cover them. Commenting still happens on GitHub, and finding the same line there by hand is slow.
 
 #### Proposal
 
-Shortcuts, ignored while typing in a text box:
+Shortcuts, ignored while typing in a text box: done, as vim's keys, which the *Keys* section of the README lists in full (`KEYS` in `web/app.js`). The ones this item asked for:
 
-- `n` / `p`: next / previous revision as *to*
-- `[` / `]`: previous / next hunk
-- `o`: open or close the current file
+- `]r` / `[r`, or `J` / `K`: next / previous push as *to*, with what it changed
+- `]c` / `[c`: next / previous hunk
+- `za`, `zo`, `zc`: open or close the current file
 - `v`: toggle *Viewed* on the current file
-- `r`: mark the *to* revision reviewed
-- `?`: an overlay that lists them
+- `:w`: mark the *to* revision reviewed
+- `?`: a dialog that lists them
 
 On each line of the right side, a link that opens it on GitHub: `https://github.com/<owner>/<repo>/pull/<n>/files#diff-<sha256(path)>R<line>` when the right side is the pull request's head, else the file at that commit (`/blob/<sha>/<path>#L<line>`), whose line numbers are the ones shown.
 
 #### Done when
 
-- [ ] Every shortcut above works and is listed by `?`.
-- [ ] No shortcut fires inside an input, select or textarea.
+- [x] Every shortcut above works and is listed by `?`.
+- [x] No shortcut fires inside an input, select or textarea.
 - [ ] The line link opens the same line on GitHub, for the head and for older revisions.
 
 ## Next: the core of a review tool

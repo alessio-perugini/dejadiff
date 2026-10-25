@@ -17,7 +17,7 @@ import (
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:7777", "address to listen on")
-	dataDir := flag.String("data", defaultDataDir(), "directory for tracked pull requests and repository mirrors")
+	dataDir := flag.String("data", defaultDataDir(), "directory for tracked pull requests, saved filters and repository mirrors")
 	poll := flag.Duration("poll", 10*time.Minute, "how often to re-sync open pull requests in the background (0 disables)")
 	flag.Parse()
 

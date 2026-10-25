@@ -173,7 +173,8 @@ function route() {
   if (parts[0] === 'pr' && parts.length === 4 && /^\d+$/.test(parts[3])) {
     openPR(owner, repo, Number(parts[3]));
   } else if (parts[0] === 'r' && parts.length === 3) {
-    showRepo(owner, repo, filtersFrom(hashQuery()), Number(hashQuery().get('page')) || 1);
+    const q = hashQuery();
+    showRepo(owner, repo, filtersFrom(q), Number(q.get('page')) || 1, !q.toString());
   } else {
     showHome();
   }
@@ -264,14 +265,19 @@ function filtersFrom(q) {
   };
 }
 
+// filterParams writes the filters in one order, lists sorted, so the same
+// filters always make the same query: saved filters are told apart by it.
 function filterParams(f, pageNo) {
   const qs = new URLSearchParams();
+  const each = (key, values) => {
+    for (const v of [...values].sort()) qs.append(key, v);
+  };
   if (pageNo > 1) qs.set('page', pageNo);
   if (f.q) qs.set('q', f.q);
-  for (const l of f.labels) qs.append('label', l);
-  for (const l of f.notLabels) qs.append('notlabel', l);
-  for (const a of f.authors) qs.append('author', a);
-  for (const a of f.notAuthors) qs.append('notauthor', a);
+  each('label', f.labels);
+  each('notlabel', f.notLabels);
+  each('author', f.authors);
+  each('notauthor', f.notAuthors);
   if (f.draft) qs.set('draft', f.draft);
   for (const l of EFFORT_LEVELS) if (f.effort.includes(l)) qs.append('effort', l);
   if (f.effort.length > 0 && f.sinceReview) qs.set('sincereview', '1');
@@ -281,12 +287,16 @@ function filterParams(f, pageNo) {
   return qs;
 }
 
-function repoHash(owner, repo, f, pageNo) {
-  const qs = filterParams(f, pageNo).toString();
-  return `#/r/${owner}/${repo}${qs ? '?' + qs : ''}`;
-}
+const filterKey = (f) => filterParams(f, 1).toString();
+const savedKey = (s) => filterKey(filtersFrom(new URLSearchParams(s.query)));
+const filtering = (f) => filterKey(f) !== '';
 
-const filtering = (f) => filterParams(f, 1).toString() !== '';
+// repoHash is the address of a page of the list. It always has a query,
+// all=1 when nothing filters, since a bare address opens the repository on
+// its default saved filter.
+function repoHash(owner, repo, f, pageNo) {
+  return `#/r/${owner}/${repo}?${filterParams(f, pageNo).toString() || 'all=1'}`;
+}
 
 // emoji maps GitHub's :emoji: codes to text. Until it arrives, or without
 // GitHub, label names drop the codes.
@@ -375,8 +385,9 @@ document.addEventListener('click', (e) => {
 // showRepo lists a page of the open pull requests of a repository that pass
 // the filters: at once from memory when it was shown before, then as GitHub
 // has it now, and last it syncs the pull requests of the page that changed.
-// Changing a filter reloads the list in place.
-async function showRepo(owner, repo, filters, pageNo) {
+// Changing a filter reloads the list in place. A bare address, with no
+// filters nor page, opens on the repository's default saved filter.
+async function showRepo(owner, repo, filters, pageNo, bare) {
   current = null;
   const v = (view = {});
   const key = `${owner}/${repo}`;
@@ -389,9 +400,9 @@ async function showRepo(owner, repo, filters, pageNo) {
   const body = el('div', {}, el('div', { class: 'loading' }, 'Loading the open pull requests'));
   const unwatch = el('button', {
     class: 'btn small quiet',
-    title: 'Forget the tracked pull requests of this repository; its local mirror stays on disk',
+    title: 'Forget the tracked pull requests of this repository; its local mirror and saved filters stay on disk',
     onclick: async () => {
-      if (!confirm(`Stop watching ${key}? dejadiff forgets its tracked pull requests and review marks.`)) return;
+      if (!confirm(`Stop watching ${key}? dejadiff forgets its tracked pull requests and review marks; its saved filters stay.`)) return;
       try {
         await api(`/repos/${owner}/${repo}`, { method: 'DELETE' });
         lastRepoPage = null;
@@ -406,6 +417,17 @@ async function showRepo(owner, repo, filters, pageNo) {
     el('div', { class: 'home-head' }, el('h1', {}, key), count, el('span', { class: 'spacer' }), unwatch),
     tabs, bar, body));
   api('/repos').then((repos) => view === v && renderRepoTabs(tabs, repos, owner, repo)).catch(() => {});
+
+  // saved are the saved filters of the repository, and picked the name of
+  // the one the list last showed, to update it with the filters changed since.
+  let saved = await api(`/repos/${owner}/${repo}/filters`).catch(() => []);
+  let picked = null;
+  if (view !== v) return;
+  const byDefault = bare && saved.find((s) => s.default);
+  if (byDefault) {
+    f = filtersFrom(new URLSearchParams(byDefault.query));
+    history.replaceState(null, '', repoHash(owner, repo, f, pageNo));
+  }
 
   // The search box lives across reloads, so typing in it keeps its focus.
   let typing;
@@ -448,6 +470,49 @@ async function showRepo(owner, repo, filters, pageNo) {
     onPick: pickAuthor,
   });
 
+  // editSaved changes the saved filters as the server has them now, so that
+  // what another page saved meanwhile stays, and shows the result.
+  const editSaved = async (change) => {
+    try {
+      const next = change(await api(`/repos/${owner}/${repo}/filters`));
+      saved = await api(`/repos/${owner}/${repo}/filters`, { method: 'PUT', body: next });
+    } catch (err) {
+      alert(err.message);
+      return;
+    }
+    if (view === v && v.page) renderFilters(v.page.data);
+  };
+  // saveAs asks before it reads the saved filters again, so that no dialog
+  // holds up their change.
+  const saveAs = () => {
+    const name = prompt(`Save these filters of ${key} as`)?.trim();
+    if (!name) return;
+    const named = (s) => s.name.toLowerCase() === name.toLowerCase();
+    const same = saved.find(named);
+    if (same && !confirm(`${key} has a saved filter named “${same.name}” already. Replace its filters with these?`)) return;
+    const query = filterKey(f);
+    editSaved((list) => {
+      const i = list.findIndex(named);
+      return i < 0 ? [...list, { name, query }] : list.with(i, { ...list[i], query });
+    });
+  };
+  const update = (name) => {
+    const query = filterKey(f);
+    editSaved((list) => list.map((s) => (s.name === name ? { ...s, query } : s)));
+  };
+  const rename = (name) => {
+    const to = prompt(`Rename the saved filter “${name}” to`, name)?.trim();
+    if (!to || to === name) return;
+    editSaved((list) => list.map((s) => (s.name === name ? { ...s, name: to } : s)));
+  };
+  const remove = (name) => {
+    if (!confirm(`Delete the saved filter “${name}”? The list keeps its filters until you change them.`)) return;
+    editSaved((list) => list.filter((s) => s.name !== name));
+  };
+  const setDefault = (name, on) => editSaved((list) => list.map((s) => ({ ...s, default: on && s.name === name })));
+  const savedTitle = (s) => [...new URLSearchParams(s.query)].map(([k, val]) => `${k}=${val}`)
+    .concat(s.default ? [`${key} opens with it`] : []).join('\n');
+
   const renderFilters = (data) => {
     const select = (value, options, title, onchange) => el('select', { title, onchange: (e) => onchange(e.target.value) },
       options.map(([val, text]) => el('option', { value: val, selected: val === value }, text)));
@@ -458,6 +523,12 @@ async function showRepo(owner, repo, filters, pageNo) {
       onclick: () => onchange(!on),
     }, text);
     const known = new Map(data.labels.map((l) => [l.name, l]));
+    // The saved filter the list shows is lit; after a change to the filters
+    // of the one picked last, Update puts the change in it.
+    const lit = saved.find((s) => savedKey(s) === filterKey(f));
+    if (lit) picked = lit.name;
+    else if (!filtering(f)) picked = null;
+    const base = !lit && saved.find((s) => s.name === picked);
     if (document.activeElement !== search) search.value = f.q;
     labels.update(data.labels, f.labels, f.notLabels);
     authors.update(data.authors.map((name) => ({ name })), f.authors, f.notAuthors);
@@ -473,6 +544,20 @@ async function showRepo(owner, repo, filters, pageNo) {
     const focused = bar.contains(document.activeElement) && document.activeElement.type === 'search' && document.activeElement;
     const range = focused && [focused.selectionStart, focused.selectionEnd];
     bar.replaceChildren(...[
+      saved.length > 0 && el('div', { class: 'filter-row' },
+        el('span', { class: 'muted small' }, 'Saved filters'),
+        saved.map((s) => toggle(s === lit, [s.name, s.default && el('span', { class: 'tag' }, 'default')], savedTitle(s),
+          (on) => apply(filtersFrom(new URLSearchParams(on ? s.query : ''))))),
+        lit && [
+          el('span', { class: 'spacer' }),
+          el('button', {
+            class: 'linkish',
+            title: lit.default ? `Open ${key} on every open pull request` : `Open ${key} on these filters`,
+            onclick: () => setDefault(lit.name, !lit.default),
+          }, lit.default ? 'Unset default' : 'Make default'),
+          el('button', { class: 'linkish', onclick: () => rename(lit.name) }, 'Rename…'),
+          el('button', { class: 'linkish', onclick: () => remove(lit.name) }, 'Delete'),
+        ]),
       // The pickers come first, so their panels open over the page.
       el('div', { class: 'filter-row' },
         authors,
@@ -497,6 +582,9 @@ async function showRepo(owner, repo, filters, pageNo) {
         f.authors.map((name) => labelChip({ name }, { prefix: 'by', onclick: () => pickAuthor(name, ''), title: `Stop filtering by ${name}`, remove: true })),
         f.notAuthors.map((name) => labelChip({ name },
           { prefix: 'not by', onclick: () => pickAuthor(name, ''), title: `Stop leaving out ${name}`, remove: true })),
+        !lit && el('button', { class: 'linkish', title: `Name these filters and keep them for ${key}`, onclick: saveAs }, 'Save filters…'),
+        base && el('button', { class: 'linkish', title: `Save the filters set now in “${base.name}”`, onclick: () => update(base.name) },
+          `Update “${base.name}”`),
         el('button', { class: 'linkish', onclick: () => apply(filtersFrom(new URLSearchParams())) }, 'Clear filters')),
     ].filter(Boolean));
     if (focused) {
@@ -793,7 +881,7 @@ async function openPR(owner, repo, number) {
     return;
   }
   const page = (current = { key, pr: null, openRevs: new Set(), cache: null });
-  const listHash = lastRepoPage?.startsWith(`#/r/${owner}/${repo}`) ? lastRepoPage : `#/r/${owner}/${repo}`;
+  const listHash = lastRepoPage?.startsWith(`#/r/${owner}/${repo}?`) ? lastRepoPage : `#/r/${owner}/${repo}`;
   crumb.replaceChildren(el('a', { href: listHash, title: 'Back to the open pull requests' }, `${owner}/${repo}`), `#${number}`);
   document.title = key;
   app.replaceChildren(el('div', { class: 'loading' }, 'Loading'));

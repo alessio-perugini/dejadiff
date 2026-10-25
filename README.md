@@ -117,10 +117,19 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   scrolls through a 120k-line file without stalling.
 - **Diff engines**: next to Unified/Split, pick the built-in view,
   [difftastic](https://difftastic.wilfred.me.uk/) (`difft`, syntax-aware) or
-  [delta](https://dandavison.github.io/delta/) (`delta`, syntax highlighting).
-  An external engine renders each file on the server when the page loads it,
-  laid out for the page's width and theme; files over 256 KB and binaries keep the built-in
-  view. Engines that are not on `PATH` show as not installed.
+  [delta](https://dandavison.github.io/delta/) (`delta`, syntax
+  highlighting). An external engine renders each file on the server when the
+  page loads it, laid out for the page's width and theme; files over 256 KB
+  and binaries keep the built-in view. Engines that are not on `PATH` show
+  as not installed.
+- **Themes and styles**: the button at the right of the top bar picks three
+  things apart, and the browser remembers them. The theme colours the page:
+  System (as the operating system), Light, Dark, Dark dimmed, and a light
+  and a dark high contrast. The diff theme colours the code: Auto (the
+  page's), the GitHub ones, Solarized light and dark, and Dracula; delta
+  follows it. The style shapes the page: Classic; Compact, smaller and
+  denser, for big reviews; Playful, rounded like stickers, after the logo;
+  and Terminal, all monospace and square.
 - Unified/split view, word-level highlights, hide whitespace, per-file
   "Viewed", `j`/`k` to jump between files.
 

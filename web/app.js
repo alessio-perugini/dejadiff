@@ -67,6 +67,9 @@ const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
 const short = (sha) => (sha || '').slice(0, 7);
 const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
+// escaped tells an Escape meant for the page from one that cancels an input
+// method's composition, which Safari and Chrome on macOS also report as Escape.
+const escaped = (e) => e.key === 'Escape' && !e.isComposing && e.keyCode !== 229;
 
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -383,7 +386,7 @@ function picker({ title, noun, item, notTitle, onPick }) {
   // Down or Enter goes from the filter box to the entries, j and k or the
   // arrows move among them, / goes back to the box and Escape closes.
   picker.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
+    if (escaped(e)) {
       picker.open = false;
       summary.focus();
       return;
@@ -606,7 +609,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     nameInput.setCustomValidity('');
     showName();
   });
-  nameInput.addEventListener('keydown', (e) => e.key === 'Escape' && stopNaming());
+  nameInput.addEventListener('keydown', (e) => escaped(e) && stopNaming());
   const startNaming = () => {
     naming = true;
     nameInput.value = '';
@@ -674,7 +677,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   let editing = null;
   const renameInput = el('input', { type: 'text', class: 'filter-text', required: true, maxlength: 100, 'aria-label': 'New name', 'data-act': 'name' });
   renameInput.addEventListener('input', () => renameInput.setCustomValidity(''));
-  renameInput.addEventListener('keydown', (e) => e.key === 'Escape' && stopEditing(true));
+  renameInput.addEventListener('keydown', (e) => escaped(e) && stopEditing(true));
   // Clicking or tabbing away leaves the name as it was.
   renameInput.addEventListener('blur', () => setTimeout(() => {
     if (editing?.how === 'rename' && document.activeElement !== renameInput) stopEditing(false);
@@ -779,7 +782,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
         'data-name': s.name,
         role: 'group',
         'aria-label': question,
-        onkeydown: (e) => e.key === 'Escape' && stopEditing(true),
+        onkeydown: (e) => escaped(e) && stopEditing(true),
       }, el('span', { class: 'name' }, question),
       el('button', { class: 'btn small danger', 'data-act': 'confirm', onclick: () => remove(s.name) }, 'Delete'),
       el('button', { class: 'btn small quiet', 'data-act': 'cancel', onclick: () => stopEditing(true) }, 'Cancel'));
@@ -1597,7 +1600,7 @@ function themePicker() {
     select('Diff', DIFF_THEMES, 'diffTheme', (diff) => setTheme(prefs.theme, diff)),
     select('Style', STYLES, 'style', setStyle)));
   picker.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
+    if (!escaped(e)) return;
     picker.open = false;
     summary.focus();
   });
@@ -2980,7 +2983,7 @@ const isTextBox = (t) => t instanceof Element && (t.isContentEditable
 function onKey(e) {
   if (!asking && !cmdline.hidden) say('');
   if (e.defaultPrevented || e.isComposing) return;
-  if (e.key === 'Escape') {
+  if (escaped(e)) {
     escape(e);
     return;
   }
@@ -3670,7 +3673,7 @@ cmdInput.addEventListener('input', () => asking?.input?.(cmdInput.value));
 // Escape, or Backspace on an empty line, cancels it, as does leaving it for
 // another part of the page; another window leaves it as it is.
 cmdInput.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' && !(e.key === 'Backspace' && !cmdInput.value)) return;
+  if (!escaped(e) && !(e.key === 'Backspace' && !cmdInput.value && !e.isComposing)) return;
   e.preventDefault();
   cancelCmd();
 });

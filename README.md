@@ -15,16 +15,49 @@ what the author changed is left.
 go run .            # http://localhost:7777
 ```
 
-Flags: `-addr` (default `127.0.0.1:7777`), `-data` (default
-`~/.local/share/dejadiff`), `-poll` (background sync of the watched
-repositories, default `10m`, `0` disables).
+It runs on Linux, macOS 13 or newer and Windows 10 or newer, on amd64 and
+arm64, built with Go 1.27. Flags: `-addr` (default `127.0.0.1:7777`), `-data`
+(default `~/.local/share/dejadiff`, or `$XDG_DATA_HOME/dejadiff`), `-poll`
+(background sync of the watched repositories, default `10m`, `0` disables).
+Keep `-addr` on a loopback address: dejadiff only answers requests for
+`localhost`, but that is a Host header anyone who reaches the port can send,
+and the API acts with your GitHub token.
 
-It needs git 2.45 or newer (`git merge-tree --merge-base` over trees) and authenticates
-with `GH_TOKEN`/`GITHUB_TOKEN`, or with `gh auth token`.
+It needs git 2.52 or newer on `PATH` (`git diff --max-depth`) and stops at
+the start with an older one. The git of Xcode, of Debian and of Ubuntu
+before 26.04 is older: install one with `brew install git` on macOS,
+`winget install --id Git.Git` on Windows, or from `ppa:git-core/ppa` on
+Ubuntu. It authenticates with `GH_TOKEN`/`GITHUB_TOKEN`, or with
+`gh auth token`. On Windows a file whose name is not UTF-8 shows no diff: a
+command line is UTF-16 there, so git cannot be given its name.
 
 Open a repository (`owner/repo`) or a single pull request (its URL or
 `owner/repo#123`) from the box in the top bar, or swap `github.com` for
 `localhost:7777` in a repository or pull request URL.
+
+### In a container
+
+```sh
+docker build -t dejadiff .
+GH_TOKEN=$(gh auth token) docker run -d --name dejadiff -e GH_TOKEN \
+  -p 127.0.0.1:7777:7777 -v dejadiff-data:/data dejadiff
+```
+
+or, with the `compose.yaml` here, `export GH_TOKEN=$(gh auth token)` (in
+PowerShell `$env:GH_TOKEN = gh auth token`) and `docker compose up -d`.
+Compose reads the token for every command, `logs` and `down` too, so set it
+again in a new shell. The image, on Alpine, has git, difftastic and delta,
+keeps its data in the `dejadiff-data` volume and runs dejadiff under tini,
+which reaps the processes git leaves behind. Publish the port on
+`127.0.0.1` only, as above, for the reason `-addr` stays on loopback. Flags
+after the image name add to the image's own
+(`docker run … dejadiff -poll 0`). A bind mount of a host directory as
+`/data` needs `--user "$(id -u):$(id -g)"` to write to it.
+
+`docker buildx build --platform linux/amd64,linux/arm64 -t dejadiff .`
+builds the image for both: Go cross-compiles, but installing the other
+architecture's packages needs QEMU emulation, which Docker Desktop has, and a
+builder that keeps multi-platform images.
 
 ## What you get
 
@@ -225,7 +258,9 @@ first: exclude dejadiff's address in them.
 
 ## How it keeps old revisions
 
-Each repository is mirrored as a bare repo under `<data>/repos/`. Every
+Each repository is mirrored as a bare repo under `<data>/repos/`, where a
+name Windows keeps for a device, like the `con` organization, gets an `@` in
+front. Every
 revision's commit is fetched by SHA and pinned under `refs/dejadiff/pull/<n>/`,
 so commits dropped by a force push stay around locally even after GitHub
 garbage-collects them. The background poller makes sure that happens soon

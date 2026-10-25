@@ -1341,7 +1341,7 @@ function engineOptions(page) {
 }
 
 async function load(page, rerender = false) {
-  const { pr, sel } = page;
+  const { sel } = page;
   // A diff still on its way must not replace these.
   if (sel.stack && !sel.stack.to && !sel.empty) {
     loadSeq++;
@@ -1356,35 +1356,7 @@ async function load(page, rerender = false) {
       `No revision of ${sel.stack ? `#${sel.stack.gone}` : 'this pull request'} is available any more.`));
     return;
   }
-  const params = new URLSearchParams();
-  if (prefs.ws) params.set('ws', '1');
-  let url;
-  let render;
-  if (sel.stack) {
-    ({ url, render } = stackDiff(page, params));
-  } else if (sel.commit) {
-    url = `${prPath(pr)}/commits/${sel.commit}?${params}`;
-    render = (d, previous) => [commitHead(d), diffView(page, d, { key: `${page.key}@${sel.commit}`, previous, what: 'this commit' })];
-  } else {
-    params.set('from', sel.from);
-    params.set('to', sel.to);
-    const to = revByN(pr, sel.to);
-    const from = sel.from === 'base' ? null : revByN(pr, sel.from);
-    if (sel.tab === 'commits') {
-      url = `${prPath(pr)}/rangediff?${params}`;
-      render = (d) => [rangeDiffView(pr, d.text, from, to)];
-    } else {
-      url = `${prPath(pr)}/diff?${params}`;
-      const key = `${page.key}@${from ? from.sha : 'base'}..${to.sha}`;
-      render = (d, previous) => [diffNote(pr, from, to, d), diffView(page, d, {
-        key,
-        previous,
-        what: from ? `what changed from r${from.n} to r${to.n}` : `r${to.n} against its base`,
-        conflicts: d.conflicts,
-        empty: d.rebased ? `No changes: going from r${from.n} to r${to.n} only rebased the branch.` : undefined,
-      })];
-    }
-  }
+  const { url, render } = viewOf(page, sel);
   if (!rerender && page.shown === url) return;
   page.shown = url;
   // Drawing the same diff again (split, engine, grouping) keeps each file
@@ -1395,12 +1367,11 @@ async function load(page, rerender = false) {
   const reading = sections.findIndex((sec) => sec.getBoundingClientRect().bottom > stickyOffset());
   const readingKey = reading > 0 ? sections[reading].fileKey : null;
   const seq = ++loadSeq;
-  page.cache ||= new Map();
-  let data = page.cache.get(url);
-  if (!data) {
+  let data = fetchView(page.cache ||= new Map(), url);
+  if (data.then) {
     page.content.replaceChildren(el('div', { class: 'loading' }, 'Computing diff'));
     try {
-      data = await api(url);
+      data = await data;
     } catch (err) {
       if (seq === loadSeq && current === page) {
         page.shown = null;
@@ -1408,8 +1379,6 @@ async function load(page, rerender = false) {
       }
       return;
     }
-    page.cache.set(url, data);
-    if (page.cache.size > 20) page.cache.delete(page.cache.keys().next().value);
   }
   if (seq !== loadSeq || current !== page) return;
   page.observer?.disconnect(); // the previous diff's lazy loading stops with it
@@ -1417,6 +1386,80 @@ async function load(page, rerender = false) {
   if (!rerender) window.scrollTo({ top: 0 });
   else if (readingKey) scrollToFile([...page.content.querySelectorAll('section.file')].find((sec) => sec.fileKey === readingKey));
 }
+
+// viewOf is what load asks the server for to show a selection, and how it
+// draws the answer.
+function viewOf(page, sel) {
+  const { pr } = page;
+  const params = new URLSearchParams();
+  if (prefs.ws) params.set('ws', '1');
+  if (sel.stack) return stackDiff(page, sel, params);
+  if (sel.commit) {
+    return {
+      url: `${prPath(pr)}/commits/${sel.commit}?${params}`,
+      render: (d, previous) => [commitHead(d), diffView(page, d, { key: `${page.key}@${sel.commit}`, previous, what: 'this commit' })],
+    };
+  }
+  params.set('from', sel.from);
+  params.set('to', sel.to);
+  const to = revByN(pr, sel.to);
+  const from = sel.from === 'base' ? null : revByN(pr, sel.from);
+  if (sel.tab === 'commits') return { url: `${prPath(pr)}/rangediff?${params}`, render: (d) => [rangeDiffView(pr, d.text, from, to)] };
+  const key = `${page.key}@${from ? from.sha : 'base'}..${to.sha}`;
+  return {
+    url: `${prPath(pr)}/diff?${params}`,
+    render: (d, previous) => [diffNote(pr, from, to, d), diffView(page, d, {
+      key,
+      previous,
+      what: from ? `what changed from r${from.n} to r${to.n}` : `r${to.n} against its base`,
+      conflicts: d.conflicts,
+      empty: d.rebased ? `No changes: going from r${from.n} to r${to.n} only rebased the branch.` : undefined,
+    })],
+  };
+}
+
+// fetchView asks the server for a view once, for load and prefetch alike: the
+// page keeps the last 20 answers, and a request on its way as a promise. A
+// sync that brings new revisions drops the cache, and with it what comes back
+// for the old one.
+function fetchView(cache, url) {
+  if (!cache.has(url)) {
+    const pending = api(url);
+    cache.set(url, pending);
+    if (cache.size > 20) cache.delete(cache.keys().next().value);
+    pending.then((data) => cache.get(url) === pending && cache.set(url, data), () => cache.get(url) === pending && cache.delete(url));
+  }
+  return cache.get(url);
+}
+
+// prefetch starts loading the view a link of this pull request leads to, for
+// the views a server takes long enough on to be felt: the Commits tab and the
+// stack's.
+function prefetch(a) {
+  const page = current;
+  const [path, query] = (a.getAttribute('href') || '').split('?');
+  if (!page?.pr || path !== prHash(page.pr)) return;
+  const q = new URLSearchParams(query || '');
+  const sel = q.has('stack') && stacked(page) !== false ? stackSelection(page, q) : selection(page.pr, q);
+  if (sel.empty || !(sel.stack ? sel.stack.to : sel.tab === 'commits')) return;
+  fetchView(page.cache ||= new Map(), viewOf(page, sel).url);
+}
+
+// A click comes some 300 ms after the pointer stops on a link, and pressing
+// the button leaves some 80 ms more: time enough to start what it leads to.
+let hovered = null;
+let hoverTimer = 0;
+document.addEventListener('pointerover', (e) => {
+  const a = e.target.closest?.('a[href^="#/pr/"]') || null;
+  if (a === hovered) return;
+  hovered = a;
+  clearTimeout(hoverTimer);
+  if (a) hoverTimer = setTimeout(() => prefetch(a), 80);
+});
+document.addEventListener('pointerdown', (e) => {
+  const a = e.button === 0 && e.target.closest?.('a[href^="#/pr/"]');
+  if (a) prefetch(a);
+});
 
 function diffNote(pr, from, to, d) {
   const b = (t) => el('b', {}, t);
@@ -1785,8 +1828,8 @@ function stackWaiting(page) {
 }
 
 // stackDiff is what load asks for and draws in the whole stack mode.
-function stackDiff(page, params) {
-  const { pr, sel } = page;
+function stackDiff(page, sel, params) {
+  const { pr } = page;
   const { range, to, from } = sel.stack;
   params.set('to', stackState(to));
   if (from.length) params.set('from', stackState(from));

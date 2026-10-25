@@ -16,31 +16,45 @@ import (
 
 var errNotFound = errors.New("pull request is not tracked")
 
-// Store keeps the tracked pull requests in a JSON file.
+// Store keeps the tracked pull requests in a JSON file, and the saved filters
+// of each repository in another next to it.
 type Store struct {
-	path string
-	mu   sync.Mutex
-	prs  map[string]PR
+	path        string
+	filtersPath string // filters.json, next to path
+	mu          sync.Mutex
+	prs         map[string]PR
+	filters     map[string][]SavedFilter // by owner/repo
+}
+
+// SavedFilter is a combination of filters of a repository's open pull
+// request list that the user named: Query is the list's query as the page
+// writes it, without the page. The Default one applies when the repository
+// is opened.
+type SavedFilter struct {
+	Name    string `json:"name"`
+	Query   string `json:"query"`
+	Default bool   `json:"default,omitempty"`
 }
 
 func LoadStore(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return nil, err
 	}
-	s := &Store{path: path, prs: map[string]PR{}}
-	data, err := os.ReadFile(path) // #nosec G304 -- the path comes from the -data flag.
-	if errors.Is(err, fs.ErrNotExist) {
-		return s, nil
-	}
-	if err != nil {
-		return nil, err
+	s := &Store{
+		path:        path,
+		filtersPath: filepath.Join(filepath.Dir(path), "filters.json"),
+		prs:         map[string]PR{},
+		filters:     map[string][]SavedFilter{},
 	}
 	var prs []PR
-	if err := json.Unmarshal(data, &prs); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+	if err := readJSONFile(path, &prs); err != nil {
+		return nil, err
 	}
 	for _, pr := range prs {
 		s.prs[pr.Key()] = pr
+	}
+	if err := readJSONFile(s.filtersPath, &s.filters); err != nil {
+		return nil, err
 	}
 	return s, nil
 }
@@ -150,14 +164,54 @@ func (s *Store) Delete(key string) error {
 	return s.save()
 }
 
+// SavedFilters returns the saved filters of a repository, in the order saved.
+func (s *Store) SavedFilters(r RepoRef) []SavedFilter {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]SavedFilter{}, s.filters[r.Owner+"/"+r.Repo]...)
+}
+
+// SaveFilters replaces the saved filters of a repository and persists them.
+func (s *Store) SaveFilters(r RepoRef, saved []SavedFilter) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if key := r.Owner + "/" + r.Repo; len(saved) == 0 {
+		delete(s.filters, key)
+	} else {
+		s.filters[key] = saved
+	}
+	return writeJSONFile(s.filtersPath, s.filters)
+}
+
 func (s *Store) save() error {
-	data, err := json.MarshalIndent(s.list(), "", "  ")
+	return writeJSONFile(s.path, s.list())
+}
+
+// readJSONFile reads v from a JSON file, leaving it as it is when there is no
+// file yet.
+func readJSONFile(path string, v any) error {
+	data, err := os.ReadFile(path) // #nosec G304 -- the path comes from the -data flag.
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	tmp := s.path + ".tmp"
+	if err := json.Unmarshal(data, v); err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
+	return nil
+}
+
+// writeJSONFile writes v to a JSON file whole: a crash midway leaves the old one.
+func writeJSONFile(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.path)
+	return os.Rename(tmp, path)
 }

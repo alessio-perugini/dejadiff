@@ -64,7 +64,7 @@ func fileDiffsFixture(t *testing.T) (handler http.Handler, base, head string) {
 	base = g.commit(map[string]string{
 		"a.go": "a\n", "old.go": "moved\nunchanged\ncontent\n", "gone.go": "gone\n", "glob*[x].go": "glob\n", "globx.go": "other\n",
 		"js.js": "one\ntwo\nthree\nfour\n", `say "hi".go`: "a\nb\nc\nd\n", "vendor": "a file\n", "caf\xe9.txt": "one\n",
-		"link": "one\ntwo\n",
+		"link": "one\ntwo\n", `x\y.txt`: "backslash\n",
 	})
 	g.stage("120000", map[string]string{"link": "other"}) // a regular file turned into a symlink
 	head = g.commit(map[string]string{
@@ -72,6 +72,7 @@ func fileDiffsFixture(t *testing.T) (handler http.Handler, base, head string) {
 		"glob*[x].go": "glob changed\n", "globx.go": "other changed\n",
 		"js.js": "", "js.ts": "one\ntwo\nthree\nfour!\n", `say "hi".go`: "", `say "hello".go`: "a\nb\nC\nd\n",
 		"vendor": "", "vendor/f1.go": "vendored 1\n", "vendor/f2.go": "vendored 2\n", "caf\xe9.txt": "two\n",
+		`x\y.txt`: "backslash changed\n",
 	})
 	reposDir := t.TempDir()
 	g.git("clone", "--quiet", "--bare", ".", filepath.Join(reposDir, "o", "r.git"))
@@ -98,12 +99,12 @@ func TestDiffList(t *testing.T) {
 		wantEffort    Effort
 	}{
 		{
-			name: "pull request against its base", query: "from=base&to=1", wantFiles: 13, wantGenerated: []string{"vendor/f1.go", "vendor/f2.go"},
-			wantEffort: Effort{Level: "S", Minutes: 12, Additions: 8, Deletions: 8, Files: 10, Generated: 2, GeneratedLines: 2, Renames: 1, DeletedLines: 2},
+			name: "pull request against its base", query: "from=base&to=1", wantFiles: 14, wantGenerated: []string{"vendor/f1.go", "vendor/f2.go"},
+			wantEffort: Effort{Level: "S", Minutes: 14, Additions: 9, Deletions: 9, Files: 11, Generated: 2, GeneratedLines: 2, Renames: 1, DeletedLines: 2},
 		},
 		{
-			name: "ignoring whitespace", query: "from=base&to=1&ws=1", wantFiles: 13, wantGenerated: []string{"vendor/f1.go", "vendor/f2.go"},
-			wantEffort: Effort{Level: "S", Minutes: 12, Additions: 8, Deletions: 8, Files: 10, Generated: 2, GeneratedLines: 2, Renames: 1, DeletedLines: 2},
+			name: "ignoring whitespace", query: "from=base&to=1&ws=1", wantFiles: 14, wantGenerated: []string{"vendor/f1.go", "vendor/f2.go"},
+			wantEffort: Effort{Level: "S", Minutes: 14, Additions: 9, Deletions: 9, Files: 11, Generated: 2, GeneratedLines: 2, Renames: 1, DeletedLines: 2},
 		},
 		{name: "a revision against itself is an empty list, not null", query: "from=1&to=1", wantEffort: Effort{Level: "XS"}},
 	}
@@ -174,6 +175,7 @@ func TestFileDiffs(t *testing.T) {
 		},
 		{name: "name that is not UTF-8", files: []file{{`"caf\xe9.txt"`, `"caf\xe9.txt"`}}, want: [][]string{{"-one", "+two"}}, notWindows: true},
 		{name: "glob characters in a name", files: []file{{"glob*[x].go", "glob*[x].go"}}, want: [][]string{{"+glob changed"}}, wantNot: []string{"other changed"}},
+		{name: "backslash in a name", files: []file{{`x\y.txt`, `x\y.txt`}}, want: [][]string{{"-backslash", "+backslash changed"}}},
 		{name: "file not in the diff", files: []file{{"nope.go", "nope.go"}}, want: [][]string{nil}},
 		{name: "invalid from", from: "HEAD", files: []file{{"a.go", "a.go"}}, wantStatus: http.StatusBadRequest},
 	}

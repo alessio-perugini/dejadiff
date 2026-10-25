@@ -55,6 +55,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/sync", s.syncPR)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/reviewed", s.markReviewed)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/seen", s.markSeen)
+	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/stack", s.stack)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/diff", s.diff)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/files", s.fileDiffs)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/rangediff", s.rangeDiff)
@@ -117,6 +118,8 @@ func (s *Server) listRepos(w http.ResponseWriter, _ *http.Request) {
 type openRow struct {
 	PRSummary
 	Tracked *PR `json:"tracked,omitempty"`
+	// StackedOn is the open pull request whose branch this one is based on.
+	StackedOn int `json:"stackedOn,omitempty"`
 }
 
 type openPage struct {
@@ -198,6 +201,7 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 	resp := openPage{RepoRef: repo, Open: len(open), PRs: []openRow{}, Closed: []PR{}, Labels: []labelCount{}, Authors: []string{}}
 	isOpen := map[int]bool{}
 	labels := map[string]*labelCount{}
+	stacks := newStackIndex(open)
 	var rows []openRow
 	for _, sum := range open {
 		isOpen[sum.Number] = true
@@ -210,7 +214,7 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 		if sum.Author != "" && !slices.Contains(resp.Authors, sum.Author) {
 			resp.Authors = append(resp.Authors, sum.Author)
 		}
-		row := openRow{PRSummary: sum}
+		row := openRow{PRSummary: sum, StackedOn: stacks.parent[sum.Number]}
 		if pr, ok := s.store.Get(PRRef{Owner: repo.Owner, Repo: repo.Repo, Number: sum.Number}.Key()); ok {
 			row.Tracked = &pr
 		}
@@ -408,6 +412,92 @@ func (s *Server) markReviewed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
+}
+
+// stackMember is a pull request of a stack, as the open pull request list
+// shows it. StackedOn is the member below it, none for the bottom.
+type stackMember struct {
+	openRow
+	// Behind is set when its branch lacks the latest revision of the member
+	// below: it is stacked on an older one.
+	Behind bool `json:"behind,omitempty"`
+}
+
+// stack lists the pull requests stacked with this one, bottom first, as
+// GitHub has them now, with what dejadiff tracked of each, or none when it is
+// no longer open. It does not sync anything.
+func (s *Server) stack(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	open, err := s.tracker.OpenPullRequests(r.Context(), pr.Owner, pr.Repo, false)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	byNumber := map[int]PRSummary{}
+	for _, sum := range open {
+		byNumber[sum.Number] = sum
+	}
+	members := []stackMember{}
+	// One no longer open is in no stack.
+	if _, ok := byNumber[pr.Number]; !ok {
+		writeJSON(w, http.StatusOK, map[string]any{"members": members})
+		return
+	}
+	stacks := newStackIndex(open)
+	at := map[int]int{}
+	for _, n := range stacks.stack(pr.Number) {
+		m := stackMember{openRow: openRow{PRSummary: byNumber[n]}}
+		if tracked, ok := s.store.Get(PRRef{Owner: pr.Owner, Repo: pr.Repo, Number: n}.Key()); ok {
+			m.Tracked = &tracked
+		}
+		// Branches based on each other in a circle leave the bottom on one above it.
+		if p, ok := stacks.parent[n]; ok && at[p] > 0 {
+			m.StackedOn = p
+		}
+		members = append(members, m)
+		at[n] = len(members)
+	}
+	if len(members) > 1 {
+		s.markBehind(r.Context(), pr.PRRef, members, at)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"members": members})
+}
+
+// markBehind sets Behind on the tracked members whose latest revision lacks
+// the latest revision of the member below. One it cannot tell stays unset.
+func (s *Server) markBehind(ctx context.Context, ref PRRef, members []stackMember, at map[int]int) {
+	repo, err := s.tracker.Repo(ctx, ref)
+	if err != nil {
+		log.Printf("stack of %s: %v", ref.Key(), err)
+		return
+	}
+	latest := func(m stackMember) string {
+		if m.Tracked == nil {
+			return ""
+		}
+		if i := latestBuilt(m.Tracked.Revisions); i >= 0 {
+			return m.Tracked.Revisions[i].SHA
+		}
+		return ""
+	}
+	for i, m := range members {
+		if m.StackedOn == 0 {
+			continue
+		}
+		below, head := latest(members[at[m.StackedOn]-1]), latest(m)
+		if below == "" || head == "" {
+			continue
+		}
+		on, err := repo.IsAncestor(ctx, below, head)
+		if err != nil {
+			log.Printf("stack of %s: %v", ref.Key(), err)
+			continue
+		}
+		members[i].Behind = !on
+	}
 }
 
 // diffResponse lists the files of a diff, the generated ones marked; their

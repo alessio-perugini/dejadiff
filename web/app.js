@@ -617,6 +617,10 @@ function repoTable(owner, repo, rows, onLabel) {
           seenTag(tracked, seen),
           labelChips(sum.labels, 3, onLabel)),
         sub(`#${sum.number} · ${sum.author || 'ghost'} · updated `, el('span', { title: when(sum.updatedAt) }, ago(sum.updatedAt)),
+          sum.stackedOn > 0 && [' · on ', el('a', {
+            href: prHash({ owner, repo, number: sum.stackedOn }),
+            title: `Stacked: based on the branch of #${sum.stackedOn}`,
+          }, `#${sum.stackedOn}`)],
           syncing && el('span', { class: 'syncing' }, ' · syncing'),
           !syncing && failed && [' · ', el('span', { class: 'error', title: failed }, 'sync failed')])),
       el('td', { class: 'num' }, sized ? sizeCell(sized, sub) : el('span', { class: 'muted' }, '—')),

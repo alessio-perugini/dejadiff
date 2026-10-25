@@ -139,9 +139,11 @@ func linguist(value string) (on, off bool) {
 	return value == "set" || value == "true", value == "unset" || value == "false"
 }
 
-// ChangesMarked is Changes with the generated files marked. Telling them
-// apart reads every file, much like counting their lines does, so it runs
-// while git counts the lines, off a diff of its own without the counts.
+// ChangesMarked is Changes with the generated files and the moved lines
+// marked. Telling generated files apart reads every file, much like counting
+// their lines does, so it runs while git counts the lines, off a diff of its
+// own without the counts. Moves are searched for in the files that are not
+// generated, once they are known.
 func (r *Repo) ChangesMarked(ctx context.Context, from, to string, o DiffOptions) ([]FileChange, error) {
 	var marked []FileChange
 	done := make(chan error, 1)
@@ -168,6 +170,9 @@ func (r *Repo) ChangesMarked(ctx context.Context, from, to string, o DiffOptions
 	}
 	for i, f := range files {
 		files[i].Generated = generated[[2]string{f.Old, f.New}]
+	}
+	if err := r.markMoved(ctx, from, to, o, files); err != nil {
+		return nil, err
 	}
 	return files, nil
 }

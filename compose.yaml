@@ -1,0 +1,17 @@
+services:
+  dejadiff:
+    build: .
+    image: dejadiff
+    environment:
+      GH_TOKEN: ${GH_TOKEN:?set GH_TOKEN, for example to the output of gh auth token}
+    ports:
+      # Loopback only: dejadiff checks the Host header, which anyone who can
+      # reach the port can forge, and its API acts with your GitHub token.
+      - "127.0.0.1:7777:7777"
+    volumes:
+      - dejadiff-data:/data
+    restart: unless-stopped
+
+volumes:
+  dejadiff-data:
+    name: dejadiff-data # the one docker run uses too

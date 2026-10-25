@@ -1,0 +1,388 @@
+# Roadmap
+
+The features planned for dejadiff, in priority order: value for a daily
+reviewer against effort on the code as it is. Each one has a GitHub issue,
+where it is discussed; this file carries its whole spec, so work on it can
+start from the repository alone.
+
+## Working on an item
+
+- Read its section: the problem, the proposal, the open questions and
+  *Done when*.
+- Settle an open question with the user before writing code for it.
+- Tick the *Done when* boxes as they come true. When all are ticked, set
+  the item to *done* in the table below and close its issue from the
+  commit that finishes it (`Closes #N`).
+- A change to what an item covers goes into its section here and into its
+  issue, together.
+
+## Items
+
+Sizes: S a few hours, M a day or two, L about a week.
+
+| Issue | Feature | Priority | Size | Status |
+|---|---|---|---|---|
+| [#1](https://github.com/alessio-perugini/dejadiff/issues/1) | [Take the reviewed mark from my latest GitHub review](#1-take-the-reviewed-mark-from-my-latest-github-review) | now | S | open |
+| [#2](https://github.com/alessio-perugini/dejadiff/issues/2) | [Turn the pull request list into a review inbox: my review requests, review decision, checks, conflicts](#2-turn-the-pull-request-list-into-a-review-inbox-my-review-requests-review-decision-checks-conflicts) | now | M | open |
+| [#3](https://github.com/alessio-perugini/dejadiff/issues/3) | [Add keyboard shortcuts and a link to the line on GitHub](#3-add-keyboard-shortcuts-and-a-link-to-the-line-on-github) | now | S | open |
+| [#4](https://github.com/alessio-perugini/dejadiff/issues/4) | [Show GitHub review threads on the diff (read only)](#4-show-github-review-threads-on-the-diff-read-only) | next | M | open |
+| [#5](https://github.com/alessio-perugini/dejadiff/issues/5) | [Keep per-file Viewed across pushes and browsers](#5-keep-per-file-viewed-across-pushes-and-browsers) | next | M | open |
+| [#6](https://github.com/alessio-perugini/dejadiff/issues/6) | [Search the diff and filter its files by path](#6-search-the-diff-and-filter-its-files-by-path) | next | M | open |
+| [#7](https://github.com/alessio-perugini/dejadiff/issues/7) | [Expand the context around hunks](#7-expand-the-context-around-hunks) | next | M | open |
+| [#8](https://github.com/alessio-perugini/dejadiff/issues/8) | [Write review comments and submit a review from dejadiff](#8-write-review-comments-and-submit-a-review-from-dejadiff) | later | L | open |
+| [#9](https://github.com/alessio-perugini/dejadiff/issues/9) | [One review inbox across all watched repositories](#9-one-review-inbox-across-all-watched-repositories) | later | M | open |
+| [#10](https://github.com/alessio-perugini/dejadiff/issues/10) | [Show what came in from the base when a revision is rebased](#10-show-what-came-in-from-the-base-when-a-revision-is-rebased) | later | S | open |
+| [#11](https://github.com/alessio-perugini/dejadiff/issues/11) | [Notify on pushes and review requests](#11-notify-on-pushes-and-review-requests) | later | S | open |
+| [#12](https://github.com/alessio-perugini/dejadiff/issues/12) | [Dim moved code](#12-dim-moved-code) | later | M | open |
+| [#13](https://github.com/alessio-perugini/dejadiff/issues/13) | [Distribute dejadiff as a binary](#13-distribute-dejadiff-as-a-binary) | later | S | open |
+| [#14](https://github.com/alessio-perugini/dejadiff/issues/14) | [Summarize an interdiff with AI](#14-summarize-an-interdiff-with-ai) | bet | M | open |
+| [#15](https://github.com/alessio-perugini/dejadiff/issues/15) | [Shared multi-user deployment with GitHub OAuth](#15-shared-multi-user-deployment-with-github-oauth) | bet | L | open |
+| [#16](https://github.com/alessio-perugini/dejadiff/issues/16) | [GitLab and Bitbucket support](#16-gitlab-and-bitbucket-support) | bet | L | open |
+
+Is dejadiff a personal tool or one for the team? For the team, #13
+(distribution) and #9 (inbox across repositories) move up, and #3
+(shortcuts) moves down.
+
+## Now: high value, little effort
+
+### 1 Take the reviewed mark from my latest GitHub review
+
+[Issue #1](https://github.com/alessio-perugini/dejadiff/issues/1) · size S
+
+#### Problem
+
+Marking a revision reviewed is a manual click. When I approve or comment on GitHub, dejadiff doesn't know, and a pull request I reviewed before dejadiff tracked it opens on the full diff instead of on the changes since my review. *Since my review*, the effort since review and the *New since my review* filter all depend on a mark I may forget to set.
+
+#### Proposal
+
+Ask GitHub for `viewerLatestReview { state submittedAt commit { oid } }`, in the pull request query and in the `Summary` fragment of the lists (`summaryFragment` in `github.go`). When that review's commit is one of the pull request's revisions and comes after the revision in `PR.Reviewed` (`tracker.go`), move the mark to it. Pending reviews don't count. A mark set by hand on a later revision stays.
+
+#### Open question
+
+Should clearing the mark by hand survive the next sync? Applying a GitHub review only when its commit differs from the one applied last time would cover it, at the cost of storing that commit.
+
+#### Done when
+
+- [ ] Approving, commenting or requesting changes on GitHub moves the mark at the next sync.
+- [ ] A later revision marked by hand keeps its mark.
+- [ ] The list shows the right *since review* effort without opening the pull request.
+- [ ] README describes it.
+
+### 2 Turn the pull request list into a review inbox: my review requests, review decision, checks, conflicts
+
+[Issue #2](https://github.com/alessio-perugini/dejadiff/issues/2) · size M
+
+#### Problem
+
+The list shows size, revisions and pushes, but not what decides which pull request to open next: whether my review is requested, whether it is already approved or blocked, whether its checks pass and whether it conflicts. For that I still go to GitHub.
+
+#### Proposal
+
+Add to the `Summary` fragment (`summaryFragment` in `github.go`), which every sync already asks for:
+
+- `reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } ... on Team { slug } } } }` and `viewer { login }`
+- `reviewDecision`
+- `statusCheckRollup { state }`
+- `mergeable`
+
+Show them on each row as small chips (approved, changes requested, checks failing or pending, conflicts). Add the filters *Needs my review*, *Checks failing* and *Conflicts*, kept in saved filters and in the address like the others. Together with the effort filter, the list becomes "my reviews today, quickest first".
+
+#### Notes
+
+- A request to one of my teams needs my teams, which needs the `read:org` scope. Start with requests to me directly, and check whether `viewerLatestReviewRequest` already covers teams.
+- `mergeable` is `UNKNOWN` until GitHub computes it: show nothing then.
+- Watch the GraphQL cost of a page of 25 with the extra fields.
+
+#### Done when
+
+- [ ] Rows show review decision, checks and conflicts.
+- [ ] *Needs my review* keeps the pull requests whose review is requested from me.
+- [ ] Saved filters and the address carry the new filters.
+- [ ] README describes them.
+
+### 3 Add keyboard shortcuts and a link to the line on GitHub
+
+[Issue #3](https://github.com/alessio-perugini/dejadiff/issues/3) · size S
+
+#### Problem
+
+The only shortcuts are `j`/`k` between files (`onKey` in `web/app.js`). Switching revision, marking a file viewed or marking a revision reviewed needs the mouse. Commenting still happens on GitHub, and finding the same line there by hand is slow.
+
+#### Proposal
+
+Shortcuts, ignored while typing in a text box:
+
+- `n` / `p`: next / previous revision as *to*
+- `[` / `]`: previous / next hunk
+- `o`: open or close the current file
+- `v`: toggle *Viewed* on the current file
+- `r`: mark the *to* revision reviewed
+- `?`: an overlay that lists them
+
+On each line of the right side, a link that opens it on GitHub: `https://github.com/<owner>/<repo>/pull/<n>/files#diff-<sha256(path)>R<line>` when the right side is the pull request's head, else the file at that commit (`/blob/<sha>/<path>#L<line>`), whose line numbers are the ones shown.
+
+#### Done when
+
+- [ ] Every shortcut above works and is listed by `?`.
+- [ ] No shortcut fires inside an input, select or textarea.
+- [ ] The line link opens the same line on GitHub, for the head and for older revisions.
+
+## Next: the core of a review tool
+
+### 4 Show GitHub review threads on the diff (read only)
+
+[Issue #4](https://github.com/alessio-perugini/dejadiff/issues/4) · size M
+
+#### Problem
+
+The review conversation lives on GitHub. In dejadiff I can't see what was asked on a line, or check in the new revision whether the author addressed it, which is most of what a re-review is about.
+
+#### Proposal
+
+Fetch `reviewThreads` with the pull request: `path line originalLine startLine diffSide isResolved isOutdated` and `comments { author { login } body createdAt commit { oid } originalCommit { oid } }`.
+
+- Anchor a thread under its line when the right side of the diff is the commit GitHub places it on: `commit` + `line` for a current thread, `originalCommit` + `originalLine` for an outdated one.
+- Otherwise list the file's threads at the top of the file, each with the revision it was written on.
+- Resolved threads start folded.
+- On the pull request page, sum up the open threads, flagging those on files changed since my review: "did they address my comments?".
+
+Carrying threads across revisions through the interdiff's line mapping can come later.
+
+#### Security
+
+Comment bodies are Markdown written by others. Render them without raw HTML: the page talks to an API that acts with my GitHub token, so a script injected in a comment could act as me.
+
+#### Done when
+
+- [ ] Threads show on their line for the revision they belong to, and at the top of the file otherwise.
+- [ ] Resolved and outdated threads are told apart.
+- [ ] The summary counts the open threads on files changed since my review.
+- [ ] A comment containing HTML or a script shows as text.
+
+### 5 Keep per-file Viewed across pushes and browsers
+
+[Issue #5](https://github.com/alessio-perugini/dejadiff/issues/5) · size M
+
+#### Problem
+
+*Viewed* lives in localStorage under `dejadiff:viewed:<page>@<from>..<to>:<path>` (`fileSection` in `web/app.js`). A new push or another compare range loses it, and so does another browser, or `127.0.0.1` instead of `localhost`: the problem saved filters had before they moved to the server. It hurts most on the L/XL pull requests the effort estimate says to review over several sittings.
+
+#### Proposal
+
+Keep it on the server with the tracked pull request: for each path, the blob of its right side when it was marked viewed. A file shows as viewed in any diff whose right side has the same blob for that path, so a push that changes the file clears it by itself, and one that doesn't keeps it. A rebase that changes the file through the base clears it too, which is acceptable.
+
+The diff's file list needs the right side's blob id, if it doesn't carry it already. The file list summary can count "12 of 40 files viewed".
+
+#### Done when
+
+- [ ] *Viewed* survives a reload, a new push that leaves the file alone and another browser.
+- [ ] A push that changes the file clears it.
+- [ ] Stack views either follow or say they don't.
+
+### 6 Search the diff and filter its files by path
+
+[Issue #6](https://github.com/alessio-perugini/dejadiff/issues/6) · size M
+
+#### Problem
+
+A big diff is drawn 400 lines at a time and the lines far from the screen are dropped (`CHUNK` in `web/app.js`), and closed files aren't drawn at all. The browser's find misses text that is in the diff, without saying so.
+
+#### Proposal
+
+- A search box (`/`, and `Ctrl+F` while a diff is shown) that searches on the server across the patches of the diff on screen, returns the hits as file and line, and jumps from one to the next (`Enter` / `Shift+Enter`), opening and drawing the file. Shows "3 of 17".
+- A path filter in the file list: a substring or a glob, `!` to leave out (`!*_test.go`), applied to the list and the diff.
+
+#### Done when
+
+- [ ] Searching finds text in closed files and in lines not drawn yet, and jumps to it.
+- [ ] The path filter hides the files it leaves out, from the list and the diff.
+- [ ] The browser's own find is still reachable (e.g. a second `Ctrl+F`).
+
+### 7 Expand the context around hunks
+
+[Issue #7](https://github.com/alessio-perugini/dejadiff/issues/7) · size M
+
+#### Problem
+
+The context is fixed at 3 lines (`diffOptions` in `server.go`). Looking at the code around a change is the most common gesture in a review, and today it means opening the file elsewhere.
+
+#### Proposal
+
+Expanders between hunks and at both ends of a file: "20 more lines" up and down, and "whole file". An endpoint returns a range of lines of a blob. The blobs are in the mirror already, the trees `git merge-tree --write-tree` writes for replayed revisions included. The lines in a gap are the same on both sides, only their numbers differ, so both columns stay aligned in the split view.
+
+The built-in view only: external engines keep their own output.
+
+#### Done when
+
+- [ ] Expanding works between hunks, above the first and below the last, in unified and split views.
+- [ ] It works on a replayed (rebased) left side.
+- [ ] Line numbers stay right on both sides.
+
+## Later: valuable, but costs or risks more
+
+### 8 Write review comments and submit a review from dejadiff
+
+[Issue #8](https://github.com/alessio-perugini/dejadiff/issues/8) · size L
+
+#### Problem
+
+Even with the threads shown (#4), replying, commenting and approving still need GitHub, so the review loop doesn't close in dejadiff.
+
+#### Proposal
+
+Draft comments on lines and replies to threads, kept on the server until I submit them all as one review, *Comment*, *Approve* or *Request changes*, with `addPullRequestReview` (`commitOID`, `event`, `body`, `threads`).
+
+#### Constraints
+
+- GitHub takes line comments only on lines of the pull request's diff against its base, at the commit given. A line of an interdiff has to map to its line in the head; the left side of an interdiff, an old revision, can't take one. Offer a comment on the file there, or say why not.
+- It needs a token that can write pull request reviews. Today reading is enough, so check and explain when it is missing.
+- Whatever is submitted is public to the repository. *Submit* shows what will be posted, and where, and asks to confirm.
+
+Depends on #4.
+
+#### Done when
+
+- [ ] A review with line comments, replies and a verdict lands on GitHub as one review.
+- [ ] Drafts survive a reload.
+- [ ] Lines that can't take a comment say so.
+- [ ] A missing write permission shows a clear message.
+
+### 9 One review inbox across all watched repositories
+
+[Issue #9](https://github.com/alessio-perugini/dejadiff/issues/9) · size M
+
+#### Problem
+
+The list is per repository. With several watched repositories, I go through each to find what waits for me.
+
+#### Proposal
+
+A page that lists the open pull requests of every watched repository together, with a repository column and the same filters, first of all *Needs my review* (#2), effort and *since my review*. The poller already syncs every watched repository, so this is mostly a view over data dejadiff has. Saved filters for this page too.
+
+Depends on #2.
+
+#### Done when
+
+- [ ] One page lists the open pull requests of all watched repositories.
+- [ ] Filters and saved filters work there as on a repository.
+
+### 10 Show what came in from the base when a revision is rebased
+
+[Issue #10](https://github.com/alessio-perugini/dejadiff/issues/10) · size S
+
+#### Problem
+
+A revision tagged *rebased* moved its merge base. dejadiff flags the files that don't replay cleanly and keeps the conflict markers, but doesn't show what changed on the base under the pull request's files, which is what explains a conflict resolution or a change the author had to make.
+
+#### Proposal
+
+When the two revisions compared have different merge bases (`from.base`, `to.base`), a *Base* view: the diff from the old merge base to the new one, limited to the files the pull request changes in either revision, with the base commits that touched them (`git log old..new -- <paths>`).
+
+#### Done when
+
+- [ ] A compare across a rebase offers the *Base* view, and one without a rebase doesn't.
+- [ ] It shows only the files the pull request changes, with their base commits.
+
+### 11 Notify on pushes and review requests
+
+[Issue #11](https://github.com/alessio-perugini/dejadiff/issues/11) · size S
+
+#### Problem
+
+The poller knows when a tracked pull request got pushed to, but I find out only when I open the list.
+
+#### Proposal
+
+The open page asks the local server every minute or so, which costs nothing, and:
+
+- puts a count in the tab title and favicon: pull requests pushed to since I looked, new since my review, and my review requests once #2 lands;
+- optionally shows a desktop notification (browser `Notification` API), opt-in.
+
+No background service beyond the page.
+
+#### Done when
+
+- [ ] The tab title and favicon show the count and clear it as I open the pull requests.
+- [ ] Desktop notifications are off until I turn them on.
+
+### 12 Dim moved code
+
+[Issue #12](https://github.com/alessio-perugini/dejadiff/issues/12) · size M
+
+#### Problem
+
+A refactor that moves a block shows it as a big deletion plus a big addition. It is hard to tell moved code from changed code, and the effort estimate counts it in full.
+
+#### Proposal
+
+Detect runs of at least 3 lines removed in one place and added in another within the diff, as `git diff --color-moved` does, and draw them in a muted style, with a link between the two ends.
+
+#### Open question
+
+Should moved lines count less in the effort estimate? It changes a number people filter on, so decide it on its own.
+
+#### Done when
+
+- [ ] Moved blocks are drawn apart from changed ones, within a file and across files.
+- [ ] A moved block with an edit inside shows the edit.
+
+### 13 Distribute dejadiff as a binary
+
+[Issue #13](https://github.com/alessio-perugini/dejadiff/issues/13) · size S
+
+#### Problem
+
+Running dejadiff today means a checkout and either the right Go toolchain or building the container image (`Dockerfile`, `compose.yaml`). There is nothing to download ready-made. That's fine for one person, but in the way of anyone else trying it. The page is embedded already (`//go:embed web` in `server.go`), so one binary would do.
+
+Already done: dejadiff stops at the start on a git older than 2.52 (`checkGit` in `git.go`), the image ships git, difftastic and delta, and CI tests on Linux, macOS and Windows and builds the image for amd64 and arm64.
+
+#### Proposal
+
+- Rename the module from `dejadiff` to `github.com/alessio-perugini/dejadiff`, so `go install …@latest` works (with `GOPRIVATE` while the repository is private).
+- On tags, release binaries for Linux, macOS and Windows, amd64 and arm64 (GoReleaser), and push the image CI already builds to the GitHub container registry.
+- Optionally, a sample systemd user unit and launchd plist to keep the binary running, as `restart: unless-stopped` does for the container.
+
+Its priority goes up if the team is to use dejadiff.
+
+#### Done when
+
+- [ ] `go install` works.
+- [ ] A tag publishes the binaries and the image.
+
+## Bets: ideas kept, not planned
+
+### 14 Summarize an interdiff with AI
+
+[Issue #14](https://github.com/alessio-perugini/dejadiff/issues/14) · size M
+
+#### Idea
+
+A *Summarize* button that sums up `rN → rM` in a few lines: changes grouped by intent ("renamed X", "addressed the comment on Y", "only rebased"), with links to the files. Only on click, never by itself.
+
+#### Blocker
+
+It sends source code to an external API. That needs an OK on data policy before any work. If it gets one: opt-in, off by default, key from the environment.
+
+### 15 Shared multi-user deployment with GitHub OAuth
+
+[Issue #15](https://github.com/alessio-perugini/dejadiff/issues/15) · size L
+
+#### Idea
+
+Today everyone runs their own dejadiff, which answers only on localhost because it acts with their GitHub token. A shared instance would need a GitHub OAuth or GitHub App login, state per user (reviewed marks, seen heads, viewed files, saved filters), shared mirrors, and webhooks instead of polling.
+
+#### Why not now
+
+It changes the security model completely. It is worth it only if the team adopts dejadiff and installing it per person (#13) turns out to be the bottleneck.
+
+### 16 GitLab and Bitbucket support
+
+[Issue #16](https://github.com/alessio-perugini/dejadiff/issues/16) · size L
+
+#### Idea
+
+Put a forge interface over `github.go` and support GitLab merge requests (which keep their diff versions natively) and Bitbucket pull requests (which expose force pushes poorly).
+
+#### Why not now
+
+No demand: the repositories dejadiff is used on are on GitHub. Parked until that changes.

@@ -185,17 +185,37 @@ func (f prFilter) match(sum PRSummary, tracked *PR) bool {
 	return true
 }
 
+// listOpen lists the open pull requests of a repository as GitHub has them
+// now or, with ?offline=1, as dejadiff already knows them, which a page draws
+// while it asks GitHub; listed is false when they tell no stack, as
+// KnownOpen says. Without a list it answers the request itself: 204 when
+// dejadiff knows none, an error when GitHub fails.
+func (s *Server) listOpen(w http.ResponseWriter, r *http.Request, owner, repo string) (open []PRSummary, listed, ok bool) {
+	if r.URL.Query().Get("offline") == "1" {
+		open, listed, ok = s.tracker.KnownOpen(owner, repo)
+		if !ok {
+			w.WriteHeader(http.StatusNoContent)
+		}
+		return open, listed, ok
+	}
+	open, err := s.tracker.OpenPullRequests(r.Context(), owner, repo, false)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return nil, false, false
+	}
+	return open, true, true
+}
+
 // openPRs lists one page of the open pull requests of a repository that pass
-// the filter, as GitHub has them now, with what dejadiff tracked of each. It
-// does not sync anything.
+// the filter, as GitHub has them now (or as dejadiff knows them, with
+// ?offline=1), with what dejadiff tracked of each. It does not sync anything.
 func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 	repo, ok := repoFromPath(w, r)
 	if !ok {
 		return
 	}
-	open, err := s.tracker.OpenPullRequests(r.Context(), repo.Owner, repo.Repo, false)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, err)
+	open, listed, ok := s.listOpen(w, r, repo.Owner, repo.Repo)
+	if !ok {
 		return
 	}
 	q := r.URL.Query()
@@ -203,7 +223,10 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 	resp := openPage{RepoRef: repo, Open: len(open), PRs: []openRow{}, Closed: []PR{}, Labels: []labelCount{}, Authors: []string{}}
 	isOpen := map[int]bool{}
 	labels := map[string]*labelCount{}
-	stacks := newStackIndex(open)
+	stacks := newStackIndex(nil)
+	if listed {
+		stacks = newStackIndex(open)
+	}
 	var rows []openRow
 	for _, sum := range open {
 		isOpen[sum.Number] = true
@@ -426,16 +449,20 @@ type stackMember struct {
 }
 
 // stack lists the pull requests stacked with this one, bottom first, as
-// GitHub has them now, with what dejadiff tracked of each, or none when it is
-// no longer open. It does not sync anything.
+// GitHub has them now (or as dejadiff knows them, like openPRs, when that
+// tells the stack), with what dejadiff tracked of each, or none when it is no
+// longer open. It does not sync anything.
 func (s *Server) stack(w http.ResponseWriter, r *http.Request) {
 	pr, ok := s.lookup(w, r)
 	if !ok {
 		return
 	}
-	open, err := s.tracker.OpenPullRequests(r.Context(), pr.Owner, pr.Repo, false)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, err)
+	open, listed, ok := s.listOpen(w, r, pr.Owner, pr.Repo)
+	if !ok {
+		return
+	}
+	if !listed {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	byNumber := map[int]PRSummary{}

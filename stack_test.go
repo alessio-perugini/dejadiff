@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -356,7 +357,11 @@ func TestStackMembers(t *testing.T) {
 	tests := []struct {
 		name string
 		path string
-		want []member
+		// listed has GitHub list the open pull requests first; offline,
+		// GitHub is not asked again.
+		listed bool
+		status int // 200 when zero
+		want   []member
 	}{
 		{
 			name: "top of the stack, its members not stacked on the latest revision of the one below",
@@ -373,14 +378,39 @@ func TestStackMembers(t *testing.T) {
 			want: []member{{1, 0, true, false}, {2, 1, true, false}, {3, 2, true, false}, {4, 3, true, false}, {5, 1, false, false},
 				{6, 0, false, false}, {7, 0, false, false}},
 		},
+		{
+			name: "stack offline, as last listed", path: "prs/o/r/4/stack?offline=1", listed: true,
+			want: []member{{1, 0, true, false}, {2, 1, true, false}, {3, 2, true, true}, {4, 3, true, true}},
+		},
+		// Before the first listing, the tracked pull requests last synced
+		// open do not tell which branches are a fork's or the default one.
+		{name: "stack offline before the first listing", path: "prs/o/r/4/stack?offline=1", status: http.StatusNoContent},
+		{
+			name: "list offline before the first listing, without stacks", path: "repos/o/r/open?offline=1",
+			want: []member{{4, 0, true, false}, {3, 0, true, false}, {2, 0, true, false}, {1, 0, true, false}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			handler := NewServer(&Tracker{gh: g, store: f.store, reposDir: f.reposDir}, f.store).Handler()
+			tracker := &Tracker{gh: g, store: f.store, reposDir: f.reposDir}
+			if tt.listed {
+				if _, err := tracker.OpenPullRequests(context.Background(), "o", "r", false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if strings.Contains(tt.path, "offline=1") {
+				tracker.gh = fakeGitHub(t, func(query string, _ map[string]any) string {
+					t.Errorf("asked GitHub offline: %s", query)
+					return `{}`
+				})
+			}
 			rec := httptest.NewRecorder()
-			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost/api/"+tt.path, nil))
-			if rec.Code != http.StatusOK {
+			NewServer(tracker, f.store).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost/api/"+tt.path, nil))
+			if rec.Code != cmp.Or(tt.status, http.StatusOK) {
 				t.Fatalf("status %d: %s", rec.Code, rec.Body)
+			}
+			if rec.Code == http.StatusNoContent {
+				return
 			}
 			var got struct{ Members, PRs []stackMember }
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {

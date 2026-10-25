@@ -387,7 +387,7 @@ document.addEventListener('click', (e) => {
 // server knows it without GitHub, then as GitHub has it now, and last it
 // syncs the pull requests of the page that changed. Changing a filter reloads
 // the list in place. A bare address, with no filters nor page, opens on the
-// repository's default saved filter.
+// repository's default saved filter. The saved filters line up in a sidebar.
 async function showRepo(owner, repo, filters, pageNo, bare) {
   current = null;
   const v = (view = {});
@@ -416,9 +416,10 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       }
     },
   }, 'Stop watching');
-  app.replaceChildren(el('section', { class: 'home' },
+  const side = el('aside', { class: 'sidebar saved-filters' }, el('h2', {}, 'Saved filters'));
+  app.replaceChildren(el('div', { class: 'layout' }, side, el('div', { class: 'main' }, el('section', { class: 'home' },
     el('div', { class: 'home-head' }, el('h1', {}, key), count, refreshing, el('span', { class: 'spacer' }), unwatch),
-    tabs, bar, body));
+    tabs, bar, body))));
   api('/repos').then((repos) => view === v && renderRepoTabs(tabs, repos, owner, repo)).catch(() => {});
 
   // saved are the saved filters of the repository, and picked the name of
@@ -443,6 +444,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     f = next;
     pageNo = 1;
     history.replaceState(null, '', repoHash(owner, repo, f, pageNo));
+    renderSaved();
     load(false);
   };
   // pick keeps a label or author ('keep'), leaves it out ('leave') or stops
@@ -483,7 +485,9 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       alert(err.message);
       return;
     }
-    if (view === v && v.page) renderFilters(v.page.data);
+    if (view !== v) return;
+    if (v.page) renderFilters(v.page.data);
+    else renderSaved();
   };
   // saveAs asks before it reads the saved filters again, so that no dialog
   // holds up their change.
@@ -515,6 +519,40 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   const setDefault = (name, on) => editSaved((list) => list.map((s) => ({ ...s, default: on && s.name === name })));
   const savedTitle = (s) => [...new URLSearchParams(s.query)].map(([k, val]) => `${k}=${val}`)
     .concat(s.default ? [`${key} opens with it`] : []).join('\n');
+  // renderSaved draws the sidebar: every open pull request first, then the
+  // saved filters, the one the list shows lit with what can be done to it.
+  // They are links, so they open in a new tab as any link does; a plain
+  // click applies the filters in place.
+  const renderSaved = () => {
+    const lit = saved.find((s) => savedKey(s) === filterKey(f));
+    const item = (name, query, on, title, ...extra) => el('a', {
+      class: `saved-item${on ? ' on' : ''}`,
+      href: repoHash(owner, repo, filtersFrom(new URLSearchParams(query)), 1),
+      title,
+      'aria-current': on ? 'true' : null,
+      onclick: (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        apply(filtersFrom(new URLSearchParams(query)));
+      },
+    }, el('span', { class: 'name' }, name), extra);
+    side.replaceChildren(...[el('h2', {}, 'Saved filters'),
+      el('nav', { class: 'saved-list', 'aria-label': 'Saved filters' },
+        item('All open pull requests', '', !filtering(f), `Every open pull request of ${key}`),
+        saved.map((s) => [
+          item(s.name, s.query, s === lit, savedTitle(s), s.default && el('span', { class: 'tag' }, 'default')),
+          s === lit && el('div', { class: 'saved-actions' },
+            el('button', {
+              class: 'linkish',
+              title: s.default ? `Open ${key} on every open pull request` : `Open ${key} on these filters`,
+              onclick: () => setDefault(s.name, !s.default),
+            }, s.default ? 'Unset default' : 'Make default'),
+            el('button', { class: 'linkish', onclick: () => rename(s.name) }, 'Rename…'),
+            el('button', { class: 'linkish', onclick: () => remove(s.name) }, 'Delete')),
+        ])),
+      saved.length === 0 && el('p', { class: 'muted small' }, 'None yet: set some filters, then Save filters… keeps them here.'),
+    ].filter(Boolean));
+  };
 
   const renderFilters = (data) => {
     const select = (value, options, title, onchange) => el('select', { title, onchange: (e) => onchange(e.target.value) },
@@ -526,6 +564,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       onclick: () => onchange(!on),
     }, text);
     const known = new Map(data.labels.map((l) => [l.name, l]));
+    renderSaved();
     // The saved filter the list shows is lit; after a change to the filters
     // of the one picked last, Update puts the change in it.
     const lit = saved.find((s) => savedKey(s) === filterKey(f));
@@ -547,20 +586,6 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     const focused = bar.contains(document.activeElement) && document.activeElement.type === 'search' && document.activeElement;
     const range = focused && [focused.selectionStart, focused.selectionEnd];
     bar.replaceChildren(...[
-      saved.length > 0 && el('div', { class: 'filter-row' },
-        el('span', { class: 'muted small' }, 'Saved filters'),
-        saved.map((s) => toggle(s === lit, [s.name, s.default && el('span', { class: 'tag' }, 'default')], savedTitle(s),
-          (on) => apply(filtersFrom(new URLSearchParams(on ? s.query : ''))))),
-        lit && [
-          el('span', { class: 'spacer' }),
-          el('button', {
-            class: 'linkish',
-            title: lit.default ? `Open ${key} on every open pull request` : `Open ${key} on these filters`,
-            onclick: () => setDefault(lit.name, !lit.default),
-          }, lit.default ? 'Unset default' : 'Make default'),
-          el('button', { class: 'linkish', onclick: () => rename(lit.name) }, 'Rename…'),
-          el('button', { class: 'linkish', onclick: () => remove(lit.name) }, 'Delete'),
-        ]),
       // The pickers come first, so their panels open over the page.
       el('div', { class: 'filter-row' },
         authors,
@@ -694,6 +719,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     // or a sync sizes none of them.
     if (estimated) load(false);
   };
+  renderSaved();
   await load(true);
 }
 
@@ -950,7 +976,7 @@ async function markSeen(pr) {
 function renderPage(page) {
   page.header = el('div');
   page.stackStrip = el('div');
-  page.timeline = el('aside', { class: 'timeline' });
+  page.timeline = el('aside', { class: 'sidebar' });
   page.bar = el('div', { class: 'bar' });
   page.content = el('div', { class: 'content' });
   page.shown = null;

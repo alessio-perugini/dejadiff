@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -280,6 +281,43 @@ func TestRebaseTreeInterdiff(t *testing.T) {
 			}
 			if !reflect.DeepEqual(conflicts, tt.wantConflicts) {
 				t.Errorf("conflicts = %q, want %q", conflicts, tt.wantConflicts)
+			}
+		})
+	}
+}
+
+// rdHeadRe reads how git range-diff paired two commits: "1:  abc1234 ! 1:  def5678 subject".
+var rdHeadRe = regexp.MustCompile(`^\s*(?:-|\d+):\s+\S+\s+([=!<>])\s`)
+
+func TestRangeDiff(t *testing.T) {
+	g := newTestRepo(t)
+	base := g.commit(map[string]string{"f": "f\n"})
+	one := g.commit(map[string]string{"a": "a\n"})
+	two := g.commit(map[string]string{"b": "b\n"})
+	tests := []struct {
+		name                               string
+		oldBase, oldHead, newBase, newHead string
+		want                               []string // how the commits pair up
+	}{
+		{name: "both sides with commits", oldBase: base, oldHead: one, newBase: base, newHead: two, want: []string{"=", ">"}},
+		{name: "old side without commits", oldBase: one, oldHead: one, newBase: base, newHead: two, want: []string{">", ">"}},
+		{name: "new side without commits", oldBase: base, oldHead: two, newBase: two, newHead: two, want: []string{"<", "<"}},
+		{name: "no commits on either side", oldBase: one, oldHead: one, newBase: two, newHead: two},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			text, err := g.repo.RangeDiff(context.Background(), tt.oldBase, tt.oldHead, tt.newBase, tt.newHead)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for line := range strings.SplitSeq(text, "\n") {
+				if m := rdHeadRe.FindStringSubmatch(line); m != nil {
+					got = append(got, m[1])
+				}
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %v, want %v:\n%s", got, tt.want, text)
 			}
 		})
 	}

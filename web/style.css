@@ -764,6 +764,23 @@ table.diff .del .x { background: var(--del-x); border-radius: var(--radius-xs); 
 .home-head h1 { margin: 0; font-size: var(--fs-2xl); }
 .home-head .btn { align-self: center; }
 
+/* The saved filters: a sidebar of links, the one the list shows lit, with
+   what can be done to it under it. */
+.sidebar.saved-filters { flex-basis: 240px; }
+.saved-list { display: grid; gap: 2px; }
+.saved-item { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: var(--radius-md); color: var(--fg); font-size: var(--fs-md); }
+.saved-item:hover { background: var(--bg-inset); text-decoration: none; }
+.saved-item.on { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+.saved-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-actions { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 2px 8px 6px; font-size: var(--fs-sm); }
+.saved-filters p { margin: 10px 8px; }
+/* The list needs its width more than the pull request page does: below
+   1100px the saved filters go above it. */
+@media (max-width: 1100px) {
+  .layout:has(> .saved-filters) { display: block; }
+  .sidebar.saved-filters { position: static; height: auto; max-height: 50vh; border-right: 0; border-bottom: 1px solid var(--border); }
+}
+
 /* A bar on the left marks the pull requests not viewed yet, like GitHub's
    unread marker: never opened, or pushed to since you last opened them, which
    also stand out with a tint. The ones you opened since their last push step
@@ -1064,6 +1081,8 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 :root[data-style="compact"] .filters { gap: 6px; margin-bottom: 8px; }
 :root[data-style="compact"] .filter-row { gap: 6px; }
 :root[data-style="compact"] .filter-text { min-width: 200px; padding: 0 8px; }
+:root[data-style="compact"] .sidebar.saved-filters { flex-basis: 220px; }
+:root[data-style="compact"] .saved-item { padding: 3px 6px; }
 :root[data-style="compact"] .pager { margin: 8px 0; }
 :root[data-style="compact"] table.prs th { padding: 5px var(--row-px); }
 :root[data-style="compact"] .pr-line { gap: 3px 6px; }

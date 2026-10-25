@@ -127,9 +127,15 @@ func (p *PR) setSinceReview(reviewed, head string, s SinceReview) {
 	switch {
 	case reviewed == p.Reviewed && head == p.head():
 		p.SinceReview = s
-	case p.SinceReview.From != p.Reviewed || p.SinceReview.To != p.head():
+	case !p.sinceReviewHolds():
 		p.SinceReview = SinceReview{}
 	}
+}
+
+// sinceReviewHolds tells whether SinceReview is the estimate for the revision
+// marked reviewed and the head: a mark or a push since leaves it stale.
+func (p PR) sinceReviewHolds() bool {
+	return p.SinceReview.From == p.Reviewed && p.SinceReview.To == p.head()
 }
 
 // markReviewed marks sha reviewed, with since, the estimate of what changed

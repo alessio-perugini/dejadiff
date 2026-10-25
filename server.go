@@ -137,6 +137,10 @@ type openPage struct {
 	// Labels and Authors of the open pull requests, to filter on.
 	Labels  []labelCount `json:"labels"`
 	Authors []string     `json:"authors"`
+	// Unestimated are the open pull requests, in listing order, that pass
+	// every other condition of the filter but that its effort condition has
+	// no estimate for yet: the page syncs them.
+	Unestimated []int `json:"unestimated"`
 }
 
 type labelCount struct {
@@ -146,28 +150,35 @@ type labelCount struct {
 
 // prFilter narrows the open pull request list, like GitHub's filters: every
 // condition must hold. A pull request needs every label kept and none left
-// out, and an author among those kept, when any, and none of those left out.
+// out, an author among those kept, when any, and none of those left out;
+// with efforts, its review effort must be one of them.
 type prFilter struct {
-	text, draft                            string
-	labels, notLabels, authors, notAuthors []string
-	forced, updated, unreviewed            bool
+	text, draft                              string
+	labels, notLabels, authors, notAuthors   []string
+	efforts                                  []string
+	sinceReview, forced, updated, unreviewed bool
 }
 
 func filterFrom(q url.Values) prFilter {
 	return prFilter{
-		text:       strings.ToLower(strings.TrimSpace(q.Get("q"))),
-		draft:      q.Get("draft"),
-		labels:     q["label"],
-		notLabels:  q["notlabel"],
-		authors:    q["author"],
-		notAuthors: q["notauthor"],
-		forced:     q.Get("forced") == "1",
-		updated:    q.Get("updated") == "1",
-		unreviewed: q.Get("unreviewed") == "1",
+		text:        strings.ToLower(strings.TrimSpace(q.Get("q"))),
+		draft:       q.Get("draft"),
+		labels:      q["label"],
+		notLabels:   q["notlabel"],
+		authors:     q["author"],
+		notAuthors:  q["notauthor"],
+		efforts:     q["effort"],
+		sinceReview: q.Get("sincereview") == "1",
+		forced:      q.Get("forced") == "1",
+		updated:     q.Get("updated") == "1",
+		unreviewed:  q.Get("unreviewed") == "1",
 	}
 }
 
-func (f prFilter) match(sum PRSummary, tracked *PR) bool {
+// match tells whether a pull request passes the filter. waiting is set on one
+// that passes every other condition while the effort condition has no
+// estimate to go by yet: a sync makes it.
+func (f prFilter) match(sum PRSummary, tracked *PR) (ok, waiting bool) {
 	haystack := strings.ToLower(fmt.Sprintf("#%d %s %s %s", sum.Number, sum.Title, sum.Author, sum.HeadRef))
 	is := func(a string) func(string) bool { return func(b string) bool { return strings.EqualFold(a, b) } }
 	hasLabel := func(name string) bool {
@@ -186,9 +197,37 @@ func (f prFilter) match(sum PRSummary, tracked *PR) bool {
 		f.updated && (tracked == nil || !tracked.updatedSinceSeen(sum.HeadOID, sum.ForcePushes)),
 		// New since my review: pushed after the revision marked as reviewed.
 		f.unreviewed && (tracked == nil || tracked.Reviewed == "" || tracked.Reviewed == sum.HeadOID):
-		return false
+		return false, false
 	}
-	return true
+	if len(f.efforts) == 0 {
+		return true, false
+	}
+	level, known := effortLevel(sum, tracked, f.sinceReview)
+	return known && level != "" && slices.ContainsFunc(f.efforts, is(level)), !known
+}
+
+// effortLevel is the review effort the effort filter goes by, the chip the
+// list shows: of the latest revision GitHub still has, or with sinceReview of
+// what is left to review since the revision marked reviewed. That is nothing,
+// no level, when the head is the one reviewed, and all of it when none is or
+// the estimate since could not be made. known is false while dejadiff has no
+// estimate to go by: the pull request is not tracked, or was synced before
+// dejadiff estimated effort.
+func effortLevel(sum PRSummary, tracked *PR, sinceReview bool) (level string, known bool) {
+	switch {
+	case tracked == nil:
+		return "", false
+	case sinceReview && tracked.Reviewed == sum.HeadOID:
+		return "", true
+	case sinceReview && tracked.Reviewed != "" && tracked.sinceReviewHolds():
+		return tracked.SinceReview.Level, true
+	case tracked.unestimated():
+		return "", false
+	}
+	if i := latestBuilt(tracked.Revisions); i >= 0 {
+		return tracked.Revisions[i].Effort.Level, true
+	}
+	return "", true
 }
 
 // openPRs lists one page of the open pull requests of a repository that pass
@@ -206,7 +245,10 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	filter := filterFrom(q)
-	resp := openPage{RepoRef: repo, Open: len(open), PRs: []openRow{}, Closed: []PR{}, Labels: []labelCount{}, Authors: []string{}}
+	resp := openPage{
+		RepoRef: repo, Open: len(open), PRs: []openRow{}, Closed: []PR{},
+		Labels: []labelCount{}, Authors: []string{}, Unestimated: []int{},
+	}
 	isOpen := map[int]bool{}
 	labels := map[string]*labelCount{}
 	stacks := newStackIndex(open)
@@ -226,8 +268,11 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 		if pr, ok := s.store.Get(PRRef{Owner: repo.Owner, Repo: repo.Repo, Number: sum.Number}.Key()); ok {
 			row.Tracked = &pr
 		}
-		if filter.match(sum, row.Tracked) {
+		switch ok, waiting := filter.match(sum, row.Tracked); {
+		case ok:
 			rows = append(rows, row)
+		case waiting:
+			resp.Unestimated = append(resp.Unestimated, sum.Number)
 		}
 	}
 	resp.Total = len(rows)

@@ -731,6 +731,26 @@ table.split td.code + td.ln { border-left: 1px solid var(--border-muted); }
 table.diff .add .x { background: var(--add-x); border-radius: var(--radius-xs); }
 table.diff .del .x { background: var(--del-x); border-radius: var(--radius-xs); }
 .nonl { color: var(--del-fg); margin-left: 4px; cursor: help; }
+/* Moved code, removed in one place and added in another, is dimmed: its text
+   is muted, on its side's colours, which every theme keeps readable. Its
+   first line links to the other end, with the text drawn here so that a copy
+   of the code leaves it out. */
+table.diff td.code.moved { color: var(--muted); }
+.mv-link {
+  float: right;
+  max-width: 45%;
+  margin-left: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--fs-xs)/var(--code-lh) var(--sans);
+  color: var(--accent);
+  -webkit-user-select: none; /* Safari */
+  user-select: none;
+}
+.mv-link::after { content: "↪ " attr(data-label); }
+@keyframes mv-flash { from { background: var(--accent-bg); } }
+table.diff tr.flash td { animation: mv-flash 1.6s ease-out; }
 
 /* ---------- range-diff ---------- */
 

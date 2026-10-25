@@ -166,11 +166,18 @@ let loadSeq = 0;
 // it at once, where it was scrolled to, while a refresh from GitHub runs.
 const repoPages = new Map();
 let lastRepoPage = null; // where #/ goes back to
+let backTo = null; // the address of the pull request whose row the list focuses
 
 function route() {
   if (view?.page) view.page.scroll = window.scrollY;
   view = null;
   const parts = location.hash.replace(/^#/, '').split('?')[0].split('/').filter(Boolean);
+  // Keys typed half way and the command line go with the page; the list the
+  // page goes back to puts the focus on the pull request it was showing.
+  resetKeys();
+  if (asking) closeCmd();
+  helpBox?.close();
+  if (current?.pr && parts[0] !== 'pr') backTo = prHash(current.pr);
   document.body.dataset.page = parts[0] === 'pr' ? 'pr' : 'list';
   // GitHub ignores case in names; the server keeps them in lower case.
   const [owner, repo] = [parts[1]?.toLowerCase(), parts[2]?.toLowerCase()];
@@ -189,6 +196,12 @@ function route() {
 // TRACK_INPUT reads a pull request (owner/repo#123, a GitHub URL) or a repository (owner/repo).
 const TRACK_INPUT = /^(?:(?:https?:\/\/)?github\.com\/)?([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:(?:\/pulls?\/|#)(\d+))?(?:[/?#].*)?$/;
 
+// targetHash is the address of what text names, or null when it names nothing.
+function targetHash(text) {
+  const m = TRACK_INPUT.exec(text.trim());
+  return m && (m[3] ? `#/pr/${m[1]}/${m[2]}/${m[3]}` : `#/r/${m[1]}/${m[2]}`);
+}
+
 // trackForm opens what it is given; the compact one in the top bar has no button.
 function trackForm(placeholder, { compact = false } = {}) {
   const input = el('input', {
@@ -203,15 +216,15 @@ function trackForm(placeholder, { compact = false } = {}) {
     class: compact ? 'track-form compact' : 'track-form',
     onsubmit: (e) => {
       e.preventDefault();
-      const m = TRACK_INPUT.exec(input.value.trim());
-      if (!m) {
+      const hash = targetHash(input.value);
+      if (!hash) {
         input.setCustomValidity('Expected a pull request or a repository, like owner/repo#123 or owner/repo.');
         input.reportValidity();
         return;
       }
       input.value = '';
       input.blur();
-      location.hash = m[3] ? `#/pr/${m[1]}/${m[2]}/${m[3]}` : `#/r/${m[1]}/${m[2]}`;
+      location.hash = hash;
     },
   }, input, !compact && el('button', { class: 'btn primary', type: 'submit' }, 'Open'));
 }
@@ -338,7 +351,7 @@ function labelChips(labels, max, onLabel) {
 function picker({ title, noun, item, notTitle, onPick }) {
   const query = el('input', { type: 'search', class: 'filter-text', placeholder: `Filter ${noun}s`, 'aria-label': `Filter ${noun}s` });
   const list = el('ul', { class: 'picker-list' });
-  const summary = el('summary', { class: 'btn' });
+  const summary = el('summary', { class: 'btn', 'data-key': `${noun}s` });
   const picker = el('details', { class: 'picker' }, summary, el('div', { class: 'picker-panel' }, query, list));
   let items = [];
   let kept = [];
@@ -350,11 +363,17 @@ function picker({ title, noun, item, notTitle, onPick }) {
       const out = left.includes(i.name);
       return el('li', {},
         el('label', {},
-          el('input', { type: 'checkbox', checked: kept.includes(i.name), onchange: (e) => onPick(i.name, e.target.checked ? 'keep' : '') }),
+          el('input', {
+            type: 'checkbox',
+            checked: kept.includes(i.name),
+            'data-key': `${noun}:${i.name}`,
+            onchange: (e) => onPick(i.name, e.target.checked ? 'keep' : ''),
+          }),
           item(i)),
         el('button', {
           class: `btn small toggle${out ? ' on' : ''}`,
           type: 'button',
+          'data-key': `${noun}!:${i.name}`,
           'aria-pressed': String(out),
           title: out ? `Stop leaving out ${labelName(i.name)}` : notTitle(i.name),
           onclick: () => onPick(i.name, out ? '' : 'leave'),
@@ -364,10 +383,28 @@ function picker({ title, noun, item, notTitle, onPick }) {
   };
   query.addEventListener('input', renderList);
   picker.addEventListener('toggle', () => picker.open && query.focus());
+  // Down or Enter goes from the filter box to the entries, j and k or the
+  // arrows move among them, / goes back to the box and Escape closes.
   picker.addEventListener('keydown', (e) => {
-    if (!escaped(e)) return;
-    picker.open = false;
-    summary.focus();
+    if (escaped(e)) {
+      picker.open = false;
+      summary.focus();
+      return;
+    }
+    const ticks = [...list.querySelectorAll('input')];
+    const go = (to) => {
+      e.preventDefault();
+      to?.focus();
+    };
+    if (e.target === query) {
+      if (e.key === 'ArrowDown' || e.key === 'Enter') go(ticks[0]);
+      return;
+    }
+    const i = ticks.findIndex((t) => t.closest('li').contains(e.target));
+    if (i < 0) return;
+    if (e.key === 'j' || e.key === 'ArrowDown') go(ticks[i + 1]);
+    else if (e.key === 'k' || e.key === 'ArrowUp') go(i > 0 ? ticks[i - 1] : query);
+    else if (e.key === '/') go(query);
   });
   picker.update = (all, on, off) => {
     items = all;
@@ -384,6 +421,12 @@ function picker({ title, noun, item, notTitle, onPick }) {
 // as a click in the picker can redraw the entry it landed on.
 document.addEventListener('click', (e) => {
   for (const picker of document.querySelectorAll('details.picker[open]')) if (!e.composedPath().includes(picker)) picker.open = false;
+});
+// So does tabbing out of it. A redraw that drops the focus goes nowhere, and
+// leaves it open.
+document.addEventListener('focusout', (e) => {
+  const picker = e.target.closest?.('details.picker[open]');
+  if (picker && e.relatedTarget && !picker.contains(e.relatedTarget)) picker.open = false;
 });
 
 // showRepo lists a page of the open pull requests of a repository that pass
@@ -457,10 +500,30 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
 
   // The search box lives across reloads, so typing in it keeps its focus.
   let typing;
-  const search = el('input', { type: 'search', class: 'filter-text', placeholder: 'Filter by title, #number, author or branch', value: f.q });
+  const search = el('input', { type: 'search', class: 'filter-text list-search', placeholder: 'Filter by title, #number, author or branch', value: f.q });
+  // Enter goes from the box to the first pull request the list shows, once
+  // it shows the ones that match; typing again stays in the box.
+  let firstRow = false;
   search.addEventListener('input', () => {
+    firstRow = false;
     clearTimeout(typing);
     typing = setTimeout(() => apply({ ...f, q: search.value.trim() }), 250);
+  });
+  const toFirstRow = () => {
+    const a = body.querySelector('a.pr-title');
+    if (a) focusItem(a);
+    return a;
+  };
+  search.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    clearTimeout(typing);
+    if (search.value.trim() === f.q) {
+      toFirstRow();
+      return;
+    }
+    firstRow = true;
+    apply({ ...f, q: search.value.trim() });
   });
   const apply = (next) => {
     f = next;
@@ -585,6 +648,28 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   const setDefault = async (name, on) => {
     await editSaved((list) => list.map((s) => ({ ...s, default: on && s.name === name })));
     if (view === v) redraw();
+  };
+  // write is :w. With a name it saves the filters under it, and replaces the
+  // ones of that name only with bang; without one it updates the saved filter
+  // picked last, as Update does, or opens the box that names them. It returns
+  // what to say once it is done.
+  v.write = async (name, bang) => {
+    if (!filtering(f)) return ['No filters to save', true];
+    const lit = saved.find((s) => savedKey(s) === filterKey(f));
+    if (name) {
+      const same = named(name);
+      if (same && same !== lit && !bang) return [`Filters named “${same.name}” exist: add ! to replace them`, true];
+      await saveAs(name);
+      return saveError ? [saveError, true] : [`Saved as “${name}”`];
+    }
+    if (lit) return [`Saved as “${lit.name}” already`];
+    const base = saved.find((s) => s.name === picked);
+    if (base) {
+      await update(base.name);
+      return saveError ? [saveError, true] : [`Updated “${base.name}”`];
+    }
+    startNaming();
+    return [''];
   };
 
   // editing is the saved filter the sidebar renames or asks to delete, in
@@ -731,12 +816,15 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     if (back && range) renameInput.setSelectionRange(...range);
   };
 
-  const renderFilters = (data) => {
-    const select = (value, options, title, onchange) => el('select', { title, onchange: (e) => onchange(e.target.value) },
+  // renderFilters draws the filters, the focus staying on the control it was on.
+  const renderFilters = (data) => keepFocus(bar, () => drawFilters(data));
+  const drawFilters = (data) => {
+    const select = (value, options, title, onchange) => el('select', { title, 'data-key': title, onchange: (e) => onchange(e.target.value) },
       options.map(([val, text]) => el('option', { value: val, selected: val === value }, text)));
     const toggle = (on, text, title, onchange) => el('button', {
       class: `btn toggle${on ? ' on' : ''}`,
       'aria-pressed': String(on),
+      'data-key': text,
       title,
       onclick: () => onchange(!on),
     }, text);
@@ -791,22 +879,29 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
         !lit && !naming && el('button', { class: 'linkish save-filters', title: `Name these filters and keep them for ${key}`, onclick: startNaming },
           'Save filters…'),
         !lit && naming && nameForm,
-        base && el('button', { class: 'linkish', title: `Save the filters set now in “${base.name}”`, onclick: () => update(base.name) },
+        base && el('button', { class: 'linkish', 'data-key': 'update', title: `Save the filters set now in “${base.name}”`, onclick: () => update(base.name) },
           `Update “${base.name}”`),
         (naming || base) && saveError && el('span', { class: 'error', role: 'alert' }, saveError),
-        el('button', { class: 'linkish', onclick: () => apply(filtersFrom(new URLSearchParams())) }, 'Clear filters')),
+        el('button', { class: 'linkish', 'data-key': 'clear', onclick: () => apply(filtersFrom(new URLSearchParams())) }, 'Clear filters')),
     ].filter(Boolean));
     if (focused) {
       focused.focus();
       focused.setSelectionRange(...range);
     }
   };
+  // render draws a page of the list. The focus stays on the row it was on;
+  // coming back from a pull request it goes to that one's row.
   const render = (page, refreshed = true) => {
     renderFilters(page.data);
     refreshing.hidden = refreshed;
     body.classList.remove('stale');
-    body.replaceChildren(...[pager(owner, repo, page.data, f), repoTable(owner, repo, page.rows, toggleLabel),
-      pager(owner, repo, page.data, f), closedTable(page.data.closed, 'Tracked, no longer open')].filter(Boolean));
+    keepFocus(body, () => body.replaceChildren(...[pager(owner, repo, page.data, f), repoTable(owner, repo, page.rows, toggleLabel),
+      pager(owner, repo, page.data, f), closedTable(page.data.closed, 'Tracked, no longer open')].filter(Boolean)));
+    const back = backTo && body.querySelector(`a.pr-title[href="${CSS.escape(backTo)}"]`);
+    backTo = null;
+    if (back) back.focus({ preventScroll: true });
+    // A list drawn before GitHub answered may lack the matches yet.
+    if (firstRow && (toFirstRow() || refreshed)) firstRow = false;
   };
 
   let seq = 0;
@@ -1023,7 +1118,8 @@ function repoTable(owner, repo, rows, onLabel) {
       el('td', { class: 'pr-cell' },
         el('div', { class: 'pr-line' },
           sum.draft && el('span', { class: 'tag draft' }, 'Draft'),
-          el('a', { class: 'pr-title', href: prHash({ owner, repo, number: sum.number }), title: seenTitle(tracked, seen) }, sum.title),
+          el('a', { class: 'pr-title', href: prHash({ owner, repo, number: sum.number }), title: seenTitle(tracked, seen), 'data-key': `#${sum.number}` },
+            sum.title),
           seenTag(tracked, seen),
           labelChips(sum.labels, 3, onLabel)),
         sub(`#${sum.number} · ${sum.author || 'ghost'} · updated `, el('span', { title: when(sum.updatedAt) }, ago(sum.updatedAt)),
@@ -1053,14 +1149,15 @@ function repoTable(owner, repo, rows, onLabel) {
 
 function pager(owner, repo, data, f) {
   if (data.pages <= 1) return null;
-  const link = (p, label) => (p < 1 || p > data.pages || p === data.page
+  // ]] and [[ follow the links rel names.
+  const link = (p, label, rel) => (p < 1 || p > data.pages || p === data.page
     ? el('span', { class: `btn small${p === data.page && !label ? ' on' : ' disabled'}` }, label || String(p))
-    : el('a', { class: 'btn small', href: repoHash(owner, repo, f, p) }, label || String(p)));
+    : el('a', { class: 'btn small', href: repoHash(owner, repo, f, p), rel }, label || String(p)));
   const pages = Array.from({ length: data.pages }, (_, i) => link(i + 1));
   return el('nav', { class: 'pager' },
     el('span', { class: 'muted small' }, `page ${data.page} of ${data.pages}`),
     el('span', { class: 'spacer' }),
-    link(data.page - 1, '‹ Prev'), pages, link(data.page + 1, 'Next ›'));
+    link(data.page - 1, '‹ Prev', 'prev'), pages, link(data.page + 1, 'Next ›', 'next'));
 }
 
 function closedTable(closed, title) {
@@ -1083,7 +1180,7 @@ function closedTable(closed, title) {
       el('td', { class: 'pr-cell' },
         el('div', { class: 'pr-line' },
           el('span', { class: `state small state-${stateOf(pr)}` }, stateOf(pr)),
-          el('a', { class: 'pr-title', href: prHash(pr), title: seenTitle(pr, seen) }, pr.title || '(untitled)'),
+          el('a', { class: 'pr-title', href: prHash(pr), title: seenTitle(pr, seen), 'data-key': `#${pr.number}` }, pr.title || '(untitled)'),
           seenTag(pr, seen)),
         el('span', { class: 'sub' }, `#${pr.number} · ${pr.author || 'ghost'}`)),
       el('td', { class: 'num' }, plural((pr.revisions || []).length, 'revision')),
@@ -1283,7 +1380,7 @@ function renderTimeline(page) {
     return item;
   });
   const scroll = page.timeline.scrollTop;
-  page.timeline.replaceChildren(el('h2', {}, plural(revs.length, 'revision')), el('ol', { class: 'revs' }, items));
+  keepFocus(page.timeline, () => page.timeline.replaceChildren(el('h2', {}, plural(revs.length, 'revision')), el('ol', { class: 'revs' }, items)));
   page.timeline.scrollTop = scroll;
   const selKey = JSON.stringify(sel);
   if (page.revealed !== selKey) {
@@ -1331,6 +1428,7 @@ function revItem(page, r, prev) {
     class: 'rev-main',
     href: prHash(pr, { from: prev ? prev.n : 'base', to: r.n }),
     title: prev ? `What changed from r${prev.n} to r${r.n}` : `The pull request at r${r.n}`,
+    'data-key': `r${r.n}`,
   },
     head,
     who && el('div', { class: 'rev-who muted', title: when(r.at) }, who),
@@ -1344,37 +1442,35 @@ function revItem(page, r, prev) {
     renderTimeline(page);
   };
   const links = el('div', { class: 'rev-links' },
-    commits.length > 0 && el('button', { class: 'linkish', 'aria-expanded': String(open), onclick: toggle },
+    commits.length > 0 && el('button', { class: 'linkish', 'aria-expanded': String(open), 'data-key': `r${r.n}+`, onclick: toggle },
       el('span', { class: 'caret' }), plural(commits.length, 'commit'), prev && fresh !== commits.length ? ` (${fresh} new)` : ''),
-    el('a', { href: prHash(pr, { from: 'base', to: r.n }), title: 'The whole pull request at this revision' }, 'vs base'));
+    el('a', { href: prHash(pr, { from: 'base', to: r.n }), title: 'The whole pull request at this revision', 'data-key': `r${r.n}b` }, 'vs base'));
   const list = open && el('ol', { class: 'commits' }, commits.map((c) => {
     const same = prevShas.has(c.sha);
     return el('li', {}, el('a', {
       class: [same && 'same', sel.commit === c.sha && sel.rev === r.n && 'current'].filter(Boolean).join(' '),
       href: prHash(pr, { commit: c.sha, rev: r.n }),
+      'data-key': `r${r.n}@${c.sha}`,
       title: `${c.subject}\n${c.author}, ${when(c.date)}${same ? `\nunchanged since r${prev.n}` : ''}`,
     }, el('span', { class: 'dot' }), el('code', {}, short(c.sha)), el('span', { class: 'subj' }, c.subject)));
   }));
   return el('li', { class: cls.join(' ') }, el('div', { class: 'rev-card' }, main, links, list));
 }
 
+// renderBar draws the bar over the diff, the focus staying on the control it was on.
 function renderBar(page) {
+  keepFocus(page.bar, () => drawBar(page));
+}
+
+function drawBar(page) {
   const { pr, sel } = page;
   const toggles = [
     el('label', { title: 'Ignore whitespace changes' },
-      el('input', {
-        type: 'checkbox',
-        checked: prefs.ws,
-        onchange: (e) => {
-          prefs.ws = e.target.checked;
-          local.set('dejadiff:ws', prefs.ws);
-          load(page);
-        },
-      }), 'Hide whitespace'),
+      el('input', { type: 'checkbox', checked: prefs.ws, 'data-key': 'ws', onchange: (e) => setWs(page, e.target.checked) }), 'Hide whitespace'),
     el('div', { class: 'seg' },
-      el('button', { class: `btn${prefs.split ? '' : ' on'}`, onclick: () => setSplit(page, false) }, 'Unified'),
-      el('button', { class: `btn${prefs.split ? ' on' : ''}`, onclick: () => setSplit(page, true) }, 'Split')),
-    el('select', { title: 'Diff engine', onchange: (e) => setEngine(page, e.target.value) },
+      el('button', { class: `btn${prefs.split ? '' : ' on'}`, 'data-key': 'unified', onclick: () => setSplit(page, false) }, 'Unified'),
+      el('button', { class: `btn${prefs.split ? ' on' : ''}`, 'data-key': 'split', onclick: () => setSplit(page, true) }, 'Split')),
+    el('select', { title: 'Diff engine', 'data-key': 'engine', onchange: (e) => setEngine(page, e.target.value) },
       ENGINES.map(([name, text]) => el('option', {
         value: name,
         selected: prefs.engine === name,
@@ -1395,10 +1491,10 @@ function renderBar(page) {
     const commits = rev?.commits || [];
     const i = commits.findIndex((c) => c.sha === sel.commit);
     const nav = (j, label) => (j >= 0 && j < commits.length
-      ? el('a', { class: 'btn', href: prHash(pr, { commit: commits[j].sha, rev: rev.n }) }, label)
+      ? el('a', { class: 'btn', href: prHash(pr, { commit: commits[j].sha, rev: rev.n }), 'data-key': label }, label)
       : el('span', { class: 'btn disabled' }, label));
     page.bar.replaceChildren(
-      el('a', { class: 'btn', href: prHash(pr, rev ? { to: rev.n } : {}) }, '← Revisions'),
+      el('a', { class: 'btn', href: prHash(pr, rev ? { to: rev.n } : {}), 'data-key': 'revisions' }, '← Revisions'),
       el('span', { class: 'bar-title' }, rev ? `r${rev.n} · commit ${i + 1} of ${commits.length}` : 'Commit'),
       el('div', { class: 'seg' }, nav(i - 1, '‹ Prev'), nav(i + 1, 'Next ›')),
       el('span', { class: 'spacer' }), ...toggles);
@@ -1411,22 +1507,26 @@ function renderBar(page) {
   const latest = revs[revs.length - 1];
   const option = (r, selected) => el('option', { value: r.n, selected },
     [`r${r.n}`, r.sha === pr.reviewed && 'reviewed', r === latest && 'latest'].filter(Boolean).join(' · '));
-  const fromSelect = el('select', { title: 'Left side', onchange: (e) => go({ from: e.target.value }) },
+  const fromSelect = el('select', { title: 'Left side', 'data-key': 'from', onchange: (e) => go({ from: e.target.value }) },
     el('option', { value: 'base', selected: sel.from === 'base' }, 'base'),
     revs.map((r) => option(r, sel.from === r.n)));
-  const toSelect = el('select', { title: 'Right side', onchange: (e) => go({ to: e.target.value }) },
+  const toSelect = el('select', { title: 'Right side', 'data-key': 'to', onchange: (e) => go({ to: e.target.value }) },
     revs.map((r) => option(r, sel.to === r.n)));
-  const tabs = el('div', { class: 'seg' },
-    el('a', { class: `btn${sel.tab === 'files' ? ' on' : ''}`, href: prHash(pr, { from: sel.from, to: sel.to }) }, 'Files'),
+  // A tab that does not apply is no link, so the keyboard skips it too.
+  const tabs = el('div', { class: 'seg tabs' },
+    el('a', { class: `btn${sel.tab === 'files' ? ' on' : ''}`, href: prHash(pr, { from: sel.from, to: sel.to }), 'data-key': 'files' }, 'Files'),
     el('a', {
       class: `btn${sel.tab === 'commits' ? ' on' : ''}${sel.from === 'base' ? ' disabled' : ''}`,
-      href: prHash(pr, { from: sel.from, to: sel.to, tab: 'commits' }),
-      title: 'Pair the commits of both revisions and show how each one changed (git range-diff)',
+      href: sel.from === 'base' ? null : prHash(pr, { from: sel.from, to: sel.to, tab: 'commits' }),
+      title: sel.from === 'base' ? 'Commits pairs the commits of two revisions: compare with a revision, not with the base'
+        : 'Pair the commits of both revisions and show how each one changed (git range-diff)',
+      'data-key': 'commits',
     }, 'Commits'));
   const to = revByN(pr, sel.to);
   const reviewed = to.sha === pr.reviewed;
   const mark = el('button', {
     class: `btn${reviewed ? '' : ' primary'}`,
+    'data-key': 'mark',
     title: reviewed ? 'Click to clear' : 'From now on, dejadiff opens the changes since this revision',
     onclick: () => markReviewed(page, reviewed ? '' : to.sha),
   }, reviewed ? `✓ r${to.n} reviewed` : `Mark r${to.n} reviewed`);
@@ -1434,12 +1534,23 @@ function renderBar(page) {
     el('span', { class: 'spacer' }), ...toggles, mark);
 }
 
+// setSplit, setWs and setEngine change how diffs are drawn, and the diff of
+// the page, when it shows one.
 function setSplit(page, split) {
   if (prefs.split === split) return;
   prefs.split = split;
   local.set('dejadiff:split', split);
+  if (!page?.sel) return;
   renderBar(page);
   load(page, true);
+}
+
+function setWs(page, ws) {
+  prefs.ws = ws;
+  local.set('dejadiff:ws', ws);
+  if (!page?.sel) return;
+  renderBar(page);
+  load(page);
 }
 
 // diffTheme is the diff theme in use: the one picked, or the page's.
@@ -1455,7 +1566,14 @@ function setTheme(theme, diff) {
   local.set('dejadiff:theme', theme === 'system' ? null : theme);
   local.set('dejadiff:diff-theme', diff === 'auto' ? null : diff);
   applyTheme();
+  showPrefs();
   if (before && before !== JSON.stringify(engineOptions(current))) load(current, true);
+}
+
+// showPrefs puts the theme, diff theme and style in use in the theme
+// picker, which :set changes them behind.
+function showPrefs() {
+  for (const select of document.querySelectorAll('.theme-picker select')) select.value = prefs[select.dataset.pref];
 }
 
 // setStyle puts on a style. Its fonts and line heights change how big diffs
@@ -1465,6 +1583,7 @@ function setStyle(style) {
   prefs.style = style;
   local.set('dejadiff:style', style === 'classic' ? null : style);
   applyTheme();
+  showPrefs();
   readSizes();
   if (current?.sel) load(current, true);
 }
@@ -1472,14 +1591,14 @@ function setStyle(style) {
 // themePicker sits in the top bar: the theme of the page and, apart, the
 // diff's, and the style.
 function themePicker() {
-  const select = (text, options, value, onchange) => el('label', {}, text,
-    el('select', { onchange: (e) => onchange(e.target.value) },
-      options.map(([name, label]) => el('option', { value: name, selected: name === value }, label))));
+  const select = (text, options, pref, onchange) => el('label', {}, text,
+    el('select', { 'data-pref': pref, onchange: (e) => onchange(e.target.value) },
+      options.map(([name, label]) => el('option', { value: name, selected: name === prefs[pref] }, label))));
   const summary = el('summary', { class: 'btn quiet', title: 'Theme and style', 'aria-label': 'Theme and style' }, el('span', { class: 'theme-icon' }));
   const picker = el('details', { class: 'picker theme-picker' }, summary, el('div', { class: 'picker-panel' },
-    select('Theme', THEMES, prefs.theme, (theme) => setTheme(theme, prefs.diffTheme)),
-    select('Diff', DIFF_THEMES, prefs.diffTheme, (diff) => setTheme(prefs.theme, diff)),
-    select('Style', STYLES, prefs.style, setStyle)));
+    select('Theme', THEMES, 'theme', (theme) => setTheme(theme, prefs.diffTheme)),
+    select('Diff', DIFF_THEMES, 'diffTheme', (diff) => setTheme(prefs.theme, diff)),
+    select('Style', STYLES, 'style', setStyle)));
   picker.addEventListener('keydown', (e) => {
     if (!escaped(e)) return;
     picker.open = false;
@@ -1491,6 +1610,7 @@ function themePicker() {
 function setEngine(page, engine) {
   prefs.engine = engine;
   local.set('dejadiff:engine', engine);
+  if (!page?.sel) return;
   renderBar(page);
   load(page, true);
 }
@@ -1823,11 +1943,12 @@ function renderStackStrip(page) {
   const chip = (m) => el(m.number === pr.number ? 'span' : 'a', {
     class: ['stack-chip', m.number === pr.number && 'here', shown.has(m.number) && 'shown', m.behind && 'behind'].filter(Boolean).join(' '),
     href: m.number === pr.number ? null : prHash({ owner: pr.owner, repo: pr.repo, number: m.number }),
+    'data-key': `#${m.number}`,
     style: memberStyle(page, m.number),
     title: [`#${m.number} ${m.title}`, `${m.author || 'ghost'} wants to merge ${m.headRef} into ${m.baseRef}`,
       m.behind && `Not stacked on the latest revision of #${m.stackedOn}`].filter(Boolean).join('\n'),
   }, `#${m.number}`);
-  page.stackStrip.replaceChildren(el('div', { class: 'stack-strip' },
+  keepFocus(page.stackStrip, () => page.stackStrip.replaceChildren(el('div', { class: 'stack-strip' },
     el('span', { class: 'stack-label', title: `Pull requests based on each other's branches, from ${path[0].baseRef} up` }, 'Stack'),
     el('span', { class: 'stack-path' }, el('code', {}, path[0].baseRef),
       path.map((m) => [el('span', { class: 'stack-sep', 'aria-hidden': 'true' }, '›'), chip(m)]),
@@ -1841,12 +1962,14 @@ function renderStackStrip(page) {
     stack.error && el('span', { class: 'small error', title: stack.error }, 'could not refresh the stack from GitHub'),
     el('span', { class: 'spacer' }),
     el('div', { class: 'seg' },
-      el('a', { class: `btn small${sel?.stack ? '' : ' on'}`, href: prHash(pr), title: 'This pull request, revision by revision' }, 'This pull request'),
+      el('a', { class: `btn small${sel?.stack ? '' : ' on'}`, href: prHash(pr), title: 'This pull request, revision by revision', 'data-key': 'this' },
+        'This pull request'),
       el('a', {
         class: `btn small${sel?.stack ? ' on' : ''}`,
         href: stackHash(pr, path[0].number, top),
         title: `All the changes of ${stackSpan(path)} in one diff`,
-      }, 'Whole stack'))));
+        'data-key': 'stack',
+      }, 'Whole stack')))));
 }
 
 // renderStackTimeline lists the members of the stack, bottom first, the ones
@@ -1854,7 +1977,7 @@ function renderStackStrip(page) {
 function renderStackTimeline(page) {
   const { stack, sel } = page;
   if (!stack) {
-    page.timeline.replaceChildren(el('h2', {}, 'Stack'), el('div', { class: 'loading' }, 'Loading the stack'));
+    keepFocus(page.timeline, () => page.timeline.replaceChildren(el('h2', {}, 'Stack'), el('div', { class: 'loading' }, 'Loading the stack')));
     return;
   }
   const { members } = stack;
@@ -1870,9 +1993,9 @@ function renderStackTimeline(page) {
     return memberItem(page, m, cls);
   });
   const scroll = page.timeline.scrollTop;
-  page.timeline.replaceChildren(el('h2', {}, `Stack · ${plural(members.length, 'pull request')}`),
+  keepFocus(page.timeline, () => page.timeline.replaceChildren(el('h2', {}, `Stack · ${plural(members.length, 'pull request')}`),
     el('div', { class: 'stack-base muted small' }, 'on ', el('code', {}, members[0].baseRef)),
-    el('ol', { class: 'revs' }, items));
+    el('ol', { class: 'revs' }, items)));
   page.timeline.scrollTop = scroll;
   const selKey = JSON.stringify([...shown, sel.since]);
   if (page.revealed !== selKey) {
@@ -1916,10 +2039,12 @@ function memberItem(page, m, cls) {
     class: 'rev-main',
     href: stackHash(pr, upTo, m.number, { since: sel.since }),
     title: upTo === m.number ? `#${m.number} alone` : `The stack from #${upTo} up to #${m.number}`,
+    'data-key': `#${m.number}`,
   }, head, el('div', { class: 'member-title' }, m.title), el('div', { class: 'rev-meta' }, meta));
   const links = el('div', { class: 'rev-links' },
-    el('a', { href: stackHash(pr, m.number, upFrom, { since: sel.since }), title: `The stack from #${m.number} up to #${upFrom}` }, 'from here up'),
-    el('a', { href: prHash({ owner: pr.owner, repo: pr.repo, number: m.number }), title: 'Its own page, revision by revision' },
+    el('a', { href: stackHash(pr, m.number, upFrom, { since: sel.since }), title: `The stack from #${m.number} up to #${upFrom}`, 'data-key': `#${m.number}^` },
+      'from here up'),
+    el('a', { href: prHash({ owner: pr.owner, repo: pr.repo, number: m.number }), title: 'Its own page, revision by revision', 'data-key': `#${m.number}o` },
       m.number === pr.number ? 'this pull request' : `open #${m.number}`));
   return el('li', { class: cls.join(' '), style: memberStyle(page, m.number) }, el('div', { class: 'rev-card' }, main, links));
 }
@@ -1934,23 +2059,28 @@ function renderStackBar(page, toggles) {
   const href = (patch) => stackHash(pr, range[0].number, range[range.length - 1].number,
     { since: sel.since, tab: sel.tab === 'commits' ? 'commits' : null, ...patch });
   const since = el('div', { class: 'seg' },
-    el('a', { class: `btn${sel.since === 'base' ? ' on' : ''}`, href: href({ since: 'base', tab: null }), title: 'All the changes of the stack against its base' }, 'All changes'),
+    el('a', { class: `btn${sel.since === 'base' ? ' on' : ''}`, href: href({ since: 'base', tab: null }), title: 'All the changes of the stack against its base',
+      'data-key': 'all' }, 'All changes'),
     el('a', {
       class: `btn${sel.since === 'review' ? ' on' : ''}${sel.stack.marked ? '' : ' disabled'}`,
-      href: href({ since: 'review' }),
+      href: sel.stack.marked ? href({ since: 'review' }) : null,
       title: sel.stack.marked ? 'What changed since the revisions you marked reviewed; a pull request without a mark, and the ones above it, show in full'
         : `Mark #${range[0].number} reviewed first: what you reviewed starts from the bottom of the stack`,
+      'data-key': 'since',
     }, 'Since my review'));
-  const tabs = el('div', { class: 'seg' },
-    el('a', { class: `btn${sel.tab === 'files' ? ' on' : ''}`, href: href({ tab: null }) }, 'Files'),
+  const tabs = el('div', { class: 'seg tabs' },
+    el('a', { class: `btn${sel.tab === 'files' ? ' on' : ''}`, href: href({ tab: null }), 'data-key': 'files' }, 'Files'),
     el('a', {
       class: `btn${sel.tab === 'commits' ? ' on' : ''}${sel.since === 'review' ? '' : ' disabled'}`,
-      href: href({ tab: 'commits' }),
-      title: 'Pair the commits of each pull request with those you reviewed and show how each one changed (git range-diff)',
+      href: sel.since === 'review' ? href({ tab: 'commits' }) : null,
+      title: sel.since === 'review' ? 'Pair the commits of each pull request with those you reviewed and show how each one changed (git range-diff)'
+        : 'Commits pairs the commits with those you reviewed: pick Since my review first',
+      'data-key': 'commits',
     }, 'Commits'));
   const reviewed = range.every((m, i) => m.tracked.reviewed === to[i].rev.sha);
   const mark = el('button', {
     class: `btn${reviewed ? '' : ' primary'}`,
+    'data-key': 'mark',
     disabled: page.markingStack,
     title: reviewed ? 'Click to clear the marks of its pull requests'
       : `Mark the latest revision of each of its ${plural(range.length, 'pull request')} reviewed: from now on the stack opens on what changed since`,
@@ -2250,11 +2380,14 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag
   const estimate = previous?.open && previous.height > 60 ? previous.height - sizes.closedFile
     : Math.min(sizes.line * Math.ceil((f.add + f.del) * 1.3 + 4), 200000);
   const name = f.old !== f.new ? `${f.old} → ${f.new}` : f.new;
-  const section = el('section', { class: f.generated ? 'file collapsed generated' : 'file collapsed' });
+  // The keys put the focus on the file, so Enter opens and closes it.
+  const section = el('section', { class: f.generated ? 'file collapsed generated' : 'file collapsed', tabindex: '-1' });
   section.fileKey = fileKey(f);
+  section.path = name;
   let body = null;
   let li = null;
   let loadHint = null;
+  let fold = null;
   let state = 'idle'; // idle, loading, shown
   let isNear = false;
   const isOpen = () => !section.classList.contains('collapsed');
@@ -2284,6 +2417,7 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag
   };
   const setOpen = (open) => {
     section.classList.toggle('collapsed', !open);
+    fold?.setAttribute('aria-expanded', String(open));
     const room = `${open && state !== 'shown' ? estimate + sizes.closedFile : sizes.closedFile}px`;
     // Off screen the browser sizes the section from contain-intrinsic-size;
     // on screen but not built yet, min-height keeps its room.
@@ -2313,17 +2447,22 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag
       if (viewed.checked && section.getBoundingClientRect().top < stickyOffset()) scrollToFile(section);
     });
     const big = !f.generated && f.add + f.del > AUTO_OPEN_FILE && el('span', { class: 'tag', title: 'Big diffs start closed; open it to load it' }, 'large');
-    // A click anywhere on the header opens the file; the button says so.
+    // A click anywhere on the header opens the file; the button says so, and
+    // the chevron is a button for the keyboard.
     loadHint = f.generated ? el('button', { class: 'linkish load-diff', type: 'button' }, 'Load diff') : null;
+    fold = el('button', { class: 'fold', type: 'button', title: 'Open or close the file (za)', 'aria-label': `Open or close ${name}`,
+      'aria-expanded': String(isOpen()) }, el('span', { class: 'chevron' }));
     const head = el('header', {
       class: 'file-head',
       onclick: (e) => {
         if (!e.target.closest('label, a')) setOpen(!isOpen());
       },
-    }, el('span', { class: 'chevron' }), badge(), el('span', { class: 'fpath' }, name), prTags(true), conflictTag(), genTag(), big, loadHint, stat(),
+    }, fold, badge(), el('span', { class: 'fpath' }, name), prTags(true), conflictTag(), genTag(), big, loadHint, stat(),
     el('label', { class: 'viewed' }, viewed, 'Viewed'));
     section.append(head, body);
   };
+  section.setOpen = setOpen;
+  section.isOpen = isOpen;
   section.onNear = (n) => {
     isNear = n;
     if (n) {
@@ -2331,15 +2470,21 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag
       show();
     }
   };
-  section.listItem = () => (li = el('li', { class: wasViewed ? 'viewed' : '' }, el('a', {
-    href: '#',
-    onclick: (e) => {
-      e.preventDefault();
-      section.prepare();
-      setOpen(true);
-      scrollToFile(section);
-    },
-  }, badge(), el('span', { class: 'fpath' }, name), prTags(false), conflictTag(), genTag(), stat())));
+  // The entry knows its file, so the keys that act on a file act on it.
+  section.listItem = () => {
+    const a = el('a', {
+      href: '#',
+      onclick: (e) => {
+        e.preventDefault();
+        section.prepare();
+        setOpen(true);
+        scrollToFile(section);
+        section.focus({ preventScroll: true });
+      },
+    }, badge(), el('span', { class: 'fpath' }, name), prTags(false), conflictTag(), genTag(), stat());
+    a.section = section;
+    return (li = el('li', { class: wasViewed ? 'viewed' : '' }, a));
+  };
   setOpen(previous ? previous.open : autoOpen && !wasViewed);
   near.observe(section);
   return section;
@@ -2447,7 +2592,10 @@ function renderBody(body, f, res, near) {
   }
   body.innerHTML = notes;
   for (const chunk of model.chunks) {
-    body.append(lazyBox(near, chunkRows(chunk) * sizes.line, () => chunkTable(model, chunk)));
+    const box = lazyBox(near, chunkRows(chunk) * sizes.line, () => chunkTable(model, chunk));
+    // ]c and [c find the hunks of a chunk not drawn yet by this.
+    box.hunks = !chunk.slice && model.lines.slice(chunk.from, chunk.to).some((l) => l[0] === '@');
+    body.append(box);
   }
   // A cut long line shows in full on click.
   body.onclick = (e) => {
@@ -2589,7 +2737,7 @@ function chunkTable(model, chunk) {
 // lineHTML escapes a line, cutting it when it is too long to draw.
 function lineHTML(s, i) {
   if (s.length <= MAX_LINE) return esc(s);
-  return `${esc(s.slice(0, MAX_LINE))}<span class="trunc" data-i="${i}" title="Show the whole line">… ${(s.length - MAX_LINE).toLocaleString()} more characters</span>`;
+  return `${esc(s.slice(0, MAX_LINE))}<button type="button" class="trunc" data-i="${i}" title="Show the whole line">… ${(s.length - MAX_LINE).toLocaleString()} more characters</button>`;
 }
 
 const nonl = (l) => (l.nonl ? '<span class="nonl" title="No newline at end of file">⊘</span>' : '');
@@ -2733,7 +2881,7 @@ function rangeDiffEntries(pr, text, from, to) {
     }
   }
   if (!entries.length) return el('div', { class: 'empty' }, 'No commits to compare.');
-  return entries.map((e) => el('div', { class: 'rd-entry' },
+  return entries.map((e) => el('div', { class: 'rd-entry', tabindex: '-1' },
     el('div', { class: 'rd-head' },
       el('span', { class: `tag rd-${e.status}` }, e.status),
       e.left, '→', e.right,
@@ -2747,32 +2895,846 @@ function rdLine(line) {
 }
 
 // ---------- keyboard ----------
+//
+// The keys work as vim's normal mode whenever the focus is not in a text box
+// or a list box; Escape leaves one. A page has two panes, the sidebar and
+// the main one, and h and l go from one to the other. In a list the cursor
+// is the focus: the rows of the repository page, the links of a sidebar,
+// the file list. A diff and the Commits tab go by the scroll position, as j
+// and k always did, since their files are built only near the screen: the
+// current one is the file or commit the keys put the focus on while it is on
+// screen, else the one under the bars. KEYS lists every command; the help
+// is drawn from it.
+
+// KEYS are the commands: their keys, where they work, what they do, and
+// what runs them, given the count typed before and whether there was one.
+const KEYS = [
+  ['j', 'all', 'Next item: pull request, file, commit, link of the sidebar', (n) => step(n)],
+  ['k', 'all', 'Previous item', (n) => step(-n)],
+  ['gg', 'all', 'First item, or item n; the top of a pull request', (n, counted) => goTo(counted ? n : 1, !counted)],
+  ['G', 'all', 'Last item, or item n', (n, counted) => goTo(counted ? n : Infinity)],
+  ['C-d', 'all', 'Half a screen down', () => half(1)],
+  ['C-u', 'all', 'Half a screen up', () => half(-1)],
+  ['h', 'all', 'To the sidebar: the revisions, the stack, the saved filters', toSide],
+  ['l', 'all', 'Back to the main pane', toMain],
+  ['za', 'all', 'Open or close the file, the commits of a revision, the saved filters', () => fold('a')],
+  ['zo', 'all', 'Open it', () => fold('o')],
+  ['zc', 'all', 'Close it', () => fold('c')],
+  ['zR', 'all', 'Open every file, or the commits of every revision', () => foldAll(true)],
+  ['zM', 'all', 'Close them all', () => foldAll(false)],
+  ['gt', 'all', 'Next tab: Files and Commits, or the next repository; n gt the nth', (n, counted) => tab(counted ? n : 0, 1)],
+  ['gT', 'all', 'Previous tab', (n) => tab(0, -n)],
+  ['/', 'all', 'Search: filter the list, or find a file of the diff by its path', search],
+  [':', 'all', 'Command line', () => ask(':', { done: command })],
+  ['C-o', 'all', 'Back', () => history.back()],
+  ['C-i', 'all', 'Forward', () => history.forward()],
+  ['?', 'all', 'These keys', help],
+  [']]', 'list', 'Next page', () => pageTo('next')],
+  ['[[', 'list', 'Previous page', () => pageTo('prev')],
+  [']c', 'pr', 'Next hunk', (n) => hunk(n)],
+  ['[c', 'pr', 'Previous hunk', (n) => hunk(-n)],
+  ['v', 'pr', 'Viewed: tick the file, or clear it', viewed],
+  [']r J', 'pr', 'Next push: what it changed; in a commit, the next commit', (n) => push(n)],
+  ['[r K', 'pr', 'Previous push, or commit', (n) => push(-n)],
+  ['n', 'pr', 'Next match of the search', (n) => again(n)],
+  ['N', 'pr', 'Previous match', (n) => again(-n)],
+  ['gs', 'pr', 'This pull request or the whole stack', stackView],
+  ['-', 'pr', 'Up: from a commit to its revisions, from a pull request to the list', up],
+];
+const COMMANDS = [
+  [':w', 'Mark the revision on the right reviewed, or the stack shown; on the list, save the filters: :w name, :w! name to replace'],
+  [':wq', 'Mark it reviewed and go up; also :x'],
+  [':q', 'Go up, as -'],
+  [':e owner/repo#123', 'Open a pull request or a repository; :e alone syncs this one, :e! rebuilds every revision'],
+  [':12', 'Item 12'],
+  [':set', 'split, nosplit, ws, nows (hide whitespace), engine=delta, theme=dark, difftheme=dracula, style=terminal; alone, list them'],
+  [':colo dracula', 'The diff theme'],
+  [':h', 'These keys'],
+];
+const NATIVE = [
+  ['Enter', 'Open what has the focus; on a file, open or close it'],
+  ['Tab', 'Every other control, Shift-Tab back; Space and Enter use it'],
+  ['Esc', 'Leave a text box or a list box, close a picker, drop a count'],
+];
+
+const CTRL_KEYS = new Set(['C-d', 'C-u', 'C-o', 'C-i']);
+const PREFIXES = new Set(['g', 'z', '[', ']']);
+let count = ''; // the count typed so far
+let prefix = ''; // the first key of a two-key command
+let lastRow = null; // the address of the row of the list the focus was on last
+let lastSearch = '';
+
+// showcmd shows the keys typed half way, as vim's showcmd.
+const showcmd = el('kbd', { class: 'showcmd', hidden: true });
+const showKeys = () => {
+  showcmd.textContent = count + prefix;
+  showcmd.hidden = !showcmd.textContent;
+};
+const resetKeys = () => {
+  count = '';
+  prefix = '';
+  showKeys();
+};
+
+// isTextBox tells whether keys typed in t go into it rather than run commands.
+const isTextBox = (t) => t instanceof Element && (t.isContentEditable
+  || t.matches('textarea, select, input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"])'));
 
 function onKey(e) {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-  // A checkbox keeps the focus after a click in Chrome, and in Firefox on Windows and Linux.
-  if (e.target instanceof Element && e.target.closest('input:not([type="checkbox"]), select, textarea')) return;
-  if (e.key !== 'j' && e.key !== 'k') return;
-  const files = [...document.querySelectorAll('section.file')];
-  if (!files.length) return;
-  const line = stickyOffset() + 1;
-  const tops = files.map((f) => f.getBoundingClientRect().top);
-  let cur = -1;
-  tops.forEach((t, i) => {
-    if (t <= line) cur = i;
-  });
-  let next;
-  if (e.key === 'j') {
-    next = Math.min(cur + 1, files.length - 1);
+  if (!asking && !cmdline.hidden) say('');
+  if (e.defaultPrevented || e.isComposing) return;
+  if (escaped(e)) {
+    escape(e);
+    return;
+  }
+  if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.matches?.('section.file, .rd-entry')) {
+    e.preventDefault();
+    enter(e.target);
+    return;
+  }
+  if (e.key.length !== 1 || isTextBox(e.target) || e.target.closest?.('details.picker[open], dialog')) return;
+  // AltGr types [ and ] on many layouts; Windows tells it as Ctrl and Alt.
+  const altGr = e.getModifierState('AltGraph') || (e.ctrlKey && e.altKey);
+  if (e.metaKey || (e.altKey && !altGr && /^[a-z0-9]$/i.test(e.key))) return;
+  const key = e.ctrlKey && !altGr ? `C-${e.key}` : e.key;
+  if (key.startsWith('C-') && !CTRL_KEYS.has(key)) return;
+  if (!prefix && /^[0-9]$/.test(key) && (count || key !== '0')) {
+    count = (count + key).slice(0, 4);
+  } else if (!prefix && PREFIXES.has(key)) {
+    prefix = key;
   } else {
-    const atTop = cur >= 0 && tops[cur] > line - 4;
-    next = atTop ? Math.max(cur - 1, 0) : Math.max(cur, 0);
+    const seq = prefix + key;
+    const n = Number(count) || 1;
+    const counted = count !== '';
+    const bound = KEYS.find(([keys]) => keys.split(' ').includes(seq));
+    resetKeys();
+    // A first key that starts nothing lets the second one go alone.
+    if (!bound) {
+      if (seq !== key) onKey(e);
+      return;
+    }
+    e.preventDefault();
+    bound[3](n, counted);
+    return;
   }
   e.preventDefault();
-  scrollToFile(files[next]);
+  showKeys();
 }
 
+// escape drops the keys typed half way and the open pickers, and leaves a
+// text box, keeping its text: a search box would clear itself.
+function escape(e) {
+  resetKeys();
+  for (const picker of document.querySelectorAll('details.picker[open]')) picker.open = false;
+  if (isTextBox(e.target) && e.target === document.activeElement) {
+    e.preventDefault();
+    e.target.blur();
+  }
+}
+
+// enter opens or closes the file with the focus, or opens the commit of the
+// Commits tab with the focus, on its new side when it has one.
+function enter(item) {
+  if (item.matches('.rd-entry')) [...item.querySelectorAll('.rd-head a')].at(-1)?.click();
+  else setFileOpen(item, !item.isOpen());
+}
+
+// keepFocus draws box again, then gives the focus back to the control with
+// the same data-key, when the keyboard had put it there. A control a click
+// focused is let go, as before, so j and k still jump files after a click.
+function keepFocus(box, draw) {
+  const at = document.activeElement;
+  const key = box.contains(at) && at.matches(':focus-visible') && at.dataset.key;
+  draw();
+  if (key && document.activeElement !== at) box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+}
+
+const onPR = () => document.body.dataset.page === 'pr';
+const shown = (x) => x.offsetParent !== null;
+// keyFocus is what has the focus when the keyboard put it there. A click
+// leaves the cursor where the page is read, as it did before the keys.
+const keyFocus = () => (document.activeElement?.matches?.(':focus-visible') ? document.activeElement : null);
+const onScreen = (x) => {
+  const r = x.getBoundingClientRect();
+  return r.bottom > stickyOffset() && r.top < window.innerHeight;
+};
+
+// pane is the list the cursor moves in, with its items: the sidebar or the
+// open file list the keyboard put the focus in, or the rows of the list. On
+// a pull request page it is null otherwise, for the files or commits under
+// the bars.
+function pane() {
+  const box = keyFocus()?.closest('.sidebar, .filelist');
+  if (box?.matches('.sidebar')) return { box, items: sideItems(box) };
+  const links = box ? [...box.querySelectorAll('li a')].filter((a) => shown(a) && !a.closest('details:not([open])')) : [];
+  if (links.length) return { box, items: links };
+  return onPR() ? null : { box: app, items: [...app.querySelectorAll('table.prs a.pr-title')] };
+}
+
+// sideItems are the links a sidebar lists, or its fold button while folded.
+function sideItems(side) {
+  const items = [...side.querySelectorAll('a.rev-main, .commits a, .saved-list a')].filter(shown);
+  return items.length ? items : [...side.querySelectorAll('.side-toggle')];
+}
+
+// focusItem puts the focus on an item of a list and scrolls it into view,
+// clear of the sticky bars (scroll-padding in style.css). A sidebar beside
+// the page scrolls alone, so the diff stays where it is read.
+function focusItem(item) {
+  item.focus({ preventScroll: true });
+  const side = item.closest('.sidebar');
+  if (!side || getComputedStyle(side).position !== 'sticky') {
+    (item.closest('tr') || item).scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  const box = side.getBoundingClientRect();
+  const r = item.getBoundingClientRect();
+  const bottom = Math.min(box.bottom, window.innerHeight);
+  if (r.top < box.top) side.scrollTop += r.top - box.top;
+  else if (r.bottom > bottom) side.scrollTop += r.bottom - bottom;
+}
+
+// moveFocus moves the focus n items on from the item that has it, or the one
+// whose row or entry holds it; from anywhere else it goes to the first item
+// on screen.
+function moveFocus({ box, items }, n) {
+  if (!items.length) return;
+  const at = document.activeElement;
+  let i = items.indexOf(at);
+  if (i < 0) i = items.findIndex((x) => x.closest('tr, .saved-item, .rev')?.contains(at));
+  if (i >= 0) {
+    i += n;
+  } else {
+    const line = box.matches('.sidebar') ? box.getBoundingClientRect().top : stickyOffset();
+    i = items.findIndex((x) => x.getBoundingClientRect().top >= line);
+    if (i < 0) i = items.length - 1;
+  }
+  focusItem(items[Math.max(0, Math.min(i, items.length - 1))]);
+}
+
+// mainItems are the files of the diff, or the commits of the Commits tab.
+const mainItems = () => (current?.content ? [...current.content.querySelectorAll('section.file, .rd-entry')] : []);
+
+// itemAt finds the last of items that starts under the bars or above them,
+// -1 when none does, and whether it starts right there.
+function itemAt(items) {
+  const line = stickyOffset() + 1;
+  let cur = -1;
+  let top = 0;
+  for (const [i, item] of items.entries()) {
+    const t = item.getBoundingClientRect().top;
+    if (t > line) break;
+    [cur, top] = [i, t];
+  }
+  return [cur, cur >= 0 && top > line - 4];
+}
+
+// currentItem is the file or commit the keys act on, as itemAt tells it: the
+// one the keys put the focus on while it is on screen, else the one under
+// the bars.
+function currentItem(items) {
+  const at = items.indexOf(keyFocus()?.closest('section.file, .rd-entry'));
+  if (at >= 0 && onScreen(items[at])) return [at, items[at].getBoundingClientRect().top > stickyOffset() - 3];
+  return itemAt(items);
+}
+
+// jumpTo puts a file or commit under the bars and the focus on it.
+function jumpTo(item) {
+  scrollToFile(item);
+  item.focus({ preventScroll: true });
+}
+
+// step moves the cursor n items on, back when n is negative. In a diff or
+// the Commits tab, going back from part way through an item goes to its top
+// first.
+function step(n) {
+  const p = pane();
+  if (p) {
+    moveFocus(p, n);
+    return;
+  }
+  const items = mainItems();
+  if (!items.length) return;
+  const [cur, atTop] = currentItem(items);
+  jumpTo(items[n > 0 ? Math.min(cur + n, items.length - 1) : Math.max(atTop ? cur + n : cur + n + 1, 0)]);
+}
+
+// goTo goes to item n, the last one past the end; top goes to the top of a
+// pull request page instead.
+function goTo(n, top) {
+  const p = pane();
+  const items = p ? p.items : mainItems();
+  const item = items[Math.max(1, Math.min(n, items.length)) - 1];
+  if (p) {
+    if (item) focusItem(item);
+  } else if (top) {
+    window.scrollTo({ top: 0 });
+    document.activeElement?.blur();
+  } else if (item) {
+    jumpTo(item);
+  }
+}
+
+// half moves half a screen: the page in a diff; in a list the cursor too,
+// to the item nearest to where it was on screen.
+function half(dir) {
+  const p = pane();
+  const side = p?.box.matches('.sidebar') && p.box;
+  if (side) side.scrollBy({ top: (dir * side.clientHeight) / 2 });
+  else window.scrollBy({ top: (dir * window.innerHeight) / 2 });
+  if (!p?.items.length) return;
+  const at = p.items.includes(document.activeElement) && document.activeElement;
+  const y = at ? at.getBoundingClientRect().top + (dir * (side ? side.clientHeight : window.innerHeight)) / 2 : stickyOffset();
+  const off = (x) => Math.abs(x.getBoundingClientRect().top - y);
+  focusItem(p.items.reduce((a, b) => (off(b) < off(a) ? b : a)));
+}
+
+// toSide puts the focus in the sidebar, on what the page shows: the commit,
+// the revision on the right or the top of the stack shown, the saved filter
+// lit.
+function toSide() {
+  const side = app.querySelector('.layout > .sidebar');
+  if (!side || side.contains(document.activeElement)) return;
+  const lit = side.querySelector('.commits a.current, .is-to a.rev-main, .saved-item.on > a');
+  const item = lit && shown(lit) ? lit : sideItems(side)[0];
+  if (item) focusItem(item);
+}
+
+// toMain puts the focus back in the main pane: on the row of the list it was
+// on last, else the first on screen; on the file or commit under the bars.
+function toMain() {
+  if (!onPR()) {
+    const row = lastRow && app.querySelector(`table.prs a.pr-title[href="${CSS.escape(lastRow)}"]`);
+    document.activeElement?.blur();
+    if (row) focusItem(row);
+    else moveFocus(pane(), 0);
+    return;
+  }
+  const items = mainItems();
+  const [cur] = itemAt(items);
+  if (items.length) items[Math.max(cur, 0)].focus({ preventScroll: true });
+  else document.activeElement?.blur();
+}
+
+// fold opens (o), closes (c) or toggles (a) what the cursor is in: the saved
+// filters sidebar, the commits of a revision of the timeline, or the file.
+function fold(how) {
+  const change = (open) => how === 'a' || (how === 'o') !== open;
+  const side = keyFocus()?.closest('.sidebar');
+  if (side?.matches('.saved-filters')) {
+    const toggle = side.querySelector('.side-toggle');
+    if (!change(!side.classList.contains('folded'))) return;
+    toggle.click();
+    const lit = side.querySelector('.saved-item.on > a');
+    focusItem(lit && shown(lit) ? lit : toggle);
+    return;
+  }
+  if (side) {
+    const rev = document.activeElement.closest('.rev');
+    const toggle = rev?.querySelector('.rev-links [aria-expanded]');
+    if (!toggle || !change(toggle.getAttribute('aria-expanded') === 'true')) return;
+    rev.querySelector('a.rev-main').focus({ preventScroll: true }); // its commits may go
+    toggle.click();
+    return;
+  }
+  const file = currentFile();
+  if (!file?.setOpen || !change(file.isOpen())) return;
+  if (keyFocus()?.section) file.setOpen(!file.isOpen()); // the cursor stays in the file list
+  else setFileOpen(file, !file.isOpen());
+}
+
+// currentFile is the file the keys act on: the one of the file list entry
+// with the focus, else the current one of the diff.
+function currentFile() {
+  const items = mainItems();
+  return keyFocus()?.section || items[Math.max(currentItem(items)[0], 0)];
+}
+
+// foldAll opens or closes everything of its kind: the files, keeping the one
+// read in place, the commits of every revision, or the saved filters.
+function foldAll(open) {
+  const side = keyFocus()?.closest('.sidebar');
+  if (side?.matches('.saved-filters')) {
+    fold(open ? 'o' : 'c');
+    return;
+  }
+  const page = current;
+  if (!page?.sel) return;
+  if (side) {
+    if (page.sel.stack) return;
+    page.openRevs.clear();
+    if (open) for (const r of page.pr.revisions || []) if (r.commits?.length) page.openRevs.add(r.n);
+    document.activeElement.closest('.rev')?.querySelector('a.rev-main')?.focus({ preventScroll: true });
+    renderTimeline(page);
+    return;
+  }
+  const items = mainItems();
+  const keep = items[Math.max(currentItem(items)[0], 0)];
+  for (const file of items) file.setOpen?.(open);
+  if (keep) jumpTo(keep);
+}
+
+// setFileOpen opens or closes a file and puts the focus on it. A file closed
+// part way keeps its header under the bars, as Viewed does.
+function setFileOpen(file, open) {
+  file.setOpen(open);
+  if (!open && file.getBoundingClientRect().top < stickyOffset()) scrollToFile(file);
+  file.focus({ preventScroll: true });
+}
+
+// viewed ticks Viewed on the current file, or clears it.
+function viewed() {
+  const file = currentFile();
+  if (!file?.prepare) return;
+  const fromList = Boolean(keyFocus()?.section);
+  file.prepare();
+  file.querySelector('label.viewed input').click();
+  if (!fromList) file.focus({ preventScroll: true });
+}
+
+// hunkStops are where ]c and [c stop in a file: the header rows of its hunks,
+// drawn, or in a chunk not drawn yet, which stands for its own; or the file
+// itself while it has none, not drawn yet or drawn by an external engine.
+function hunkStops(file) {
+  if (file.matches('.rd-entry')) return [...file.querySelectorAll('.rd-body .hunk')];
+  const chunks = [...file.querySelectorAll('.file-body > .chunk')].filter((c) => c.hunks);
+  if (!chunks.length) return [file];
+  return chunks.flatMap((c) => (c.childElementCount ? [...c.querySelectorAll('tr.hunk')] : [c]));
+}
+
+// hunk moves n hunks on, back when n is negative, through the open files from
+// the current one, and puts the hunk under the file's header. A chunk not
+// drawn yet is drawn when the move stops in it.
+function hunk(n) {
+  const files = mainItems().filter((f) => !f.classList.contains('collapsed'));
+  if (!files.length) return;
+  const dir = Math.sign(n);
+  const line = stickyOffset();
+  let left = Math.abs(n);
+  for (let i = Math.max(currentItem(files)[0], 0); i >= 0 && i < files.length; i += dir) {
+    const file = files[i];
+    const head = file.querySelector('.file-head')?.offsetHeight || 0;
+    const stops = hunkStops(file);
+    if (dir < 0) stops.reverse();
+    for (const stop of stops) {
+      const at = stop.getBoundingClientRect().top - (stop === file ? 0 : head);
+      if (dir > 0 ? at <= line + 1 : at >= line - 1) continue;
+      if (--left > 0) continue;
+      if (stop === file) {
+        jumpTo(file);
+        return;
+      }
+      let row = stop;
+      if (stop.classList.contains('chunk')) {
+        stop.onNear(true);
+        const rows = stop.querySelectorAll('tr.hunk');
+        row = rows[dir > 0 ? 0 : rows.length - 1];
+      }
+      pinned = null;
+      window.scrollTo({ top: window.scrollY + row.getBoundingClientRect().top - line - head });
+      file.focus({ preventScroll: true });
+      return;
+    }
+  }
+  say(dir > 0 ? 'No more hunks below' : 'No more hunks above');
+}
+
+// push steps n pushes on, back when n is negative: what each push changed,
+// against the revision before it. From a view of several pushes it goes to
+// the push on its right first. In a commit it steps through the commits of
+// its revision.
+function push(n) {
+  const page = current;
+  if (!page?.sel || page.sel.empty) return;
+  const { pr, sel } = page;
+  if (sel.stack) {
+    say('The whole stack shows each pull request at its latest push', true);
+    return;
+  }
+  if (sel.commit) {
+    const rev = revByN(pr, sel.rev);
+    const commits = rev?.commits || [];
+    const i = commits.findIndex((c) => c.sha === sel.commit);
+    const j = Math.max(0, Math.min(i + n, commits.length - 1));
+    if (i < 0 || j === i) say(n > 0 ? 'This is the last commit' : 'This is the first commit');
+    else location.hash = prHash(pr, { commit: commits[j].sha, rev: rev.n });
+    return;
+  }
+  const revs = available(pr);
+  const i = revs.findIndex((r) => r.n === sel.to);
+  const single = sel.from === (i > 0 ? revs[i - 1].n : 'base');
+  const j = Math.max(0, Math.min(i + (single ? n : n - Math.sign(n)), revs.length - 1));
+  if (single && j === i) {
+    say(n > 0 ? 'This is the latest push' : 'This is the first push');
+    return;
+  }
+  location.hash = prHash(pr, { from: j > 0 ? revs[j - 1].n : 'base', to: revs[j].n, tab: sel.tab === 'commits' && j > 0 ? 'commits' : null });
+}
+
+// tab goes to the next tab, or the one before, or tab nth: Files and Commits
+// on a pull request, the repositories on a list. One that does not apply
+// says why.
+function tab(nth, dir) {
+  const tabs = [...app.querySelectorAll('.bar .tabs a, .repo-tabs a')];
+  if (tabs.length < 2) {
+    say(onPR() ? 'No tabs here' : 'Only one repository is watched', true);
+    return;
+  }
+  const on = Math.max(0, tabs.findIndex((t) => t.classList.contains('on')));
+  const to = tabs[nth ? Math.min(nth, tabs.length) - 1 : (((on + dir) % tabs.length) + tabs.length) % tabs.length];
+  if (to.hasAttribute('href')) to.click();
+  else say(to.title, true);
+}
+
+// stackView switches between this pull request and the whole stack.
+function stackView() {
+  const other = current?.stackStrip?.querySelector('.seg a:not(.on)');
+  if (other) other.click();
+  else say('This pull request is not stacked', true);
+}
+
+// pageTo follows the pager to the next page or the one before.
+function pageTo(rel) {
+  const a = app.querySelector(`.pager a[rel="${rel}"]`);
+  if (a) a.click();
+  else say(rel === 'next' ? 'This is the last page' : 'This is the first page', true);
+}
+
+// up goes up a level, as vim-vinegar's - goes up a directory: from a commit
+// to its revisions, from a pull request to the list.
+function up() {
+  if (!current?.pr) return;
+  const back = (current.sel?.commit && current.bar.querySelector('[data-key="revisions"]')) || crumb.querySelector('a');
+  if (back) location.hash = back.getAttribute('href');
+}
+
+// search filters the list, in its box. On a pull request it finds a file by
+// its path, or a commit of the Commits tab by its subject, as the pattern is
+// typed: in lower case it matches either case. Escape goes back.
+function search() {
+  if (!onPR()) {
+    const box = app.querySelector('.list-search');
+    box?.focus();
+    box?.select();
+    return;
+  }
+  const items = mainItems();
+  if (!items.length) return;
+  const start = Math.max(currentItem(items)[0], 0);
+  const from = window.scrollY;
+  let found = null;
+  ask('/', {
+    input: (q) => {
+      found = q ? find(items, q, start, 1, false) : null;
+      if (found) scrollToFile(items[found.i]);
+      else window.scrollTo({ top: from });
+      cmdline.classList.toggle('error', Boolean(q) && !found);
+    },
+    done: (q) => {
+      if (!q) {
+        again(1);
+        return;
+      }
+      lastSearch = q;
+      if (!found) {
+        window.scrollTo({ top: from });
+        say(`Pattern not found: ${q}`, true);
+        return;
+      }
+      jumpTo(items[found.i]);
+      if (found.wrapped) say('search hit BOTTOM, continuing at TOP');
+    },
+    cancel: () => window.scrollTo({ top: from }),
+  });
+}
+
+// find looks for q in the names of items, from item from on in steps of dir,
+// past from itself with skip, going around the end. It tells where, and
+// whether it went around.
+function find(items, q, from, dir, skip) {
+  const smart = q !== q.toLowerCase();
+  const len = items.length;
+  for (let k = skip ? 1 : 0; k <= len; k++) {
+    const at = from + dir * k;
+    const i = ((at % len) + len) % len;
+    const name = items[i].path ?? items[i].querySelector('.rd-subject')?.textContent ?? '';
+    if ((smart ? name : name.toLowerCase()).includes(q)) return { i, wrapped: at >= len || at < 0 };
+  }
+  return null;
+}
+
+// again finds the next match of the last search, n on, back when n is
+// negative, as n and N do.
+function again(n) {
+  if (!onPR()) return;
+  if (!lastSearch) {
+    say('No previous search', true);
+    return;
+  }
+  const items = mainItems();
+  if (!items.length) return;
+  const [cur] = currentItem(items);
+  let i = cur < 0 && n > 0 ? -1 : Math.max(cur, 0);
+  let wrapped = false;
+  for (let k = 0; k < Math.abs(n); k++) {
+    const found = find(items, lastSearch, i, Math.sign(n), true);
+    if (!found) {
+      say(`Pattern not found: ${lastSearch}`, true);
+      return;
+    }
+    i = found.i;
+    wrapped ||= found.wrapped;
+  }
+  jumpTo(items[i]);
+  if (wrapped) say(n > 0 ? 'search hit BOTTOM, continuing at TOP' : 'search hit TOP, continuing at BOTTOM');
+  else say(`/${lastSearch}`);
+}
+
+// command runs what the command line got: :w marks reviewed, or saves the
+// filters of the list; :q goes up and :wq does both; :e opens a pull request
+// or a repository, or syncs the one shown; :12 goes to item 12; :set changes
+// the options and :colo the diff theme; :h shows the keys.
+async function command(text) {
+  const t = text.trim();
+  if (!t) return;
+  if (/^\d+$/.test(t)) {
+    goTo(Number(t));
+    return;
+  }
+  const [, name, bang, arg] = /^(\w+)(!?)\s*(.*)$/.exec(t) || [];
+  const page = current?.sel ? current : null;
+  switch (name) {
+    case 'w':
+      if (page) write(page);
+      else if (view?.write) say(...(await view.write(arg, Boolean(bang))));
+      return;
+    case 'wq':
+    case 'x':
+      if (page && (await write(page)) && current === page) up();
+      return;
+    case 'q':
+      up();
+      return;
+    case 'e':
+      if (arg) {
+        const hash = targetHash(arg);
+        if (hash) location.hash = hash;
+        else say(`Not a pull request or a repository: ${arg}`, true);
+      } else if (page) {
+        syncNow(page, Boolean(bang));
+      } else {
+        route();
+      }
+      return;
+    case 'set':
+    case 'se':
+      setOptions(arg);
+      return;
+    case 'colo':
+    case 'colorscheme':
+      setOptions(arg ? `difftheme=${arg}` : 'difftheme');
+      return;
+    case 'h':
+    case 'help':
+      help();
+      return;
+    default:
+      say(`Not a command: ${t}`, true);
+  }
+}
+
+// write marks what the page shows reviewed, as its button does: the revision
+// on the right, or the stack shown. It tells whether the mark is on.
+async function write(page) {
+  const { pr, sel } = page;
+  if (sel.stack) {
+    const { range, to } = sel.stack;
+    if (!to || sel.empty) {
+      say('The stack is not loaded yet', true);
+      return false;
+    }
+    const marked = () => range.every((m, i) => m.tracked.reviewed === to[i].rev.sha);
+    if (!marked()) await markStackReviewed(page, range, to);
+    say(marked() ? `${stackSpan(range)} marked reviewed` : 'Could not mark the stack reviewed', !marked());
+    return marked();
+  }
+  if (sel.commit || sel.empty) {
+    say('Compare revisions to mark one reviewed', true);
+    return false;
+  }
+  const to = revByN(pr, sel.to);
+  if (pr.reviewed !== to.sha) await markReviewed(page, to.sha);
+  const ok = page.pr.reviewed === to.sha;
+  say(ok ? `r${to.n} marked reviewed` : `Could not mark r${to.n} reviewed`, !ok);
+  return ok;
+}
+
+// OPTIONS are what :set changes: on and off ones, and ones that take a value
+// from a list. iwhite is vim's own name for hiding whitespace.
+const OPTIONS = {
+  split: { get: () => prefs.split, set: (on) => setSplit(current, on) },
+  ws: { get: () => prefs.ws, set: (on) => setWs(current, on) },
+  engine: {
+    list: ENGINES,
+    get: () => prefs.engine,
+    set: (v) => (engines[v] ? setEngine(current, v) : say(`${ENGINE_COMMANDS[v]} is not installed`, true)),
+  },
+  theme: { list: THEMES, get: () => prefs.theme, set: (v) => setTheme(v, prefs.diffTheme) },
+  difftheme: { list: DIFF_THEMES, get: () => prefs.diffTheme, set: (v) => setTheme(prefs.theme, v) },
+  style: { list: STYLES, get: () => prefs.style, set: setStyle },
+};
+const OPTION_NAMES = { iwhite: 'ws' };
+
+// setOptions runs :set: name turns an option on, noname off, name! the other
+// way, name=value sets one that takes a value, and name? or a bare one that
+// takes a value tells it.
+function setOptions(arg) {
+  const show = (name) => (OPTIONS[name].list ? `${name}=${OPTIONS[name].get()}` : `${OPTIONS[name].get() ? '' : 'no'}${name}`);
+  if (!arg) {
+    say(Object.keys(OPTIONS).map(show).join('  '));
+    return;
+  }
+  for (const word of arg.split(/\s+/)) {
+    const [, no, key, op, value] = /^(no)?([a-z]+)(!|\?|=(.*))?$/.exec(word) || [];
+    const name = OPTION_NAMES[key] || key;
+    const o = OPTIONS[name];
+    if (!o || (no && o.list)) {
+      say(`Unknown option: ${word}`, true);
+      return;
+    }
+    if (op === '?' || (o.list && !op)) {
+      say(show(name));
+    } else if (o.list) {
+      if (!o.list.some(([v]) => v === value)) {
+        say(`Invalid argument: ${word}; one of ${o.list.map(([v]) => v).join(', ')}`, true);
+        return;
+      }
+      o.set(value);
+    } else if (op && op !== '!') {
+      say(`Invalid argument: ${word}`, true);
+      return;
+    } else {
+      o.set(op === '!' ? !o.get() : !no);
+    }
+  }
+}
+
+// help shows the keys and the commands in a dialog, which Escape, q or ?
+// closes, as a click outside it does.
+let helpBox = null;
+function help() {
+  if (!helpBox) {
+    const kbd = (keys) => keys.split(' ').map((k) => el('kbd', {}, k.replace(/^C-/, 'Ctrl-')));
+    const list = (title, rows) => [el('h3', {}, title), el('dl', {}, rows.map(([keys, what]) => [el('dt', {}, kbd(keys)), el('dd', {}, what)]))];
+    const keys = (where) => KEYS.filter((k) => k[1] === where).map(([k, , what]) => [k, what]);
+    helpBox = el('dialog', {
+      class: 'keys',
+      'aria-label': 'Keys',
+      onclick: (e) => e.target === helpBox && helpBox.close(),
+      onkeydown: (e) => {
+        if (e.key !== 'q' && e.key !== '?') return;
+        e.preventDefault();
+        helpBox.close();
+      },
+    }, el('div', { class: 'keys-body' },
+      el('div', { class: 'keys-head' },
+        el('h2', {}, 'Keys'),
+        el('span', { class: 'muted small' }, 'as in vim: a count before a key repeats it'),
+        el('span', { class: 'spacer' }),
+        el('button', { class: 'btn small', type: 'button', onclick: () => helpBox.close() }, 'Close')),
+      list('Everywhere', keys('all')), list('Pull request list', keys('list')), list('Pull request', keys('pr')),
+      el('h3', {}, 'Commands'),
+      el('dl', {}, COMMANDS.map(([c, what]) => [el('dt', {}, el('kbd', {}, c)), el('dd', {}, what)])),
+      list('And the browser’s', NATIVE)));
+    document.body.append(helpBox);
+  }
+  if (!helpBox.open) helpBox.showModal();
+}
+
+// The command line sits at the foot of the window, as vim's: ':' takes a
+// command, '/' a search, which runs as it is typed, and messages show there
+// until the next key. asking is what the line asks for: its input, done and
+// cancel run as it changes, on Enter and on Escape.
+let asking = null;
+const cmdMark = el('span', { class: 'cmd-mark' });
+const cmdInput = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Command line' });
+const cmdText = el('span', { class: 'cmd-text', role: 'status' });
+const cmdline = el('form', {
+  class: 'cmdline',
+  hidden: true,
+  onsubmit: (e) => {
+    e.preventDefault();
+    const was = asking;
+    closeCmd();
+    was?.done(cmdInput.value);
+  },
+}, cmdMark, cmdInput, cmdText);
+cmdInput.addEventListener('input', () => asking?.input?.(cmdInput.value));
+// Escape, or Backspace on an empty line, cancels it, as does leaving it for
+// another part of the page; another window leaves it as it is.
+cmdInput.addEventListener('keydown', (e) => {
+  if (!escaped(e) && !(e.key === 'Backspace' && !cmdInput.value && !e.isComposing)) return;
+  e.preventDefault();
+  cancelCmd();
+});
+cmdInput.addEventListener('blur', () => asking && document.hasFocus() && cancelCmd());
+
+// ask opens the command line; it gives the focus back to cmdFrom when it
+// closes from the keyboard.
+let cmdFrom = null;
+function ask(mark, how) {
+  cmdFrom = document.activeElement;
+  asking = how;
+  cmdMark.textContent = mark;
+  cmdInput.value = '';
+  cmdInput.hidden = false;
+  cmdText.textContent = '';
+  cmdline.classList.remove('error');
+  cmdline.hidden = false;
+  cmdInput.focus();
+}
+
+function closeCmd() {
+  asking = null;
+  if (document.activeElement === cmdInput) {
+    if (cmdFrom?.isConnected && cmdFrom !== document.body) cmdFrom.focus({ preventScroll: true });
+    else cmdInput.blur();
+  }
+  cmdline.hidden = true;
+}
+
+function cancelCmd() {
+  const was = asking;
+  closeCmd();
+  was?.cancel?.();
+}
+
+// say shows a message on the command line until the next key, an error in
+// red; an empty one hides the line.
+function say(text, error = false) {
+  if (asking) return;
+  cmdMark.textContent = '';
+  cmdInput.hidden = true;
+  cmdText.textContent = text;
+  cmdline.classList.toggle('error', error);
+  cmdline.hidden = !text;
+}
+
+// The focus tells which row of the list toMain goes back to; resting on a
+// link, as the pointer does, starts computing the view it leads to.
+let focusTimer = 0;
+document.addEventListener('focusin', (e) => {
+  if (e.target.matches?.('table.prs a.pr-title')) lastRow = e.target.getAttribute('href');
+  clearTimeout(focusTimer);
+  const a = e.target.closest?.('a[href^="#/pr/"]');
+  if (a) focusTimer = setTimeout(() => document.activeElement === a && prefetch(a), 300);
+});
+window.addEventListener('blur', resetKeys);
+document.addEventListener('mousedown', resetKeys);
+
 document.querySelector('.topbar .hint').before(trackForm('Open owner/repo#123 or a GitHub URL', { compact: true }));
+document.querySelector('.topbar .hint').addEventListener('click', help);
+document.body.append(cmdline, showcmd);
 readSizes();
 document.querySelector('.topbar').append(themePicker());
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTheme(prefs.theme, prefs.diffTheme));

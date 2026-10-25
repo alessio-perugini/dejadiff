@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -148,6 +149,184 @@ func newStackFixture(t *testing.T) stackFixture {
 		}
 	}
 	return f
+}
+
+func TestStackDiff(t *testing.T) {
+	f := newStackFixture(t)
+	handler := NewServer(&Tracker{store: f.store, reposDir: f.reposDir}, f.store).Handler()
+	type file struct {
+		Path string
+		PRs  []int
+	}
+	tests := []struct {
+		name         string
+		query        string
+		wantCode     int
+		wantFiles    []file
+		wantFrom     string // the left side, when it is a commit
+		wantTo       string // the right side, when it is a commit
+		wantReplayed []int
+		wantReplays  []string
+		wantConflict []string
+		wantSides    []stackSide // when not every member is only on the right
+		wantRebased  bool
+		wantB        []string // the changed lines of b.txt
+	}{
+		{
+			name: "stack stacked again folds into its top", query: "to=1.2,2.2,3.2", wantCode: http.StatusOK,
+			wantFiles: []file{{"a.txt", []int{1}}, {"b.txt", []int{2, 3}}, {"c.txt", []int{3}}}, wantFrom: f.main1, wantTo: f.c[1],
+		},
+		{
+			name: "member not on the latest revision of the one below is replayed onto it", query: "to=1.2,2.3,3.2", wantCode: http.StatusOK,
+			wantFiles: []file{{"a.txt", []int{1}}, {"b.txt", []int{2, 3}}, {"c.txt", []int{3}}, {"x.txt", []int{2}}}, wantFrom: f.main1, wantReplayed: []int{3},
+			wantB: []string{"+one", "+2", "+3", "+4", "+5", "+6", "+c"},
+		},
+		{
+			name: "replay that does not apply keeps the conflict markers", query: "to=1.2,2.3,3.2,4.1", wantCode: http.StatusOK,
+			wantFiles:    []file{{"a.txt", []int{1}}, {"b.txt", []int{2, 3, 4}}, {"c.txt", []int{3}}, {"d.txt", []int{4}}, {"x.txt", []int{2}}},
+			wantFrom:     f.main1,
+			wantReplayed: []int{3, 4},
+			wantReplays:  []string{"b.txt"},
+		},
+		{
+			name: "upper part of the stack", query: "to=2.2,3.2", wantCode: http.StatusOK,
+			wantFiles: []file{{"b.txt", []int{2, 3}}, {"c.txt", []int{3}}}, wantFrom: f.a[1], wantTo: f.c[1],
+		},
+		{
+			name: "what changed since an older state, without what main brought", query: "from=1.1,2.1,3.1&to=1.2,2.3,3.2", wantCode: http.StatusOK,
+			wantFiles:    []file{{"a.txt", []int{1}}, {"b.txt", []int{2, 3}}, {"x.txt", []int{2}}},
+			wantReplayed: []int{3},
+			wantSides:    []stackSide{{Number: 1, From: 1, To: 2}, {Number: 2, From: 1, To: 3}, {Number: 3, From: 1, To: 2, Behind: true}},
+			wantRebased:  true,
+			wantB:        []string{"-1", "+one"},
+		},
+		{
+			name: "member only on the right shows in full", query: "from=1.1&to=1.2,2.2", wantCode: http.StatusOK,
+			wantFiles:   []file{{"a.txt", []int{1}}, {"b.txt", []int{2}}},
+			wantTo:      f.b[1],
+			wantSides:   []stackSide{{Number: 1, From: 1, To: 2}, {Number: 2, To: 2}},
+			wantRebased: true,
+		},
+		{
+			name: "members above the left side show in full on the base that did not move", query: "from=1.2&to=1.2,2.2", wantCode: http.StatusOK,
+			wantFiles: []file{{"b.txt", []int{2}}},
+			wantTo:    f.b[1],
+			wantSides: []stackSide{{Number: 1, From: 2, To: 2}, {Number: 2, To: 2}},
+		},
+		{
+			name: "file dropped since review is the member's that dropped it", query: "from=1.2,2.3&to=1.2,2.2", wantCode: http.StatusOK,
+			wantFiles: []file{{"b.txt", []int{2}}, {"x.txt", []int{2}}},
+			wantTo:    f.b[1],
+			wantSides: []stackSide{{Number: 1, From: 2, To: 2}, {Number: 2, From: 3, To: 2}},
+			wantB:     []string{"-one", "+1"},
+		},
+		{
+			name: "replay that does not apply on both sides", query: "from=1.2,2.3,3.2,4.1&to=1.2,2.3,3.2,4.1", wantCode: http.StatusOK,
+			wantReplayed: []int{3, 4},
+			wantReplays:  []string{"b.txt"},
+			wantConflict: []string{"b.txt"},
+		},
+		{name: "members not based on each other", query: "to=1.2,3.2", wantCode: http.StatusBadRequest},
+		{name: "members out of order", query: "to=2.2,1.2", wantCode: http.StatusBadRequest},
+		{name: "member twice", query: "to=1.2,2.2,2.3", wantCode: http.StatusBadRequest},
+		{name: "left member not on the right", query: "from=4.1&to=1.2", wantCode: http.StatusBadRequest},
+		{name: "left members out of order", query: "from=2.1,1.1&to=1.2,2.2", wantCode: http.StatusBadRequest},
+		{name: "left side without the bottom", query: "from=2.2&to=1.2,2.2", wantCode: http.StatusBadRequest},
+		{name: "left side longer than the right", query: "from=1.2,2.2&to=1.2", wantCode: http.StatusBadRequest},
+		{name: "member not tracked", query: "to=9.1", wantCode: http.StatusBadRequest},
+		{name: "revision that does not exist", query: "to=1.7", wantCode: http.StatusBadRequest},
+		{name: "member without a revision", query: "to=1", wantCode: http.StatusBadRequest},
+		{name: "no member", query: "from=1.1", wantCode: http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost/api/repos/o/r/stack/diff?"+tt.query, nil))
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tt.wantCode, rec.Body)
+			}
+			if tt.wantCode != http.StatusOK {
+				return
+			}
+			var got stackDiffResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			var files []file
+			for _, f := range got.Files {
+				files = append(files, file{f.New, f.PRs})
+			}
+			var replayed []int
+			for _, m := range got.Members {
+				if m.Behind {
+					replayed = append(replayed, m.Number)
+				}
+			}
+			if !reflect.DeepEqual(files, tt.wantFiles) || !reflect.DeepEqual(replayed, tt.wantReplayed) ||
+				!reflect.DeepEqual(got.Replays, append([]string{}, tt.wantReplays...)) ||
+				!reflect.DeepEqual(got.Conflicts, append([]string{}, tt.wantConflict...)) || got.Rebased != tt.wantRebased {
+				t.Errorf("files %v, replayed %v with conflicts in %q and %q on the left, rebased %t; want %v, replayed %v with conflicts in %q and %q, rebased %t",
+					files, replayed, got.Replays, got.Conflicts, got.Rebased, tt.wantFiles, tt.wantReplayed, tt.wantReplays, tt.wantConflict, tt.wantRebased)
+			}
+			if (tt.wantFrom != "" && got.From != tt.wantFrom) || (tt.wantTo != "" && got.To != tt.wantTo) {
+				t.Errorf("diff %s..%s, want %s..%s", got.From, got.To, tt.wantFrom, tt.wantTo)
+			}
+			if tt.wantSides != nil && !reflect.DeepEqual(got.Members, tt.wantSides) {
+				t.Errorf("members %+v, want %+v", got.Members, tt.wantSides)
+			}
+			if tt.wantB != nil {
+				repo := &Repo{dir: filepath.Join(f.reposDir, "o", "r.git")}
+				diff, err := repo.DiffPaths(context.Background(), got.From, got.To, []string{"b.txt"}, DiffOptions{Context: 3})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if lines := changedLines(diff); !reflect.DeepEqual(lines, tt.wantB) {
+					t.Errorf("b.txt changes %q, want %q", lines, tt.wantB)
+				}
+			}
+		})
+	}
+}
+
+func TestStackRangeDiff(t *testing.T) {
+	f := newStackFixture(t)
+	handler := NewServer(&Tracker{store: f.store, reposDir: f.reposDir}, f.store).Handler()
+	tests := []struct {
+		name  string
+		query string
+		want  map[int][]string // how each member's commits pair up
+	}{
+		{
+			name:  "members on both sides",
+			query: "from=1.1,2.1,3.1&to=1.2,2.3,3.2",
+			want:  map[int][]string{1: {"!"}, 2: {"=", ">"}, 3: {"="}},
+		},
+		{name: "member only on the right has every commit new", query: "from=1.1&to=1.2,2.2", want: map[int][]string{1: {"!"}, 2: {">"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost/api/repos/o/r/stack/rangediff?"+tt.query, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", rec.Code, rec.Body)
+			}
+			var got struct{ Members []stackRangeDiff }
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			marks := map[int][]string{}
+			for _, m := range got.Members {
+				for line := range strings.SplitSeq(m.Text, "\n") {
+					if r := rdHeadRe.FindStringSubmatch(line); r != nil {
+						marks[m.Number] = append(marks[m.Number], r[1])
+					}
+				}
+			}
+			if !reflect.DeepEqual(marks, tt.want) {
+				t.Errorf("got %v, want %v", marks, tt.want)
+			}
+		})
+	}
 }
 
 func TestStackMembers(t *testing.T) {

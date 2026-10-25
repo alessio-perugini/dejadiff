@@ -527,7 +527,7 @@ table.prs tbody tr:hover { background: var(--bg-subtle); }
 
 .layout { display: flex; align-items: flex-start; }
 
-.timeline {
+.sidebar {
   position: sticky;
   top: var(--topbar-h);
   flex: 0 0 310px;
@@ -537,7 +537,7 @@ table.prs tbody tr:hover { background: var(--bg-subtle); }
   border-right: 1px solid var(--border);
   background: var(--bg-subtle);
 }
-.timeline h2 { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); margin: 4px 4px 10px; }
+.sidebar h2 { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); margin: 4px 4px 10px; }
 
 .revs { list-style: none; margin: 0; padding: 0; position: relative; }
 .revs::before { content: ""; position: absolute; left: 15px; top: 8px; bottom: 8px; border-left: 2px solid var(--border); }
@@ -747,7 +747,7 @@ table.diff .del .x { background: var(--del-x); border-radius: var(--radius-xs); 
 
 @media (max-width: 900px) {
   .layout { display: block; }
-  .timeline { position: static; height: auto; max-height: 50vh; border-right: 0; border-bottom: 1px solid var(--border); }
+  .sidebar { position: static; height: auto; max-height: 50vh; border-right: 0; border-bottom: 1px solid var(--border); }
   .hint { display: none; }
 }
 
@@ -1080,8 +1080,8 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 :root[data-style="compact"] .pr-actions { gap: 6px; }
 :root[data-style="compact"] .pr-sub { gap: 4px 6px; margin-top: 5px; }
 :root[data-style="compact"] :is(.pr-sub, .stack-path) code { padding: 0 5px; }
-:root[data-style="compact"] .timeline { flex-basis: 272px; padding: 8px 8px 32px; }
-:root[data-style="compact"] .timeline h2 { margin: 2px 4px 8px; }
+:root[data-style="compact"] .sidebar { flex-basis: 272px; padding: 8px 8px 32px; }
+:root[data-style="compact"] .sidebar h2 { margin: 2px 4px 8px; }
 :root[data-style="compact"] .rev { margin-bottom: 6px; padding-left: 28px; }
 /* The dot sits on the first line of the card, and the rail of the range
    runs from one dot to the next: 6px of gap plus 14px down the next card. */
@@ -1183,7 +1183,7 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 :root[data-style="terminal"] :is(.commits .dot, .label-dot, .theme-icon) { border-radius: 0; }
 :root[data-style="terminal"] :is(.stack-chip, .pr-tag, .rd-member h3)::before { border-radius: 0; }
 /* Labels and table headers in small, spaced-out capitals. */
-:root[data-style="terminal"] :is(table.prs th, .timeline h2, .stack-label, .closed h2, .gen-divider, .theme-picker label, .filelist .gen-group > details > summary, .state) {
+:root[data-style="terminal"] :is(table.prs th, .sidebar h2, .stack-label, .closed h2, .gen-divider, .theme-picker label, .filelist .gen-group > details > summary, .state) {
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -1438,7 +1438,7 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 :root[data-style="cyber"] .home h1,
 :root[data-style="cyber"] .pr-title h1,
 :root[data-style="cyber"] .commit-head h2,
-:root[data-style="cyber"] .timeline h2,
+:root[data-style="cyber"] .sidebar h2,
 :root[data-style="cyber"] .closed h2,
 :root[data-style="cyber"] .stack-label,
 :root[data-style="cyber"] .brand,
@@ -1447,7 +1447,7 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
   font-stretch: condensed;
 }
 /* Section labels: spaced-out capitals in brackets. */
-:root[data-style="cyber"] .timeline h2,
+:root[data-style="cyber"] .sidebar h2,
 :root[data-style="cyber"] .closed h2,
 :root[data-style="cyber"] .stack-label {
   font-size: var(--fs-lg);
@@ -1456,11 +1456,11 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
   text-transform: uppercase;
   color: var(--muted);
 }
-:root[data-style="cyber"] .timeline h2::before,
+:root[data-style="cyber"] .sidebar h2::before,
 :root[data-style="cyber"] .closed h2::before,
 :root[data-style="cyber"] .stack-label::before,
 :root[data-style="cyber"] table.prs th:first-child::before { content: "[ "; color: var(--accent); }
-:root[data-style="cyber"] .timeline h2::after,
+:root[data-style="cyber"] .sidebar h2::after,
 :root[data-style="cyber"] .closed h2::after,
 :root[data-style="cyber"] .stack-label::after,
 :root[data-style="cyber"] table.prs th:first-child::after { content: " ]"; color: var(--accent); }
@@ -1620,13 +1620,13 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 }
 :root[data-style="cyber"] .pr-title h1 { font-size: var(--fs-2xl); font-weight: 600; letter-spacing: 0.02em; line-height: 1.2; }
 :root[data-style="cyber"] .pr-title h1 .muted { font: 500 var(--fs-xl) var(--mono); letter-spacing: 0; }
-:root[data-style="cyber"] .timeline { border-right-color: var(--line); }
-:root[data-style="cyber"] .timeline h2 { margin: 4px 4px 12px; }
+:root[data-style="cyber"] .sidebar { border-right-color: var(--line); }
+:root[data-style="cyber"] .sidebar h2 { margin: 4px 4px 12px; }
 /* The diff bar holds a lot, the stack's most: monospace is wide, so its
    controls sit closer, their capitals unspaced, and its title is condensed. */
 :root[data-style="cyber"] .bar { gap: 4px; }
 :root[data-style="cyber"] .bar,
-:root[data-style="cyber"] .timeline,
+:root[data-style="cyber"] .sidebar,
 :root[data-style="cyber"] .filelist ul,
 :root[data-style="cyber"] .picker-list { scrollbar-width: thin; }
 :root[data-style="cyber"] .bar .btn { padding: 0 7px; letter-spacing: 0; }

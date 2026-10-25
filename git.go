@@ -367,6 +367,9 @@ type FileChange struct {
 	Binary    bool   `json:"binary,omitempty"`
 	// Generated is set by ChangesMarked for a generated file.
 	Generated *Generated `json:"generated,omitempty"`
+	// Moved are, as ChangesMarked found them, the runs of lines of the file
+	// that moved within the diff.
+	Moved []Move `json:"moved,omitempty"`
 	// PRs are, in the diff of a stack, the pull requests of the stack whose
 	// own changes touch the file.
 	PRs []int `json:"prs,omitempty"`

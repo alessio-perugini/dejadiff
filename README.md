@@ -161,12 +161,14 @@ builder that keeps multi-platform images.
   up to 50 lines) through S (200), M (400, one sitting) and L (1,200, half a
   day) to XL. It counts added lines, removed lines at half and a minute a
   file, at 300 lines an hour, after the code review research of SmartBear and
-  Cisco, Kemerer and Paulk, and Google. Generated files, pure renames and
+  Cisco, Kemerer and Paulk, and Google. A moved line counts once, as a
+  removed line. Generated files, pure renames and
   the lines of deleted files are left out. The list shows it for the latest
   revision and, once you marked one reviewed, for what changed since; the
   compare view for the diff it shows. Hover a chip for what it counted.
   A pull request synced before dejadiff estimated effort gets its estimate
-  the next time the list shows it.
+  the next time the list shows it; one estimated before dejadiff counted
+  moved lines keeps its estimate until the next push, or the Sync button.
 - **Generated files**: a file counts as generated when `.gitattributes` marks
   it `linguist-generated` or `linguist-vendored`, as on GitHub; when it
   starts with a `Code generated … DO NOT EDIT.`, `@generated` or
@@ -186,6 +188,18 @@ builder that keeps multi-platform images.
   lines start closed, lines over 1000 characters are cut until clicked. A
   diff of 2000 files and 280k changed lines opens in under half a second and
   scrolls through a 120k-line file without stalling.
+- **Moved code**: lines removed in one place and added in another, within a
+  file or across files, are dimmed in the built-in view. They are found
+  much as `git diff --color-moved` finds them: runs with 20 letters or
+  digits in all, as for git, and, unlike git, at least 3 lines that have
+  one, so a closing brace or an error check does not count. A run may
+  change its indentation, by the same amount on every line; the same lines
+  indented again in place have not moved. A line edited inside a moved
+  block shows as changed. The first line of a move links to where it went
+  or came from. A removed line moves once, with the longest run that takes
+  it, so a shorter copy shows as new code. Generated files take no part,
+  and a diff of more than 100,000 changed lines, theirs included, is not
+  searched.
 - **Diff engines**: next to Unified/Split, pick the built-in view,
   [difftastic](https://difftastic.wilfred.me.uk/) (`difft`, syntax-aware) or
   [delta](https://dandavison.github.io/delta/) (`delta`, syntax

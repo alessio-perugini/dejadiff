@@ -33,7 +33,7 @@ Sizes: S a few hours, M a day or two, L about a week.
 | [#9](https://github.com/alessio-perugini/dejadiff/issues/9) | [One review inbox across all watched repositories](#9-one-review-inbox-across-all-watched-repositories) | later | M | open |
 | [#10](https://github.com/alessio-perugini/dejadiff/issues/10) | [Show what came in from the base when a revision is rebased](#10-show-what-came-in-from-the-base-when-a-revision-is-rebased) | later | S | open |
 | [#11](https://github.com/alessio-perugini/dejadiff/issues/11) | [Notify on pushes and review requests](#11-notify-on-pushes-and-review-requests) | later | S | open |
-| [#12](https://github.com/alessio-perugini/dejadiff/issues/12) | [Dim moved code](#12-dim-moved-code) | later | M | open |
+| [#12](https://github.com/alessio-perugini/dejadiff/issues/12) | [Dim moved code](#12-dim-moved-code) | later | M | done |
 | [#13](https://github.com/alessio-perugini/dejadiff/issues/13) | [Distribute dejadiff as a binary](#13-distribute-dejadiff-as-a-binary) | later | S | open |
 | [#14](https://github.com/alessio-perugini/dejadiff/issues/14) | [Summarize an interdiff with AI](#14-summarize-an-interdiff-with-ai) | bet | M | open |
 | [#15](https://github.com/alessio-perugini/dejadiff/issues/15) | [Shared multi-user deployment with GitHub OAuth](#15-shared-multi-user-deployment-with-github-oauth) | bet | L | open |
@@ -317,14 +317,14 @@ A refactor that moves a block shows it as a big deletion plus a big addition. It
 
 Detect runs of at least 3 lines removed in one place and added in another within the diff, as `git diff --color-moved` does, and draw them in a muted style, with a link between the two ends.
 
-#### Open question
+#### Settled
 
-Should moved lines count less in the effort estimate? It changes a number people filter on, so decide it on its own.
+Moved lines count less in the effort estimate: a moved line counts once, as a removed line, where it lands, and nothing where it left. A moved pair reads like half an added line instead of one and a half.
 
 #### Done when
 
-- [ ] Moved blocks are drawn apart from changed ones, within a file and across files.
-- [ ] A moved block with an edit inside shows the edit.
+- [x] Moved blocks are drawn apart from changed ones, within a file and across files.
+- [x] A moved block with an edit inside shows the edit.
 
 ### 13 Distribute dejadiff as a binary
 

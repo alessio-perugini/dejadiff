@@ -143,7 +143,7 @@ function stickyOffset() {
 // presses a key.
 let pinned = null;
 const pinKeeper = new ResizeObserver(() => {
-  if (pinned?.isConnected) scrollToFile(pinned);
+  if (pinned?.isConnected) (pinned.matches('tr') ? scrollToLine : scrollToFile)(pinned);
 });
 for (const type of ['wheel', 'touchstart', 'mousedown', 'keydown']) {
   window.addEventListener(type, () => {
@@ -155,6 +155,14 @@ function scrollToFile(section) {
   pinned = section;
   section.prepare?.();
   window.scrollTo({ top: window.scrollY + section.getBoundingClientRect().top - stickyOffset() });
+}
+
+// scrollToLine puts a row of a diff under its file's header, a few lines
+// down, and keeps it there as scrollToFile keeps a file.
+function scrollToLine(row) {
+  pinned = row;
+  const head = row.closest('section.file')?.querySelector('.file-head');
+  window.scrollTo({ top: window.scrollY + row.getBoundingClientRect().top - stickyOffset() - (head?.offsetHeight || 0) - 3 * sizes.line });
 }
 
 // ---------- routing ----------
@@ -1092,6 +1100,7 @@ function effortChip(e, what) {
     e.minutes > 0 ? `About ${readingTime(e.minutes)} to review ${what}` : `Nothing to read line by line in ${what}`,
     `Counted ${lines(e.additions)} added and ${e.deletions.toLocaleString()} removed in ${plural(e.files, 'file')}: `
       + 'a removed line counts half, a file a minute',
+    e.moved > 0 && `${lines(e.moved)} moved within the diff count once, as removed lines`,
     left.length > 0 && `Left out ${left.join(', ')}`,
   ].filter(Boolean).join('\n');
   return el('span', { class: `tag effort effort-${e.level.toLowerCase()}`, title }, e.level);
@@ -2308,6 +2317,15 @@ function diffView(page, d, { key, previous = new Map(), what, conflicts = [], re
   // Grouped, the generated files come last, in the file list and in the diff.
   const grouped = generated.length > 0 && !prefs.genInPlace;
   const files = grouped ? [...written, ...generated] : d.files;
+  // A move links its two ends: label names the other end of one, jump shows it.
+  const sectionOf = new Map();
+  const moves = {
+    label: (f, m) => {
+      const other = d.files[m.file];
+      return `moved ${m.side === '+' ? 'from' : 'to'} ${other === f ? 'line ' : `${m.side === '+' ? other.old : other.new}:`}${m.to}`;
+    },
+    jump: (m) => sectionOf.get(d.files[m.file])?.reveal(m.side === '+' ? '-' : '+', m.to),
+  };
   let budget = AUTO_OPEN_TOTAL;
   const sections = files.map((f) => {
     const lines = f.add + f.del;
@@ -2316,7 +2334,9 @@ function diffView(page, d, { key, previous = new Map(), what, conflicts = [], re
     if (autoOpen) budget -= lines;
     const conflict = (conflicted.has(f.new) && 'Did not replay cleanly onto the new base: the left side holds conflict markers')
       || (replayed.has(f.new) && 'Did not replay cleanly onto the pull request below: the right side holds conflict markers, or the side git kept');
-    return fileSection(f, { key, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag });
+    const section = fileSection(f, { key, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves });
+    sectionOf.set(f, section);
+    return section;
   });
   const stat = (fs) => [el('span', { class: 'add' }, `+${fs.reduce((n, f) => n + f.add, 0)}`), ' ',
     el('span', { class: 'del' }, `−${fs.reduce((n, f) => n + f.del, 0)}`)];
@@ -2372,7 +2392,7 @@ function diffView(page, d, { key, previous = new Map(), what, conflicts = [], re
 // fileSection is one file of a diff. Its header and body are built when it
 // first comes near the screen or is jumped to: until then a file costs one
 // empty element, however many files the diff has.
-function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag }) {
+function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag, moves }) {
   const storeKey = `dejadiff:viewed:${key}:${f.new}`;
   const wasViewed = local.get(storeKey, false);
   // What the file stands for before it is drawn: its height when this diff
@@ -2390,6 +2410,7 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag
   let fold = null;
   let state = 'idle'; // idle, loading, shown
   let isNear = false;
+  let onShown = null; // a jump to a line, waiting for the patch to be drawn
   const isOpen = () => !section.classList.contains('collapsed');
   const show = async () => {
     if (!body || state !== 'idle' || !isOpen()) return;
@@ -2413,7 +2434,9 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag
       return;
     }
     state = 'shown';
-    renderBody(body, f, res, near);
+    renderBody(body, f, res, near, moves);
+    onShown?.();
+    onShown = null;
   };
   const setOpen = (open) => {
     section.classList.toggle('collapsed', !open);
@@ -2468,6 +2491,21 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag
     if (n) {
       section.prepare();
       show();
+    }
+  };
+  // reveal opens the file, with the focus, and shows a line of a side of it
+  // once its patch is drawn, unless the reader went elsewhere meanwhile:
+  // scrolled, jumped or closed it, which takes the file off the pin.
+  section.reveal = (side, line) => {
+    section.prepare();
+    setOpen(true);
+    jumpTo(section);
+    onShown = () => {
+      if (pinned === section && section.isConnected && isOpen()) body.revealLine?.(side, line);
+    };
+    if (state === 'shown') {
+      onShown();
+      onShown = null;
     }
   };
   // The entry knows its file, so the keys that act on a file act on it.
@@ -2573,7 +2611,7 @@ function bodyLoader(page, d) {
   };
 }
 
-function renderBody(body, f, res, near) {
+function renderBody(body, f, res, near, moves) {
   if (res.html != null) {
     const lines = (res.html.match(/\n/g) || []).length + 1;
     body.replaceChildren(lazyBox(near, lines * sizes.ansiLine + 16, () => `<pre class="ansi">${res.html}</pre>`));
@@ -2590,25 +2628,65 @@ function renderBody(body, f, res, near) {
     body.innerHTML = notes || `<div class="file-note">${what}</div>`;
     return;
   }
+  model.moved = movedLines(f);
+  model.moveLabel = (m) => moves.label(f, m);
   body.innerHTML = notes;
-  for (const chunk of model.chunks) {
+  const boxes = model.chunks.map((chunk) => {
     const box = lazyBox(near, chunkRows(chunk) * sizes.line, () => chunkTable(model, chunk));
     // ]c and [c find the hunks of a chunk not drawn yet by this.
     box.hunks = !chunk.slice && model.lines.slice(chunk.from, chunk.to).some((l) => l[0] === '@');
-    body.append(box);
-  }
-  // A cut long line shows in full on click.
-  body.onclick = (e) => {
-    const cut = e.target.closest('.trunc');
-    if (cut) cut.parentElement.innerHTML = esc(model.lines[Number(cut.dataset.i)].slice(1));
+    return box;
+  });
+  body.append(...boxes);
+  // revealLine draws the chunk that holds the first line of a move, scrolls to it and flashes it.
+  body.revealLine = (side, line) => {
+    const box = boxes[chunkOf(model, side, line)];
+    box?.onNear(true);
+    const row = box?.querySelector(`[data-mv="${side}${line}"]`)?.closest('tr');
+    if (!row) return;
+    scrollToLine(row);
+    row.classList.add('flash');
+    row.addEventListener('animationend', () => row.classList.remove('flash'), { once: true });
   };
+  body.onclick = (e) => {
+    // A cut long line shows in full on click.
+    const cut = e.target.closest('.trunc');
+    if (cut) cut.replaceWith(model.lines[Number(cut.dataset.i)].slice(1 + MAX_LINE));
+    const link = e.target.closest('.mv-link');
+    if (link) {
+      e.preventDefault();
+      const at = link.parentElement.dataset.mv;
+      moves.jump(model.moved[at[0]].get(Number(at.slice(1))));
+    }
+  };
+}
+
+// movedLines maps the lines of a file that moved, by side and number, to the
+// move they start or to true.
+function movedLines(f) {
+  const moved = { '-': new Map(), '+': new Map() };
+  for (const m of f.moved || []) {
+    for (let k = 0; k < m.lines; k++) moved[m.side].set(m.line + k, k === 0 ? m : true);
+  }
+  return moved;
+}
+
+// chunkOf is the index of the chunk of a file's model that holds a line of a side.
+function chunkOf(model, side, line) {
+  return model.chunks.findIndex((c) => {
+    if (!c.slice) return line >= c.lo[side] && line <= c.hi[side];
+    const start = side === '-' ? c.oldNo : c.newNo;
+    return line >= start && line < start + c.slice[side === '-' ? 'dels' : 'adds'].length;
+  });
 }
 
 // fileModel reads one file's patch: its header notes, its lines, and its
 // chunks. A chunk is either a run of about CHUNK lines that ends where a
 // context line or hunk header starts, or a slice of a change block too big
 // for one chunk, cut by pair so split view keeps old and new lines side by
-// side. Each chunk knows the line numbers it starts at.
+// side. Each chunk knows the line numbers it starts at and, unless it is a
+// slice, the first and last numbers of the lines each side removes or adds
+// in it, lo and hi.
 function fileModel(text) {
   const lines = text.split('\n');
   if (lines[lines.length - 1] === '') lines.pop();
@@ -2625,8 +2703,16 @@ function fileModel(text) {
   let newNo = 0;
   let startOld = 0;
   let startNew = 0;
+  let lo = { '-': Infinity, '+': Infinity };
+  let hi = { '-': -Infinity, '+': -Infinity };
+  // holds notes that the chunk being built removes or adds n lines from first on.
+  const holds = (side, first, n) => {
+    if (n > 0) [lo[side], hi[side]] = [Math.min(lo[side], first), Math.max(hi[side], first + n - 1)];
+  };
   const close = (to) => {
-    if (to > from) model.chunks.push({ from, to, oldNo: startOld, newNo: startNew });
+    if (to > from) model.chunks.push({ from, to, oldNo: startOld, newNo: startNew, lo, hi });
+    lo = { '-': Infinity, '+': Infinity };
+    hi = { '-': -Infinity, '+': -Infinity };
   };
   while (i < lines.length) {
     const c = lines[i][0];
@@ -2653,6 +2739,9 @@ function fileModel(text) {
           });
         }
         [from, startOld, startNew] = [j, oldNo + dels.length, newNo + adds.length];
+      } else {
+        holds('-', oldNo, dels.length);
+        holds('+', newNo, adds.length);
       }
       oldNo += dels.length;
       newNo += adds.length;
@@ -2693,10 +2782,15 @@ function chunkTable(model, chunk) {
     run = [];
   };
   const nonlAfter = (i) => model.lines[i + 1]?.[0] === '\\';
+  // mv is how a moved line is drawn: dimmed, and the first of a move with the link to its other end.
+  const mv = (side, no) => {
+    const m = model.moved[side].get(no);
+    return m && { label: m !== true && model.moveLabel(m) };
+  };
   if (chunk.slice) {
     run = [
-      ...chunk.slice.dels.map((i, k) => ({ t: '-', s: model.lines[i].slice(1), o: chunk.oldNo + k, i, nonl: nonlAfter(i) })),
-      ...chunk.slice.adds.map((i, k) => ({ t: '+', s: model.lines[i].slice(1), n: chunk.newNo + k, i, nonl: nonlAfter(i) })),
+      ...chunk.slice.dels.map((i, k) => ({ t: '-', s: model.lines[i].slice(1), o: chunk.oldNo + k, i, nonl: nonlAfter(i), mv: mv('-', chunk.oldNo + k) })),
+      ...chunk.slice.adds.map((i, k) => ({ t: '+', s: model.lines[i].slice(1), n: chunk.newNo + k, i, nonl: nonlAfter(i), mv: mv('+', chunk.newNo + k) })),
     ];
   } else {
     let oldNo = chunk.oldNo;
@@ -2714,10 +2808,12 @@ function chunkTable(model, chunk) {
           break;
         }
         case '+':
-          run.push({ t: '+', s: line.slice(1), n: newNo++, i });
+          run.push({ t: '+', s: line.slice(1), n: newNo, i, mv: mv('+', newNo) });
+          newNo++;
           break;
         case '-':
-          run.push({ t: '-', s: line.slice(1), o: oldNo++, i });
+          run.push({ t: '-', s: line.slice(1), o: oldNo, i, mv: mv('-', oldNo) });
+          oldNo++;
           break;
         case ' ':
           run.push({ t: ' ', s: line.slice(1), o: oldNo++, n: newNo++, i });
@@ -2742,13 +2838,23 @@ function lineHTML(s, i) {
 
 const nonl = (l) => (l.nonl ? '<span class="nonl" title="No newline at end of file">⊘</span>' : '');
 
+// codeCell is the code of a removed or added line. A moved line is dimmed, and
+// the first line of a move links to its other end; the style draws the link's
+// text, so that a copy of the code leaves it out.
+function codeCell(l, html) {
+  const start = l.mv?.label;
+  const at = start ? ` data-mv="${l.t}${l.t === '-' ? l.o : l.n}"` : '';
+  const link = start ? `<a class="mv-link" href="#" data-label="${esc(start)}" aria-label="${esc(start)}" title="Go to the other end of the move"></a>` : '';
+  return `<td class="code ${l.t === '-' ? 'del' : 'add'}${l.mv ? ' moved' : ''}" data-s="${l.t}"${at}>${link}${html}${nonl(l)}</td>`;
+}
+
 function unifiedRows(b) {
   if (b.ctx) {
     return b.ctx.map((l) => `<tr><td class="ln">${l.o}</td><td class="ln">${l.n}</td><td class="code">${lineHTML(l.s, l.i)}${nonl(l)}</td></tr>`).join('');
   }
   const [dels, adds] = highlight(b);
-  return b.dels.map((l, i) => `<tr><td class="ln del">${l.o}</td><td class="ln del"></td><td class="code del" data-s="-">${dels[i]}${nonl(l)}</td></tr>`).join('')
-    + b.adds.map((l, i) => `<tr><td class="ln add"></td><td class="ln add">${l.n}</td><td class="code add" data-s="+">${adds[i]}${nonl(l)}</td></tr>`).join('');
+  return b.dels.map((l, i) => `<tr><td class="ln del">${l.o}</td><td class="ln del"></td>${codeCell(l, dels[i])}</tr>`).join('')
+    + b.adds.map((l, i) => `<tr><td class="ln add"></td><td class="ln add">${l.n}</td>${codeCell(l, adds[i])}</tr>`).join('');
 }
 
 function splitRows(b) {
@@ -2765,8 +2871,8 @@ function splitRows(b) {
     const d = b.dels[i];
     const a = b.adds[i];
     html += '<tr>'
-      + (d ? `<td class="ln del">${d.o}</td><td class="code del" data-s="-">${dels[i]}${nonl(d)}</td>` : EMPTY)
-      + (a ? `<td class="ln add">${a.n}</td><td class="code add" data-s="+">${adds[i]}${nonl(a)}</td>` : EMPTY)
+      + (d ? `<td class="ln del">${d.o}</td>${codeCell(d, dels[i])}` : EMPTY)
+      + (a ? `<td class="ln add">${a.n}</td>${codeCell(a, adds[i])}` : EMPTY)
       + '</tr>';
   }
   return html;
@@ -2788,13 +2894,17 @@ function blocks(lines) {
   return out;
 }
 
-// highlight marks the words that changed between paired deleted and added lines.
+// highlight marks the words that changed between paired deleted and added
+// lines. A moved line pairs with its other end, elsewhere: the lines that did
+// not move pair in order.
 function highlight(b) {
   const dels = b.dels.map((l) => lineHTML(l.s, l.i));
   const adds = b.adds.map((l) => lineHTML(l.s, l.i));
-  for (let i = 0; i < Math.min(dels.length, adds.length); i++) {
-    const w = wordDiff(b.dels[i].s, b.adds[i].s);
-    if (w) [dels[i], adds[i]] = w;
+  const stay = (ls) => ls.flatMap((l, i) => (l.mv ? [] : [i]));
+  const [d, a] = [stay(b.dels), stay(b.adds)];
+  for (let k = 0; k < Math.min(d.length, a.length); k++) {
+    const w = wordDiff(b.dels[d[k]].s, b.adds[a[k]].s);
+    if (w) [dels[d[k]], adds[a[k]]] = w;
   }
   return [dels, adds];
 }

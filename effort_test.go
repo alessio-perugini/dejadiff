@@ -44,6 +44,22 @@ func TestEstimateEffort(t *testing.T) {
 			},
 			want: Effort{Level: "XS", Minutes: 1, Additions: 1, Files: 1, Generated: 3, GeneratedLines: 13080},
 		},
+		{
+			name: "moved lines count once, as removed lines",
+			files: []FileChange{
+				{Status: "M", New: "a.go", Deletions: 40, Moved: []Move{{Side: "-", Line: 1, Lines: 30, File: 1, To: 1}}},
+				{Status: "M", New: "b.go", Additions: 30, Moved: []Move{{Side: "+", Line: 1, Lines: 30, File: 0, To: 1}}},
+			},
+			want: Effort{Level: "XS", Minutes: 6, Additions: 30, Deletions: 40, Moved: 30, Files: 2},
+		},
+		{
+			name: "lines moved out of a deleted file count once where they land",
+			files: []FileChange{
+				{Status: "D", New: "old.go", Deletions: 30, Moved: []Move{{Side: "-", Line: 1, Lines: 30, File: 1, To: 1}}},
+				{Status: "A", New: "new.go", Additions: 30, Moved: []Move{{Side: "+", Line: 1, Lines: 30, File: 0, To: 1}}},
+			},
+			want: Effort{Level: "XS", Minutes: 5, Additions: 30, Moved: 30, Files: 2, DeletedLines: 30},
+		},
 		{name: "50 lines are XS", files: lines(50), want: Effort{Level: "XS", Minutes: 10, Additions: 45, Files: 1}},
 		{name: "51 lines are S", files: lines(51), want: Effort{Level: "S", Minutes: 10, Additions: 46, Files: 1}},
 		{name: "200 lines are S", files: lines(200), want: Effort{Level: "S", Minutes: 40, Additions: 195, Files: 1}},

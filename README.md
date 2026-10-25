@@ -45,13 +45,38 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   after it starts, the list shows the pull requests it tracks as they were
   last synced, without their stacks. Without GitHub they stay, with the
   error.
-  "Stop watching" forgets a repository. Each row shows the size of the
-  latest revision, with its generated files counted apart, its revisions and
-  force pushes, the last push, and how many revisions came after the one you
-  marked reviewed. Filter by text, author, labels (a searchable picker),
-  drafts, force pushes, pushes since you looked or since your review;
-  clicking a label on a row filters by it too. Labels are tinted with their
-  GitHub colour, and their `:emoji:` codes show as emoji.
+  "Stop watching" forgets the tracked pull requests of a repository; its
+  mirror and saved filters stay. Each row shows the size of the latest
+  revision, with its generated files counted apart, its revisions and force
+  pushes, the last push, and how many revisions came after the one you
+  marked reviewed. Filter by text, authors, labels, drafts, force pushes,
+  pushes since you looked or since your review, and review effort. Authors
+  and labels are picked from searchable lists: a tick keeps the pull
+  requests with one, *not* leaves them out, like your own, a bot's or the
+  *wip* ones; a pull request needs every label ticked and one of the authors
+  ticked. The effort buttons, XS to XL, keep the levels picked: of the
+  latest revision, as the list shows it, or with *Since my review* of what
+  is left for you, that is what changed since the revision you marked
+  reviewed, all of it where you marked none, and nothing where you marked
+  the head. Pull requests dejadiff has no estimate for yet, not tracked or
+  synced before it estimated effort, wait out of a list filtered by effort
+  while the page syncs them, 100 at a time, and lists them again; the count
+  says how many still wait, and which failed. Clicking a label on a row
+  filters by it too. Labels are tinted with their GitHub colour, and their
+  `:emoji:` codes show as emoji.
+- **Saved filters**: *Save filters…* names the filters of a repository's
+  list and keeps them for that repository, on the server, so every browser,
+  `localhost` and `127.0.0.1` alike, sees them. They line up above the
+  filters: a click applies one, a second click shows every pull request
+  again, and the one the list shows is lit, with *Make default*,
+  *Rename…* and *Delete*. Change the filters of the one you applied and
+  *Update* puts the change in it; saving under a name in use replaces that
+  one's filters. The default applies when you open the repository: from its
+  tab, the box in the top bar or a GitHub URL. The link back from a pull
+  request returns to the list as you left it, when that was the last list
+  you looked at, and opens the repository otherwise. A link that carries
+  filters keeps them, and *Clear filters* shows every open pull request,
+  reload included, as its address says (`all=1`).
 - **Revisions**: every head the branch pointed to, from GitHub's
   force-push events plus the current head. Each one is marked *initial*,
   *pushed* (fast-forward) or *force-pushed*, with who and when, and a *rebased*
@@ -152,5 +177,6 @@ newer than the ones it keeps, fetches only the commits the mirror lacks,
 all of them in one fetch, and computes only the new revisions. The Sync
 button of a pull request computes all its revisions again.
 
-Tracked pull requests live in `<data>/state.json`. The server only answers on
-localhost, because it acts with your GitHub token.
+Tracked pull requests live in `<data>/state.json`, saved filters in
+`<data>/filters.json`. The server only answers on localhost, because it acts
+with your GitHub token.

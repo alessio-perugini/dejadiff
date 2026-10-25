@@ -46,6 +46,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/emojis", s.emojis)
 	mux.HandleFunc("GET /api/repos", s.listRepos)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/open", s.openPRs)
+	mux.HandleFunc("GET /api/repos/{owner}/{repo}/filters", s.savedFilters)
+	mux.HandleFunc("PUT /api/repos/{owner}/{repo}/filters", s.saveFilters)
 	mux.HandleFunc("POST /api/repos/{owner}/{repo}/sync", s.syncNumbers)
 	mux.HandleFunc("DELETE /api/repos/{owner}/{repo}", s.unwatchRepo)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/stack/diff", s.stackDiff)
@@ -137,6 +139,10 @@ type openPage struct {
 	// Labels and Authors of the open pull requests, to filter on.
 	Labels  []labelCount `json:"labels"`
 	Authors []string     `json:"authors"`
+	// Unestimated are the open pull requests, in listing order, that pass
+	// every other condition of the filter but that its effort condition has
+	// no estimate for yet: the page syncs them.
+	Unestimated []int `json:"unestimated"`
 }
 
 type labelCount struct {
@@ -145,44 +151,85 @@ type labelCount struct {
 }
 
 // prFilter narrows the open pull request list, like GitHub's filters: every
-// condition must hold, every label must be on the pull request.
+// condition must hold. A pull request needs every label kept and none left
+// out, an author among those kept, when any, and none of those left out;
+// with efforts, its review effort must be one of them.
 type prFilter struct {
-	text, author, draft         string
-	labels                      []string
-	forced, updated, unreviewed bool
+	text, draft                              string
+	labels, notLabels, authors, notAuthors   []string
+	efforts                                  []string
+	sinceReview, forced, updated, unreviewed bool
 }
 
 func filterFrom(q url.Values) prFilter {
 	return prFilter{
-		text:       strings.ToLower(strings.TrimSpace(q.Get("q"))),
-		author:     q.Get("author"),
-		draft:      q.Get("draft"),
-		labels:     q["label"],
-		forced:     q.Get("forced") == "1",
-		updated:    q.Get("updated") == "1",
-		unreviewed: q.Get("unreviewed") == "1",
+		text:        strings.ToLower(strings.TrimSpace(q.Get("q"))),
+		draft:       q.Get("draft"),
+		labels:      q["label"],
+		notLabels:   q["notlabel"],
+		authors:     q["author"],
+		notAuthors:  q["notauthor"],
+		efforts:     q["effort"],
+		sinceReview: q.Get("sincereview") == "1",
+		forced:      q.Get("forced") == "1",
+		updated:     q.Get("updated") == "1",
+		unreviewed:  q.Get("unreviewed") == "1",
 	}
 }
 
-func (f prFilter) match(sum PRSummary, tracked *PR) bool {
+// match tells whether a pull request passes the filter. waiting is set on one
+// that passes every other condition while the effort condition has no
+// estimate to go by yet: a sync makes it.
+func (f prFilter) match(sum PRSummary, tracked *PR) (ok, waiting bool) {
 	haystack := strings.ToLower(fmt.Sprintf("#%d %s %s %s", sum.Number, sum.Title, sum.Author, sum.HeadRef))
+	is := func(a string) func(string) bool { return func(b string) bool { return strings.EqualFold(a, b) } }
 	hasLabel := func(name string) bool {
 		return slices.ContainsFunc(sum.Labels, func(l Label) bool { return strings.EqualFold(l.Name, name) })
 	}
 	switch {
 	case f.text != "" && !strings.Contains(haystack, f.text),
-		f.author != "" && !strings.EqualFold(sum.Author, f.author),
+		len(f.authors) > 0 && !slices.ContainsFunc(f.authors, is(sum.Author)),
+		slices.ContainsFunc(f.notAuthors, is(sum.Author)),
 		f.draft == "draft" && !sum.Draft,
 		f.draft == "ready" && sum.Draft,
 		slices.ContainsFunc(f.labels, func(name string) bool { return !hasLabel(name) }),
+		slices.ContainsFunc(f.notLabels, hasLabel),
 		f.forced && sum.ForcePushes == 0,
 		// Updated since I looked: pushed since the user last opened it.
 		f.updated && (tracked == nil || !tracked.updatedSinceSeen(sum.HeadOID, sum.ForcePushes)),
 		// New since my review: pushed after the revision marked as reviewed.
 		f.unreviewed && (tracked == nil || tracked.Reviewed == "" || tracked.Reviewed == sum.HeadOID):
-		return false
+		return false, false
 	}
-	return true
+	if len(f.efforts) == 0 {
+		return true, false
+	}
+	level, known := effortLevel(sum, tracked, f.sinceReview)
+	return known && level != "" && slices.ContainsFunc(f.efforts, is(level)), !known
+}
+
+// effortLevel is the review effort the effort filter goes by, the chip the
+// list shows: of the latest revision GitHub still has, or with sinceReview of
+// what is left to review since the revision marked reviewed. That is nothing,
+// no level, when the head is the one reviewed, and all of it when none is or
+// the estimate since could not be made. known is false while dejadiff has no
+// estimate to go by: the pull request is not tracked, or was synced before
+// dejadiff estimated effort.
+func effortLevel(sum PRSummary, tracked *PR, sinceReview bool) (level string, known bool) {
+	switch {
+	case tracked == nil:
+		return "", false
+	case sinceReview && tracked.Reviewed == sum.HeadOID:
+		return "", true
+	case sinceReview && tracked.Reviewed != "" && tracked.sinceReviewHolds():
+		return tracked.SinceReview.Level, true
+	case tracked.unestimated():
+		return "", false
+	}
+	if i := latestBuilt(tracked.Revisions); i >= 0 {
+		return tracked.Revisions[i].Effort.Level, true
+	}
+	return "", true
 }
 
 // listOpen lists the open pull requests of a repository as GitHub has them
@@ -220,7 +267,10 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	filter := filterFrom(q)
-	resp := openPage{RepoRef: repo, Open: len(open), PRs: []openRow{}, Closed: []PR{}, Labels: []labelCount{}, Authors: []string{}}
+	resp := openPage{
+		RepoRef: repo, Open: len(open), PRs: []openRow{}, Closed: []PR{},
+		Labels: []labelCount{}, Authors: []string{}, Unestimated: []int{},
+	}
 	isOpen := map[int]bool{}
 	labels := map[string]*labelCount{}
 	stacks := newStackIndex(nil)
@@ -243,8 +293,11 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 		if pr, ok := s.store.Get(PRRef{Owner: repo.Owner, Repo: repo.Repo, Number: sum.Number}.Key()); ok {
 			row.Tracked = &pr
 		}
-		if filter.match(sum, row.Tracked) {
+		switch ok, waiting := filter.match(sum, row.Tracked); {
+		case ok:
 			rows = append(rows, row)
+		case waiting:
+			resp.Unestimated = append(resp.Unestimated, sum.Number)
 		}
 	}
 	resp.Total = len(rows)
@@ -309,6 +362,41 @@ func (s *Server) unwatchRepo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// savedFilters lists the saved filters of a repository, in the order saved.
+func (s *Server) savedFilters(w http.ResponseWriter, r *http.Request) {
+	repo, ok := repoFromPath(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, s.store.SavedFilters(repo))
+}
+
+// saveFilters replaces the saved filters of a repository with the list in
+// the body. The page reads them right before it changes them, so what
+// another page saved stays. Their names tell them apart, in any case.
+func (s *Server) saveFilters(w http.ResponseWriter, r *http.Request) {
+	repo, ok := repoFromPath(w, r)
+	if !ok {
+		return
+	}
+	var saved []SavedFilter
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&saved); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	for i, f := range saved {
+		if slices.ContainsFunc(saved[:i], func(g SavedFilter) bool { return strings.EqualFold(g.Name, f.Name) }) {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("%s/%s already has a saved filter named %q", repo.Owner, repo.Repo, f.Name))
+			return
+		}
+	}
+	if err := s.store.SaveFilters(repo, saved); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.store.SavedFilters(repo))
 }
 
 func repoFromPath(w http.ResponseWriter, r *http.Request) (RepoRef, bool) {

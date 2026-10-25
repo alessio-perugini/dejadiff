@@ -30,6 +30,7 @@ const prefs = {
   engine: local.get('dejadiff:engine', 'builtin'),
   theme: local.get('dejadiff:theme', 'system'),
   diffTheme: local.get('dejadiff:diff-theme', 'auto'),
+  style: local.get('dejadiff:style', 'classic'),
   genInPlace: local.get('dejadiff:generated-in-place', false),
 };
 
@@ -47,6 +48,10 @@ const THEMES = [['system', 'System'], ['light', 'Light'], ['light-hc', 'Light hi
 const DIFF_THEMES = [['auto', 'Auto'], ['light', 'GitHub light'], ['dark', 'GitHub dark'], ['dark-dimmed', 'GitHub dark dimmed'],
   ['light-hc', 'Light high contrast'], ['dark-hc', 'Dark high contrast'], ['solarized-light', 'Solarized light'],
   ['solarized-dark', 'Solarized dark'], ['dracula', 'Dracula']];
+// STYLES are the shapes of the page, apart from its colours: fonts, sizes,
+// corners and density (style.css). Compact fits more on screen, Playful
+// takes after the logo, Terminal is all monospace and square.
+const STYLES = [['classic', 'Classic'], ['compact', 'Compact'], ['playful', 'Playful'], ['terminal', 'Terminal']];
 const DARK_THEMES = new Set(['dark', 'dark-dimmed', 'dark-hc', 'solarized-dark', 'dracula']);
 // DELTA_SYNTAX is the syntax theme delta colours code with in each diff theme.
 // The Coldark ones keep the most code readable; ansi has delta use the
@@ -1039,15 +1044,28 @@ function setTheme(theme, diff) {
   if (before && before !== JSON.stringify(engineOptions(current))) load(current, true);
 }
 
-// themePicker sits in the top bar: the theme of the page and, apart, the diff's.
+// setStyle puts on a style. Its fonts and line heights change how big diffs
+// are laid out, and how wide the external engines render, so the diff is
+// drawn again.
+function setStyle(style) {
+  prefs.style = style;
+  local.set('dejadiff:style', style === 'classic' ? null : style);
+  applyTheme();
+  readSizes();
+  if (current?.sel) load(current, true);
+}
+
+// themePicker sits in the top bar: the theme of the page and, apart, the
+// diff's, and the style.
 function themePicker() {
   const select = (text, options, value, onchange) => el('label', {}, text,
     el('select', { onchange: (e) => onchange(e.target.value) },
       options.map(([name, label]) => el('option', { value: name, selected: name === value }, label))));
-  const summary = el('summary', { class: 'btn quiet', title: 'Theme', 'aria-label': 'Theme' }, el('span', { class: 'theme-icon' }));
+  const summary = el('summary', { class: 'btn quiet', title: 'Theme and style', 'aria-label': 'Theme and style' }, el('span', { class: 'theme-icon' }));
   const picker = el('details', { class: 'picker theme-picker' }, summary, el('div', { class: 'picker-panel' },
     select('Theme', THEMES, prefs.theme, (theme) => setTheme(theme, prefs.diffTheme)),
-    select('Diff', DIFF_THEMES, prefs.diffTheme, (diff) => setTheme(prefs.theme, diff))));
+    select('Diff', DIFF_THEMES, prefs.diffTheme, (diff) => setTheme(prefs.theme, diff)),
+    select('Style', STYLES, prefs.style, setStyle)));
   picker.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     picker.open = false;
@@ -1619,8 +1637,22 @@ function stackRangeDiffView(page, d) {
 const STATUS = { A: 'added', D: 'deleted', M: 'modified', R: 'renamed', C: 'copied', T: 'type changed' };
 const CHUNK = 400; // lines drawn together
 const MAX_BLOCK = 4 * CHUNK; // change blocks over this many lines are cut by pair
-const LINE_HEIGHT = 20; // px, as table.diff draws a line
-const ANSI_LINE_HEIGHT = 18; // px, as pre.ansi draws a line
+// sizes are what the style draws a diff with, in px, which big diffs are laid
+// out with before they are drawn: a line of table.diff and of pre.ansi, and a
+// closed file. readSizes takes them from the style.
+const sizes = { line: 20, ansiLine: 18, closedFile: 40 };
+function readSizes() {
+  const css = getComputedStyle(document.documentElement);
+  sizes.line = parseFloat(css.getPropertyValue('--code-lh')) || 20;
+  sizes.ansiLine = parseFloat(css.getPropertyValue('--ansi-lh')) || 18;
+  // A closed file is its header, which styles shape: measured on one.
+  const probe = el('section', { class: 'file collapsed', style: 'position: absolute; visibility: hidden; content-visibility: visible' },
+    el('div', { class: 'file-head' }, el('span', { class: 'fpath' }, 'x'),
+      el('label', { class: 'viewed' }, el('input', { type: 'checkbox' }), 'Viewed')));
+  document.body.append(probe);
+  sizes.closedFile = probe.offsetHeight || 40;
+  probe.remove();
+}
 const LIST_SLICE = 1000; // file list rows built per task
 const MAX_LINE = 1000; // characters shown before a long line is cut
 const AUTO_OPEN_FILE = 2000; // changed lines over which a file starts closed
@@ -1744,8 +1776,8 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag
   const wasViewed = local.get(storeKey, false);
   // What the file stands for before it is drawn: its height when this diff
   // was last drawn, else a guess from its line counts.
-  const estimate = previous?.open && previous.height > 60 ? previous.height - 40
-    : Math.min(LINE_HEIGHT * Math.ceil((f.add + f.del) * 1.3 + 4), 200000);
+  const estimate = previous?.open && previous.height > 60 ? previous.height - sizes.closedFile
+    : Math.min(sizes.line * Math.ceil((f.add + f.del) * 1.3 + 4), 200000);
   const name = f.old !== f.new ? `${f.old} → ${f.new}` : f.new;
   const section = el('section', { class: f.generated ? 'file collapsed generated' : 'file collapsed' });
   section.fileKey = fileKey(f);
@@ -1781,7 +1813,7 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag
   };
   const setOpen = (open) => {
     section.classList.toggle('collapsed', !open);
-    const room = `${open && state !== 'shown' ? estimate + 40 : 40}px`;
+    const room = `${open && state !== 'shown' ? estimate + sizes.closedFile : sizes.closedFile}px`;
     // Off screen the browser sizes the section from contain-intrinsic-size;
     // on screen but not built yet, min-height keeps its room.
     section.style.containIntrinsicSize = `auto ${room}`;
@@ -1916,7 +1948,7 @@ function bodyLoader(page, d) {
 function renderBody(body, f, res, near) {
   if (res.html != null) {
     const lines = (res.html.match(/\n/g) || []).length + 1;
-    body.replaceChildren(lazyBox(near, lines * ANSI_LINE_HEIGHT + 16, () => `<pre class="ansi">${res.html}</pre>`));
+    body.replaceChildren(lazyBox(near, lines * sizes.ansiLine + 16, () => `<pre class="ansi">${res.html}</pre>`));
     return;
   }
   const model = fileModel(res.diff);
@@ -1932,7 +1964,7 @@ function renderBody(body, f, res, near) {
   }
   body.innerHTML = notes;
   for (const chunk of model.chunks) {
-    body.append(lazyBox(near, chunkRows(chunk) * LINE_HEIGHT, () => chunkTable(model, chunk)));
+    body.append(lazyBox(near, chunkRows(chunk) * sizes.line, () => chunkTable(model, chunk)));
   }
   // A cut long line shows in full on click.
   body.onclick = (e) => {
@@ -2257,6 +2289,7 @@ function onKey(e) {
 }
 
 document.querySelector('.topbar .hint').before(trackForm('Open owner/repo#123 or a GitHub URL', { compact: true }));
+readSizes();
 document.querySelector('.topbar').append(themePicker());
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTheme(prefs.theme, prefs.diffTheme));
 api('/emojis').then((found) => {

@@ -41,7 +41,8 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   renamed, recoloured or deleted. The tracked pull requests it shows unmoved
   count as synced, so opening one from the list does not ask GitHub again.
   "Stop watching" forgets a repository. Each row shows the size of the
-  latest revision, its revisions and force pushes, the last push, and how many revisions came after the one you
+  latest revision, with its generated files counted apart, its revisions and
+  force pushes, the last push, and how many revisions came after the one you
   marked reviewed. Filter by text, author, labels (a searchable picker),
   drafts, force pushes, pushes since you looked or since your review;
   clicking a label on a row filters by it too. Labels are tinted with their

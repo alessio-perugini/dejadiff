@@ -549,6 +549,22 @@ function estimated(pr) {
   return !r || Boolean(r.effort);
 }
 
+// sizeCell is the size of a revision without its generated files, which the
+// line under it counts apart; all of it while the revision has no estimate.
+function sizeCell(r, sub) {
+  const e = r.effort;
+  if (!e) {
+    return [el('span', { class: 'add' }, `+${r.additions}`), ' ', el('span', { class: 'del' }, `−${r.deletions}`),
+      sub(plural(r.files, 'file'))];
+  }
+  const generated = e.generated || 0;
+  const title = `All told +${r.additions} −${r.deletions} in ${plural(r.files, 'file')}`
+    + (generated > 0 ? `, ${plural(generated, 'generated file')} with ${lines(e.generatedLines)} among them` : '');
+  return el('span', { title },
+    el('span', { class: 'add' }, `+${e.additions}`), ' ', el('span', { class: 'del' }, `−${e.deletions + (e.deletedLines || 0)}`),
+    sub(plural(r.files - generated, 'file')),
+    generated > 0 && sub(`${lines(e.generatedLines)} generated`));
+}
 
 const lines = (n) => `${n.toLocaleString()} ${n === 1 ? 'line' : 'lines'}`;
 
@@ -603,10 +619,7 @@ function repoTable(owner, repo, rows, onLabel) {
         sub(`#${sum.number} · ${sum.author || 'ghost'} · updated `, el('span', { title: when(sum.updatedAt) }, ago(sum.updatedAt)),
           syncing && el('span', { class: 'syncing' }, ' · syncing'),
           !syncing && failed && [' · ', el('span', { class: 'error', title: failed }, 'sync failed')])),
-      el('td', { class: 'num' }, sized
-        ? [el('span', { class: 'add' }, `+${sized.additions}`), ' ', el('span', { class: 'del' }, `−${sized.deletions}`),
-          sub(plural(sized.files, 'file'))]
-        : el('span', { class: 'muted' }, '—')),
+      el('td', { class: 'num' }, sized ? sizeCell(sized, sub) : el('span', { class: 'muted' }, '—')),
       el('td', { class: 'num' }, sized?.effort
         ? effortChip(sized.effort, `r${sized.n} against its base`)
         : el('span', { class: 'muted', title: sized ? NO_ESTIMATE : null }, '—'),

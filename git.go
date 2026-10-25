@@ -106,7 +106,9 @@ func exitCode(err error) int {
 func gitEnv(token string) []string {
 	basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
 	return []string{
-		"GIT_CONFIG_GLOBAL=" + os.DevNull,
+		// /dev/null, not os.DevNull: Git for Windows maps /dev/null to its null
+		// device itself, while some of its builds refuse "NUL".
+		"GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_CONFIG_COUNT=1",

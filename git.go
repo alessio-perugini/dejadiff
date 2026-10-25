@@ -484,7 +484,16 @@ func gitPath(p string) string {
 
 // RangeDiff pairs the commits of two revisions and shows how each patch changed.
 func (r *Repo) RangeDiff(ctx context.Context, oldBase, oldHead, newBase, newHead string) (string, error) {
-	out, err := r.run(ctx, nil, nil, "range-diff", "--no-color", oldBase+".."+oldHead, newBase+".."+newHead)
+	// git does not take an empty range, base..base, for one: a side without
+	// commits goes as the base of the other side's range instead.
+	args := []string{oldBase + ".." + oldHead, newBase + ".." + newHead}
+	switch {
+	case oldBase == oldHead:
+		args = []string{newBase, newBase, newHead}
+	case newBase == newHead:
+		args = []string{oldBase, oldHead, oldBase}
+	}
+	out, err := r.run(ctx, nil, nil, append([]string{"range-diff", "--no-color"}, args...)...)
 	return string(out), err
 }
 

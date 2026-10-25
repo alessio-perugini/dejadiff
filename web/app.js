@@ -2044,7 +2044,7 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag
     }
     state = 'loading';
     body.style.minHeight = `${estimate}px`;
-    const res = await loader(f, () => isNear && section.isConnected && isOpen());
+    const res = await loader(f, section, () => isNear && section.isConnected && isOpen());
     if (!res) {
       state = 'idle'; // it left the screen before its turn: asked again when back
       return;
@@ -2125,7 +2125,11 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag
 // the same moment, and keeps them for the page so drawing the diff again
 // (split view, coming back to it) does not fetch them again. A file that is
 // no longer wanted (it left the screen, the view was replaced) when its turn
-// comes is dropped, so the file on screen never waits behind them.
+// comes is dropped, so the file on screen never waits behind them. The files
+// on screen go first, then the nearest. An external engine answers a batch
+// only once it rendered every file of it, so with one each file goes on its
+// own, three at a time: the browser opens six connections to a host, and the
+// page's other requests need some.
 function bodyLoader(page, d) {
   const engine = engineOptions(page);
   const ws = prefs.ws;
@@ -2154,12 +2158,20 @@ function bodyLoader(page, d) {
   const drop = () => {
     while (queue.length && !queue[0].wanted()) queue.shift().resolve(null);
   };
+  // away is how far a file is from the screen, under the bars: 0 on it.
+  const away = (section, top) => {
+    const r = section.getBoundingClientRect();
+    return r.bottom < top ? top - r.bottom : Math.max(0, r.top - window.innerHeight);
+  };
   const pump = () => {
     scheduled = false;
-    for (drop(); queue.length && inFlight < 2; drop()) {
+    const top = stickyOffset();
+    for (const item of queue) item.away = away(item.section, top);
+    queue.sort((a, b) => a.away - b.away);
+    for (drop(); queue.length && inFlight < (engine ? 3 : 2); drop()) {
       const batch = [];
       let lines = 0;
-      while (queue.length && batch.length < 100 && (!batch.length || lines + weight(queue[0].f) <= 20000)) {
+      while (queue.length && batch.length < (engine ? 1 : 100) && (!batch.length || lines + weight(queue[0].f) <= 20000)) {
         lines += weight(queue[0].f);
         batch.push(queue.shift());
         drop();
@@ -2178,12 +2190,12 @@ function bodyLoader(page, d) {
         });
     }
   };
-  return (f, wanted = () => true) => {
+  return (f, section, wanted = () => true) => {
     const key = `${prefix}|${f.old}|${f.new}`;
     const hit = page.bodies.get(key);
     if (hit) return Promise.resolve(hit);
     return new Promise((resolve) => {
-      queue.push({ f, key, resolve, wanted });
+      queue.push({ f, section, key, resolve, wanted });
       if (!scheduled) {
         scheduled = true;
         setTimeout(pump, 0);

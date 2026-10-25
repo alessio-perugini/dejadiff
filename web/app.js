@@ -950,7 +950,7 @@ async function markSeen(pr) {
 function renderPage(page) {
   page.header = el('div');
   page.stackStrip = el('div');
-  page.timeline = el('aside', { class: 'timeline' });
+  page.timeline = el('aside', { class: 'sidebar' });
   page.bar = el('div', { class: 'bar' });
   page.content = el('div', { class: 'content' });
   page.shown = null;

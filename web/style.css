@@ -944,3 +944,382 @@ section.file { content-visibility: auto; contain-intrinsic-size: auto 40px; }
   /* In their group the heading says it already, and the paths need the room. */
   .filelist .gen-group .tag.generated { display: none; }
 }
+
+/* ---------- style: compact ----------
+
+   Dense, for reviewing big pull requests with more on screen: a smaller type
+   scale, a tighter diff, lower rows, controls and bars, small corners and no
+   shadows. Rows keep their separators and file headers their padding, where
+   the eye looks for edges. */
+
+:root[data-style="compact"] {
+  --lh: 1.4;
+  --fs-xs: 11px;
+  --fs-sm: 11.5px;
+  --fs-md: 12px;
+  --fs-base: 13px;
+  --fs-lg: 14px;
+  --fs-xl: 15px;
+  --fs-2xl: 17px;
+  --fs-3xl: 20px;
+  --code-fs: 11.5px;
+  --code-lh: 16px;
+  --ansi-lh: 16px;
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 5px;
+  --row-py: 6px;
+  --row-px: 10px;
+  --head-py: 4px;
+  --ctl-sm: 20px;
+  --ctl: 24px;
+  --ctl-md: 26px;
+  --ctl-lg: 28px;
+  --topbar-h: 36px;
+  --bar-h: 38px;
+  --shadow-card: none;
+  --shadow-pop: none;
+}
+
+/* Chrome: bars, buttons and chips a size down. */
+:root[data-style="compact"] .topbar { gap: 10px; padding: 0 12px; }
+:root[data-style="compact"] .btn { padding: 0 8px; }
+:root[data-style="compact"] .btn.small { padding: 0 6px; }
+:root[data-style="compact"] kbd { padding: 0 4px; line-height: 14px; }
+:root[data-style="compact"] .tag { padding: 0 5px; line-height: 16px; }
+:root[data-style="compact"] .tag.effort { min-width: 24px; }
+:root[data-style="compact"] .state { padding: 0 7px; line-height: 20px; }
+:root[data-style="compact"] .state.small { padding: 0 5px; line-height: 16px; }
+:root[data-style="compact"] .label { padding: 0 6px; line-height: 16px; }
+:root[data-style="compact"] .side { line-height: 14px; }
+:root[data-style="compact"] :is(.error-box, .warn) { margin: 8px 0; padding: 6px 10px; }
+:root[data-style="compact"] .error-box { margin: 12px; }
+:root[data-style="compact"] .warn ul { margin-top: 4px; padding-left: 18px; }
+:root[data-style="compact"] :is(.loading, .empty) { padding: 24px; }
+
+/* List of pull requests: wider, with lower rows. */
+:root[data-style="compact"] .home { max-width: 1200px; padding: 16px; }
+:root[data-style="compact"] .home-head { margin-bottom: 10px; }
+:root[data-style="compact"] .repo-tabs { gap: 4px; margin-bottom: 8px; }
+:root[data-style="compact"] .track-form { gap: 6px; }
+:root[data-style="compact"] .track-form .btn { padding: 0 12px; }
+:root[data-style="compact"] .filters { gap: 6px; margin-bottom: 8px; }
+:root[data-style="compact"] .filter-row { gap: 6px; }
+:root[data-style="compact"] .filter-text { min-width: 200px; padding: 0 8px; }
+:root[data-style="compact"] .pager { margin: 8px 0; }
+:root[data-style="compact"] table.prs th { padding: 5px var(--row-px); }
+:root[data-style="compact"] .pr-line { gap: 3px 6px; }
+:root[data-style="compact"] .sub { margin-top: 1px; }
+:root[data-style="compact"] .closed { margin-top: 24px; }
+:root[data-style="compact"] .picker-panel { top: calc(100% + 3px); padding: 6px; }
+:root[data-style="compact"] .picker-list label { padding: 3px 6px; }
+
+/* Pull request page: a lower header, a narrower timeline. */
+:root[data-style="compact"] .pr-header { padding: 10px 12px 8px; }
+:root[data-style="compact"] .pr-title { gap: 4px 8px; }
+:root[data-style="compact"] .pr-title h1 { line-height: 1.25; }
+:root[data-style="compact"] .pr-actions { gap: 6px; }
+:root[data-style="compact"] .pr-sub { gap: 4px 6px; margin-top: 5px; }
+:root[data-style="compact"] .pr-sub code { padding: 0 5px; }
+:root[data-style="compact"] .timeline { flex-basis: 272px; padding: 8px 8px 32px; }
+:root[data-style="compact"] .timeline h2 { margin: 2px 4px 8px; }
+:root[data-style="compact"] .rev { margin-bottom: 6px; padding-left: 28px; }
+/* The dot sits on the first line of the card, and the rail of the range
+   runs from one dot to the next: 6px of gap plus 14px down the next card. */
+:root[data-style="compact"] .rev::before { top: 9px; }
+:root[data-style="compact"] .rev.in-range::after { top: 14px; bottom: -20px; }
+:root[data-style="compact"] .rev-main { padding: 5px 8px; }
+:root[data-style="compact"] .rev-links { padding: 3px 8px 4px; }
+:root[data-style="compact"] .commits { padding: 3px 0; }
+:root[data-style="compact"] .commits a { padding: 1px 8px; }
+:root[data-style="compact"] .commits .dot { margin-top: 5px; }
+:root[data-style="compact"] .bar { gap: 6px; padding: 0 12px; scrollbar-width: thin; }
+:root[data-style="compact"] .content { padding: 8px 12px 48px; }
+:root[data-style="compact"] .note { margin: 0 0 8px; }
+:root[data-style="compact"] .commit-head { margin-bottom: 8px; padding: 8px 10px; }
+
+/* Files: the list and the headers stay apart by their borders, the gaps
+   between files shrink. */
+:root[data-style="compact"] .filelist { margin-bottom: 8px; }
+:root[data-style="compact"] .filelist summary { padding: 5px 10px; }
+:root[data-style="compact"] .filelist ul { padding: 2px 0; }
+:root[data-style="compact"] .filelist li { contain-intrinsic-size: auto 18px; }
+:root[data-style="compact"] .filelist li a { gap: 6px; padding: 1px 10px; line-height: 16px; }
+:root[data-style="compact"] .filelist .gen-group > details > summary { padding: 3px 10px; }
+:root[data-style="compact"] .fstatus { width: 14px; height: 14px; font: 700 11px/14px var(--mono); }
+:root[data-style="compact"] .filelist summary .gen-toggle { margin: -2px 0 -2px 8px; }
+:root[data-style="compact"] .file { margin-bottom: 8px; }
+:root[data-style="compact"] .file-head { gap: 6px; }
+:root[data-style="compact"] label.viewed { padding: 0 6px; }
+:root[data-style="compact"] .file-note { padding: 6px 10px; }
+:root[data-style="compact"] .gen-divider { margin: 14px 0 8px; }
+
+/* The diff: narrower gutters for the line numbers and the +/- marks. */
+:root[data-style="compact"] table.diff col.c-ln { width: 46px; }
+:root[data-style="compact"] table.diff td.ln { padding: 0 6px; }
+:root[data-style="compact"] table.diff td.code { padding: 0 8px 0 18px; }
+:root[data-style="compact"] table.diff td.code::before { left: 6px; }
+:root[data-style="compact"] table.diff tr.hunk td.code { padding-left: 8px; }
+:root[data-style="compact"] .rd-entry { margin-bottom: 8px; }
+:root[data-style="compact"] .rd-head { gap: 6px; padding: 5px 10px; }
+:root[data-style="compact"] .rd-body span { padding: 0 10px; }
+:root[data-style="compact"] pre.ansi { padding: 8px 10px; }
+
+/* ---------- style: playful ---------- */
+
+/* Playful takes after the dejadiff sticker: rounded letters, round corners,
+   chunky 2px outlines and flat offset shadows, like stickers on a laptop lid.
+   --ink is the sticker's outline, a step stronger than a border in every
+   theme. The code keeps the monospace font and stays as plain as classic. */
+:root[data-style="playful"] {
+  --sans: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Quicksand", "M PLUS Rounded 1c", "Ubuntu", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "Noto Sans", Helvetica, Arial, sans-serif;
+  --lh: 1.55;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-base: 15px;
+  --fs-lg: 16px;
+  --fs-xl: 18px;
+  --fs-2xl: 23px;
+  --fs-3xl: 28px;
+  --code-fs: 12.5px;
+  --code-lh: 21px;
+  --ansi-lh: 19px;
+  --radius-xs: 3px;
+  --radius-sm: 7px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --row-py: 14px;
+  --row-px: 16px;
+  --head-py: 9px;
+  --ctl-sm: 28px;
+  --ctl: 32px;
+  --ctl-md: 36px;
+  --ctl-lg: 42px;
+  --topbar-h: 58px;
+  --bar-h: 56px;
+  --ink: color-mix(in srgb, var(--fg) 30%, var(--border));
+  --ink-soft: color-mix(in srgb, var(--fg) 12%, var(--border));
+  --shadow-card: 3px 3px 0 var(--ink-soft);
+  --shadow-pop: 4px 4px 0 var(--ink);
+}
+
+/* The brand is a sticker, a little askew, with a sparkle. */
+:root[data-style="playful"] .topbar { gap: 14px; padding: 0 18px; border-bottom-width: 2px; }
+:root[data-style="playful"] .brand {
+  position: relative;
+  flex: none;
+  padding: 0 14px 2px;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  box-shadow: 2px 2px 0 var(--ink);
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  transform: rotate(-2.5deg);
+}
+:root[data-style="playful"] .brand::after {
+  content: "+";
+  position: absolute;
+  top: -11px;
+  right: -9px;
+  color: var(--accent);
+  font-size: 18px;
+  line-height: 1;
+  transform: rotate(14deg);
+}
+:root[data-style="playful"] .brand::before {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  left: -10px;
+  width: 8px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--force);
+  box-shadow: 1px -6px 0 var(--force);
+  transform: rotate(-30deg);
+}
+
+/* Chunky outlines on cards, buttons and fields. */
+:root[data-style="playful"] :is(table.prs, .rev-card, .commit-head, .filelist, .file, .rd-entry, .picker-panel, .warn, .error-box,
+  .btn, label.viewed, .track-form input, .filter-text, .filters select, .bar select, .theme-picker select) { border-width: 2px; }
+:root[data-style="playful"] :is(table.prs, .rev-card, .commit-head, .filelist, .file, .rd-entry) { border-color: var(--ink-soft); }
+:root[data-style="playful"] :is(.btn:not(.on, .primary), label.viewed:not(:has(input:checked)), .picker-panel) { border-color: var(--ink); }
+:root[data-style="playful"] :is(.file-head, .filelist > summary) { border-bottom-width: 2px; }
+:root[data-style="playful"] :is(.topbar, .bar, .pr-header) { border-bottom-width: 2px; }
+:root[data-style="playful"] .timeline { border-right-width: 2px; }
+:root[data-style="playful"] .filelist > summary { border-radius: calc(var(--radius-lg) - 2px) calc(var(--radius-lg) - 2px) 0 0; }
+:root[data-style="playful"] .filelist:not([open]) > summary { border-radius: calc(var(--radius-lg) - 2px); }
+/* A file's head stays square: the file's paint containment rounds its top
+   corners, and a stuck head shows no code through round ones. */
+:root[data-style="playful"] :is(.file-head, .file.collapsed .file-head, .file-body) { border-radius: 0; }
+
+/* Pill buttons that press in like a sticker. */
+:root[data-style="playful"] .btn {
+  gap: 6px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  font-weight: 650;
+  box-shadow: 2px 2px 0 var(--ink);
+  transition: transform 0.08s, box-shadow 0.08s;
+}
+:root[data-style="playful"] .btn:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--ink); }
+:root[data-style="playful"] .btn:active { transform: translate(2px, 2px); box-shadow: none; }
+:root[data-style="playful"] .btn.small { padding: 0 10px; }
+:root[data-style="playful"] .btn.toggle { font-weight: 500; }
+:root[data-style="playful"] .btn.toggle.on { font-weight: 700; }
+:root[data-style="playful"] .btn.quiet { box-shadow: none; }
+:root[data-style="playful"] .btn.quiet:hover { transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-style="playful"] .btn { transition: none; }
+}
+:root[data-style="playful"] .seg { filter: drop-shadow(2px 2px 0 var(--ink)); }
+:root[data-style="playful"] .seg .btn { box-shadow: none; transform: none; }
+:root[data-style="playful"] .seg .btn + .btn { margin-left: -2px; }
+:root[data-style="playful"] .seg .btn:first-child { border-radius: var(--radius-pill) 0 0 var(--radius-pill); padding-left: 16px; }
+:root[data-style="playful"] .seg .btn:last-child { border-radius: 0 var(--radius-pill) var(--radius-pill) 0; padding-right: 16px; }
+:root[data-style="playful"] :is(.track-form input, .filter-text, .filters select, .bar select, .theme-picker select) { padding: 0 14px; border-radius: var(--radius-pill); }
+:root[data-style="playful"] .track-form input { font-family: var(--sans); }
+:root[data-style="playful"] .filters select { padding: 0 6px 0 12px; }
+:root[data-style="playful"] .filters .btn { padding: 0 12px; }
+/* The search field gets a row of its own, the filters line up under it. */
+:root[data-style="playful"] .filter-text { flex-basis: 100%; }
+:root[data-style="playful"] :is(.track-form input, .filter-text):focus { outline-offset: 1px; }
+:root[data-style="playful"] label.viewed { padding: 0 10px; border-radius: var(--radius-pill); font-weight: 600; }
+:root[data-style="playful"] input[type="checkbox"] { accent-color: var(--accent); }
+
+/* Tags, labels and keys. */
+:root[data-style="playful"] .tag { padding: 0 8px; border-width: 1.5px; font-weight: 700; line-height: 19px; }
+:root[data-style="playful"] .label { padding: 0 9px; border-width: 1.5px; font-weight: 600; line-height: 20px; }
+:root[data-style="playful"] .state { padding: 0 11px; font-weight: 750; line-height: 26px; box-shadow: 2px 2px 0 var(--ink); }
+:root[data-style="playful"] .state.small { padding: 0 8px; line-height: 20px; }
+:root[data-style="playful"] .filelist .tag.generated { line-height: 15px; }
+:root[data-style="playful"] kbd { padding: 0 6px; border-width: 1.5px 1.5px 3px; border-radius: var(--radius-sm); }
+:root[data-style="playful"] .fstatus { width: 18px; height: 18px; border-radius: var(--radius-sm); font-size: 11px; line-height: 18px; }
+
+/* Headings, rows and the pull request header. */
+:root[data-style="playful"] :is(.home h1, .home-head h1) { font-weight: 800; letter-spacing: -0.5px; }
+:root[data-style="playful"] .pr-header { padding: 20px 20px 16px; }
+:root[data-style="playful"] .pr-title h1 { font-weight: 800; letter-spacing: -0.3px; }
+:root[data-style="playful"] .pr-title { font-weight: 700; }
+:root[data-style="playful"] .pr-sub code { padding: 1px 9px; border-radius: var(--radius-pill); }
+:root[data-style="playful"] table.prs th { padding: 11px 16px; font-weight: 700; }
+:root[data-style="playful"] table.prs tr:is(.seen-unopened, .seen-updated) td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
+:root[data-style="playful"] .bar { gap: 8px; }
+/* The diff bar holds a lot: its controls keep classic's type size. */
+:root[data-style="playful"] .bar :is(select, .btn, label) { font-size: var(--fs-xs); }
+:root[data-style="playful"] .bar :is(.btn, .seg .btn:first-child, .seg .btn:last-child) { padding: 0 10px; }
+:root[data-style="playful"] .bar select { padding: 0 4px 0 10px; }
+:root[data-style="playful"] .bar-title { font-weight: 700; }
+:root[data-style="playful"] .content { padding: 16px 16px 72px; }
+:root[data-style="playful"] :is(.file, .filelist, .commit-head) { margin-bottom: 16px; }
+:root[data-style="playful"] .filelist > summary { padding: 10px 16px; font-weight: 700; }
+:root[data-style="playful"] .filelist li a { padding: 3px 16px; }
+:root[data-style="playful"] .commit-head { padding: 14px 18px; }
+:root[data-style="playful"] .gen-divider::after { border-top-width: 2px; }
+
+/* The timeline: bigger beads on the rail, and the revisions compared stand out as stickers. */
+:root[data-style="playful"] .timeline h2 { font-weight: 800; letter-spacing: 1px; }
+:root[data-style="playful"] .rev { margin-bottom: 12px; }
+:root[data-style="playful"] .rev::before { left: 8px; top: 12px; width: 16px; height: 16px; border-width: 3px; box-shadow: 0 0 0 2px var(--push); }
+:root[data-style="playful"] .rev.kind-force-push::before { box-shadow: 0 0 0 2px var(--force); }
+:root[data-style="playful"] .rev.kind-initial::before { box-shadow: 0 0 0 2px var(--initial); }
+:root[data-style="playful"] .rev.missing::before { box-shadow: 0 0 0 2px var(--muted); }
+:root[data-style="playful"] .rev.in-range::after { top: 20px; bottom: -32px; }
+:root[data-style="playful"] .rev.is-to .rev-card { border-color: var(--accent); box-shadow: 3px 3px 0 var(--accent); }
+:root[data-style="playful"] .rev.is-from .rev-card { border-color: var(--accent); box-shadow: none; }
+:root[data-style="playful"] .rev-main { padding: 10px 14px; }
+:root[data-style="playful"] .rev-links { padding: 6px 14px 8px; }
+:root[data-style="playful"] .side { padding: 0 8px; border-width: 1.5px; line-height: 18px; }
+
+/* Serious code: line numbers get room for the wider digits. */
+:root[data-style="playful"] table.diff col.c-ln { width: 56px; }
+
+@media (max-width: 720px) {
+  :root[data-style="playful"] { --topbar-h: 52px; --bar-h: 52px; }
+  :root[data-style="playful"] .topbar { gap: 8px; padding: 0 12px; }
+  :root[data-style="playful"] .brand { padding: 0 10px 1px; font-size: 18px; }
+  :root[data-style="playful"] .brand::after { top: -10px; right: -7px; font-size: 15px; }
+  :root[data-style="playful"] .pr-header { padding: 16px 16px 14px; }
+  :root[data-style="playful"] .content { padding: 14px 12px 64px; }
+  :root[data-style="playful"] table.prs tr:is(.seen-unopened, .seen-updated) { box-shadow: inset 4px 0 0 var(--accent); }
+  :root[data-style="playful"] table.prs tr:is(.seen-unopened, .seen-updated) td:first-child { box-shadow: none; }
+}
+
+/* ---------- style: terminal ---------- */
+
+/* A terminal's look: one monospace face for everything, square corners, no
+   shadows, hairline rules, small spaced-out capitals for labels, a little
+   denser than classic, and a shell prompt before the brand. Monospace is
+   wide, so the list gets more room and the controls a little less padding. */
+:root[data-style="terminal"] {
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", monospace;
+  --sans: var(--mono);
+  --lh: 1.45;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 12px;
+  --fs-base: 13px;
+  --fs-lg: 14px;
+  --fs-xl: 15px;
+  --fs-2xl: 18px;
+  --fs-3xl: 20px;
+  --code-fs: 12px;
+  --code-lh: 18px;
+  --ansi-lh: 17px;
+  --radius-xs: 0;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-pill: 0;
+  --row-py: 7px;
+  --row-px: 10px;
+  --head-py: 4px;
+  --ctl-sm: 22px;
+  --ctl: 26px;
+  --ctl-md: 28px;
+  --ctl-lg: 30px;
+  --topbar-h: 38px;
+  --bar-h: 42px;
+  --shadow-card: none;
+  --shadow-pop: none;
+}
+:root[data-style="terminal"] .brand { flex: none; white-space: nowrap; letter-spacing: 0; }
+:root[data-style="terminal"] .brand::before { content: "$ "; color: var(--add-fg); }
+:root[data-style="terminal"] .home { max-width: 1240px; }
+:root[data-style="terminal"] .btn { padding: 0 8px; }
+:root[data-style="terminal"] .btn.small { padding: 0 6px; }
+:root[data-style="terminal"] .bar { gap: 6px; }
+:root[data-style="terminal"] .filters select { max-width: 160px; }
+:root[data-style="terminal"] .filter-text { text-overflow: ellipsis; }
+/* The face sits its text a little high: the check boxes follow it. */
+:root[data-style="terminal"] :is(label.viewed, .bar label) input { translate: 0 -1px; }
+/* Hairlines, and squares where classic draws dots. */
+:root[data-style="terminal"] kbd { border-bottom-width: 1px; }
+/* The rails are a pixel wide, and the squares on them an odd number of
+   pixels, so both centre on the same half pixel. */
+:root[data-style="terminal"] .revs::before,
+:root[data-style="terminal"] .rev.in-range::after { border-left-width: 1px; }
+:root[data-style="terminal"] .rev::before { width: 9px; height: 9px; border-radius: 0; }
+:root[data-style="terminal"] .rev.is-to .rev-card { box-shadow: none; }
+:root[data-style="terminal"] :is(.commits .dot, .label-dot, .theme-icon) { border-radius: 0; }
+/* Labels and table headers in small, spaced-out capitals. */
+:root[data-style="terminal"] :is(table.prs th, .timeline h2, .closed h2, .gen-divider, .theme-picker label, .filelist .gen-group > details > summary, .state) {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+@media (max-width: 720px) {
+  /* The counts of a narrow row keep to one line. */
+  :root[data-style="terminal"] table.prs tr { column-gap: 8px; }
+  :root[data-style="terminal"] table.prs td.num { font-size: var(--fs-xs); }
+  /* A path keeps at least 16 columns: what does not fit beside it goes
+     under it, Viewed on the right. */
+  :root[data-style="terminal"] .file:not(.generated) .file-head { flex-wrap: wrap; row-gap: 2px; }
+  :root[data-style="terminal"] .file:not(.generated) .file-head .fpath { flex: 1 1 16ch; }
+  :root[data-style="terminal"] .file-head label.viewed { margin-left: auto; }
+}

@@ -2747,7 +2747,8 @@ function rdLine(line) {
 
 function onKey(e) {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.target instanceof Element && e.target.closest('input, select, textarea')) return;
+  // A checkbox keeps the focus after a click in Chrome, and in Firefox on Windows and Linux.
+  if (e.target instanceof Element && e.target.closest('input:not([type="checkbox"]), select, textarea')) return;
   if (e.key !== 'j' && e.key !== 'k') return;
   const files = [...document.querySelectorAll('section.file')];
   if (!files.length) return;

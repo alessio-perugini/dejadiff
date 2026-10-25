@@ -90,7 +90,9 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   cleanly are flagged and keep git's conflict markers, so you see how the
   conflict was resolved.
 - **Commits tab**: `git range-diff` between two revisions, which pairs the
-  commits and shows how each patch changed.
+  commits and shows how each patch changed. Resting the pointer on the tab,
+  or on a link to a view of the stack, starts computing it, so it is mostly
+  there by the click.
 - **Stacks**: a pull request based on the branch of another open one is
   stacked on it, as Graphite, git-spice, spr or a hand-made stack leave them.
   A strip under the title shows the stack from its base branch up, the list

@@ -43,10 +43,13 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   "Stop watching" forgets a repository. Each row shows the size of the
   latest revision, with its generated files counted apart, its revisions and
   force pushes, the last push, and how many revisions came after the one you
-  marked reviewed. Filter by text, author, labels (a searchable picker),
-  drafts, force pushes, pushes since you looked or since your review;
-  clicking a label on a row filters by it too. Labels are tinted with their
-  GitHub colour, and their `:emoji:` codes show as emoji.
+  marked reviewed. Filter by text, authors, labels, drafts, force pushes,
+  pushes since you looked or since your review. Authors and labels are
+  picked from searchable lists: a tick keeps the pull requests with one,
+  *not* leaves them out, like your own, a bot's or the *wip* ones; a pull
+  request needs every label ticked and one of the authors ticked. Clicking a
+  label on a row filters by it too. Labels are tinted with their GitHub
+  colour, and their `:emoji:` codes show as emoji.
 - **Revisions**: every head the branch pointed to, from GitHub's
   force-push events plus the current head. Each one is marked *initial*,
   *pushed* (fast-forward) or *force-pushed*, with who and when, and a *rebased*

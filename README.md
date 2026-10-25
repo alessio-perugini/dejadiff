@@ -173,7 +173,9 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
 
 ## How it keeps old revisions
 
-Each repository is mirrored as a bare repo under `<data>/repos/`. Every
+Each repository is mirrored as a bare repo under `<data>/repos/`, where a
+name Windows keeps for a device, like the `con` organization, gets an `@` in
+front. Every
 revision's commit is fetched by SHA and pinned under `refs/dejadiff/pull/<n>/`,
 so commits dropped by a force push stay around locally even after GitHub
 garbage-collects them. The background poller makes sure that happens soon

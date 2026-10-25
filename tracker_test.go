@@ -47,6 +47,30 @@ func TestParsePRRef(t *testing.T) {
 	}
 }
 
+func TestPathSegment(t *testing.T) {
+	tests := []struct {
+		in   string
+		want string
+	}{
+		{in: "con", want: "@con"},
+		{in: "aux.git", want: "@aux.git"},
+		{in: "nul.js.git", want: "@nul.js.git"},
+		{in: "lpt0.git", want: "@lpt0.git"},
+		{in: "COM1", want: "@COM1"},
+		{in: "console", want: "console"},
+		{in: "auxiliary.git", want: "auxiliary.git"},
+		{in: "com0.git", want: "com0.git"},
+		{in: "meta.git", want: "meta.git"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			if got := pathSegment(tt.in); got != tt.want {
+				t.Errorf("pathSegment(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestHeadSequence(t *testing.T) {
 	type seed struct {
 		SHA    string

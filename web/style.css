@@ -373,8 +373,8 @@ kbd {
 .brand span { color: var(--force); }
 .brand:hover { text-decoration: none; }
 .crumb { color: var(--muted); font-family: var(--mono); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hint { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
-body:not([data-page="pr"]) .hint { display: none; }
+.hint { padding: 0; border: 0; background: none; color: var(--muted); font: var(--fs-sm) var(--sans); white-space: nowrap; cursor: pointer; }
+.hint:hover { color: var(--fg); }
 .topbar .track-form { flex: 0 1 280px; min-width: 140px; margin: 0; }
 body:has(main .track-form) .topbar .track-form { display: none; }
 .track-form.compact input { height: var(--ctl); font-size: var(--fs-sm); }
@@ -682,6 +682,7 @@ table.prs tbody tr:hover { background: var(--bg-subtle); }
 .file.collapsed .file-head { border-bottom: 0; border-radius: var(--radius-lg); }
 .file.collapsed .file-body { display: none; }
 .file-head .fpath { flex: 1; min-width: 0; font: 600 var(--fs-sm) var(--mono); overflow-wrap: anywhere; }
+.fold { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0 -5px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; cursor: pointer; }
 .chevron { flex: none; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid var(--muted); transition: transform 0.1s; }
 .file.collapsed .chevron { transform: rotate(-90deg); }
 label.viewed {
@@ -949,7 +950,7 @@ pre.ansi { margin: 0; padding: 8px 12px; overflow-x: auto; font: var(--code-fs)/
 
 /* ---------- big diffs ---------- */
 
-.trunc { color: var(--accent); font-style: italic; cursor: pointer; user-select: none; }
+.trunc { padding: 0; border: 0; background: none; font: inherit; color: var(--accent); font-style: italic; cursor: pointer; user-select: none; }
 .trunc:hover { text-decoration: underline; }
 .file-note.error { color: var(--del-fg); }
 /* Off-screen files and file list rows are not laid out or painted. */
@@ -1054,6 +1055,72 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 
 .rd-member { margin-bottom: 20px; }
 .rd-member h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; font-size: var(--fs-base); }
+
+/* ---------- keyboard ----------
+
+   The keyboard's focus is a ring in the accent. Where a box clips what
+   overflows it, by scrolling (the bar, the sidebars, lists), by a card's
+   rounding or by the cut corners of cyber, the ring goes inside the edge.
+   The row of the list with the focus is lit whole, as vim's cursorline,
+   and a file or commit by a bar down its header's left edge. The sidebar
+   with the focus lights its title, as vim lights the status line of the
+   active window. Focus and jumps keep clear of the sticky bars. */
+a:focus-visible, button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.btn:focus-visible, .linkish:focus-visible, select:focus-visible, summary:focus-visible, .rev-main:focus-visible, .commits a:focus-visible,
+.filelist a:focus-visible, .saved-item > a:focus-visible, .stack-chip:focus-visible, .icon-btn:focus-visible, .crumb a:focus-visible { outline-offset: -2px; }
+.btn.primary:focus-visible { outline-color: var(--bg); outline-offset: -4px; }
+table.prs a.pr-title:focus-visible { outline: none; }
+table.prs tr:has(a.pr-title:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+section.file:focus, .rd-entry:focus { outline: none; }
+section.file:focus-visible > .file-head, .rd-entry:focus-visible > .rd-head { box-shadow: inset 3px 0 0 var(--accent); }
+.sidebar:has(:focus-visible) > h2 { color: var(--accent); }
+html { scroll-padding-top: calc(var(--topbar-h) + 8px); }
+html:has(> body[data-page="pr"]) { scroll-padding-top: calc(var(--topbar-h) + var(--bar-h) + 8px); }
+
+/* The command line and the keys typed half way, at the foot of the window
+   as in vim. */
+.cmdline {
+  position: fixed;
+  z-index: 40;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--fg);
+  font: var(--fs-md) var(--mono);
+}
+.cmdline[hidden] { display: none; }
+.cmdline.error { color: var(--del-fg); }
+.cmdline input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: inherit; font: inherit; }
+.cmd-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.showcmd { position: fixed; z-index: 41; right: 12px; bottom: 34px; font-size: var(--fs-md); }
+.showcmd[hidden] { display: none; }
+
+/* The keys, in a dialog. */
+dialog.keys {
+  width: min(780px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: var(--shadow-pop);
+}
+dialog.keys::backdrop { background: rgb(0 0 0 / 0.45); }
+.keys-body { padding: 14px 18px 18px; }
+.keys-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.keys-head h2 { font-size: var(--fs-xl); }
+dialog.keys h3 { margin: 16px 0 6px; font-size: var(--fs-sm); font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase; color: var(--muted); }
+dialog.keys dl { display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 4px 16px; margin: 0; font-size: var(--fs-md); }
+dialog.keys dt { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; }
+dialog.keys dd { margin: 0; }
 
 /* ---------- style: compact ----------
 
@@ -1715,6 +1782,11 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 :root[data-style="cyber"] .file-head,
 :root[data-style="cyber"] .commit-head { box-shadow: inset 2px 0 0 var(--accent); }
 :root[data-style="cyber"] .file.generated .file-head { box-shadow: inset 2px 0 0 var(--border); }
+/* Every header has the bar, so the keys' cursor gets an edge too, and the
+   sidebar with the focus lights its title over the muted labels. */
+:root[data-style="cyber"] section.file:focus-visible > .file-head,
+:root[data-style="cyber"] .rd-entry:focus-visible > .rd-head { box-shadow: inset 4px 0 0 var(--accent), inset 0 0 0 1px var(--accent); }
+:root[data-style="cyber"] .sidebar:has(:focus-visible) > h2 { color: var(--accent); }
 :root[data-style="cyber"] .commit-head h2 { font-size: var(--fs-xl); font-weight: 600; letter-spacing: 0.02em; }
 :root[data-style="cyber"] .warn { --edge: var(--warn-fg); box-shadow: inset 2px 0 0 var(--warn-fg); }
 :root[data-style="cyber"] .error-box { --edge: var(--del-fg); }

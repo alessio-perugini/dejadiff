@@ -109,6 +109,27 @@ func changedLines(diff string) []string {
 	return lines
 }
 
+func TestGitVersionOK(t *testing.T) {
+	tests := []struct {
+		version string
+		want    bool
+	}{
+		{version: "git version 2.56.0\n", want: true},
+		{version: "git version 2.52.0.windows.1\n", want: true},
+		{version: "git version 3.0.0\n", want: true},
+		{version: "git version 2.51.2\n", want: false},
+		{version: "git version 2.39.5 (Apple Git-154)\n", want: false},
+		{version: "xcode-select: note: No developer tools were found, requesting install.\n", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.version, func(t *testing.T) {
+			if got := gitVersionOK(tt.version); got != tt.want {
+				t.Errorf("gitVersionOK(%q) = %v, want %v", tt.version, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestPin(t *testing.T) {
 	g := newTestRepo(t)
 	a := g.commit(map[string]string{"f": "a\n"})

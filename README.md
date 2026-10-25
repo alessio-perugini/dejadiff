@@ -19,8 +19,12 @@ Flags: `-addr` (default `127.0.0.1:7777`), `-data` (default
 `~/.local/share/dejadiff`), `-poll` (background sync of the watched
 repositories, default `10m`, `0` disables).
 
-It needs git 2.45 or newer (`git merge-tree --merge-base` over trees) and authenticates
-with `GH_TOKEN`/`GITHUB_TOKEN`, or with `gh auth token`.
+It needs git 2.52 or newer on `PATH` (`git diff --max-depth`) and stops at
+the start with an older one. The git of Xcode, of Debian and of Ubuntu
+before 26.04 is older: install one with `brew install git` on macOS,
+`winget install --id Git.Git` on Windows, or from `ppa:git-core/ppa` on
+Ubuntu. It authenticates with `GH_TOKEN`/`GITHUB_TOKEN`, or with
+`gh auth token`.
 
 Open a repository (`owner/repo`) or a single pull request (its URL or
 `owner/repo#123`) from the box in the top bar, or swap `github.com` for

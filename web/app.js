@@ -383,10 +383,11 @@ document.addEventListener('click', (e) => {
 });
 
 // showRepo lists a page of the open pull requests of a repository that pass
-// the filters: at once from memory when it was shown before, then as GitHub
-// has it now, and last it syncs the pull requests of the page that changed.
-// Changing a filter reloads the list in place. A bare address, with no
-// filters nor page, opens on the repository's default saved filter.
+// the filters: at once from memory when it was shown before, else as the
+// server knows it without GitHub, then as GitHub has it now, and last it
+// syncs the pull requests of the page that changed. Changing a filter reloads
+// the list in place. A bare address, with no filters nor page, opens on the
+// repository's default saved filter.
 async function showRepo(owner, repo, filters, pageNo, bare) {
   current = null;
   const v = (view = {});
@@ -397,6 +398,8 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   const tabs = el('nav', { class: 'repo-tabs' });
   const bar = el('div', { class: 'filters' });
   const count = el('span', { class: 'muted' });
+  // refreshing shows while a list drawn before GitHub answered waits for it.
+  const refreshing = el('span', { class: 'muted small syncing', hidden: true }, 'refreshing');
   const body = el('div', {}, el('div', { class: 'loading' }, 'Loading the open pull requests'));
   const unwatch = el('button', {
     class: 'btn small quiet',
@@ -414,7 +417,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     },
   }, 'Stop watching');
   app.replaceChildren(el('section', { class: 'home' },
-    el('div', { class: 'home-head' }, el('h1', {}, key), count, el('span', { class: 'spacer' }), unwatch),
+    el('div', { class: 'home-head' }, el('h1', {}, key), count, refreshing, el('span', { class: 'spacer' }), unwatch),
     tabs, bar, body));
   api('/repos').then((repos) => view === v && renderRepoTabs(tabs, repos, owner, repo)).catch(() => {});
 
@@ -592,8 +595,9 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       focused.setSelectionRange(...range);
     }
   };
-  const render = (page) => {
+  const render = (page, refreshed = true) => {
     renderFilters(page.data);
+    refreshing.hidden = refreshed;
     body.classList.remove('stale');
     body.replaceChildren(...[pager(owner, repo, page.data, f), repoTable(owner, repo, page.rows, toggleLabel),
       pager(owner, repo, page.data, f), closedTable(page.data.closed, 'Tracked, no longer open')].filter(Boolean));
@@ -606,11 +610,22 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     const pageKey = `${key}?${filterParams(f, pageNo)}`;
     lastRepoPage = repoHash(owner, repo, f, pageNo);
     v.page = repoPages.get(pageKey);
-    if (v.page) {
-      render(v.page);
-      if (restoreScroll) window.scrollTo(0, v.page.scroll || 0);
-    } else {
+    if (!v.page) {
       body.classList.add('stale');
+      // GitHub can take seconds: draw at once what the server knows without
+      // it. Which rows need a sync waits for GitHub's answer.
+      const qs = filterParams(f, pageNo);
+      qs.set('offline', '1');
+      const known = await api(`/repos/${owner}/${repo}/open?${qs}`).catch(() => null);
+      if (!live()) return;
+      if (known) {
+        known.failed = {};
+        v.page = { data: known, rows: new Map(known.prs.map((p) => [p.number, { sum: p, tracked: p.tracked || null, status: null }])) };
+      }
+    }
+    if (v.page) {
+      render(v.page, false);
+      if (restoreScroll) window.scrollTo(0, v.page.scroll || 0);
     }
 
     let data;
@@ -619,6 +634,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     } catch (err) {
       if (!live()) return;
       body.classList.remove('stale');
+      refreshing.hidden = true;
       if (v.page) {
         body.prepend(errorBox(`Could not refresh the list from GitHub: ${err.message}`));
         return;
@@ -1449,14 +1465,25 @@ function memberStyle(page, number) {
 }
 
 // loadStack asks for the stack, then syncs the members that are new or moved
-// since dejadiff saw them, as the list does, and asks again.
+// since dejadiff saw them, as the list does, and asks again. The first time,
+// the stack as the server knows it without GitHub shows meanwhile.
 async function loadStack(page) {
   const seq = (page.stackSeq = (page.stackSeq || 0) + 1);
   const live = () => current === page && page.stackSeq === seq;
-  const ask = () => api(`${prPath(page.pr)}/stack`).catch((err) => ({ members: [], error: err.message }));
+  const ask = (query = '') => api(`${prPath(page.pr)}/stack${query}`).catch((err) => ({ members: [], error: err.message }));
+  if (!page.stack) {
+    const known = await ask('?offline=1');
+    if (!live()) return;
+    // One alone may still be stacked: only GitHub's answer says it is not.
+    if (known?.members.length > 1) setStack(page, known, true);
+  }
   const stack = await ask();
-  // Without GitHub the stack shown stays as it was.
-  if (!live() || (stack.error && stacked(page))) return;
+  if (!live()) return;
+  // Without GitHub the stack shown stays as it was, with the error.
+  if (stack.error && stacked(page)) {
+    setStack(page, { ...page.stack, error: stack.error }, false);
+    return;
+  }
   // The page syncs this pull request itself.
   const stale = stack.members.length < 2 ? []
     : stack.members.filter((m) => m.number !== page.pr.number && needsSync(m)).map((m) => m.number).slice(0, 100);
@@ -1550,6 +1577,7 @@ function renderStackStrip(page) {
     me?.behind && el('span', { class: 'tag behind', title: `#${me.stackedOn} got pushed to since this branch was stacked on it` },
       `not on the latest #${me.stackedOn}`),
     page.stackSyncing && el('span', { class: 'muted small syncing' }, 'syncing the stack'),
+    stack.error && el('span', { class: 'small error', title: stack.error }, 'could not refresh the stack from GitHub'),
     el('span', { class: 'spacer' }),
     el('div', { class: 'seg' },
       el('a', { class: `btn small${sel?.stack ? '' : ' on'}`, href: prHash(pr), title: 'This pull request, revision by revision' }, 'This pull request'),
@@ -1714,6 +1742,8 @@ function stackWaiting(page) {
   const names = sel.stack.waiting.map((m) => `#${m.number}`).join(', ');
   if (page.stackSyncing) return el('div', { class: 'loading' }, `Syncing ${names}`);
   const errors = sel.stack.waiting.map((m) => stack.errors?.[m.number] && `#${m.number}: ${stack.errors[m.number]}`).filter(Boolean);
+  // Without GitHub there was no sync to fail: its error says why.
+  if (!errors.length && stack.error) errors.push(stack.error);
   return errorBox(`Could not sync ${names}${errors.length ? `\n${errors.join('\n')}` : ''}`);
 }
 

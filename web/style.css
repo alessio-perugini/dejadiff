@@ -1190,3 +1190,485 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
   :root[data-style="terminal"] .file:not(.generated) .file-head .fpath { flex: 1 1 16ch; }
   :root[data-style="terminal"] .file-head label.viewed { margin-left: auto; }
 }
+
+/* ---------- style: cyber ----------
+
+   A neon heads-up display: cut corners where classic rounds them, thin edges
+   tinted with the display's light (--hud, the accent leaning to the theme's
+   cyan) and bright at the cuts, a soft glow on the brand, the active
+   controls and the revision shown, a lamp on states, condensed spaced-out
+   capitals in brackets for headings, a monospace face for the chrome and its
+   numbers, and a faint grid behind the page. Every colour is a theme token;
+   text keeps to the accent, glows are mixed down in light themes and off in
+   light high contrast. The diff's code stays as plain as classic's: no
+   glow, texture or cut reaches its lines.
+
+   Its selectors end in a class or a tag, never in an :is() list: with a
+   data-style on the root, a rule ending in a list would be tried on every
+   cell of a big diff. */
+:root[data-style="cyber"] {
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", monospace;
+  --sans: var(--mono);
+  --display: "Bahnschrift", "DIN Condensed", "Avenir Next Condensed", "Roboto Condensed", "Ubuntu Condensed", "Arial Narrow", "Liberation Sans Narrow", "Nimbus Sans Narrow", sans-serif;
+  --lh: 1.5;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 12.5px;
+  --fs-base: 13px;
+  --fs-lg: 14px;
+  --fs-xl: 16px;
+  --fs-2xl: 24px;
+  --fs-3xl: 28px;
+  --code-fs: 12px;
+  --code-lh: 20px;
+  --ansi-lh: 18px;
+  --radius-xs: 0;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-pill: 0;
+  --row-py: 10px;
+  --row-px: 12px;
+  --head-py: 6px;
+  --ctl-sm: 24px;
+  --ctl: 28px;
+  --ctl-md: 30px;
+  --ctl-lg: 34px;
+  --topbar-h: 48px;
+  --bar-h: 48px;
+  --shadow-card: none;
+  --shadow-pop: inset 0 0 24px color-mix(in srgb, var(--accent) 10%, transparent);
+  /* How deep the cuts are: panels, controls, tags. */
+  --cut: 10px;
+  --cut-ctl: 6px;
+  --cut-tag: 4px;
+  /* The display's light, the accent leaning to the theme's cyan: edges
+     tinted with it, its glow and the grid. Text keeps to the accent. */
+  --hud: color-mix(in oklch, var(--accent) 55%, var(--ansi-6));
+  --line: color-mix(in srgb, var(--hud) 38%, var(--border));
+  --glow-a: 55%;
+  --glow-ta: 40%;
+  --glow: color-mix(in srgb, var(--hud) var(--glow-a), transparent);
+  --glow-text: 0 0 6px color-mix(in srgb, currentColor var(--glow-ta), transparent);
+  /* Inside a control the glow keeps to the edges, off the text, on a
+     ground darker than accent-bg so the text keeps its contrast. */
+  --glow-in: inset 0 0 5px var(--glow);
+  --lit-bg: color-mix(in srgb, var(--accent-bg) 55%, var(--bg));
+  --grid: color-mix(in srgb, var(--hud) 8%, transparent);
+  scrollbar-color: color-mix(in srgb, var(--accent) 45%, var(--border)) var(--bg-subtle);
+}
+/* On white a glow is a haze: it stays a hint, and high contrast drops it. */
+:root[data-style="cyber"][data-theme="light"],
+:root[data-style="cyber"][data-theme="light-hc"] {
+  --glow-a: 22%;
+  --glow-ta: 16%;
+  --grid: color-mix(in srgb, var(--hud) 6%, transparent);
+}
+:root[data-style="cyber"][data-theme="light-hc"] { --glow-a: 0%; --glow-ta: 0%; --line: var(--border); }
+:root[data-style="cyber"][data-theme="dark-hc"] { --line: color-mix(in srgb, var(--hud) 45%, var(--border)); }
+
+/* The grid, and a glow from the top, behind the page only: panels, bars and
+   the diff stand on it with backgrounds of their own. */
+:root[data-style="cyber"] body {
+  background-image:
+    radial-gradient(1200px 360px at 50% -140px, color-mix(in srgb, var(--accent) 14%, transparent), transparent),
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 100% 600px, 32px 32px, 32px 32px;
+  background-repeat: no-repeat, repeat, repeat;
+}
+
+/* ---------- cut corners ----------
+
+   Panels, controls and tags lose their top left and bottom right corners to
+   a clip-path, --c1 and --c2 deep (--c by default). The clip takes the
+   border with it, so the cut is drawn again as a line in --edge: on panels
+   by two small corner pieces above their children, on controls and tags by
+   two gradients on their own background. The clip reaches half a pixel
+   past the right and bottom edges: Firefox snaps an edge that ends on a
+   half pixel outward and would clip its border away. Inline code that
+   wraps keeps its square corners: a clip would take its second line. */
+:root[data-style="cyber"] table.prs,
+:root[data-style="cyber"] .filelist,
+:root[data-style="cyber"] .file,
+:root[data-style="cyber"] .commit-head,
+:root[data-style="cyber"] .rd-entry,
+:root[data-style="cyber"] .rev-card,
+:root[data-style="cyber"] .picker-panel,
+:root[data-style="cyber"] .warn,
+:root[data-style="cyber"] .error-box,
+:root[data-style="cyber"] .btn,
+:root[data-style="cyber"] label.viewed,
+:root[data-style="cyber"] .track-form input,
+:root[data-style="cyber"] .filter-text,
+:root[data-style="cyber"] .filters select,
+:root[data-style="cyber"] .bar select,
+:root[data-style="cyber"] .theme-picker select,
+:root[data-style="cyber"] .tag,
+:root[data-style="cyber"] .label,
+:root[data-style="cyber"] .state,
+:root[data-style="cyber"] .stack-chip,
+:root[data-style="cyber"] .side,
+:root[data-style="cyber"] kbd {
+  --c1: var(--c);
+  --c2: var(--c);
+  clip-path: polygon(var(--c1) 0, calc(100% + 0.5px) 0, calc(100% + 0.5px) calc(100% - var(--c2)), calc(100% - var(--c2)) calc(100% + 0.5px), 0 calc(100% + 0.5px), 0 var(--c1));
+}
+
+/* Panels: the corner pieces sit over the border, where the cut is. */
+:root[data-style="cyber"] table.prs,
+:root[data-style="cyber"] .filelist,
+:root[data-style="cyber"] .file,
+:root[data-style="cyber"] .commit-head,
+:root[data-style="cyber"] .rd-entry,
+:root[data-style="cyber"] .rev-card,
+:root[data-style="cyber"] .picker-panel,
+:root[data-style="cyber"] .warn,
+:root[data-style="cyber"] .error-box {
+  --c: var(--cut);
+  --edge: var(--hud);
+  position: relative;
+}
+:root[data-style="cyber"] .picker-panel { position: absolute; }
+:root[data-style="cyber"] table.prs::before,
+:root[data-style="cyber"] .filelist::before,
+:root[data-style="cyber"] .file::before,
+:root[data-style="cyber"] .commit-head::before,
+:root[data-style="cyber"] .rd-entry::before,
+:root[data-style="cyber"] .rev-card::before,
+:root[data-style="cyber"] .picker-panel::before,
+:root[data-style="cyber"] .warn::before,
+:root[data-style="cyber"] .error-box::before {
+  content: "";
+  position: absolute;
+  z-index: 11;
+  top: -1px;
+  left: -1px;
+  width: var(--c);
+  height: var(--c);
+  background: linear-gradient(135deg, var(--edge) calc(50% + 1px), transparent 0);
+  pointer-events: none;
+}
+:root[data-style="cyber"] table.prs::after,
+:root[data-style="cyber"] .filelist::after,
+:root[data-style="cyber"] .file::after,
+:root[data-style="cyber"] .commit-head::after,
+:root[data-style="cyber"] .rd-entry::after,
+:root[data-style="cyber"] .rev-card::after,
+:root[data-style="cyber"] .picker-panel::after,
+:root[data-style="cyber"] .warn::after,
+:root[data-style="cyber"] .error-box::after {
+  content: "";
+  position: absolute;
+  z-index: 11;
+  right: -1px;
+  bottom: -1px;
+  width: var(--c);
+  height: var(--c);
+  background: linear-gradient(315deg, var(--edge) calc(50% + 1px), transparent 0);
+  pointer-events: none;
+}
+/* Opaque, so the grid stays behind them. */
+:root[data-style="cyber"] table.prs,
+:root[data-style="cyber"] .filelist,
+:root[data-style="cyber"] .rd-entry { background-color: var(--bg); }
+
+/* Controls and tags: the cut is a gradient in each corner of the
+   background, in the edge's colour; a corner not cut draws nothing. */
+:root[data-style="cyber"] .btn,
+:root[data-style="cyber"] label.viewed,
+:root[data-style="cyber"] .track-form input,
+:root[data-style="cyber"] .filter-text,
+:root[data-style="cyber"] .filters select,
+:root[data-style="cyber"] .bar select,
+:root[data-style="cyber"] .theme-picker select,
+:root[data-style="cyber"] .tag,
+:root[data-style="cyber"] .label,
+:root[data-style="cyber"] .state,
+:root[data-style="cyber"] .stack-chip,
+:root[data-style="cyber"] .side,
+:root[data-style="cyber"] kbd {
+  --c: var(--cut-ctl);
+  --edge: currentColor;
+  background-image:
+    linear-gradient(135deg, var(--edge) calc(var(--c1) * 0.7071 + min(1px, var(--c1))), transparent 0),
+    linear-gradient(315deg, var(--edge) calc(var(--c2) * 0.7071 + min(1px, var(--c2))), transparent 0);
+  background-origin: border-box;
+  background-repeat: no-repeat;
+}
+:root[data-style="cyber"] .btn,
+:root[data-style="cyber"] label.viewed,
+:root[data-style="cyber"] .track-form input,
+:root[data-style="cyber"] .filter-text,
+:root[data-style="cyber"] .filters select,
+:root[data-style="cyber"] .bar select,
+:root[data-style="cyber"] .theme-picker select { --edge: var(--line); border-color: var(--line); }
+:root[data-style="cyber"] .tag,
+:root[data-style="cyber"] .label,
+:root[data-style="cyber"] .state,
+:root[data-style="cyber"] .side,
+:root[data-style="cyber"] kbd { --c: var(--cut-tag); }
+/* Filled ones have no border to draw again. */
+:root[data-style="cyber"] .state,
+:root[data-style="cyber"] .tag.new,
+:root[data-style="cyber"] .tag.updated,
+:root[data-style="cyber"] .is-to .side { --edge: transparent; }
+/* The clip would cut a focus ring drawn outside: it goes inside. */
+:root[data-style="cyber"] .btn:focus-visible,
+:root[data-style="cyber"] .track-form input:focus,
+:root[data-style="cyber"] .filter-text:focus,
+:root[data-style="cyber"] .filters select:focus-visible,
+:root[data-style="cyber"] .bar select:focus-visible,
+:root[data-style="cyber"] .theme-picker select:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+:root[data-style="cyber"] .track-form input:focus,
+:root[data-style="cyber"] .filter-text:focus { box-shadow: var(--glow-in); }
+
+/* ---------- type ---------- */
+
+/* Headings in a condensed face; the chrome in monospace (--sans). */
+:root[data-style="cyber"] .home h1,
+:root[data-style="cyber"] .pr-title h1,
+:root[data-style="cyber"] .commit-head h2,
+:root[data-style="cyber"] .timeline h2,
+:root[data-style="cyber"] .closed h2,
+:root[data-style="cyber"] .stack-label,
+:root[data-style="cyber"] .brand,
+:root[data-style="cyber"] table.prs .pr-title {
+  font-family: var(--display);
+  font-stretch: condensed;
+}
+/* Section labels: spaced-out capitals in brackets. */
+:root[data-style="cyber"] .timeline h2,
+:root[data-style="cyber"] .closed h2,
+:root[data-style="cyber"] .stack-label {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+:root[data-style="cyber"] .timeline h2::before,
+:root[data-style="cyber"] .closed h2::before,
+:root[data-style="cyber"] .stack-label::before,
+:root[data-style="cyber"] table.prs th:first-child::before { content: "[ "; color: var(--accent); }
+:root[data-style="cyber"] .timeline h2::after,
+:root[data-style="cyber"] .closed h2::after,
+:root[data-style="cyber"] .stack-label::after,
+:root[data-style="cyber"] table.prs th:first-child::after { content: " ]"; color: var(--accent); }
+/* Small labels: capitals, spaced out. */
+:root[data-style="cyber"] table.prs th,
+:root[data-style="cyber"] .gen-divider,
+:root[data-style="cyber"] .theme-picker label,
+:root[data-style="cyber"] .filelist .gen-group > details > summary,
+:root[data-style="cyber"] .rev-links,
+:root[data-style="cyber"] .kind {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+:root[data-style="cyber"] .rev-links { font-weight: 400; }
+
+/* ---------- top bar and brand ---------- */
+
+:root[data-style="cyber"] .topbar {
+  gap: 14px;
+  /* Its rule runs bright from the brand and fades across the bar. */
+  border-image: linear-gradient(90deg, var(--hud), var(--line) 35%, var(--line) 85%, color-mix(in srgb, var(--hud) 60%, var(--line))) 1;
+  box-shadow: 0 8px 20px -14px var(--glow);
+}
+/* The brand glows, after a diamond: DEJA/DIFF. */
+:root[data-style="cyber"] .brand {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  text-shadow: 0 0 10px var(--glow);
+}
+:root[data-style="cyber"] .brand::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  margin: 0 12px 0 3px;
+  background: var(--hud);
+  box-shadow: 0 0 8px var(--glow), 0 0 0 3px var(--bg-subtle), 0 0 0 4px var(--accent);
+  transform: rotate(45deg);
+}
+:root[data-style="cyber"] .brand span { color: var(--accent); text-shadow: 0 0 6px var(--glow), 0 0 18px var(--glow); }
+:root[data-style="cyber"] .brand span::before { content: "/"; color: var(--muted); text-shadow: none; }
+:root[data-style="cyber"] kbd { padding: 0 5px; border-color: var(--line); border-bottom-width: 1px; font-size: var(--fs-xs); }
+
+/* ---------- controls ---------- */
+
+:root[data-style="cyber"] .btn {
+  padding: 0 12px;
+  font-size: var(--fs-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+:root[data-style="cyber"] .btn:hover { border-color: var(--accent); }
+:root[data-style="cyber"] .btn:not(.primary):hover { color: var(--accent); }
+:root[data-style="cyber"] .btn.small { padding: 0 9px; }
+:root[data-style="cyber"] .btn.quiet { border-color: var(--border); }
+:root[data-style="cyber"] .btn.primary { --edge: var(--accent); font-weight: 700; }
+/* The active controls light up. */
+:root[data-style="cyber"] .btn.on {
+  --edge: var(--accent);
+  background-color: var(--lit-bg);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), var(--glow-in);
+  text-shadow: var(--glow-text);
+}
+/* A segmented control is cut on its outer corners only. */
+:root[data-style="cyber"] .seg .btn { --c1: 0px; --c2: 0px; }
+:root[data-style="cyber"] .seg .btn:first-child { --c1: var(--c); }
+:root[data-style="cyber"] .seg .btn:last-child { --c2: var(--c); }
+:root[data-style="cyber"] .track-form input,
+:root[data-style="cyber"] .filter-text,
+:root[data-style="cyber"] label.viewed { background-color: var(--bg); }
+:root[data-style="cyber"] input[type="checkbox"] { accent-color: var(--accent); }
+:root[data-style="cyber"] label.viewed { font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
+:root[data-style="cyber"] label.viewed:has(input:checked) { --edge: var(--add-fg); }
+
+/* Tags, labels and chips: small capitals in mono, with a cut. */
+:root[data-style="cyber"] .tag { padding: 0 6px; letter-spacing: 0.06em; text-transform: uppercase; }
+:root[data-style="cyber"] .tag.effort { min-width: 30px; }
+:root[data-style="cyber"] .label { padding: 0 8px; font-size: var(--fs-xs); }
+:root[data-style="cyber"] .state { display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+:root[data-style="cyber"] .state.small { gap: 4px; padding: 0 6px; }
+/* A state wears a lamp. */
+:root[data-style="cyber"] .state::before { content: ""; flex: none; width: 5px; height: 5px; background: currentColor; transform: rotate(45deg); }
+:root[data-style="cyber"] .side { padding: 0 6px; letter-spacing: 0.06em; text-transform: uppercase; }
+:root[data-style="cyber"] .pr-sub code,
+:root[data-style="cyber"] .stack-path code { padding: 1px 7px; border-radius: 0; }
+:root[data-style="cyber"] .stack-chip { padding: 0 9px; border-radius: 0; }
+:root[data-style="cyber"] .stack-chip.here { --edge: var(--accent); background-color: var(--lit-bg); box-shadow: inset 0 0 0 1px var(--accent), var(--glow-in); }
+:root[data-style="cyber"] .stack-fork { border-color: var(--line); border-radius: 0; }
+/* Dots become diamonds. */
+:root[data-style="cyber"] .stack-chip::before,
+:root[data-style="cyber"] .pr-tag::before,
+:root[data-style="cyber"] .rd-member h3::before,
+:root[data-style="cyber"] .commits .dot,
+:root[data-style="cyber"] .label-dot { border-radius: 0; transform: rotate(45deg) scale(0.85); }
+/* The theme switch stays a half-filled square. */
+:root[data-style="cyber"] .theme-icon { border-radius: 0; }
+
+/* ---------- list of pull requests ---------- */
+
+/* Monospace is wide: the list gets more room. */
+:root[data-style="cyber"] .home { max-width: 1240px; }
+:root[data-style="cyber"] .home-head { align-items: center; }
+:root[data-style="cyber"] .home h1 {
+  font-size: var(--fs-3xl);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  line-height: 1.1;
+  text-transform: uppercase;
+  text-shadow: 0 0 14px var(--glow);
+}
+:root[data-style="cyber"] table.prs { border-color: var(--line); }
+:root[data-style="cyber"] table.prs th { color: var(--accent); border-bottom-color: var(--line); }
+:root[data-style="cyber"] table.prs .pr-title { font-size: var(--fs-xl); font-weight: 400; letter-spacing: 0.02em; }
+/* The condensed faces come in one weight: an unread title is stroked and
+   glows rather than only turning bold. */
+:root[data-style="cyber"] table.prs tr.seen-unopened .pr-title,
+:root[data-style="cyber"] table.prs tr.seen-updated .pr-title { font-weight: 600; -webkit-text-stroke: 0.3px currentColor; text-shadow: var(--glow-text); }
+:root[data-style="cyber"] table.prs tbody tr:hover { background: color-mix(in srgb, var(--bg-subtle), var(--accent) 5%); }
+/* The unread bar glows a little into the row. */
+:root[data-style="cyber"] table.prs tr.seen-unopened td:first-child,
+:root[data-style="cyber"] table.prs tr.seen-updated td:first-child { box-shadow: inset 2px 0 0 var(--accent), inset 10px 0 10px -8px var(--glow); }
+/* Numbers read like a display: tabular, glowing a little. */
+:root[data-style="cyber"] table.prs td.num { font-size: var(--fs-md); }
+:root[data-style="cyber"] table.prs td.num .add,
+:root[data-style="cyber"] table.prs td.num .del,
+:root[data-style="cyber"] .filelist > summary .add,
+:root[data-style="cyber"] .filelist > summary .del,
+:root[data-style="cyber"] .rev-meta .add,
+:root[data-style="cyber"] .rev-meta .del { text-shadow: var(--glow-text); }
+
+/* ---------- pull request page ---------- */
+
+:root[data-style="cyber"] .pr-header,
+:root[data-style="cyber"] .stack-strip,
+:root[data-style="cyber"] .bar { border-bottom-color: var(--line); }
+/* The header's rule runs bright under its first words, as the top bar's
+   does from the brand. */
+:root[data-style="cyber"] .pr-header { position: relative; }
+:root[data-style="cyber"] .pr-header::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  bottom: -1px;
+  width: 72px;
+  height: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--glow);
+  pointer-events: none;
+}
+:root[data-style="cyber"] .pr-title h1 { font-size: var(--fs-2xl); font-weight: 600; letter-spacing: 0.02em; line-height: 1.2; }
+:root[data-style="cyber"] .pr-title h1 .muted { font: 500 var(--fs-xl) var(--mono); letter-spacing: 0; }
+:root[data-style="cyber"] .timeline { border-right-color: var(--line); }
+:root[data-style="cyber"] .timeline h2 { margin: 4px 4px 12px; }
+/* The diff bar holds a lot, the stack's most: monospace is wide, so its
+   controls sit closer, their capitals unspaced, and its title is condensed. */
+:root[data-style="cyber"] .bar { gap: 4px; }
+:root[data-style="cyber"] .bar,
+:root[data-style="cyber"] .timeline,
+:root[data-style="cyber"] .filelist ul,
+:root[data-style="cyber"] .picker-list { scrollbar-width: thin; }
+:root[data-style="cyber"] .bar .btn { padding: 0 7px; letter-spacing: 0; }
+:root[data-style="cyber"] .bar label { font-size: var(--fs-xs); text-transform: uppercase; }
+:root[data-style="cyber"] .bar select { font-size: var(--fs-xs); }
+:root[data-style="cyber"] .bar-title { font: 600 var(--fs-lg) var(--display); font-stretch: condensed; letter-spacing: 0.04em; }
+
+/* The timeline: a thin rail, diamonds on it, and the revision shown glowing. */
+:root[data-style="cyber"] .revs::before { left: 16px; border-left: 1px solid var(--line); }
+:root[data-style="cyber"] .rev::before { left: 11px; top: 13px; width: 11px; height: 11px; border-radius: 0; transform: rotate(45deg); }
+:root[data-style="cyber"] .rev.in-range::after { left: 16px; border-left-width: 1px; box-shadow: 0 0 6px var(--glow); }
+:root[data-style="cyber"] .rev-card { --edge: var(--line); }
+:root[data-style="cyber"] .rev.is-from .rev-card { --edge: var(--accent); }
+:root[data-style="cyber"] .rev.is-to .rev-card { --edge: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), inset 0 0 18px var(--glow); }
+:root[data-style="cyber"] .rev.is-to::before { box-shadow: 0 0 0 1px var(--accent), 0 0 10px var(--glow); }
+:root[data-style="cyber"] .rev.is-to .rev-n { text-shadow: var(--glow-text); }
+
+/* Panels: edges tinted, heads marked on the left. */
+:root[data-style="cyber"] .filelist,
+:root[data-style="cyber"] .file,
+:root[data-style="cyber"] .commit-head,
+:root[data-style="cyber"] .rd-entry,
+:root[data-style="cyber"] .file-head,
+:root[data-style="cyber"] .filelist > summary { border-color: var(--line); }
+:root[data-style="cyber"] .file.generated { border-color: var(--border); }
+:root[data-style="cyber"] .file-head,
+:root[data-style="cyber"] .commit-head { box-shadow: inset 2px 0 0 var(--accent); }
+:root[data-style="cyber"] .file.generated .file-head { box-shadow: inset 2px 0 0 var(--border); }
+:root[data-style="cyber"] .commit-head h2 { font-size: var(--fs-xl); font-weight: 600; letter-spacing: 0.02em; }
+:root[data-style="cyber"] .warn { --edge: var(--warn-fg); box-shadow: inset 2px 0 0 var(--warn-fg); }
+:root[data-style="cyber"] .error-box { --edge: var(--del-fg); }
+:root[data-style="cyber"] .gen-divider::after { border-top-color: var(--line); }
+/* The file pointed at and the commit shown are lit on their left edge. */
+:root[data-style="cyber"] .filelist li a:hover,
+:root[data-style="cyber"] .commits a.current { box-shadow: inset 2px 0 0 var(--accent); }
+:root[data-style="cyber"] .picker-panel { border-color: var(--accent); }
+
+@media (max-width: 720px) {
+  /* The brand and the bar make room for the address field. */
+  :root[data-style="cyber"] .topbar { gap: 10px; padding: 0 12px; }
+  :root[data-style="cyber"] .brand { font-size: 16px; letter-spacing: 0.06em; }
+  /* Its ring reaches 11px out from its centre on the diagonal: the margin
+     is all on the right, clear of the D. */
+  :root[data-style="cyber"] .brand::before { width: 8px; height: 8px; margin: 0 10px 0 0; }
+  :root[data-style="cyber"] .home h1 { font-size: var(--fs-2xl); }
+  :root[data-style="cyber"] .pr-title h1 { font-size: 22px; }
+  /* A monospace space is wide: the counts keep one between them. */
+  :root[data-style="cyber"] table.prs td.num .sub { margin-left: 8px; }
+  /* The narrow list marks a row, not its first cell. */
+  :root[data-style="cyber"] table.prs tr.seen-unopened,
+  :root[data-style="cyber"] table.prs tr.seen-updated { box-shadow: inset 2px 0 0 var(--accent), inset 10px 0 10px -8px var(--glow); }
+  :root[data-style="cyber"] table.prs tr.seen-unopened td:first-child,
+  :root[data-style="cyber"] table.prs tr.seen-updated td:first-child { box-shadow: none; }
+}

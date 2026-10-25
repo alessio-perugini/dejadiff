@@ -128,7 +128,8 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   and a dark high contrast. The diff theme colours the code: Auto (the
   page's), the GitHub ones, Solarized light and dark, and Dracula; delta
   follows it. The style shapes the page: Classic; Compact, smaller and
-  denser, for big reviews; and Terminal, all monospace and square.
+  denser, for big reviews; Cyber, a heads-up display with cut corners and a
+  glow; and Terminal, all monospace and square.
 - Unified/split view, word-level highlights, hide whitespace, per-file
   "Viewed", `j`/`k` to jump between files.
 

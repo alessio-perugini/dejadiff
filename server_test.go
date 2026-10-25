@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -38,34 +39,46 @@ func TestOpenPRsPage(t *testing.T) {
 	}
 	// #3 was reviewed at an older head, #6 at its current one; #999 is
 	// closed. #6 was last opened at its current head, #9 before a force push
-	// back to the same head and #12 before a push.
+	// back to the same head and #12 before a push. Their review effort: #3 is
+	// L, XS since the review, #6 M, #9 and #12 XS; #15 was synced before
+	// dejadiff estimated effort and the others are not tracked.
+	rev := func(sha, level string) Revision { return Revision{SHA: sha, Effort: Effort{Level: level}} }
 	tracked := []struct {
 		n        int
 		reviewed string
 		seen     Seen
+		revs     []Revision
+		since    SinceReview
 	}{
-		{n: 3, reviewed: "old"},
-		{n: 6, reviewed: "h6", seen: Seen{Head: "h6", ForcePushes: 2}},
-		{n: 9, seen: Seen{Head: "h9", ForcePushes: 0}},
-		{n: 12, seen: Seen{Head: "h11", ForcePushes: 0}},
+		{
+			n: 3, reviewed: "old", revs: []Revision{rev("old", "S"), rev("h3", "L")},
+			since: SinceReview{From: "old", To: "h3", Effort: Effort{Level: "XS"}},
+		},
+		{n: 6, reviewed: "h6", seen: Seen{Head: "h6", ForcePushes: 2}, revs: []Revision{rev("h6", "M")}},
+		{n: 9, seen: Seen{Head: "h9", ForcePushes: 0}, revs: []Revision{rev("h9", "XS")}},
+		{n: 12, seen: Seen{Head: "h11", ForcePushes: 0}, revs: []Revision{rev("h11", "XS")}},
+		{n: 15, revs: []Revision{rev("h15", "")}},
 		{n: 999},
 	}
 	for _, tr := range tracked {
 		ref := PRRef{Owner: "o", Repo: "r", Number: tr.n}
-		if _, err := store.Upsert(ref.Key(), func(p *PR) { p.PRRef, p.State, p.Reviewed, p.Seen = ref, "OPEN", tr.reviewed, tr.seen }); err != nil {
+		if _, err := store.Upsert(ref.Key(), func(p *PR) {
+			p.PRRef, p.State, p.Reviewed, p.Seen, p.Revisions, p.SinceReview = ref, "OPEN", tr.reviewed, tr.seen, tr.revs, tr.since
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	handler := NewServer(&Tracker{gh: g, store: store}, store).Handler()
 
 	tests := []struct {
-		name      string
-		path      string
-		wantPage  int
-		wantPages int
-		wantTotal int
-		wantFirst int
-		wantRows  int
+		name            string
+		path            string
+		wantPage        int
+		wantPages       int
+		wantTotal       int
+		wantFirst       int
+		wantRows        int
+		wantUnestimated int
 	}{
 		{name: "first page", path: "o/r/open?page=1", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25},
 		{name: "second page", path: "o/r/open?page=2", wantPage: 2, wantPages: 2, wantTotal: 30, wantFirst: 5, wantRows: 5},
@@ -87,6 +100,14 @@ func TestOpenPRsPage(t *testing.T) {
 		{name: "any of the authors", path: "o/r/open?author=alice&author=BOB", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25},
 		{name: "author left out", path: "o/r/open?notauthor=Alice", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 29, wantRows: 15},
 		{name: "none of the authors", path: "o/r/open?notauthor=alice&notauthor=bob", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0},
+		{name: "effort of the latest revision", path: "o/r/open?effort=XS", wantPage: 1, wantPages: 1, wantTotal: 2, wantFirst: 12, wantRows: 2, wantUnestimated: 26},
+		{name: "several levels, in any case", path: "o/r/open?effort=xs&effort=L", wantPage: 1, wantPages: 1, wantTotal: 3, wantFirst: 12, wantRows: 3, wantUnestimated: 26},
+		{name: "reviewed at its head counts all of it", path: "o/r/open?effort=M", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 6, wantRows: 1, wantUnestimated: 26},
+		{name: "effort since my review", path: "o/r/open?effort=XS&sincereview=1", wantPage: 1, wantPages: 1, wantTotal: 3, wantFirst: 12, wantRows: 3, wantUnestimated: 26},
+		{name: "nothing left since my review", path: "o/r/open?effort=M&sincereview=1", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantUnestimated: 26},
+		{name: "the quick re-reviews", path: "o/r/open?unreviewed=1&effort=XS&sincereview=1", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 3, wantRows: 1},
+		{name: "only what the other conditions keep waits", path: "o/r/open?effort=XS&author=alice", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 12, wantRows: 1, wantUnestimated: 13},
+		{name: "since my review alone does nothing", path: "o/r/open?sincereview=1", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -104,10 +125,10 @@ func TestOpenPRsPage(t *testing.T) {
 				first = got.PRs[0].Number
 			}
 			if got.Page != tt.wantPage || got.Pages != tt.wantPages || got.Total != tt.wantTotal || got.Open != 30 ||
-				len(got.PRs) != tt.wantRows || first != tt.wantFirst {
-				t.Errorf("page %d/%d, %d of %d open, %d rows from #%d; want page %d/%d, %d of 30, %d rows from #%d",
-					got.Page, got.Pages, got.Total, got.Open, len(got.PRs), first,
-					tt.wantPage, tt.wantPages, tt.wantTotal, tt.wantRows, tt.wantFirst)
+				len(got.PRs) != tt.wantRows || first != tt.wantFirst || len(got.Unestimated) != tt.wantUnestimated {
+				t.Errorf("page %d/%d, %d of %d open, %d rows from #%d, %d unestimated; want page %d/%d, %d of 30, %d rows from #%d, %d unestimated",
+					got.Page, got.Pages, got.Total, got.Open, len(got.PRs), first, len(got.Unestimated),
+					tt.wantPage, tt.wantPages, tt.wantTotal, tt.wantRows, tt.wantFirst, tt.wantUnestimated)
 			}
 			if len(got.Closed) != 1 || got.Closed[0].Number != 999 {
 				t.Errorf("closed = %+v, want only #999", got.Closed)
@@ -115,6 +136,61 @@ func TestOpenPRsPage(t *testing.T) {
 			labels := fmt.Sprint(got.Labels)
 			if labels != "[{{bug :bug: d73a4a} 15} {{sign-it 0e8a16} 10}]" || fmt.Sprint(got.Authors) != "[alice bob]" {
 				t.Errorf("labels %s, authors %v", labels, got.Authors)
+			}
+		})
+	}
+}
+
+func TestEffortFilter(t *testing.T) {
+	// pr has revisions a, b, … at these levels, "gone" for one GitHub dropped.
+	pr := func(reviewed string, since SinceReview, levels ...string) *PR {
+		p := &PR{Reviewed: reviewed, SinceReview: since}
+		for i, level := range levels {
+			r := Revision{N: i + 1, SHA: string(rune('a' + i))}
+			if level == "gone" {
+				r.Missing = true
+			} else {
+				r.Effort.Level = level
+			}
+			p.Revisions = append(p.Revisions, r)
+		}
+		return p
+	}
+	held := SinceReview{From: "a", To: "b", Effort: Effort{Level: "XS"}}
+	const everyLevel = "effort=XS&effort=S&effort=M&effort=L&effort=XL"
+	tests := []struct {
+		name        string
+		query       string
+		tracked     *PR
+		wantOK      bool
+		wantWaiting bool
+	}{
+		{name: "level of the latest revision", query: "effort=XS&effort=S", tracked: pr("", SinceReview{}, "XL", "S"), wantOK: true},
+		{name: "earlier revisions do not count", query: "effort=XL", tracked: pr("", SinceReview{}, "XL", "S")},
+		{name: "level in another case", query: "effort=s", tracked: pr("", SinceReview{}, "XL", "S"), wantOK: true},
+		{name: "a revision GitHub dropped is skipped", query: "effort=XL", tracked: pr("", SinceReview{}, "XL", "gone"), wantOK: true},
+		{name: "every revision dropped: no level", query: everyLevel, tracked: pr("", SinceReview{}, "gone", "gone")},
+		{name: "not tracked waits for its estimate", query: "effort=XS", wantWaiting: true},
+		{name: "synced before dejadiff estimated effort waits", query: "effort=XS", tracked: pr("", SinceReview{}, "XS", ""), wantWaiting: true},
+		{name: "pushed to since its last sync: the estimate it shows", query: "effort=XS", tracked: pr("", SinceReview{}, "XS"), wantOK: true},
+		{name: "another condition fails first: no wait", query: "author=bob&effort=XS"},
+		{name: "the whole without since my review", query: "effort=L", tracked: pr("a", held, "S", "L"), wantOK: true},
+		{name: "since my review: what changed since", query: "effort=XS&sincereview=1", tracked: pr("a", held, "S", "L"), wantOK: true},
+		{name: "since my review at another level", query: "effort=L&sincereview=1", tracked: pr("a", held, "S", "L")},
+		{name: "since my review, never reviewed: all of it", query: "effort=L&sincereview=1", tracked: pr("", SinceReview{}, "S", "L"), wantOK: true},
+		{name: "since my review not estimated: all of it", query: "effort=L&sincereview=1", tracked: pr("a", SinceReview{}, "S", "L"), wantOK: true},
+		{name: "reviewed at its head: nothing left", query: everyLevel + "&sincereview=1", tracked: pr("b", SinceReview{}, "S", "L")},
+		{name: "reviewed at its head, synced before effort: no wait", query: everyLevel + "&sincereview=1", tracked: pr("b", SinceReview{}, "S", "")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			q, err := url.ParseQuery(tt.query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ok, waiting := filterFrom(q).match(PRSummary{Number: 1, Author: "alice", HeadOID: "b"}, tt.tracked)
+			if ok != tt.wantOK || waiting != tt.wantWaiting {
+				t.Errorf("match = %t, waiting %t; want %t, waiting %t", ok, waiting, tt.wantOK, tt.wantWaiting)
 			}
 		})
 	}

@@ -245,7 +245,9 @@ async function showHome() {
 // ---------- filters and labels ----------
 
 // The filters keep pull requests with every label of labels and none of
-// notLabels, by one of authors, when any, and none of notAuthors.
+// notLabels, by one of authors, when any, and none of notAuthors, and with
+// effort, at one of those review effort levels: of the latest revision, or
+// with sinceReview of what changed since the one marked reviewed.
 function filtersFrom(q) {
   return {
     q: q.get('q') || '',
@@ -254,6 +256,8 @@ function filtersFrom(q) {
     authors: q.getAll('author'),
     notAuthors: q.getAll('notauthor'),
     draft: q.get('draft') || '',
+    effort: q.getAll('effort').map((l) => l.toUpperCase()).filter((l) => EFFORT_LEVELS.includes(l)),
+    sinceReview: q.get('sincereview') === '1',
     forced: q.get('forced') === '1',
     updated: q.get('updated') === '1',
     unreviewed: q.get('unreviewed') === '1',
@@ -269,6 +273,8 @@ function filterParams(f, pageNo) {
   for (const a of f.authors) qs.append('author', a);
   for (const a of f.notAuthors) qs.append('notauthor', a);
   if (f.draft) qs.set('draft', f.draft);
+  for (const l of EFFORT_LEVELS) if (f.effort.includes(l)) qs.append('effort', l);
+  if (f.effort.length > 0 && f.sinceReview) qs.set('sincereview', '1');
   if (f.forced) qs.set('forced', '1');
   if (f.updated) qs.set('updated', '1');
   if (f.unreviewed) qs.set('unreviewed', '1');
@@ -455,7 +461,14 @@ async function showRepo(owner, repo, filters, pageNo) {
     if (document.activeElement !== search) search.value = f.q;
     labels.update(data.labels, f.labels, f.notLabels);
     authors.update(data.authors.map((name) => ({ name })), f.authors, f.notAuthors);
-    count.textContent = filtering(f) ? `${data.total} of ${plural(data.open, 'open pull request')}` : plural(data.open, 'open pull request');
+    count.replaceChildren(...[
+      filtering(f) ? `${data.total} of ${plural(data.open, 'open pull request')}` : plural(data.open, 'open pull request'),
+      data.unestimated.length > 0 && el('span', {
+        title: ['dejadiff has no review effort estimate for them yet: the page syncs them, then lists the ones that match',
+          ...Object.entries(data.failed).map(([n, msg]) => `#${n}: ${msg}`)].join('\n'),
+      }, ` · ${data.unestimated.length} not estimated yet`,
+      Object.keys(data.failed).length > 0 && el('span', { class: 'error' }, `, ${Object.keys(data.failed).length} failed to sync`)),
+    ].filter(Boolean));
     // Moving a text box in the DOM drops its focus: give it back.
     const focused = bar.contains(document.activeElement) && document.activeElement.type === 'search' && document.activeElement;
     const range = focused && [focused.selectionStart, focused.selectionEnd];
@@ -467,6 +480,13 @@ async function showRepo(owner, repo, filters, pageNo) {
         select(f.draft, [['', 'Drafts and ready'], ['ready', 'Ready for review'], ['draft', 'Drafts']], 'Draft', (draft) => apply({ ...f, draft })),
         search),
       el('div', { class: 'filter-row' },
+        el('span', { class: 'muted small' }, 'Effort'),
+        el('span', { class: 'seg', role: 'group', 'aria-label': 'Review effort' },
+          EFFORT_LEVELS.map((l) => toggle(f.effort.includes(l), l, `Keep the pull requests of review effort ${l}, ${EFFORT_MEANING[l]}`,
+            (on) => apply({ ...f, effort: on ? [...f.effort, l] : f.effort.filter((e) => e !== l) })))),
+        f.effort.length > 0 && toggle(f.sinceReview, 'Since my review',
+          'Size what is left to review: what changed since the revision you marked reviewed, all of it where you marked none, nothing where you marked the head',
+          (sinceReview) => apply({ ...f, sinceReview })),
         toggle(f.forced, 'Force-pushed', 'Only pull requests that were force-pushed', (forced) => apply({ ...f, forced })),
         toggle(f.updated, 'Updated since I looked', 'Pushed since you last opened it', (updated) => apply({ ...f, updated })),
         toggle(f.unreviewed, 'New since my review', 'Pushed after the revision you marked as reviewed', (unreviewed) => apply({ ...f, unreviewed }))),
@@ -524,6 +544,7 @@ async function showRepo(owner, repo, filters, pageNo) {
       return;
     }
     if (!live()) return;
+    data.failed = {}; // the sync errors of the unestimated pull requests, by number
     const page = {
       data,
       rows: new Map(data.prs.map((p) => [p.number, { sum: p, tracked: p.tracked || null, status: needsSync(p) ? 'syncing' : null }])),
@@ -532,16 +553,21 @@ async function showRepo(owner, repo, filters, pageNo) {
     v.page = page;
     repoPages.set(pageKey, page);
     render(page);
-    // Tracked pull requests that left the open list but still say OPEN got merged or closed.
+    // Tracked pull requests that left the open list but still say OPEN got
+    // merged or closed; the unestimated ones wait for the effort filter.
     const numbers = [
       ...data.prs.filter(needsSync).map((p) => p.number),
       ...data.closed.filter((p) => p.state === 'OPEN').map((p) => p.number),
+      ...data.unestimated,
     ].slice(0, 4 * 25);
     if (!numbers.length) return;
     const sent = new Set(numbers);
+    const waiting = new Set(data.unestimated);
+    let estimated = false;
     try {
       const res = await api(`/repos/${owner}/${repo}/sync`, { method: 'POST', body: { numbers } });
       for (const pr of res.prs) {
+        estimated ||= waiting.has(pr.number);
         const row = page.rows.get(pr.number);
         if (row) Object.assign(row, { tracked: pr, status: null });
         const i = data.closed.findIndex((c) => c.number === pr.number);
@@ -550,12 +576,19 @@ async function showRepo(owner, repo, filters, pageNo) {
       for (const [n, msg] of Object.entries(res.errors)) {
         const row = page.rows.get(Number(n));
         if (row) row.status = { error: msg };
+        else if (waiting.has(Number(n))) data.failed[n] = msg;
       }
     } catch (err) {
       for (const [n, row] of page.rows) if (sent.has(n)) row.status = { error: err.message };
+      for (const n of waiting) if (sent.has(n)) data.failed[n] = err.message;
     }
     for (const row of page.rows.values()) if (row.status === 'syncing') row.status = null;
-    if (live()) render(page);
+    if (!live()) return;
+    render(page);
+    // A sync stores a pull request only with its estimate: list the page
+    // again to place the ones it sized, until none of those waiting is left
+    // or a sync sizes none of them.
+    if (estimated) load(false);
   };
   await load(true);
 }
@@ -604,6 +637,7 @@ const EFFORT_MEANING = {
   L: 'several sittings, up to half a day',
   XL: 'more than half a day: review it in parts, or ask to split it',
 };
+const EFFORT_LEVELS = Object.keys(EFFORT_MEANING); // XS to XL
 const NO_ESTIMATE = 'No review effort estimate yet: dejadiff synced this revision before it estimated effort, '
   + 'and estimates it on its next sync.';
 

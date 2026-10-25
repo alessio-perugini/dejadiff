@@ -44,12 +44,20 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   latest revision, with its generated files counted apart, its revisions and
   force pushes, the last push, and how many revisions came after the one you
   marked reviewed. Filter by text, authors, labels, drafts, force pushes,
-  pushes since you looked or since your review. Authors and labels are
-  picked from searchable lists: a tick keeps the pull requests with one,
-  *not* leaves them out, like your own, a bot's or the *wip* ones; a pull
-  request needs every label ticked and one of the authors ticked. Clicking a
-  label on a row filters by it too. Labels are tinted with their GitHub
-  colour, and their `:emoji:` codes show as emoji.
+  pushes since you looked or since your review, and review effort. Authors
+  and labels are picked from searchable lists: a tick keeps the pull
+  requests with one, *not* leaves them out, like your own, a bot's or the
+  *wip* ones; a pull request needs every label ticked and one of the authors
+  ticked. The effort buttons, XS to XL, keep the levels picked: of the
+  latest revision, as the list shows it, or with *Since my review* of what
+  is left for you, that is what changed since the revision you marked
+  reviewed, all of it where you marked none, and nothing where you marked
+  the head. Pull requests dejadiff has no estimate for yet, not tracked or
+  synced before it estimated effort, wait out of a list filtered by effort
+  while the page syncs them, 100 at a time, and lists them again; the count
+  says how many still wait, and which failed. Clicking a label on a row
+  filters by it too. Labels are tinted with their GitHub colour, and their
+  `:emoji:` codes show as emoji.
 - **Revisions**: every head the branch pointed to, from GitHub's
   force-push events plus the current head. Each one is marked *initial*,
   *pushed* (fast-forward) or *force-pushed*, with who and when, and a *rebased*

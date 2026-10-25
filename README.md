@@ -15,16 +15,21 @@ what the author changed is left.
 go run .            # http://localhost:7777
 ```
 
-Flags: `-addr` (default `127.0.0.1:7777`), `-data` (default
-`~/.local/share/dejadiff`), `-poll` (background sync of the watched
-repositories, default `10m`, `0` disables).
+It runs on Linux, macOS 13 or newer and Windows 10 or newer, on amd64 and
+arm64, built with Go 1.27. Flags: `-addr` (default `127.0.0.1:7777`), `-data`
+(default `~/.local/share/dejadiff`, or `$XDG_DATA_HOME/dejadiff`), `-poll`
+(background sync of the watched repositories, default `10m`, `0` disables).
+Keep `-addr` on a loopback address: dejadiff only answers requests for
+`localhost`, but that is a Host header anyone who reaches the port can send,
+and the API acts with your GitHub token.
 
 It needs git 2.52 or newer on `PATH` (`git diff --max-depth`) and stops at
 the start with an older one. The git of Xcode, of Debian and of Ubuntu
 before 26.04 is older: install one with `brew install git` on macOS,
 `winget install --id Git.Git` on Windows, or from `ppa:git-core/ppa` on
 Ubuntu. It authenticates with `GH_TOKEN`/`GITHUB_TOKEN`, or with
-`gh auth token`.
+`gh auth token`. On Windows a file whose name is not UTF-8 shows no diff: a
+command line is UTF-16 there, so git cannot be given its name.
 
 Open a repository (`owner/repo`) or a single pull request (its URL or
 `owner/repo#123`) from the box in the top bar, or swap `github.com` for

@@ -101,6 +101,11 @@ type PRSummary struct {
 	// ForcePushes counts the head force pushes, so a branch force-pushed back
 	// to the same commit still shows as changed.
 	ForcePushes int `json:"forcePushes"`
+	// CrossRepo is set when the head branch lives in a fork, where no pull
+	// request of the repository can be based on it, and DefaultHead when it
+	// is the default branch of the repository, which is no stack's.
+	CrossRepo   bool `json:"crossRepo,omitempty"`
+	DefaultHead bool `json:"defaultHead,omitempty"`
 }
 
 // prFragment selects the pull request fields a sync needs, and Events its
@@ -146,13 +151,14 @@ var pullRequestQuery = `query($owner: String!, $repo: String!, $number: Int!, $c
 // summaryFragment selects a row of the pull request lists.
 const summaryFragment = `
 fragment Summary on PullRequest {
-  number title url state isDraft updatedAt author { login } baseRefName headRefName headRefOid
+  number title url state isDraft updatedAt author { login } baseRefName headRefName headRefOid isCrossRepository
   labels(first: 50) { nodes { name color } }
   timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { filteredCount }
 }`
 
 const openPullRequestsQuery = `query($owner: String!, $repo: String!, $first: Int!, $cursor: String) {
   repository(owner: $owner, name: $repo) {
+    defaultBranchRef { name }
     pullRequests(states: OPEN, first: $first, after: $cursor, orderBy: {field: CREATED_AT, direction: ASC}) {
       pageInfo { hasNextPage endCursor }
       nodes { ...Summary }
@@ -162,6 +168,7 @@ const openPullRequestsQuery = `query($owner: String!, $repo: String!, $first: In
 
 const updatedPullRequestsQuery = `query($owner: String!, $repo: String!, $first: Int!, $cursor: String) {
   repository(owner: $owner, name: $repo) {
+    defaultBranchRef { name }
     pullRequests(first: $first, after: $cursor, orderBy: {field: UPDATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
       nodes { ...Summary }
@@ -387,7 +394,8 @@ func (g *GitHub) listPullRequests(ctx context.Context, query, owner, repo string
 	for {
 		var data struct {
 			Repository *struct {
-				PullRequests struct {
+				DefaultBranchRef *struct{ Name string }
+				PullRequests     struct {
 					PageInfo gqlPageInfo
 					Nodes    []struct {
 						Number                   int
@@ -398,6 +406,7 @@ func (g *GitHub) listPullRequests(ctx context.Context, query, owner, repo string
 						Labels                   gqlLabels
 						BaseRefName, HeadRefName string
 						HeadRefOid               string
+						IsCrossRepository        bool
 						TimelineItems            struct{ FilteredCount int }
 					}
 				}
@@ -420,12 +429,17 @@ func (g *GitHub) listPullRequests(ctx context.Context, query, owner, repo string
 			continue
 		}
 		vars["first"] = min(first*2, listPageSize)
+		trunk := ""
+		if data.Repository.DefaultBranchRef != nil {
+			trunk = data.Repository.DefaultBranchRef.Name
+		}
 		var page []PRSummary
 		for _, n := range list.Nodes {
 			page = append(page, PRSummary{
 				Number: n.Number, Title: n.Title, URL: n.URL, State: n.State, Draft: n.IsDraft,
 				Author: login(n.Author), UpdatedAt: n.UpdatedAt, BaseRef: n.BaseRefName, HeadRef: n.HeadRefName, HeadOID: n.HeadRefOid,
 				Labels: n.Labels.Nodes, ForcePushes: n.TimelineItems.FilteredCount,
+				CrossRepo: n.IsCrossRepository, DefaultHead: !n.IsCrossRepository && n.HeadRefName == trunk,
 			})
 			// A pull request opened or updated while paging can shift a page and show up twice.
 			if !seen[n.Number] {

@@ -417,8 +417,8 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       }
     },
   }, 'Stop watching');
-  const side = el('aside', { class: 'sidebar saved-filters', hidden: prefs.savedHidden }, el('h2', {}, 'Saved filters'));
-  // sideToggle hides the saved filters or shows them again; the browser remembers.
+  // sideToggle, at the top of the sidebar, folds it to a strip and opens it
+  // again; the browser remembers. renderSaved draws the rest, sideBody.
   const sideToggle = el('button', {
     class: 'btn small quiet side-toggle',
     'aria-label': 'Saved filters',
@@ -428,14 +428,16 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       showSide();
     },
   }, el('span', { class: 'side-icon', 'aria-hidden': 'true' }));
+  const sideBody = el('div', { class: 'side-body' });
+  const side = el('aside', { class: 'sidebar saved-filters' }, sideToggle, el('h2', {}, 'Saved filters'), sideBody);
   const showSide = () => {
-    side.hidden = prefs.savedHidden;
+    side.classList.toggle('folded', prefs.savedHidden);
     sideToggle.setAttribute('aria-expanded', String(!prefs.savedHidden));
     sideToggle.title = prefs.savedHidden ? 'Show the saved filters' : 'Hide the saved filters';
   };
   showSide();
   app.replaceChildren(el('div', { class: 'layout' }, side, el('div', { class: 'main' }, el('section', { class: 'home' },
-    el('div', { class: 'home-head' }, sideToggle, el('h1', {}, key), count, refreshing, el('span', { class: 'spacer' }), unwatch),
+    el('div', { class: 'home-head' }, el('h1', {}, key), count, refreshing, el('span', { class: 'spacer' }), unwatch),
     tabs, bar, body))));
   api('/repos').then((repos) => view === v && renderRepoTabs(tabs, repos, owner, repo)).catch(() => {});
 
@@ -570,7 +572,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     if (view !== v) return;
     if (stored) naming = false;
     redraw();
-    if (stored && !side.hidden) side.querySelector('a[aria-current]')?.focus();
+    if (stored && !prefs.savedHidden) side.querySelector('a[aria-current]')?.focus();
   };
   const update = async (name) => {
     const query = filterKey(f);
@@ -705,14 +707,14 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       icon('✎', `Rename “${s.name}”`, 'rename', () => startEditing(s.name, 'rename')),
       icon('×', `Delete “${s.name}”`, 'delete', () => startEditing(s.name, 'delete'), 'danger'));
   };
-  // renderSaved draws the sidebar: every open pull request first, then the
-  // saved filters. Drawing it again drops the focus, so it goes back to the
-  // same control of the same entry.
+  // renderSaved draws the sidebar under its title: every open pull request
+  // first, then the saved filters. Drawing it again drops the focus, so it
+  // goes back to the same control of the same entry.
   const renderSaved = () => {
     const at = side.contains(document.activeElement) && document.activeElement;
     const was = at && [at.closest('[data-name]')?.dataset.name, at.dataset.act];
     const range = at === renameInput && [renameInput.selectionStart, renameInput.selectionEnd];
-    side.replaceChildren(...[el('h2', {}, 'Saved filters'),
+    sideBody.replaceChildren(...[
       el('nav', { class: 'saved-list', 'aria-label': 'Saved filters' },
         el('div', { class: `saved-item${filtering(f) ? '' : ' on'}`, 'data-name': '' },
           savedLink('All open pull requests', '', `Every open pull request of ${key}`, !filtering(f))),

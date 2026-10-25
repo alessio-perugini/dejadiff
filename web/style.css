@@ -764,16 +764,44 @@ table.diff .del .x { background: var(--del-x); border-radius: var(--radius-xs); 
 .home-head h1 { margin: 0; font-size: var(--fs-2xl); }
 .home-head .btn { align-self: center; }
 
-/* The saved filters: a sidebar of links, the one the list shows lit, with
-   what can be done to it under it. */
+/* The saved filters: a sidebar of links, the one the list shows lit. Each
+   has buttons that make it the default, rename it and delete it: they show
+   on hover and focus, always where nothing hovers, and the default's star
+   always. Renaming and deleting take the entry's place. */
 .sidebar.saved-filters { flex-basis: 240px; }
+.sidebar[hidden] { display: none; }
 .saved-list { display: grid; gap: 2px; }
-.saved-item { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: var(--radius-md); color: var(--fg); font-size: var(--fs-md); }
-.saved-item:hover { background: var(--bg-inset); text-decoration: none; }
-.saved-item.on { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
-.saved-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.saved-actions { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 2px 8px 6px; font-size: var(--fs-sm); }
+.saved-item { display: flex; align-items: center; gap: 2px; min-height: 30px; padding-right: 4px; border-radius: var(--radius-md); font-size: var(--fs-md); }
+.saved-item:hover { background: var(--bg-inset); }
+.saved-item.on { background: var(--accent-bg); }
+.saved-item > a { flex: 1; min-width: 0; padding: 5px 8px; color: var(--fg); }
+.saved-item > a:hover { text-decoration: none; }
+.saved-item.on > a { color: var(--accent); font-weight: 600; }
+.saved-item .name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The icons are symbols, not text: a monospace style would draw them half
+   as tall, so they keep the system's face. */
+.icon-btn { flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); font: var(--fs-lg)/1 system-ui, sans-serif; cursor: pointer; opacity: 0; }
+.saved-item:is(:hover, :focus-within) .icon-btn, .icon-btn.on { opacity: 1; }
+.icon-btn:hover { background: var(--bg-subtle); color: var(--fg); }
+.icon-btn.on { color: var(--accent); }
+.icon-btn.danger:hover { color: var(--del-fg); }
+@media (hover: none) { .icon-btn { opacity: 1; } }
+.saved-item.editing { padding: 2px; }
+.sidebar .saved-item.editing .filter-text { min-width: 0; height: var(--ctl-sm); }
+.saved-item.deleting { flex-wrap: wrap; gap: 4px; padding: 4px 4px 4px 8px; background: var(--del-bg); }
+.saved-item.deleting .name { flex: 1 1 100%; color: var(--del-fg); }
+.btn.danger { border-color: var(--del-fg); color: var(--del-fg); }
 .saved-filters p { margin: 10px 8px; }
+
+/* The box that names the filters to save, in place of Save filters…. */
+.name-form { display: flex; align-items: center; gap: 6px; }
+.name-form .filter-text { flex: 0 1 220px; min-width: 140px; }
+
+/* The button that hides the saved filters or shows them: a window with its
+   sidebar, lit while it shows. */
+.side-icon { width: 14px; height: 11px; border: 1.5px solid currentColor; border-radius: var(--radius-xs); background: linear-gradient(90deg, currentColor 4px, transparent 4px); }
+.side-toggle { padding: 0 6px; }
+.side-toggle[aria-expanded="true"] { color: var(--accent); }
 /* The list needs its width more than the pull request page does: below
    1100px the saved filters go above it. */
 @media (max-width: 1100px) {
@@ -1082,7 +1110,8 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 :root[data-style="compact"] .filter-row { gap: 6px; }
 :root[data-style="compact"] .filter-text { min-width: 200px; padding: 0 8px; }
 :root[data-style="compact"] .sidebar.saved-filters { flex-basis: 220px; }
-:root[data-style="compact"] .saved-item { padding: 3px 6px; }
+:root[data-style="compact"] .saved-item { min-height: 24px; }
+:root[data-style="compact"] .saved-item > a { padding: 3px 6px; }
 :root[data-style="compact"] .pager { margin: 8px 0; }
 :root[data-style="compact"] table.prs th { padding: 5px var(--row-px); }
 :root[data-style="compact"] .pr-line { gap: 3px 6px; }
@@ -1540,6 +1569,9 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 }
 :root[data-style="cyber"] .btn:hover { border-color: var(--accent); }
 :root[data-style="cyber"] .btn:not(.primary):hover { color: var(--accent); }
+/* A button that deletes keeps its red edge, hovered too. */
+:root[data-style="cyber"] .btn.danger,
+:root[data-style="cyber"] .btn.danger:hover { --edge: var(--del-fg); border-color: var(--del-fg); color: var(--del-fg); }
 :root[data-style="cyber"] .btn.small { padding: 0 9px; }
 :root[data-style="cyber"] .btn.quiet { border-color: var(--border); }
 :root[data-style="cyber"] .btn.primary { --edge: var(--accent); font-weight: 700; }

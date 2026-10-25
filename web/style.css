@@ -82,6 +82,8 @@
   --ansi-4: #0969da; --ansi-5: #8250df; --ansi-6: #1b7c83; --ansi-7: #6e7781;
   --ansi-8: #57606a; --ansi-9: #a40e26; --ansi-10: #1a7f37; --ansi-11: #633c01;
   --ansi-12: #218bff; --ansi-13: #a475f9; --ansi-14: #3192aa; --ansi-15: #8c959f;
+  --syn-comment: #59636e; --syn-keyword: #cf222e; --syn-string: #0a3069; --syn-constant: #0550ae;
+  --syn-entity: #6639ba; --syn-variable: #953800; --syn-tag: #116329;
 }
 
 :root[data-theme="light-hc"], [data-diff-theme="light-hc"] :is(.file-body, .rd-body) {
@@ -120,6 +122,8 @@
   --ansi-4: #0349b4; --ansi-5: #622cbc; --ansi-6: #1b7c83; --ansi-7: #66707b;
   --ansi-8: #4b535d; --ansi-9: #86061d; --ansi-10: #055d20; --ansi-11: #4e2c00;
   --ansi-12: #1168e3; --ansi-13: #844ae7; --ansi-14: #3192aa; --ansi-15: #88929d;
+  --syn-comment: #424a53; --syn-keyword: #a0111f; --syn-string: #032563; --syn-constant: #023b95;
+  --syn-entity: #622cbc; --syn-variable: #702c00; --syn-tag: #024c1a;
 }
 
 :root[data-theme="dark"], [data-diff-theme="dark"] :is(.file-body, .rd-body) {
@@ -158,6 +162,8 @@
   --ansi-4: #58a6ff; --ansi-5: #bc8cff; --ansi-6: #39c5cf; --ansi-7: #b1bac4;
   --ansi-8: #6e7681; --ansi-9: #ffa198; --ansi-10: #56d364; --ansi-11: #e3b341;
   --ansi-12: #79c0ff; --ansi-13: #d2a8ff; --ansi-14: #56d4dd; --ansi-15: #f0f6fc;
+  --syn-comment: #9198a1; --syn-keyword: #ff7b72; --syn-string: #a5d6ff; --syn-constant: #79c0ff;
+  --syn-entity: #d2a8ff; --syn-variable: #ffa657; --syn-tag: #7ee787;
 }
 
 :root[data-theme="dark-dimmed"], [data-diff-theme="dark-dimmed"] :is(.file-body, .rd-body) {
@@ -196,6 +202,8 @@
   --ansi-4: #539bf5; --ansi-5: #b083f0; --ansi-6: #39c5cf; --ansi-7: #909dab;
   --ansi-8: #636e7b; --ansi-9: #ff938a; --ansi-10: #6bc46d; --ansi-11: #daaa3f;
   --ansi-12: #6cb6ff; --ansi-13: #dcbdfb; --ansi-14: #56d4dd; --ansi-15: #cdd9e5;
+  --syn-comment: #9eabb9; --syn-keyword: #f4766d; --syn-string: #96d0ff; --syn-constant: #6cb6ff;
+  --syn-entity: #dcbdfb; --syn-variable: #f69d50; --syn-tag: #8ddb8c;
 }
 
 :root[data-theme="dark-hc"], [data-diff-theme="dark-hc"] :is(.file-body, .rd-body) {
@@ -234,6 +242,8 @@
   --ansi-4: #71b7ff; --ansi-5: #cb9eff; --ansi-6: #39c5cf; --ansi-7: #d9dee3;
   --ansi-8: #9ea7b3; --ansi-9: #ffb1af; --ansi-10: #4ae168; --ansi-11: #f7c843;
   --ansi-12: #91cbff; --ansi-13: #dbb7ff; --ansi-14: #56d4dd; --ansi-15: #ffffff;
+  --syn-comment: #bdc4cc; --syn-keyword: #ff9492; --syn-string: #addcff; --syn-constant: #91cbff;
+  --syn-entity: #dbb7ff; --syn-variable: #ffb757; --syn-tag: #72f088;
 }
 
 /* Diff themes of their own set the tokens the diff bodies use. Their
@@ -263,6 +273,8 @@
   --ansi-4: #1e6aa3; --ansi-5: #a8296a; --ansi-6: #1a7068; --ansi-7: #eee8d5;
   --ansi-8: #002b36; --ansi-9: #cb4b16; --ansi-10: #586e75; --ansi-11: #657b83;
   --ansi-12: #839496; --ansi-13: #6c71c4; --ansi-14: #93a1a1; --ansi-15: #fdf6e3;
+  --syn-comment: #56686d; --syn-keyword: #5b6a00; --syn-string: #1a7068; --syn-constant: #a8296a;
+  --syn-entity: #1d68a0; --syn-variable: #7d5e00; --syn-tag: #a63d0c;
 }
 
 [data-diff-theme="solarized-dark"] :is(.file-body, .rd-body) {
@@ -289,6 +301,8 @@
   --ansi-4: #4ea4e8; --ansi-5: #e6609f; --ansi-6: #2aa198; --ansi-7: #eee8d5;
   --ansi-8: #586e75; --ansi-9: #f2605a; --ansi-10: #9cb300; --ansi-11: #d4a200;
   --ansi-12: #4ea4e8; --ansi-13: #e6609f; --ansi-14: #35c0b5; --ansi-15: #fdf6e3;
+  --syn-comment: #91a1a3; --syn-keyword: #9cb300; --syn-string: #35c0b5; --syn-constant: #ea79ae;
+  --syn-entity: #4ea4e8; --syn-variable: #d4a200; --syn-tag: #f07f4f;
 }
 
 [data-diff-theme="dracula"] :is(.file-body, .rd-body) {
@@ -315,6 +329,8 @@
   --ansi-4: #bd93f9; --ansi-5: #ff79c6; --ansi-6: #8be9fd; --ansi-7: #f8f8f2;
   --ansi-8: #6272a4; --ansi-9: #ff6e6e; --ansi-10: #69ff94; --ansi-11: #ffffa5;
   --ansi-12: #d6acff; --ansi-13: #ff92df; --ansi-14: #a4ffff; --ansi-15: #ffffff;
+  --syn-comment: #a7b0cc; --syn-keyword: #ff89cd; --syn-string: #f1fa8c; --syn-constant: #c5a0fa;
+  --syn-entity: #50fa7b; --syn-variable: #ffb86c; --syn-tag: #ff89cd;
 }
 
 * { box-sizing: border-box; }
@@ -752,6 +768,22 @@ table.diff td.code.moved { color: var(--muted); }
 .mv-link::after { content: "↪ " attr(data-label); }
 @keyframes mv-flash { from { background: var(--accent-bg); } }
 table.diff tr.flash td { animation: mv-flash 1.6s ease-out; }
+/* The syntax colours of the built-in view (syntax.js), from the diff theme.
+   Moved code keeps its muted text. The high contrast themes and Dracula
+   keep changed words, on their strong highlights, in the text colour. */
+.t-com { color: var(--syn-comment); }
+.t-kw { color: var(--syn-keyword); }
+.t-str { color: var(--syn-string); }
+.t-con { color: var(--syn-constant); }
+.t-fn { color: var(--syn-entity); }
+.t-var { color: var(--syn-variable); }
+.t-tag { color: var(--syn-tag); }
+.t-head { color: var(--syn-constant); font-weight: 600; }
+.t-b { font-weight: 600; }
+.t-i { font-style: italic; }
+table.diff td.code.moved [class^="t-"],
+:root[data-theme$="-hc"]:not([data-diff-theme]) table.diff .x [class^="t-"],
+:is([data-diff-theme$="-hc"], [data-diff-theme="dracula"]) table.diff .x [class^="t-"] { color: inherit; }
 
 /* ---------- range-diff ---------- */
 

@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -23,7 +22,7 @@ type testRepo struct {
 // newTestRepo creates a work repository whose .git directory doubles as the mirror under test.
 func newTestRepo(t *testing.T) *testRepo {
 	t.Helper()
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"} {
 		t.Setenv(k, "dejadiff")

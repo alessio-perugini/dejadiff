@@ -609,6 +609,8 @@ table.prs tbody tr:hover { background: var(--bg-subtle); }
   height: var(--bar-h);
   padding: 0 16px;
   overflow-x: auto;
+  /* A classic scrollbar, 17px on Windows, would make the controls overflow down too. */
+  overflow-y: hidden;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
@@ -710,6 +712,7 @@ table.diff td.ln {
   padding: 0 8px;
   text-align: right;
   color: var(--muted);
+  -webkit-user-select: none; /* Safari */
   user-select: none;
   background: var(--bg);
 }
@@ -949,7 +952,7 @@ pre.ansi { margin: 0; padding: 8px 12px; overflow-x: auto; font: var(--code-fs)/
 
 /* ---------- big diffs ---------- */
 
-.trunc { color: var(--accent); font-style: italic; cursor: pointer; user-select: none; }
+.trunc { color: var(--accent); font-style: italic; cursor: pointer; -webkit-user-select: none; user-select: none; }
 .trunc:hover { text-decoration: underline; }
 .file-note.error { color: var(--del-fg); }
 /* Off-screen files and file list rows are not laid out or painted. */
@@ -1224,7 +1227,7 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
 :root[data-style="terminal"] .home { max-width: 1240px; }
 :root[data-style="terminal"] .btn { padding: 0 8px; }
 :root[data-style="terminal"] .btn.small { padding: 0 6px; }
-:root[data-style="terminal"] .bar { gap: 6px; }
+:root[data-style="terminal"] .bar { gap: 6px; scrollbar-width: thin; }
 :root[data-style="terminal"] .filters select { max-width: 160px; }
 :root[data-style="terminal"] .filter-text { text-overflow: ellipsis; }
 /* The face sits its text a little high: the check boxes follow it. */

@@ -25,6 +25,9 @@ const (
 var (
 	prRefRe = regexp.MustCompile(`^(?:(?:https?://)?github\.com/)?([\w.-]+)/([\w.-]+)(?:/pulls?/|#)(\d+)(?:[/?#].*)?$`)
 	nameRe  = regexp.MustCompile(`^[\w.-]+$`)
+	// deviceRe matches the names Windows keeps for devices, which Git for
+	// Windows refuses anywhere in a path, extension or not.
+	deviceRe = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[1-9]|lpt[0-9])(\.|$)`)
 )
 
 // RepoRef identifies a repository.
@@ -319,8 +322,19 @@ func NewTracker(gh *GitHub, store *Store, reposDir string, gitEnv []string) *Tra
 }
 
 func (t *Tracker) Repo(ctx context.Context, ref PRRef) (*Repo, error) {
-	dir := filepath.Join(t.reposDir, ref.Owner, ref.Repo+".git")
+	dir := filepath.Join(t.reposDir, pathSegment(ref.Owner), pathSegment(ref.Repo+".git"))
 	return OpenRepo(ctx, dir, fmt.Sprintf("https://github.com/%s/%s.git", ref.Owner, ref.Repo), t.gitEnv)
+}
+
+// pathSegment is a name as a directory of the mirrors: a name Windows keeps
+// for a device, like the con organization, gets an "@" in front, which
+// nameRe never lets a name start with, on every system, so that the mirrors
+// can move between them.
+func pathSegment(name string) string {
+	if deviceRe.MatchString(name) {
+		return "@" + name
+	}
+	return name
 }
 
 // errRemoved fails a sync whose pull request got removed, or its repository

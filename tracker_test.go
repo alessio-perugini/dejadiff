@@ -47,6 +47,30 @@ func TestParsePRRef(t *testing.T) {
 	}
 }
 
+func TestPathSegment(t *testing.T) {
+	tests := []struct {
+		in   string
+		want string
+	}{
+		{in: "con", want: "@con"},
+		{in: "aux.git", want: "@aux.git"},
+		{in: "nul.js.git", want: "@nul.js.git"},
+		{in: "lpt0.git", want: "@lpt0.git"},
+		{in: "COM1", want: "@COM1"},
+		{in: "console", want: "console"},
+		{in: "auxiliary.git", want: "auxiliary.git"},
+		{in: "com0.git", want: "com0.git"},
+		{in: "meta.git", want: "meta.git"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			if got := pathSegment(tt.in); got != tt.want {
+				t.Errorf("pathSegment(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestHeadSequence(t *testing.T) {
 	type seed struct {
 		SHA    string
@@ -579,6 +603,14 @@ func TestSyncInfosUnmovedHead(t *testing.T) {
 	}
 }
 
+// nextTick waits for the clock to move on: Windows reads it in ticks of up
+// to 15.6 ms, so two readings in a row are often equal there.
+func nextTick() {
+	for start := time.Now(); !time.Now().After(start); {
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestSyncAsksGitHubOutsideTheLock(t *testing.T) {
 	src := newTestRepo(t)
 	src.git("config", "uploadpack.allowAnySHA1InWant", "true")
@@ -628,9 +660,11 @@ func TestSyncAsksGitHubOutsideTheLock(t *testing.T) {
 					tracker.syncMu.Unlock()
 				}
 				// Another sync stores the pull request while this one waits for GitHub.
+				nextTick()
 				if _, err := store.Update(ref.Key(), func(p *PR) { p.Title, p.SyncedAt = "stored meanwhile", time.Now() }); err != nil {
 					t.Error(err)
 				}
+				nextTick()
 				return answer("first answer")
 			})
 			if _, err := OpenRepo(ctx, filepath.Join(tracker.reposDir, "o", "r.git"), src.dir, nil); err != nil {
@@ -990,7 +1024,7 @@ func TestTrackerOpenPullRequests(t *testing.T) {
 				last := *tt.last
 				last.at = time.Now().Add(-tt.lastAge)
 				if tt.expired {
-					last.expired = time.Now()
+					last.expired = last.at.Add(tt.lastAge / 2)
 				}
 				tracker.lists = map[RepoRef]openList{{Owner: "o", Repo: "r"}: last}
 			}

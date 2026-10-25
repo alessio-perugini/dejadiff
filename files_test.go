@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -64,25 +64,15 @@ func fileDiffsFixture(t *testing.T) (handler http.Handler, base, head string) {
 	base = g.commit(map[string]string{
 		"a.go": "a\n", "old.go": "moved\nunchanged\ncontent\n", "gone.go": "gone\n", "glob*[x].go": "glob\n", "globx.go": "other\n",
 		"js.js": "one\ntwo\nthree\nfour\n", `say "hi".go`: "a\nb\nc\nd\n", "vendor": "a file\n", "caf\xe9.txt": "one\n",
-		"link": "one\ntwo\n",
+		"link": "one\ntwo\n", `x\y.txt`: "backslash\n", "cafe\u0301.md": "decomposed\n",
 	})
-	// A regular file turned into a symlink, and a file turned into a directory.
-	for _, name := range []string{"link", "vendor"} {
-		if err := os.Remove(filepath.Join(g.dir, name)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Symlink("other", filepath.Join(g.dir, "link")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(g.dir, "vendor"), 0o750); err != nil {
-		t.Fatal(err)
-	}
+	g.stage("120000", map[string]string{"link": "other"}) // a regular file turned into a symlink
 	head = g.commit(map[string]string{
 		"a.go": "A changed\n", "old.go": "", "new.go": "moved\nunchanged\ncontent\n", "gone.go": "", "added.go": "added\n",
 		"glob*[x].go": "glob changed\n", "globx.go": "other changed\n",
 		"js.js": "", "js.ts": "one\ntwo\nthree\nfour!\n", `say "hi".go`: "", `say "hello".go`: "a\nb\nC\nd\n",
-		"vendor/f1.go": "vendored 1\n", "vendor/f2.go": "vendored 2\n", "caf\xe9.txt": "two\n",
+		"vendor": "", "vendor/f1.go": "vendored 1\n", "vendor/f2.go": "vendored 2\n", "caf\xe9.txt": "two\n",
+		`x\y.txt`: "backslash changed\n", "cafe\u0301.md": "decomposed changed\n",
 	})
 	reposDir := t.TempDir()
 	g.git("clone", "--quiet", "--bare", ".", filepath.Join(reposDir, "o", "r.git"))
@@ -109,12 +99,12 @@ func TestDiffList(t *testing.T) {
 		wantEffort    Effort
 	}{
 		{
-			name: "pull request against its base", query: "from=base&to=1", wantFiles: 13, wantGenerated: []string{"vendor/f1.go", "vendor/f2.go"},
-			wantEffort: Effort{Level: "S", Minutes: 12, Additions: 8, Deletions: 8, Files: 10, Generated: 2, GeneratedLines: 2, Renames: 1, DeletedLines: 2},
+			name: "pull request against its base", query: "from=base&to=1", wantFiles: 15, wantGenerated: []string{"vendor/f1.go", "vendor/f2.go"},
+			wantEffort: Effort{Level: "S", Minutes: 15, Additions: 10, Deletions: 10, Files: 12, Generated: 2, GeneratedLines: 2, Renames: 1, DeletedLines: 2},
 		},
 		{
-			name: "ignoring whitespace", query: "from=base&to=1&ws=1", wantFiles: 13, wantGenerated: []string{"vendor/f1.go", "vendor/f2.go"},
-			wantEffort: Effort{Level: "S", Minutes: 12, Additions: 8, Deletions: 8, Files: 10, Generated: 2, GeneratedLines: 2, Renames: 1, DeletedLines: 2},
+			name: "ignoring whitespace", query: "from=base&to=1&ws=1", wantFiles: 15, wantGenerated: []string{"vendor/f1.go", "vendor/f2.go"},
+			wantEffort: Effort{Level: "S", Minutes: 15, Additions: 10, Deletions: 10, Files: 12, Generated: 2, GeneratedLines: 2, Renames: 1, DeletedLines: 2},
 		},
 		{name: "a revision against itself is an empty list, not null", query: "from=1&to=1", wantEffort: Effort{Level: "XS"}},
 	}
@@ -161,6 +151,7 @@ func TestFileDiffs(t *testing.T) {
 		wantStatus int
 		want       [][]string // per file, what its diff must contain; nil for no diff
 		wantNot    []string   // what no diff may contain
+		notWindows bool       // a Windows command line is UTF-16: git cannot be given a path that is not UTF-8
 	}{
 		{name: "modified file", files: []file{{"a.go", "a.go"}}, want: [][]string{{"+A changed"}}},
 		{name: "renamed file with both paths", files: []file{{"old.go", "new.go"}}, want: [][]string{{"rename from old.go", "rename to new.go"}}},
@@ -182,13 +173,18 @@ func TestFileDiffs(t *testing.T) {
 			want:    [][]string{{"deleted file mode", "-a file"}},
 			wantNot: []string{"vendored"},
 		},
-		{name: "name that is not UTF-8", files: []file{{`"caf\xe9.txt"`, `"caf\xe9.txt"`}}, want: [][]string{{"-one", "+two"}}},
+		{name: "name that is not UTF-8", files: []file{{`"caf\xe9.txt"`, `"caf\xe9.txt"`}}, want: [][]string{{"-one", "+two"}}, notWindows: true},
 		{name: "glob characters in a name", files: []file{{"glob*[x].go", "glob*[x].go"}}, want: [][]string{{"+glob changed"}}, wantNot: []string{"other changed"}},
+		{name: "backslash in a name", files: []file{{`x\y.txt`, `x\y.txt`}}, want: [][]string{{"-backslash", "+backslash changed"}}},
+		{name: "name stored decomposed", files: []file{{"cafe\u0301.md", "cafe\u0301.md"}}, want: [][]string{{"-decomposed", "+decomposed changed"}}},
 		{name: "file not in the diff", files: []file{{"nope.go", "nope.go"}}, want: [][]string{nil}},
 		{name: "invalid from", from: "HEAD", files: []file{{"a.go", "a.go"}}, wantStatus: http.StatusBadRequest},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.notWindows && runtime.GOOS == "windows" {
+				t.Skip("a Windows command line is UTF-16: git cannot be given a path that is not UTF-8")
+			}
 			body, _ := json.Marshal(map[string]any{"from": cmp.Or(tt.from, base), "to": head, "files": tt.files})
 			req := httptest.NewRequest(http.MethodPost, "http://localhost/api/prs/o/r/1/files", bytes.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")

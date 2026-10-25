@@ -100,13 +100,38 @@ func exitCode(err error) int {
 	return -1
 }
 
+// checkGit makes sure the git on PATH is new enough, so that an older one,
+// like the git of Xcode or of Debian, stops dejadiff at the start rather
+// than a sync with git's usage.
+func checkGit(ctx context.Context) error {
+	cmd := exec.CommandContext(ctx, "git", "version")
+	out, err := cmd.Output() // stdout only: GIT_TRACE writes to stderr first
+	if err != nil {
+		return fmt.Errorf("dejadiff needs git 2.52 or newer on PATH: %w", err)
+	}
+	if !gitVersionOK(string(out)) {
+		return fmt.Errorf("dejadiff needs git 2.52 or newer, and %s is %s", cmd.Path, bytes.TrimSpace(out))
+	}
+	return nil
+}
+
+// gitVersionOK tells whether git version printed 2.52 or newer, the first
+// with git diff --max-depth.
+func gitVersionOK(version string) bool {
+	var major, minor int
+	_, err := fmt.Sscanf(version, "git version %d.%d", &major, &minor)
+	return err == nil && (major > 2 || major == 2 && minor >= 52)
+}
+
 // gitEnv isolates git from the user's configuration, whose url rewrites,
 // signing or diff settings would change fetch auth and output formats, and
 // authenticates to GitHub with the API token.
 func gitEnv(token string) []string {
 	basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
 	return []string{
-		"GIT_CONFIG_GLOBAL=" + os.DevNull,
+		// /dev/null, not os.DevNull: Git for Windows maps /dev/null to its null
+		// device itself, while some of its builds refuse "NUL".
+		"GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_CONFIG_COUNT=1",
@@ -138,7 +163,10 @@ func OpenRepo(ctx context.Context, dir, remote string, env []string) (*Repo, err
 }
 
 func (r *Repo) command(ctx context.Context, env []string, args ...string) *exec.Cmd {
-	full := append([]string{"--git-dir", r.dir, "-c", "core.quotePath=false"}, args...)
+	// git on macOS turns the paths given as arguments to NFC in a mirror on
+	// APFS, where git init turned core.precomposeUnicode on, so a path stored
+	// decomposed would match nothing.
+	full := append([]string{"--git-dir", r.dir, "-c", "core.quotePath=false", "-c", "core.precomposeUnicode=false"}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...) // #nosec G204 G702 -- arguments are assembled by this package (revisions are validated SHAs) and never reach a shell.
 	cmd.Env = append(append(os.Environ(), r.env...), env...)
 	return cmd
@@ -451,9 +479,21 @@ func (r *Repo) DiffPaths(ctx context.Context, from, to string, paths []string, o
 	if o.PathsOnly {
 		args = append(args, "--max-depth=0")
 	}
-	args = append(append(args, from, to, "--"), paths...)
-	out, err := r.run(ctx, []string{"GIT_LITERAL_PATHSPECS=1"}, nil, args...)
+	args = append(append(args, from, to, "--"), literalPathspecs(paths)...)
+	out, err := r.run(ctx, []string{"GIT_LITERAL_PATHSPECS=0"}, nil, args...)
 	return string(out), err
+}
+
+// literalPathspecs makes paths pathspecs git takes byte for byte from the top
+// of the tree. A plain path is normalized first: Git for Windows reads "\" as
+// "/", and "x:..." or "\..." as an absolute path outside the repository. The
+// magic needs GIT_LITERAL_PATHSPECS=0.
+func literalPathspecs(paths []string) []string {
+	specs := make([]string, len(paths))
+	for i, p := range paths {
+		specs[i] = ":(top,literal)" + p
+	}
+	return specs
 }
 
 // TreePaths tells which of paths are a directory in from or in to.

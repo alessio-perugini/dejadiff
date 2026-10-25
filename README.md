@@ -19,7 +19,7 @@ Flags: `-addr` (default `127.0.0.1:7777`), `-data` (default
 `~/.local/share/dejadiff`), `-poll` (background sync of the watched
 repositories, default `10m`, `0` disables).
 
-It needs git 2.40 or newer (`git merge-tree --merge-base`) and authenticates
+It needs git 2.45 or newer (`git merge-tree --merge-base` over trees) and authenticates
 with `GH_TOKEN`/`GITHUB_TOKEN`, or with `gh auth token`.
 
 Open a repository (`owner/repo`) or a single pull request (its URL or
@@ -60,6 +60,23 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   conflict was resolved.
 - **Commits tab**: `git range-diff` between two revisions, which pairs the
   commits and shows how each patch changed.
+- **Stacks**: a pull request based on the branch of another open one is
+  stacked on it, as Graphite, git-spice, spr or a hand-made stack leave them.
+  A strip under the title shows the stack from its base branch up, the list
+  says which pull request a row is stacked on, and *Whole stack* shows all
+  of its changes in one diff, each file tagged with the pull requests that
+  change it. The sidebar lists every pull request of the stack; pick any
+  stretch of it, from one up to another. A fork's branch, the default branch,
+  a branch two pull requests share and one more than five are based on, like
+  a develop branch, start no stack. Each pull request is taken at its
+  latest revision: one not stacked again on the latest of the one below gets
+  its own changes replayed onto it, as restacking would, and is flagged,
+  with the files that do not replay cleanly. *Since my review* compares
+  with the revisions you marked reviewed, replayed onto the stack's base
+  when it moved, so only what the authors changed shows; a pull request
+  without a mark, and the ones above it, show in full, and the Commits tab
+  pairs each one's commits. *Mark stack reviewed* marks every pull request
+  shown. The pull requests of a stack get tracked when you open it.
 - **Commit-by-commit diffs** of any revision, with prev/next navigation.
   Commits that are new or rewritten since the previous revision are marked.
 - **Updated since you looked**: opening a pull request remembers the head

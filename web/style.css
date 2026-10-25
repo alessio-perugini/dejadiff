@@ -911,3 +911,50 @@ section.file { content-visibility: auto; contain-intrinsic-size: auto 40px; }
   /* In their group the heading says it already, and the paths need the room. */
   .filelist .gen-group .tag.generated { display: none; }
 }
+
+/* ---------- stacks ----------
+
+   Each member of a stack has a hue of its own (--hue, set by the page) for
+   its dot in the stack and its tag on the files it touches. */
+
+.stack-strip, .stack-chip, .pr-tag, .rev.member, .rd-member { --member: oklch(0.62 0.15 var(--hue, 250)); }
+.stack-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--bg-subtle); font-size: 13px; }
+.stack-label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
+.stack-path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.stack-path code { padding: 1px 6px; border-radius: 6px; background: var(--accent-bg); color: var(--accent); }
+.stack-sep { color: var(--muted); }
+.stack-fork { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 2px; border: 1px dashed var(--border); border-radius: 14px; }
+.stack-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 600 12px/22px var(--mono);
+}
+.stack-chip::before, .pr-tag::before, .rd-member h3::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--member); }
+a.stack-chip:hover { border-color: var(--accent); text-decoration: none; }
+.stack-chip.here { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.stack-chip.shown { background: var(--accent-bg); }
+.stack-chip.behind { border-color: var(--warn-border); background: var(--warn-bg); }
+.tag.behind { color: var(--warn-fg); background: var(--warn-bg); border-color: var(--warn-border); }
+.tag.here { color: var(--accent); border-color: var(--accent); }
+
+.stack-base { margin: -4px 4px 10px; }
+.stack-base code { color: var(--accent); }
+.rev.member::before { background: var(--member); box-shadow: 0 0 0 1px var(--member); }
+.rev.member:not(.shown) .rev-card { opacity: 0.7; }
+.member-title { margin-top: 2px; font-size: 13px; font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.rev.member .rev-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
+
+.pr-tags { display: inline-flex; flex: none; gap: 3px; }
+.tag.pr-tag { display: inline-flex; align-items: center; gap: 4px; color: var(--fg); font-family: var(--mono); font-weight: 500; }
+.tag.pr-tag::before { width: 7px; height: 7px; }
+a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
+.filelist .tag.pr-tag { line-height: 14px; }
+
+.rd-member { margin-bottom: 20px; }
+.rd-member h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 14px; }

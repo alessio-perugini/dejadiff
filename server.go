@@ -48,6 +48,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/open", s.openPRs)
 	mux.HandleFunc("POST /api/repos/{owner}/{repo}/sync", s.syncNumbers)
 	mux.HandleFunc("DELETE /api/repos/{owner}/{repo}", s.unwatchRepo)
+	mux.HandleFunc("GET /api/repos/{owner}/{repo}/stack/diff", s.stackDiff)
+	mux.HandleFunc("GET /api/repos/{owner}/{repo}/stack/rangediff", s.stackRangeDiff)
 	mux.HandleFunc("GET /api/prs", s.listPRs)
 	mux.HandleFunc("POST /api/prs", s.addPR)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}", s.getPR)
@@ -500,12 +502,123 @@ func (s *Server) markBehind(ctx context.Context, ref PRRef, members []stackMembe
 	}
 }
 
+// stackDiff shows the changes of a stack in one diff: its state "to", the
+// members bottom first at a revision each ("12.4,13.3"), against its state
+// "from", on some of those members, or against its base when from is empty.
+func (s *Server) stackDiff(w http.ResponseWriter, r *http.Request) {
+	from, to, repo, ok := s.stackStates(w, r)
+	if !ok {
+		return
+	}
+	opts, err := diffOptions(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	resp, err := compareStack(r.Context(), repo, from, to, opts)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// stackRangeDiff pairs the commits of each member of a stack between two
+// states of it, as stackDiff takes them.
+func (s *Server) stackRangeDiff(w http.ResponseWriter, r *http.Request) {
+	from, to, repo, ok := s.stackStates(w, r)
+	if !ok {
+		return
+	}
+	diffs, err := rangeDiffStack(r.Context(), repo, from, to)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"members": diffs})
+}
+
+// maxStack bounds the members of a stack a diff takes.
+const maxStack = 50
+
+// stackStates reads the states of a stack to compare, from and to, and opens
+// the mirror they are in. The members of to must each be based on the branch
+// of the one before it, as they were at their last sync, and from must name
+// the first of them: a member left out below one it names would have its
+// changes taken for that one's on the left.
+func (s *Server) stackStates(w http.ResponseWriter, r *http.Request) (from, to []stackRev, repo *Repo, ok bool) {
+	ref, ok := repoFromPath(w, r)
+	if !ok {
+		return nil, nil, nil, false
+	}
+	q := r.URL.Query()
+	to, prs, err := s.stackState(ref, q.Get("to"))
+	if err == nil && len(to) == 0 {
+		err = errors.New("expected to to name the members of the stack")
+	}
+	for i := 1; err == nil && i < len(prs); i++ {
+		if prs[i].BaseRef != prs[i-1].HeadRef || slices.ContainsFunc(prs[:i], func(p PR) bool { return p.Number == prs[i].Number }) {
+			err = fmt.Errorf("#%d is not based on the branch of #%d", prs[i].Number, prs[i-1].Number)
+		}
+	}
+	if err == nil {
+		from, _, err = s.stackState(ref, q.Get("from"))
+	}
+	for i := 0; err == nil && i < len(from); i++ {
+		if i >= len(to) || from[i].Number != to[i].Number {
+			err = fmt.Errorf("expected from to name the first members of to, not #%d", from[i].Number)
+		}
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return nil, nil, nil, false
+	}
+	repo, err = s.tracker.Repo(r.Context(), PRRef{Owner: ref.Owner, Repo: ref.Repo})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return nil, nil, nil, false
+	}
+	return from, to, repo, true
+}
+
+// stackState reads a state of a stack, "12.4,13.3": tracked pull requests of
+// the repository at an available revision each. An empty one is none.
+func (s *Server) stackState(ref RepoRef, arg string) ([]stackRev, []PR, error) {
+	if arg == "" {
+		return nil, nil, nil
+	}
+	var revs []stackRev
+	var prs []PR
+	for field := range strings.SplitSeq(arg, ",") {
+		num, rev, _ := strings.Cut(field, ".")
+		n, err := strconv.Atoi(num)
+		if err != nil || n <= 0 || len(revs) == maxStack {
+			return nil, nil, fmt.Errorf("expected up to %d members as number.revision, not %q", maxStack, field)
+		}
+		key := PRRef{Owner: ref.Owner, Repo: ref.Repo, Number: n}.Key()
+		pr, ok := s.store.Get(key)
+		if !ok {
+			return nil, nil, fmt.Errorf("%s is not tracked", key)
+		}
+		r, err := pr.revision(rev)
+		if err != nil {
+			return nil, nil, fmt.Errorf("#%d: %w", n, err)
+		}
+		revs, prs = append(revs, stackRev{Number: n, Revision: r}), append(prs, pr)
+	}
+	return revs, prs, nil
+}
+
 // diffResponse lists the files of a diff, the generated ones marked; their
 // patches are loaded with fileDiffs, between From and To, as the page needs them.
 type diffResponse struct {
 	From  string       `json:"from"`
 	To    string       `json:"to"`
 	Files []FileChange `json:"files"`
+	// Base and FromBase, in the diff of a stack, are where its two states
+	// left the base branch.
+	Base     string `json:"base,omitempty"`
+	FromBase string `json:"fromBase,omitempty"`
 	// Rebased is set when the "from" revision was replayed onto the base of
 	// the "to" revision, hiding the changes that came from the base branch.
 	Rebased   bool     `json:"rebased"`

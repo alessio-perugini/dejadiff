@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"os/exec"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -43,6 +45,52 @@ func TestSectionPaths(t *testing.T) {
 			gotOld, gotNew := sectionPaths(tt.section)
 			if gotOld != tt.wantOld || gotNew != tt.wantNew {
 				t.Errorf("got %q -> %q, want %q -> %q", gotOld, gotNew, tt.wantOld, tt.wantNew)
+			}
+		})
+	}
+}
+
+// TestSectionPathsOfQuotedNames checks that the patch of a name git quotes
+// finds its file, as fileDiffs matches them: git leaves a byte that is not
+// UTF-8 raw inside the quotes.
+func TestSectionPathsOfQuotedNames(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Windows command line is UTF-16: git cannot be given a path that is not UTF-8")
+	}
+	quote, backslash, escapes, raw := "q\"\xff.txt", "x\\\xfe.txt", "c\a\b\t\n\v\f\r\x01\x7f\xff.txt", "caf\xe9.txt"
+	renamedFrom, renamedTo, modeChanged := "r\"\xff old.txt", "r\"\xff new.txt", "m\"\xff.sh"
+	g := newTestRepo(t)
+	base := g.commit(map[string]string{quote: "one\n", backslash: "one\n", escapes: "one\n", raw: "one\n", renamedFrom: "moved\n", modeChanged: "run\n"})
+	g.stage("100755", map[string]string{modeChanged: "run\n"})
+	head := g.commit(map[string]string{quote: "two\n", backslash: "two\n", escapes: "two\n", raw: "two\n", renamedFrom: "", renamedTo: "moved\n"})
+	tests := []struct {
+		name             string
+		oldPath, newPath string
+	}{
+		{name: "quote and a byte that is not UTF-8", oldPath: quote, newPath: quote},
+		{name: "backslash and a byte that is not UTF-8", oldPath: backslash, newPath: backslash},
+		{name: "every letter escape and octal ones", oldPath: escapes, newPath: escapes},
+		{name: "byte that is not UTF-8 alone is not quoted", oldPath: raw, newPath: raw},
+		{name: "renamed", oldPath: renamedFrom, newPath: renamedTo},
+		{name: "mode change only", oldPath: modeChanged, newPath: modeChanged},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := fileDiffsRequest{From: base, To: head}
+			req.Files = append(req.Files, struct {
+				Old string `json:"old"`
+				New string `json:"new"`
+			}{tt.oldPath, tt.newPath})
+			text, err := patches(context.Background(), g.repo, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sections := diffSections(text)
+			if len(sections) != 1 {
+				t.Fatalf("got %d sections, want 1: %q", len(sections), text)
+			}
+			if gotOld, gotNew := sectionPaths(sections[0]); gotOld != tt.oldPath || gotNew != tt.newPath {
+				t.Errorf("got %q -> %q, want %q -> %q: %q", gotOld, gotNew, tt.oldPath, tt.newPath, sections[0])
 			}
 		})
 	}

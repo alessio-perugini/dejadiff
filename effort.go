@@ -24,10 +24,13 @@ import (
 // The reviewer reads 300 lines an hour, between those two rates: 5 lines a
 // minute. A removed line counts half an added one: it is read to check that
 // nothing needed goes, not for how it works, and a changed line, a removed
-// and an added one, reads like one and a half. Each file adds 5 lines, a
-// minute to open it and see where it sits. What nobody reads line by line is
-// left out: generated, vendored and lock files, pure renames and the lines
-// of deleted files, which count as files only.
+// and an added one, reads like one and a half. A moved line, removed in one
+// place and added in another, counts once, as a removed line: where it
+// lands it is checked to be the same code, not read again for how it works,
+// and where it left it is not read at all. Each file adds 5 lines, a minute
+// to open it and see where it sits. What nobody reads line by line is left
+// out: generated, vendored and lock files, pure renames and the lines of
+// deleted files, which count as files only.
 const (
 	linesPerMinute = 5
 	fileLines      = 5
@@ -50,9 +53,11 @@ type Effort struct {
 	Level   string `json:"level"`   // XS, S, M, L or XL
 	Minutes int    `json:"minutes"` // rough reading time
 	// Additions and Deletions are the lines counted, Files the files,
-	// binary and deleted ones included.
+	// binary and deleted ones included. Moved are the lines among them that
+	// moved within the diff, each counted once.
 	Additions int `json:"additions"`
 	Deletions int `json:"deletions"`
+	Moved     int `json:"moved,omitempty"`
 	Files     int `json:"files"`
 	// Left out: generated, vendored and lock files with their changed lines,
 	// pure renames, and the lines of deleted files.
@@ -63,9 +68,14 @@ type Effort struct {
 }
 
 // EstimateEffort estimates the review effort of a diff from its file list,
-// leaving out the files ChangesMarked marked generated.
+// leaving out the files ChangesMarked marked generated and counting the lines
+// it found moved once.
 func EstimateEffort(files []FileChange) Effort {
 	var e Effort
+	// moved are the half lines the moved lines save: a moved line counts half
+	// where it lands, instead of in full, and nothing where it left, instead
+	// of half.
+	moved := 0
 	for _, f := range files {
 		switch {
 		case f.Generated != nil:
@@ -78,12 +88,15 @@ func EstimateEffort(files []FileChange) Effort {
 			e.Files++
 			e.DeletedLines += f.Deletions
 		default:
+			add, del := f.movedLines()
 			e.Files++
 			e.Additions += f.Additions
 			e.Deletions += f.Deletions
+			e.Moved += add
+			moved += add + del
 		}
 	}
-	halfLines := 2*e.Additions + e.Deletions + 2*fileLines*e.Files
+	halfLines := 2*e.Additions + e.Deletions - moved + 2*fileLines*e.Files
 	e.Minutes = (halfLines + linesPerMinute) / (2 * linesPerMinute)
 	e.Level = "XL"
 	for _, l := range effortLevels {

@@ -453,9 +453,21 @@ func (r *Repo) DiffPaths(ctx context.Context, from, to string, paths []string, o
 	if o.PathsOnly {
 		args = append(args, "--max-depth=0")
 	}
-	args = append(append(args, from, to, "--"), paths...)
-	out, err := r.run(ctx, []string{"GIT_LITERAL_PATHSPECS=1"}, nil, args...)
+	args = append(append(args, from, to, "--"), literalPathspecs(paths)...)
+	out, err := r.run(ctx, []string{"GIT_LITERAL_PATHSPECS=0"}, nil, args...)
 	return string(out), err
+}
+
+// literalPathspecs makes paths pathspecs git takes byte for byte from the top
+// of the tree. A plain path is normalized first: Git for Windows reads "\" as
+// "/", and "x:..." or "\..." as an absolute path outside the repository. The
+// magic needs GIT_LITERAL_PATHSPECS=0.
+func literalPathspecs(paths []string) []string {
+	specs := make([]string, len(paths))
+	for i, p := range paths {
+		specs[i] = ":(top,literal)" + p
+	}
+	return specs
 }
 
 // TreePaths tells which of paths are a directory in from or in to.

@@ -579,6 +579,7 @@ table.prs tbody tr:hover { background: var(--bg-subtle); }
 .rev-who, .rev-meta { font-size: var(--fs-sm); }
 .rev-meta { color: var(--muted); margin-top: 2px; }
 .rev-meta code { color: var(--fg); }
+.rev-counts { white-space: nowrap; }
 .rev-links { display: flex; justify-content: space-between; gap: 10px; padding: 4px 10px 6px; border-top: 1px solid var(--border-muted); font-size: var(--fs-sm); }
 .caret { display: inline-block; margin-right: 5px; border-left: 4px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform 0.1s; }
 [aria-expanded="true"] .caret { transform: rotate(90deg); }

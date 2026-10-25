@@ -922,7 +922,7 @@ function revItem(page, r, prev) {
     who && el('div', { class: 'rev-who muted', title: when(r.at) }, who),
     el('div', { class: 'rev-meta' },
       el('code', {}, short(r.sha)), ' · ', plural(r.files, 'file'), ' · ',
-      el('span', { class: 'add' }, `+${r.additions}`), ' ', el('span', { class: 'del' }, `−${r.deletions}`)));
+      el('span', { class: 'rev-counts' }, el('span', { class: 'add' }, `+${r.additions}`), ' ', el('span', { class: 'del' }, `−${r.deletions}`))));
   const open = page.openRevs.has(r.n);
   const toggle = () => {
     if (open) page.openRevs.delete(r.n);
@@ -1438,7 +1438,7 @@ function memberItem(page, m, cls) {
     m.number === top && m.number !== bottom && el('span', { class: 'side', title: 'The top of the stack shown' }, 'top'));
   const meta = latest
     ? [el('code', {}, `r${latest.n}`), ' · ', plural(latest.files, 'file'), ' · ',
-      el('span', { class: 'add' }, `+${latest.additions}`), ' ', el('span', { class: 'del' }, `−${latest.deletions}`),
+      el('span', { class: 'rev-counts' }, el('span', { class: 'add' }, `+${latest.additions}`), ' ', el('span', { class: 'del' }, `−${latest.deletions}`)),
       latest.effort && [' ', effortChip(latest.effort, `#${m.number} r${latest.n} against its base`)],
       since && el('span', { class: 'muted', title: 'What the diff holds of it' }, since === 'full' ? ' · in full' : ` · since r${since.n}`)]
     : t ? 'no revision available'

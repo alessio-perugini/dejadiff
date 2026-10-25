@@ -35,6 +35,30 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
 `owner/repo#123`) from the box in the top bar, or swap `github.com` for
 `localhost:7777` in a repository or pull request URL.
 
+### In a container
+
+```sh
+docker build -t dejadiff .
+GH_TOKEN=$(gh auth token) docker run -d --name dejadiff -e GH_TOKEN \
+  -p 127.0.0.1:7777:7777 -v dejadiff-data:/data dejadiff
+```
+
+or, with the `compose.yaml` here, `export GH_TOKEN=$(gh auth token)` (in
+PowerShell `$env:GH_TOKEN = gh auth token`) and `docker compose up -d`.
+Compose reads the token for every command, `logs` and `down` too, so set it
+again in a new shell. The image, on Alpine, has git, difftastic and delta,
+keeps its data in the `dejadiff-data` volume and runs dejadiff under tini,
+which reaps the processes git leaves behind. Publish the port on
+`127.0.0.1` only, as above, for the reason `-addr` stays on loopback. Flags
+after the image name add to the image's own
+(`docker run … dejadiff -poll 0`). A bind mount of a host directory as
+`/data` needs `--user "$(id -u):$(id -g)"` to write to it.
+
+`docker buildx build --platform linux/amd64,linux/arm64 -t dejadiff .`
+builds the image for both: Go cross-compiles, but installing the other
+architecture's packages needs QEMU emulation, which Docker Desktop has, and a
+builder that keeps multi-platform images.
+
 ## What you get
 
 - **Open pull requests** of every watched repository (one with tracked pull

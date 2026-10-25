@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestOpenPRsPage(t *testing.T) {
@@ -112,6 +113,82 @@ func TestOpenPRsPage(t *testing.T) {
 				t.Errorf("labels %s, authors %v", labels, got.Authors)
 			}
 		})
+	}
+}
+
+func TestOpenPRsOffline(t *testing.T) {
+	at := func(minute int) time.Time { return time.Date(2026, 10, 24, 10, minute, 0, 0, time.UTC) }
+	store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// #1 was last pushed at 10:05, then GitHub dropped a revision before
+	// dejadiff saw it; #2 at 10:02; #3 got merged; x/y#4 is of another repository.
+	tracked := []PR{
+		{PRRef: PRRef{Owner: "o", Repo: "r", Number: 1}, State: "OPEN", ForcePushes: 1,
+			Revisions: []Revision{{SHA: "h1a", At: at(5)}, {SHA: "h1b", Missing: true}}},
+		{PRRef: PRRef{Owner: "o", Repo: "r", Number: 2}, State: "OPEN", Revisions: []Revision{{SHA: "h2", At: at(2)}}},
+		{PRRef: PRRef{Owner: "o", Repo: "r", Number: 3}, State: "MERGED", Revisions: []Revision{{SHA: "h3", At: at(3)}}},
+		{PRRef: PRRef{Owner: "x", Repo: "y", Number: 4}, State: "OPEN", Revisions: []Revision{{SHA: "h4", At: at(4)}}},
+	}
+	for _, pr := range tracked {
+		if _, err := store.Upsert(pr.Key(), func(p *PR) { *p = pr }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// GitHub listed #5 and #1 an hour ago, and a sync expired that listing since.
+	old := openList{prs: []PRSummary{{Number: 5, State: "OPEN", HeadOID: "h5"}, {Number: 1, State: "OPEN", HeadOID: "h1b"}}, at: time.Now().Add(-time.Hour), expired: time.Now()}
+
+	tests := []struct {
+		name       string
+		repo       string
+		listing    *openList
+		wantStatus int
+		want       string // number@head:forcePushes:updated of each row
+		wantClosed []int
+	}{
+		{name: "latest listing, however old", repo: "o/r", listing: &old, wantStatus: http.StatusOK, want: "5@h5:0:0 1@h1b:0:0", wantClosed: []int{3, 2}},
+		{name: "latest listing with nothing open", repo: "o/r", listing: &openList{at: time.Now().Add(-time.Hour)}, wantStatus: http.StatusOK, wantClosed: []int{3, 2, 1}},
+		{name: "before the first listing, the tracked ones last synced open", repo: "o/r", wantStatus: http.StatusOK, want: "1@h1b:1:5 2@h2:0:2", wantClosed: []int{3}},
+		{name: "sync before the first listing", repo: "o/r", listing: &openList{expired: time.Now()}, wantStatus: http.StatusOK, want: "1@h1b:1:5 2@h2:0:2", wantClosed: []int{3}},
+		{name: "nothing known", repo: "o/none", wantStatus: http.StatusNoContent},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tracker := &Tracker{store: store, gh: fakeGitHub(t, func(query string, _ map[string]any) string {
+				t.Errorf("asked GitHub offline: %s", query)
+				return `{}`
+			})}
+			if tt.listing != nil {
+				tracker.lists = map[RepoRef]openList{{Owner: "o", Repo: "r"}: *tt.listing}
+			}
+			rec := httptest.NewRecorder()
+			NewServer(tracker, store).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost/api/repos/"+tt.repo+"/open?offline=1", nil))
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tt.wantStatus, rec.Body)
+			}
+			if rec.Code != http.StatusOK {
+				return
+			}
+			var got openPage
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			var rows []string
+			for _, p := range got.PRs {
+				rows = append(rows, fmt.Sprintf("%d@%s:%d:%d", p.Number, p.HeadOID, p.ForcePushes, p.UpdatedAt.Minute()))
+			}
+			var closed []int
+			for _, p := range got.Closed {
+				closed = append(closed, p.Number)
+			}
+			if strings.Join(rows, " ") != tt.want || fmt.Sprint(closed) != fmt.Sprint(tt.wantClosed) {
+				t.Errorf("rows %v, closed %v; want %s, closed %v", rows, closed, tt.want, tt.wantClosed)
+			}
+		})
+	}
+	if pr, _ := store.Get("o/r#1"); !pr.SyncedAt.IsZero() {
+		t.Errorf("an offline listing marked #1 synced at %v", pr.SyncedAt)
 	}
 }
 

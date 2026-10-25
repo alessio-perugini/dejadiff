@@ -192,6 +192,24 @@ func (p *PR) setSummary(s PRSummary) {
 	p.BaseRef, p.HeadRef = s.BaseRef, s.HeadRef
 }
 
+// summary is the row a listing would show of the pull request, as the last
+// sync left it. Only a listing tells when it was last updated, which its last
+// push stands for here, and whether its branch is a fork's or the default one.
+func (p PR) summary() PRSummary {
+	s := PRSummary{
+		Number: p.Number, Title: p.Title, URL: p.URL, State: p.State, Draft: p.Draft, Author: p.Author,
+		Labels: p.Labels, BaseRef: p.BaseRef, HeadRef: p.HeadRef, HeadOID: p.head(), ForcePushes: p.ForcePushes,
+	}
+	// A revision GitHub had dropped has no time unless a force push left it.
+	for _, r := range slices.Backward(p.Revisions) {
+		if !r.At.IsZero() {
+			s.UpdatedAt = r.At
+			break
+		}
+	}
+	return s
+}
+
 // timelineSince is where a sync asks GitHub for force pushes from: a second
 // before the newest known one, which GitHub then lists again, so that a push
 // in that same second is not missed. Zero asks for all of them.
@@ -669,6 +687,29 @@ func (t *Tracker) OpenPullRequests(ctx context.Context, owner, repo string, full
 		log.Printf("store %s/%s listing: %v", owner, repo, err)
 	}
 	return next.prs, nil
+}
+
+// KnownOpen lists the open pull requests of a repository as dejadiff knows
+// them, without asking GitHub, for a page to draw while it asks: the latest
+// listing, however old, or before the first one since dejadiff started, the
+// tracked pull requests last synced open, latest push first. listed is false
+// for those, which tell no stack: their branches may be a fork's or the
+// default one. ok is false when there is no listing and none is tracked open.
+func (t *Tracker) KnownOpen(owner, repo string) (prs []PRSummary, listed, ok bool) {
+	t.listMu.Lock()
+	last := t.lists[RepoRef{Owner: owner, Repo: repo}]
+	t.listMu.Unlock()
+	// A sync before the first listing leaves one that lists nothing.
+	if !last.at.IsZero() {
+		return last.prs, true, true
+	}
+	for _, pr := range t.store.List() {
+		if pr.Owner == owner && pr.Repo == repo && pr.State == "OPEN" {
+			prs = append(prs, pr.summary())
+		}
+	}
+	slices.SortStableFunc(prs, func(a, b PRSummary) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	return prs, false, len(prs) > 0
 }
 
 // listSynced expires the listing of a repository when a sync stored one of the

@@ -40,6 +40,11 @@ Open a repository (`owner/repo`) or a single pull request (its URL or
   since. Every poll lists them all again, which also picks up labels
   renamed, recoloured or deleted. The tracked pull requests it shows unmoved
   count as synced, so opening one from the list does not ask GitHub again.
+  Asking GitHub takes up to a few seconds, so meanwhile a page shows the
+  list, and a pull request its stack, as dejadiff last listed them; right
+  after it starts, the list shows the pull requests it tracks as they were
+  last synced, without their stacks. Without GitHub they stay, with the
+  error.
   "Stop watching" forgets a repository. Each row shows the size of the
   latest revision, with its generated files counted apart, its revisions and
   force pushes, the last push, and how many revisions came after the one you

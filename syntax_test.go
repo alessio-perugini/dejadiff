@@ -219,7 +219,7 @@ func TestSyntax(t *testing.T) {
 			lines: []string{"description: Wait for a", "  server's response.", "- run: |", "    make test", "  shell: bash"},
 			want: []string{
 				"<tag>description</>: <str>Wait for a</>",
-				"  server&#39;s response.",
+				"  <str>server&#39;s response.</>",
 				"- <tag>run</>: <kw>|</>",
 				"    <str>make test</>",
 				"  <tag>shell</>: <str>bash</>",
@@ -290,6 +290,62 @@ func TestSyntax(t *testing.T) {
 			path:  "x.html",
 			lines: []string{"<script>", "  const ok = 'it';", "</script>"},
 			want:  []string{"<tag>&lt;script&gt;</>", "  <kw>const</> ok = <str>&#39;it&#39;</>;", "<tag>&lt;/script&gt;</>"},
+		},
+		{
+			name:  "tsx: the type parameters of an arrow are no tag",
+			path:  "x.tsx",
+			lines: []string{"const id = <T,>(x: T) => x;", "const f = <T extends object>(x: T) => x;"},
+			want:  []string{"<kw>const</> id = &lt;T,&gt;(x: T) =&gt; x;", "<kw>const</> f = &lt;T <kw>extends</> <con>object</>&gt;(x: T) =&gt; x;"},
+		},
+		{
+			name:  "typescript: type and from are keywords only where they declare or import",
+			path:  "x.ts",
+			lines: []string{"import type { A } from './a';", "type Foo = A;", "const type = from + 1;"},
+			want: []string{
+				"<kw>import</> <kw>type</> { A } <kw>from</> <str>&#39;./a&#39;</>;",
+				"<kw>type</> <fn>Foo</> = A;",
+				"<kw>const</> type = from + <con>1</>;",
+			},
+		},
+		{
+			name:  "yaml: flow maps and sequences, and a value on the next line",
+			path:  "x.yaml",
+			lines: []string{"- {os: ubuntu-latest, go: 1.22}", "needs: [build, test]", "url: http://x/{id}", "key:", "  value on the next line"},
+			want: []string{
+				"- {<tag>os</>: <str>ubuntu-latest</>, <tag>go</>: <con>1.22</>}",
+				"<tag>needs</>: [<str>build</>, <str>test</>]",
+				"<tag>url</>: <str>http://x/{id}</>",
+				"<tag>key</>:",
+				"  <str>value on the next line</>",
+			},
+		},
+		{
+			name:  "kotlin: a string in an interpolation, and data as a name",
+			path:  "x.kt",
+			lines: []string{`val label = "Hi ${user["name"]}"`, "val data = load()", "data class Invoice(val id: Long)"},
+			want: []string{
+				"<kw>val</> label = <str>&quot;Hi ${user[&quot;name&quot;]}&quot;</>",
+				"<kw>val</> data = <fn>load</>()",
+				"<kw>data</> <kw>class</> <fn>Invoice</>(<kw>val</> id: Long)",
+			},
+		},
+		{
+			name:  "swift: a string in an interpolation",
+			path:  "x.swift",
+			lines: []string{`let s = "Hi \(d["name"] ?? "guest")!"`},
+			want:  []string{"<kw>let</> s = <str>&quot;Hi \\(d[&quot;name&quot;] ?? &quot;guest&quot;)!&quot;</>"},
+		},
+		{
+			name:  "java: record is a keyword only before a record's name",
+			path:  "x.java",
+			lines: []string{"for (Rec record : records) {", "public record Point(int x) {}"},
+			want:  []string{"<kw>for</> (Rec record : records) {", "<kw>public</> <kw>record</> <fn>Point</>(<kw>int</> x) {}"},
+		},
+		{
+			name:  "graphql: a field named type",
+			path:  "x.graphql",
+			lines: []string{"type User {", "  type: UserType!"},
+			want:  []string{"<kw>type</> <fn>User</> {", "  type: UserType!"},
 		},
 		{
 			name:  "proto: a field named as a keyword",

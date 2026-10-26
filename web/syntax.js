@@ -26,8 +26,10 @@ const syntax = (() => {
   // the match starts, false for no match there. open makes the match go on
   // past the line: a sticky regex for the rest of it, which the next lines
   // are searched for from their start, or a function of the match and the
-  // line that gives the state.
-  function language({ rules, words = {}, defs = '', ci = false }) {
+  // line that gives the state. soft are the words of the lists that are
+  // keywords only before what their sticky regex matches, and names
+  // elsewhere, as TypeScript's type in type T = … and in const type = ….
+  function language({ rules, words = {}, defs = '', soft = {}, ci = false }) {
     const lookup = new Map();
     for (const [cls, list] of Object.entries(words)) {
       for (const w of list.split(/\s+/)) if (w) lookup.set(w, cls);
@@ -40,15 +42,18 @@ const syntax = (() => {
       n += new RegExp(`${re.source}|`).exec('').length;
     }
     const re = new RegExp(rules.map(([r]) => `(${r.source})`).join('|'), 'g');
-    return { rules, groups, re, words: lookup, defs: new Set(defs.split(' ')), ci };
+    return { rules, groups, re, words: lookup, defs: new Set(defs.split(' ')), soft: new Map(Object.entries(soft)), ci };
   }
 
   function word(lang, line, start, end, def) {
     const text = line.slice(start, end);
     // A member, as in x.type, is no keyword.
     const member = line[start - 1] === '.' && line[start - 2] !== '.';
-    const cls = !member && lang.words.get(lang.ci ? text.toLowerCase() : text);
-    if (cls) return cls;
+    const w = lang.ci ? text.toLowerCase() : text;
+    const cls = !member && lang.words.get(w);
+    const before = lang.soft.get(w);
+    if (before) before.lastIndex = end;
+    if (cls && (!before || before.test(line))) return cls;
     BLANK.lastIndex = def;
     if (def >= 0 && BLANK.test(line) && BLANK.lastIndex === start) return 'fn';
     CALL.lastIndex = end;
@@ -75,7 +80,7 @@ const syntax = (() => {
       let cls = rule;
       if (rule === WORD) {
         cls = word(lang, line, start, end, def);
-        def = lang.defs.has(lang.ci ? m[0].toLowerCase() : m[0]) ? end : -1;
+        def = cls === 'kw' && lang.defs.has(lang.ci ? m[0].toLowerCase() : m[0]) ? end : -1;
       } else if (typeof rule === 'function') {
         cls = rule(m[0], line, start);
       }
@@ -183,11 +188,19 @@ const syntax = (() => {
   // with, as Rust's r#"…"# and Swift's #"…"#.
   const rawString = (text) => ({ end: new RegExp(`.*?"${'#'.repeat(text.split('#').length - 1)}`, 'y'), cls: 'str' });
 
-  const cLike = ({ kw, con = 'true false null', defs = 'class', strings = [DQ, SQ], extra = [] }) => language({
+  const cLike = ({ kw, con = 'true false null', defs = 'class', soft, strings = [DQ, SQ], extra = [] }) => language({
     rules: [LINE_COMMENT, BLOCK_COMMENT, ...strings, ...extra, NUMBER, IDENT],
     words: { kw, con },
     defs,
+    soft,
   });
+
+  // Strings whose interpolations may hold strings of their own, as
+  // "${m["k"]}" in Kotlin, "\(d["k"])" in Swift and "#{h["k"]}" in Ruby.
+  const DOLLAR_DQ = [/"(?:[^"\\$]|\\.|\$\{(?:[^{}"]|"(?:[^"\\]|\\.)*"|\{[^{}]*\})*\}|\$)*"/, 'str'];
+  const DOLLAR_SQ = [/'(?:[^'\\$]|\\.|\$\{(?:[^{}']|'(?:[^'\\]|\\.)*'|\{[^{}]*\})*\}|\$)*'/, 'str'];
+  const SWIFT_DQ = [/"(?:[^"\\]|\\\((?:[^()"]|"(?:[^"\\]|\\.)*"|\([^()]*\))*\)|\\.)*"/, 'str'];
+  const HASH_DQ = [/"(?:[^"\\#]|\\.|#\{(?:[^{}"]|"(?:[^"\\]|\\.)*"|\{[^{}]*\})*\}|#)*"/, 'str'];
 
   // ---------- languages ----------
 
@@ -218,7 +231,8 @@ const syntax = (() => {
       LINE_COMMENT, BLOCK_COMMENT, DQ, SQ,
       // A template, past the ${…} in it, which may hold strings and templates of their own.
       [/`/, 'str', /(?:[^`\\$]|\\.|\$(?!\{)|\$\{(?:[^{}`]|`(?:[^`\\]|\\.)*`|\{[^{}]*\})*\})*`/y],
-      ...(jsx ? [[/<\/?[A-Za-z][\w.:-]*/, (text, line, start) => (text[1] === '/' || JSX_AFTER.test(line.slice(0, start))) && 'tag']] : []),
+      // A tag, not the type parameters of an arrow function: <T,>, <T extends U>.
+      ...(jsx ? [[/<\/?[A-Za-z][\w.:-]*(?![\w.:-]|\s*,|\s+extends\b)/, (text, line, start) => (text[1] === '/' || JSX_AFTER.test(line.slice(0, start))) && 'tag']] : []),
       [/\/(?![*/])(?:[^/\\[]|\\.|\[(?:[^\]\\]|\\.)*\])+\/[dgimsuyv]*/, (text, line, start) => REGEX_AFTER.test(line.slice(0, start)) && 'tag'],
       [/@[A-Za-z_$][\w$.]*/, 'fn'],
       NUMBER,
@@ -231,6 +245,8 @@ const syntax = (() => {
       con: `true false null undefined NaN Infinity${ts ? ' any bigint boolean never number object string symbol unknown' : ''}`,
     },
     defs: 'function class interface type enum extends implements namespace',
+    // from names a module, and type declares one or imports some; elsewhere they are names.
+    soft: { from: /\s*['"`]/y, type: /\s+[A-Za-z_${*]/y },
   });
   const JS = script({ jsx: true });
   const TS = script({ ts: true });
@@ -298,7 +314,14 @@ const syntax = (() => {
       // Quotes open a string only where a value starts, not in a word as server's.
       [/(?<![^\s[{,:])"/, 'str', DQ_LINES[2]],
       [/(?<![^\s[{,:])'/, 'str', /(?:[^']|'')*'(?!')/y],
-      [/(?=\S)(?<=(?::|^\s*(?:-\s+)*-)\s+)[^\s#'"&*!|>{}[\],%@`](?:[^#]|(?<=\S)#)*?(?<=\S)(?=\s+#|\s*$)/, (text) => (YAML_CONSTANT.test(text) ? 'con' : 'str')],
+      // In a {…} or […] of the line, its keys, and its values up to a , ] or }.
+      [/(?=[^\s,[\]{}:#'"])(?<=[{[,]\s*)(?<=[{[]\s*|[{[][^\]}]*,\s*)[^\s,[\]{}:#'"][^,[\]{}:#]*?(?<=\S)(?=\s*:(?:\s|$))/, 'tag'],
+      [/(?=[^\s,[\]{}#])(?<=[{[,]\s*|:\s+)(?<=[{[]\s*|[{[][^\]}]*(?:,\s*|:\s+))[^\s,[\]{}#'"&*!|>%@`](?:[^,[\]{}#:]|:(?!\s))*?(?<=\S)(?=\s*[,\]}])/, (text) => (YAML_CONSTANT.test(text) ? 'con' : 'str')],
+      // A value after its key, or after the dash of an item, outside a {…} or […].
+      [/(?=\S)(?<=(?::|^\s*(?:-\s+)*-)\s+)(?<![{[][^\]}]*)[^\s#'"&*!|>{}[\],%@`](?:[^#]|(?<=\S)#)*?(?<=\S)(?=\s+#|\s*$)/, (text) => (YAML_CONSTANT.test(text) ? 'con' : 'str')],
+      // An indented line that is no key nor item: a value on the line after
+      // its key, or one that goes on from the line before.
+      [/(?=[^\s#'"&*!|>{}[\],%@`-])(?<=^\s+)[^\s#'"&*!|>{}[\],%@`-](?:[^#]|(?<=\S)#)*?(?<=\S)(?=\s+#|\s*$)/, 'str'],
     ],
   });
 
@@ -536,6 +559,7 @@ const syntax = (() => {
       + 'static strictfp super switch synchronized this throw throws transient try var volatile while yield boolean byte '
       + 'char double float int long short void',
     defs: 'class interface enum record extends implements',
+    soft: { record: /\s+[A-Z]\w*\s*[(<]/y },
     strings: [TRIPLE_DQ, DQ, SQ],
     extra: [ANNOTATION],
   });
@@ -546,7 +570,8 @@ const syntax = (() => {
       + 'noinline object open operator out override package private protected public reified return sealed super suspend '
       + 'tailrec this throw try typealias typeof val var vararg when where while',
     defs: 'fun class interface object typealias',
-    strings: [[/"""/, 'str', /.*?"""/y], DQ, SQ],
+    soft: { data: /\s+class\b/y },
+    strings: [[/"""/, 'str', /.*?"""/y], DOLLAR_DQ, SQ],
     // A name in backticks, as a test's, is one name: no keywords in it.
     extra: [ANNOTATION, [/`[^`]+`/, WORD]],
   });
@@ -556,7 +581,7 @@ const syntax = (() => {
       + 'lazy match new object override package private protected return sealed super then this throw trait try type using '
       + 'val var while with yield',
     defs: 'def class object trait type enum extends',
-    strings: [[/"""/, 'str', /.*?"""/y], DQ, SQ],
+    strings: [[/"""/, 'str', /.*?"""/y], DOLLAR_DQ, SQ],
     extra: [ANNOTATION],
   });
 
@@ -565,7 +590,7 @@ const syntax = (() => {
       + 'implements import in instanceof interface new package private protected public return static super switch this '
       + 'throw throws trait try var while boolean byte char double float int long short void',
     defs: 'def class interface trait enum',
-    strings: [TRIPLE_DQ, TRIPLE_SQ, DQ, SQ],
+    strings: [TRIPLE_DQ, TRIPLE_SQ, DOLLAR_DQ, SQ],
     extra: [ANNOTATION],
   });
 
@@ -590,12 +615,13 @@ const syntax = (() => {
 
   const CSHARP = cLike({
     kw: 'abstract as async await base bool break byte case catch char checked class const continue decimal default '
-      + 'delegate do double dynamic else enum event explicit extern file finally fixed float for foreach global goto if '
+      + 'delegate do double dynamic else enum event explicit extern finally fixed float for foreach global goto if '
       + 'implicit in init int interface internal is lock long nameof namespace new object operator out override params '
       + 'private protected public readonly record ref required return sbyte scoped sealed short sizeof stackalloc static '
       + 'string struct switch this throw try typeof uint ulong unchecked unsafe ushort using var virtual void volatile when '
       + 'where while with yield',
     defs: 'class interface struct enum record namespace delegate',
+    soft: { record: /\s+(?:struct\s+|class\s+)?[A-Z]\w*/y },
     strings: [[/(?<!\$)\$*"""/, 'str', /.*?"""/y], [/\$?@"|@\$"/, 'str', /(?:[^"]|"")*"/y], [/\$?"(?:[^"\\]|\\.)*"/, 'str'], SQ],
     extra: [[/(?=#)(?<=^\s*)#\s*[a-z]+/, 'kw']],
   });
@@ -622,7 +648,7 @@ const syntax = (() => {
       + 'return self Self some static struct subscript super switch throw throws try typealias unowned var weak where while',
     con: 'true false nil',
     defs: 'func class struct enum protocol extension actor typealias',
-    strings: [[/(?<!#)#+"/, 'str', rawString], [/"""/, 'str', /(?:[^"\\]|\\.|"(?!""))*"""/y], DQ],
+    strings: [[/(?<!#)#+"/, 'str', rawString], [/"""/, 'str', /(?:[^"\\]|\\.|"(?!""))*"""/y], SWIFT_DQ],
     extra: [ANNOTATION, [/#[a-zA-Z]+/, 'kw']],
   });
 
@@ -632,7 +658,7 @@ const syntax = (() => {
       + 'interface is late library mixin new on operator part required rethrow return sealed show static super switch sync '
       + 'this throw try typedef var void when while with yield int double num bool',
     defs: 'class mixin enum extension typedef',
-    strings: [TRIPLE_DQ, TRIPLE_SQ, DQ, SQ],
+    strings: [TRIPLE_DQ, TRIPLE_SQ, DOLLAR_DQ, DOLLAR_SQ],
     extra: [ANNOTATION],
   });
 
@@ -672,7 +698,7 @@ const syntax = (() => {
       [/`(?:[^`\\]|\\.)*`/, 'str'],
       HASH_COMMENT,
       [/<<[~-]?(?:'[A-Za-z_]\w*'|"[A-Za-z_]\w*"|[A-Z_]\w*)/, 'kw', heredoc],
-      DQ,
+      HASH_DQ,
       SQ,
       [/(?<!:):[A-Za-z_]\w*[?!]?/, 'con'],
       [/[A-Za-z_]\w*[?!]?:(?=\s)/, 'con'],
@@ -699,7 +725,7 @@ const syntax = (() => {
   });
 
   const GRAPHQL = language({
-    rules: [HASH_COMMENT, TRIPLE_DQ, DQ, [/\$[A-Za-z_]\w*/, 'var'], ANNOTATION, NUMBER, IDENT],
+    rules: [HASH_COMMENT, TRIPLE_DQ, DQ, [/\$[A-Za-z_]\w*/, 'var'], ANNOTATION, NUMBER, [/[A-Za-z_]\w*(?=\s*:)/, null], IDENT],
     words: {
       kw: 'query mutation subscription fragment on type input enum interface union scalar schema extend implements directive repeatable',
       con: 'true false null',

@@ -1040,6 +1040,7 @@ section.file { content-visibility: auto; contain-intrinsic-size: auto 40px; }
 .filelist .tag.generated { line-height: 14px; }
 .filelist summary .gen-count { color: var(--muted); font-weight: 500; }
 .filelist summary .list-toggles { float: right; display: flex; gap: 6px; margin: -3px 0 -3px 8px; }
+.filelist summary .viewed-count { color: var(--muted); font-weight: 500; }
 /* The summary holds the floated toggle, so it does not hang over the list
    when the summary wraps on a narrow screen. */
 .filelist > summary::after { content: ""; display: table; clear: both; }

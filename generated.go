@@ -195,7 +195,7 @@ func (r *Repo) markGenerated(ctx context.Context, rev string, files []FileChange
 		if f.Status == "D" {
 			return f.oldBlob
 		}
-		return f.newBlob
+		return f.Blob
 	}
 	var undecided []int
 	var blobs []string

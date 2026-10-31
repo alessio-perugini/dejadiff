@@ -11,7 +11,7 @@ import (
 )
 
 func TestFileLines(t *testing.T) {
-	handler, _, head := fileDiffsFixture(t)
+	handler, _, head, _ := fileDiffsFixture(t)
 	tests := []struct {
 		name       string
 		rev        string

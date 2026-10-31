@@ -193,7 +193,7 @@ func (r *Repo) markGenerated(ctx context.Context, rev string, files []FileChange
 	}
 	blob := func(f FileChange) string {
 		if f.Status == "D" {
-			return f.oldBlob
+			return f.OldBlob
 		}
 		return f.Blob
 	}

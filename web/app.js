@@ -2270,6 +2270,10 @@ const AUTO_OPEN_FILE = 2000; // changed lines over which a file starts closed
 const AUTO_OPEN_TOTAL = 100000; // changed lines opened before the rest start closed
 const BODY_CACHE = 64 << 20; // characters of patches kept per pull request page
 const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
+const HUNK_RANGE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+const DIFF_CONTEXT = 3; // lines a patch keeps around each change
+const EXPAND_STEP = 20; // lines an expander shows at a time
+const EXPAND_MAX = 2000; // lines one request for a gap asks for, most the server returns
 
 const fileKey = (f) => `${f.old}\0${f.new}`;
 
@@ -2335,7 +2339,7 @@ function diffView(page, d, { key, previous = new Map(), what, conflicts = [], re
     if (autoOpen) budget -= lines;
     const conflict = (conflicted.has(f.new) && 'Did not replay cleanly onto the new base: the left side holds conflict markers')
       || (replayed.has(f.new) && 'Did not replay cleanly onto the pull request below: the right side holds conflict markers, or the side git kept');
-    const section = fileSection(f, { key, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves });
+    const section = fileSection(f, { key, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves, lines: lineSource(page, d) });
     sectionOf.set(f, section);
     return section;
   });
@@ -2393,7 +2397,7 @@ function diffView(page, d, { key, previous = new Map(), what, conflicts = [], re
 // fileSection is one file of a diff. Its header and body are built when it
 // first comes near the screen or is jumped to: until then a file costs one
 // empty element, however many files the diff has.
-function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag, moves }) {
+function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag, moves, lines }) {
   const storeKey = `dejadiff:viewed:${key}:${f.new}`;
   const wasViewed = local.get(storeKey, false);
   // What the file stands for before it is drawn: its height when this diff
@@ -2435,7 +2439,7 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag
       return;
     }
     state = 'shown';
-    renderBody(body, f, res, near, moves);
+    renderBody(body, f, res, near, moves, (start, count) => lines(f, start, count));
     onShown?.();
     onShown = null;
   };
@@ -2612,7 +2616,7 @@ function bodyLoader(page, d) {
   };
 }
 
-function renderBody(body, f, res, near, moves) {
+function renderBody(body, f, res, near, moves, fetchLines) {
   if (res.html != null) {
     const lines = (res.html.match(/\n/g) || []).length + 1;
     body.replaceChildren(lazyBox(near, lines * sizes.ansiLine + 16, () => `<pre class="ansi">${res.html}</pre>`));
@@ -2632,13 +2636,44 @@ function renderBody(body, f, res, near, moves) {
   model.moved = movedLines(f);
   model.moveLabel = (m) => moves.label(f, m);
   model.lang = syntax.languageOf(f.new);
+  // The lines an expander shows, by their number on the new side; a deleted file has no new side to show.
+  model.texts = new Map();
+  model.gaps = f.status === 'D' ? new Map() : gapsOf(model.lines);
   body.innerHTML = notes;
   const boxes = model.chunks.map((chunk) => {
-    const box = lazyBox(near, chunkRows(chunk) * sizes.line, () => chunkTable(model, chunk));
+    const draw = () => chunkTable(model, chunk);
+    const box = lazyBox(near, chunkRows(chunk) * sizes.line, draw);
+    // redraw draws the chunk again, with the lines its expanders have shown since.
+    box.redraw = () => {
+      box.innerHTML = draw();
+    };
     // ]c and [c find the hunks of a chunk not drawn yet by this.
     box.hunks = !chunk.slice && model.lines.slice(chunk.from, chunk.to).some((l) => l[0] === '@');
     return box;
   });
+  // expandGap shows more of a gap, from the new side of the file, and draws its chunk again.
+  const expandGap = async (btn) => {
+    const row = btn.closest('tr.expander');
+    const gap = model.gaps.get(row.dataset.gap);
+    const act = btn.dataset.act;
+    const rest = gap.hi - gap.lo + 1;
+    const count = Math.min(act === 'all' ? EXPAND_MAX : EXPAND_STEP, rest);
+    const start = act === 'up' ? gap.hi - count + 1 : gap.lo;
+    row.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    let got;
+    try {
+      got = await fetchLines(start, count);
+    } catch (err) {
+      row.firstElementChild.innerHTML = `<div class="file-note error">Could not load these lines: ${esc(err.message)}</div>`;
+      return;
+    }
+    got.lines.forEach((s, k) => model.texts.set(start + k, { s, i: model.lines.push(` ${s}`) - 1 }));
+    if (act === 'up') gap.hi = start - 1;
+    else gap.lo = start + got.lines.length;
+    // The end of the file is known once a line of it is asked for.
+    if (gap.hi === Infinity) gap.hi = got.total;
+    row.closest('.chunk').redraw();
+  };
   body.append(...boxes);
   // revealLine draws the chunk that holds the first line of a move, scrolls to it and flashes it.
   body.revealLine = (side, line) => {
@@ -2654,6 +2689,8 @@ function renderBody(body, f, res, near, moves) {
     // A cut long line shows in full on click.
     const cut = e.target.closest('.trunc');
     if (cut) cut.replaceWith(model.lines[Number(cut.dataset.i)].slice(1 + MAX_LINE));
+    const more = e.target.closest('.expand-btn');
+    if (more) expandGap(more);
     const link = e.target.closest('.mv-link');
     if (link) {
       e.preventDefault();
@@ -2819,6 +2856,7 @@ function chunkTable(model, chunk) {
       switch (line[0]) {
         case '@': {
           flush();
+          if (model.gaps.has(String(i))) rows.push(gapHTML(model, String(i), model.gaps.get(String(i))));
           const m = HUNK.exec(line);
           if (m) [oldNo, newNo] = [Number(m[1]), Number(m[2])];
           states['-'] = states['+'] = null;
@@ -2853,8 +2891,94 @@ function chunkTable(model, chunk) {
     }
   }
   flush();
+  // The lines after the last hunk come after the last chunk's rows.
+  if (model.gaps.has('tail') && chunk === model.chunks[model.chunks.length - 1]) rows.push(gapHTML(model, 'tail', model.gaps.get('tail')));
   const cols = prefs.split ? '<col class="c-ln"><col><col class="c-ln"><col>' : '<col class="c-ln"><col class="c-ln"><col>';
   return `<table class="diff ${prefs.split ? 'split' : 'unified'}"><colgroup>${cols}</colgroup><tbody>${rows.join('')}</tbody></table>`;
+}
+
+// lineSource is how the lines of a file are fetched for its expanders: from
+// the new side, since the lines a gap leaves out are the same on both sides.
+function lineSource(page, d) {
+  return (f, start, count) => api(`${prPath(page.pr)}/lines?${new URLSearchParams({ rev: d.to, path: f.new, start, count })}`);
+}
+
+// gapsOf finds the lines a patch leaves out: between its hunks, before the
+// first and after the last. A gap is keyed by the index of the hunk header
+// below it, and the end of the file by 'tail'. lo and hi are the new-side
+// numbers of the lines the gap still hides, first and last those it hid at
+// first, and delta is the old number less the new one. The end of the file
+// is a gap only when the patch keeps all its context after the last change,
+// since a patch cut short by the end of the file keeps less.
+function gapsOf(lines) {
+  const gaps = new Map();
+  let [nextOld, nextNew, seen] = [1, 1, false];
+  lines.forEach((l, i) => {
+    const m = HUNK_RANGE.exec(l);
+    if (!m) return;
+    const [oldCount, newCount] = [m[2] === undefined ? 1 : Number(m[2]), m[4] === undefined ? 1 : Number(m[4])];
+    // A side with no lines in the hunk names the line before it.
+    const oldFirst = oldCount ? Number(m[1]) : Number(m[1]) + 1;
+    const newFirst = newCount ? Number(m[3]) : Number(m[3]) + 1;
+    if (newFirst > nextNew) {
+      const hi = newFirst - 1;
+      gaps.set(String(i), { lo: nextNew, hi, first: nextNew, last: hi, delta: nextOld - nextNew, above: seen, below: true });
+    }
+    [nextOld, nextNew, seen] = [oldFirst + oldCount, newFirst + newCount, true];
+  });
+  let trailing = 0;
+  for (let i = lines.length - 1; i >= 0 && (lines[i][0] === ' ' || lines[i][0] === '\\'); i--) {
+    if (lines[i][0] === ' ') trailing++;
+  }
+  if (seen && trailing >= DIFF_CONTEXT) {
+    gaps.set('tail', { lo: nextNew, hi: Infinity, first: nextNew, last: Infinity, delta: nextOld - nextNew, above: true, below: false });
+  }
+  return gaps;
+}
+
+// gapHTML draws a gap: the lines shown above its expander, the expander while
+// it still hides lines, and the lines shown below it.
+function gapHTML(model, key, gap) {
+  const rest = gap.hi - gap.lo + 1;
+  const above = gap.above && gap.lo > gap.first ? revealedRows(model, gap.first, gap.lo - 1, gap.delta) : '';
+  const below = gap.below && gap.hi < gap.last ? revealedRows(model, gap.hi + 1, gap.last, gap.delta) : '';
+  return above + (rest > 0 ? expanderRow(key, gap, rest) : '') + below;
+}
+
+// revealedRows draws the shown lines of a gap, numbered from..to on the new side, as context rows.
+function revealedRows(model, from, to, delta) {
+  const ctx = [];
+  let state = null;
+  for (let n = from; n <= to; n++) {
+    const shown = model.texts.get(n);
+    if (!shown) continue;
+    const { s, i } = shown;
+    let tokens;
+    if (model.lang) {
+      const [t, next] = syntax.lex(model.lang, s.length > LEX_LINE ? s.slice(0, LEX_LINE) : s, state);
+      tokens = t;
+      state = s.length > LEX_LINE ? null : next;
+    }
+    ctx.push({ o: n + delta, n, s, i, tk: tokens, tko: tokens });
+  }
+  return prefs.split ? splitRows({ ctx }) : unifiedRows({ ctx });
+}
+
+// expanderRow is the row that shows more of a gap: a step from the hunk above
+// it or below it, and the rest of it at once.
+function expanderRow(key, gap, rest) {
+  const button = (act, label) => `<button type="button" class="expand-btn" data-act="${act}">${label}</button>`;
+  const lines = (n) => `${n} more ${n === 1 ? 'line' : 'lines'}`;
+  const step = Math.min(EXPAND_STEP, rest);
+  let buttons;
+  if (gap.above && gap.below && rest <= EXPAND_STEP) {
+    buttons = button('all', `Show ${lines(rest)}`);
+  } else {
+    buttons = (gap.above ? button('down', `↓ Show ${lines(step)}`) : '')
+      + (gap.below ? button('up', `↑ Show ${lines(step)}`) : '')
+      + (rest > EXPAND_STEP ? button('all', 'Show all') : '');
+  }
+  return `<tr class="expander" data-gap="${key}"><td class="code" colspan="${prefs.split ? 4 : 3}">${buttons}</td></tr>`;
 }
 
 // lineHTML escapes a line, coloured by its syntax tokens and with the changed

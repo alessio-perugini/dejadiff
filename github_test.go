@@ -382,3 +382,98 @@ func TestViewer(t *testing.T) {
 		})
 	}
 }
+
+func TestViewedFiles(t *testing.T) {
+	page := func(head, cursor string, more bool, files ...string) string {
+		return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"id":"PR_1","headRefOid":%q,"files":{"pageInfo":{"hasNextPage":%t,"endCursor":%q},"nodes":[%s]}}}}}`,
+			head, more, cursor, strings.Join(files, ","))
+	}
+	file := func(path, state string) string { return fmt.Sprintf(`{"path":%q,"viewerViewedState":%q}`, path, state) }
+	tests := []struct {
+		name    string
+		pages   map[string]string // by the cursor asked with, "" for none
+		want    ViewedFiles
+		wantErr bool
+	}{
+		{
+			name:  "one page",
+			pages: map[string]string{"": page("h1", "", false, file("a.go", "VIEWED"), file("b.go", "UNVIEWED"))},
+			want:  ViewedFiles{ID: "PR_1", Head: "h1", States: map[string]string{"a.go": "VIEWED", "b.go": "UNVIEWED"}},
+		},
+		{
+			name: "pages",
+			pages: map[string]string{
+				"":   page("h1", "c1", true, file("a.go", "VIEWED")),
+				"c1": page("h1", "", false, file("b.go", "DISMISSED")),
+			},
+			want: ViewedFiles{ID: "PR_1", Head: "h1", States: map[string]string{"a.go": "VIEWED", "b.go": "DISMISSED"}},
+		},
+		{
+			name: "pushed to between pages",
+			pages: map[string]string{
+				"":   page("h1", "c1", true, file("a.go", "VIEWED")),
+				"c1": page("h2", "", false, file("b.go", "UNVIEWED")),
+			},
+			wantErr: true,
+		},
+		{name: "not found", pages: map[string]string{"": `{"data":{"repository":{"pullRequest":null}}}`}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gh := fakeGitHub(t, func(_ string, vars map[string]any) string {
+				cursor, _ := vars["cursor"].(string)
+				return tt.pages[cursor]
+			})
+			got, err := gh.ViewedFiles(context.Background(), PRRef{Owner: "o", Repo: "r", Number: 1})
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, want error %t", err, tt.wantErr)
+			}
+			if !tt.wantErr && !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMarkViewedBatches(t *testing.T) {
+	paths := make([]string, 2*viewedBatch+1)
+	for i := range paths {
+		paths[i] = fmt.Sprintf("f%d.go", i)
+	}
+	tests := []struct {
+		name      string
+		on        bool
+		wantField string
+	}{
+		{name: "mark", on: true, wantField: "markFileAsViewed"},
+		{name: "unmark", wantField: "unmarkFileAsViewed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var sent []string
+			requests := 0
+			gh := fakeGitHub(t, func(query string, vars map[string]any) string {
+				requests++
+				var answers []string
+				for i := 0; vars[fmt.Sprintf("p%d", i)] != nil; i++ {
+					if !strings.Contains(query, fmt.Sprintf("f%d: %s(input: {pullRequestId: $id, path: $p%d})", i, tt.wantField, i)) {
+						t.Errorf("request %d does not %s $p%d: %s", requests, tt.wantField, i, query)
+					}
+					sent = append(sent, vars[fmt.Sprintf("p%d", i)].(string))
+					answers = append(answers, fmt.Sprintf(`"f%d":{"pullRequest":{"headRefOid":"h%d"}}`, i, requests))
+				}
+				return `{"data":{` + strings.Join(answers, ",") + `}}`
+			})
+			head, err := gh.MarkViewed(context.Background(), "PR_1", paths, tt.on)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if requests != 3 || !reflect.DeepEqual(sent, paths) {
+				t.Errorf("%d requests sent %v, want 3 sending %v", requests, sent, paths)
+			}
+			if head != "h3" {
+				t.Errorf("head %q, want the last answer's, h3", head)
+			}
+		})
+	}
+}

@@ -1264,6 +1264,7 @@ async function openPR(owner, repo, number) {
   showSelection();
   markSeen(page.pr);
   if (Date.now() - Date.parse(page.pr.syncedAt) > 60_000) syncNow(page, false);
+  else pullViewed(page, page.pr);
   loadStack(page);
 }
 
@@ -1316,7 +1317,9 @@ function renderHeader(page) {
     el('div', { class: 'pr-sub muted' },
       el('span', {}, el('b', {}, pr.author || 'ghost'), ' wants to merge ', el('code', {}, pr.headRef), ' into ', el('code', {}, pr.baseRef)),
       labelChips(pr.labels, Infinity)),
-    pr.syncError && el('div', { class: 'warn' }, `Last sync failed: ${pr.syncError}`)));
+    pr.syncError && el('div', { class: 'warn' }, `Last sync failed: ${pr.syncError}`),
+    page.viewedErrors?.size > 0 && el('div', { class: 'warn' }, `Could not read Viewed from GitHub: ${
+      [...page.viewedErrors].map(([n, msg]) => (n === pr.number ? msg : `#${n}: ${msg}`)).join('; ')}`)));
 }
 
 const revKey = (pr) => (pr.revisions || []).map((r) => r.sha + (r.missing ? '?' : '')).join();
@@ -1336,6 +1339,7 @@ async function syncNow(page, force) {
     const moved = headOf(pr) !== headOf(page.pr) || pr.forcePushes !== page.pr.forcePushes;
     page.pr = pr;
     if (moved && current === page) markSeen(pr);
+    pullViewed(page, pr);
   } catch (err) {
     page.pr = { ...page.pr, syncError: err.message };
   }
@@ -1368,35 +1372,73 @@ async function markReviewed(page, sha) {
 // Viewed marks live on the server with each tracked pull request: a path and
 // the blob the right side of the diff had for it when marked. A file shows as
 // viewed in any diff whose right side still has that blob, so a push that
-// changes it clears the mark and one that leaves it alone keeps it.
-const isViewed = (pr, f) => Boolean(f.blob) && Boolean(pr?.viewed?.[f.new]?.includes(f.blob));
+// changes it clears the mark and one that leaves it alone keeps it. That
+// holds for a mark made in a diff that shows the whole of the file's
+// changes, as GitHub's does (wholeFrom); one made in another diff, a commit
+// or a range from a revision you did not mark reviewed, shows only in a diff
+// between the same blobs.
+const isViewed = (pr, f) => Boolean(f.blob) && Boolean(pr?.viewed?.[f.new]?.includes(f.blob)
+  || pr?.rangeViewed?.[f.new]?.includes(`${f.oldBlob}..${f.blob}`));
 
-// postViewed marks a file of a diff viewed on pr, or clears that mark, and
-// keeps the marks the page holds of pr current. The page sends them one at
-// a time: each answer holds all of pr's marks, which a later one replaces.
-async function postViewed(page, pr, f, on) {
-  const { viewed } = await api(prPath(pr) + '/viewed', { method: 'POST', body: { path: f.new, blob: f.blob, viewed: on } });
-  for (const p of new Set([pr, page.pr, ...(page.stack?.members || []).map((m) => m.tracked)])) {
-    if (p?.number === pr.number) p.viewed = viewed;
+// wholeFrom tells, as the server does, whether a diff of pr whose left side
+// is from shows the whole of each file's changes: from the base, the merge
+// base of a revision, or the revision marked reviewed. Those marks go to
+// GitHub too.
+const wholeFrom = (pr, from) => from === 'base'
+  || (Boolean(from) && (from === pr.reviewed || (pr.revisions || []).some((r) => r.base === from)));
+
+// takeMarks puts the Viewed marks of got in every copy of it the page holds.
+function takeMarks(page, got) {
+  for (const p of new Set([page.pr, ...(page.stack?.members || []).map((m) => m.tracked)])) {
+    if (p?.number === got.number) Object.assign(p, { viewed: got.viewed, rangeViewed: got.rangeViewed, nodeId: got.nodeId });
   }
 }
 
+// postViewed marks a file of a diff whose left side is from viewed on pr, or
+// clears that mark. The page sends them one at a time: each answer holds all
+// of pr's marks, which a later one replaces.
+async function postViewed(page, pr, f, from, on) {
+  takeMarks(page, await api(prPath(pr) + '/viewed', { method: 'POST', body: { path: f.new, blob: f.blob, oldBlob: f.oldBlob, from, viewed: on } }));
+}
+
+// pullViewed takes the Viewed marks GitHub has on pr, after the ticks sent
+// before, and draws the diff again when they changed what it shows.
+function pullViewed(page, pr) {
+  const done = viewedQueue.then(() => api(prPath(pr) + '/viewed/sync', { method: 'POST' }));
+  viewedQueue = done.catch(() => {});
+  done.then((got) => {
+    const marksOf = (p) => JSON.stringify([p?.viewed, p?.rangeViewed]);
+    const before = marksOf([page.pr, ...(page.stack?.members || []).map((m) => m.tracked)].find((p) => p?.number === got.number));
+    takeMarks(page, got);
+    const failed = page.viewedErrors?.delete(got.number);
+    if (current !== page) return;
+    if (failed) renderHeader(page);
+    if (marksOf(got) !== before) load(page, true);
+  }, (err) => {
+    (page.viewedErrors ||= new Map()).set(pr.number, err.message);
+    if (current === page) renderHeader(page);
+  });
+}
+
 // prViewed is what a diff of the pull request, or of one of its commits,
-// goes by for Viewed.
-const prViewed = (page) => ({
+// whose left side is from goes by for Viewed.
+const prViewed = (page, from) => ({
+  whole: wholeFrom(page.pr, from),
   has: (f) => isViewed(page.pr, f),
-  set: (f, on) => postViewed(page, page.pr, f, on),
+  set: (f, on) => postViewed(page, page.pr, f, from, on),
 });
 
 // stackViewed is what the diff of a stack goes by: a file is viewed when a
 // member shown has it marked at the blob it has on top of the stack. Viewed
 // marks it on the members whose own changes touch it, all of them when none
-// is known, and clearing it clears it on every member shown.
-const stackViewed = (page, range) => ({
+// is known, and clearing it clears it on every member shown. The diff of a
+// stack shows each member whole, from the base or since its review.
+const stackViewed = (page, range, from) => ({
+  whole: true,
   has: (f) => range.some((m) => isViewed(m.tracked, f)),
   set: async (f, on) => {
     const members = on ? range.filter((m) => !f.prs?.length || f.prs.includes(m.number)) : range;
-    for (const m of members) await postViewed(page, m.tracked, f, on);
+    for (const m of members) await postViewed(page, m.tracked, f, from.find((r) => r.number === m.number)?.rev.sha || 'base', on);
   },
 });
 
@@ -1411,7 +1453,10 @@ function showSelection() {
   renderTimeline(page);
   renderBar(page);
   load(page);
-  if (page.sel.stack) markStackSeen(page);
+  if (page.sel.stack) {
+    markStackSeen(page);
+    pullStackViewed(page);
+  }
 }
 
 // selection reads what to show from the URL: a commit, or a "from" revision
@@ -1788,7 +1833,7 @@ function viewOf(page, sel) {
   if (sel.commit) {
     return {
       url: `${prPath(pr)}/commits/${sel.commit}?${params}`,
-      render: (d, previous) => [commitHead(d), diffView(page, d, { viewed: prViewed(page), previous, what: 'this commit' })],
+      render: (d, previous) => [commitHead(d), diffView(page, d, { viewed: prViewed(page, d.parent), previous, what: 'this commit' })],
     };
   }
   params.set('from', sel.from);
@@ -1799,7 +1844,7 @@ function viewOf(page, sel) {
   return {
     url: `${prPath(pr)}/diff?${params}`,
     render: (d, previous) => [diffNote(pr, from, to, d), diffView(page, d, {
-      viewed: prViewed(page),
+      viewed: prViewed(page, from ? from.sha : 'base'),
       previous,
       what: from ? `what changed from r${from.n} to r${to.n}` : `r${to.n} against its base`,
       conflicts: d.conflicts,
@@ -2215,6 +2260,19 @@ function markStackSeen(page) {
   }
 }
 
+// pullStackViewed takes, once a page, the Viewed marks GitHub has on the
+// members of the stack shown; the page took this pull request's.
+function pullStackViewed(page) {
+  const { range, to } = page.sel.stack;
+  if (!to) return;
+  page.viewedPulled ||= new Set([page.pr.number]);
+  for (const m of range) {
+    if (page.viewedPulled.has(m.number)) continue;
+    page.viewedPulled.add(m.number);
+    pullViewed(page, m.tracked);
+  }
+}
+
 // stackWaiting tells why the stack is not shown yet.
 function stackWaiting(page) {
   const { stack, sel } = page;
@@ -2246,7 +2304,7 @@ function stackDiff(page, sel, params) {
   return {
     url: `${path}/diff?${params}`,
     render: (d, previous) => [stackNote(page, d), diffView(page, d, {
-      viewed: stackViewed(page, range),
+      viewed: stackViewed(page, range, from),
       previous,
       what: from.length ? `what changed in ${span} since your review` : span,
       conflicts: d.conflicts,
@@ -2726,7 +2784,11 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
         if (!e.target.closest('label, a')) setOpen(!isOpen());
       },
     }, fold, badge(), el('span', { class: 'fpath' }, name), prTags(true), ownerTags(), conflictTag(), genTag(), big, loadHint, stat(),
-    el('label', { class: 'viewed' }, viewed, 'Viewed'));
+    el('label', {
+      class: `viewed${marks.whole ? '' : ' range'}`,
+      title: marks.whole ? 'Marks the file viewed in every diff with this version of it, and on GitHub when it is the version of the latest push (v)'
+        : 'Marks the file viewed in this diff only: it starts neither from the base nor from the revision you marked reviewed, so it may not show all of the file\'s changes, and GitHub is not told (v)',
+    }, viewed, marks.whole ? 'Viewed' : 'Viewed here'));
     section.append(head, body);
   };
   section.setOpen = setOpen;

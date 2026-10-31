@@ -527,6 +527,99 @@ func (g *GitHub) Viewer(ctx context.Context, org string) (Viewer, error) {
 	}
 }
 
+const viewedFilesQuery = `query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      id headRefOid
+      files(first: 100, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { path viewerViewedState }
+      }
+    }
+  }
+}`
+
+// ViewedFiles is what GitHub keeps of the token's Viewed marks on a pull
+// request, whose node id is ID, at the head it names: VIEWED, UNVIEWED or
+// DISMISSED (viewed, then changed by a push) by path.
+type ViewedFiles struct {
+	ID, Head string
+	States   map[string]string
+}
+
+// viewedBatch bounds how many files one request marks or unmarks viewed.
+const viewedBatch = 50
+
+// ViewedFiles reads the Viewed marks of every file of a pull request.
+func (g *GitHub) ViewedFiles(ctx context.Context, ref PRRef) (ViewedFiles, error) {
+	v := ViewedFiles{States: map[string]string{}}
+	vars := map[string]any{"owner": ref.Owner, "repo": ref.Repo, "number": ref.Number}
+	for {
+		var data struct {
+			Repository struct {
+				PullRequest *struct {
+					ID, HeadRefOid string
+					Files          struct {
+						PageInfo gqlPageInfo
+						Nodes    []struct{ Path, ViewerViewedState string }
+					}
+				}
+			}
+		}
+		if err := g.graphql(ctx, viewedFilesQuery, vars, &data); err != nil {
+			return ViewedFiles{}, err
+		}
+		pr := data.Repository.PullRequest
+		switch {
+		case pr == nil:
+			return ViewedFiles{}, fmt.Errorf("github: %s not found", ref.Key())
+		case v.Head != "" && pr.HeadRefOid != v.Head:
+			return ViewedFiles{}, errors.New("github: the pull request was pushed to while its files were read")
+		}
+		v.ID, v.Head = pr.ID, pr.HeadRefOid
+		for _, f := range pr.Files.Nodes {
+			v.States[f.Path] = f.ViewerViewedState
+		}
+		if !pr.Files.PageInfo.HasNextPage {
+			return v, nil
+		}
+		vars["cursor"] = pr.Files.PageInfo.EndCursor
+	}
+}
+
+// MarkViewed marks paths of the pull request with node id viewed on GitHub,
+// or unmarks them, and returns the head GitHub marked them at: GitHub
+// takes no head, it marks the files as its head has them.
+func (g *GitHub) MarkViewed(ctx context.Context, id string, paths []string, on bool) (string, error) {
+	field := "unmarkFileAsViewed"
+	if on {
+		field = "markFileAsViewed"
+	}
+	var head string
+	for batch := range slices.Chunk(paths, viewedBatch) {
+		var b strings.Builder
+		vars := map[string]any{"id": id}
+		b.WriteString("mutation($id: ID!")
+		for i, p := range batch {
+			fmt.Fprintf(&b, ", $p%d: String!", i)
+			vars[fmt.Sprintf("p%d", i)] = p
+		}
+		b.WriteString(") {\n")
+		for i := range batch {
+			fmt.Fprintf(&b, "  f%d: %s(input: {pullRequestId: $id, path: $p%d}) { pullRequest { headRefOid } }\n", i, field, i)
+		}
+		b.WriteString("}")
+		var data map[string]*struct{ PullRequest struct{ HeadRefOid string } }
+		if err := g.graphql(ctx, b.String(), vars, &data); err != nil {
+			return "", err
+		}
+		if last := data[fmt.Sprintf("f%d", len(batch)-1)]; last != nil {
+			head = last.PullRequest.HeadRefOid
+		}
+	}
+	return head, nil
+}
+
 func login(l *gqlLogin) string {
 	if l == nil {
 		return ""

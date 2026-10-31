@@ -167,15 +167,32 @@ builder that keeps multi-platform images.
   the revision you marked. The pull request list flags the ones with newer
   pushes and counts them.
 - **Viewed**: ticking *Viewed* on a file keeps, with the pull request, the
-  blob the file has on the right side of the diff. The file shows as viewed
-  in every diff of the pull request, and of its commits, whose right side
-  has that same blob, in any browser: a push that leaves the file alone
-  keeps the mark, one that changes it, a rebase that brings it changes from
-  the base too, clears it. The file list counts the files viewed. In the
-  diff of a stack a file is viewed when a member shown has it marked at the
-  blob it has on top of the stack; ticking it marks it on the members whose
-  own changes touch it. A mark made in one diff does not undo one made at
-  another blob in another.
+  blob the file has on the right side of the diff. In a diff that shows the
+  whole of the file's changes, as GitHub's does, that is from the base or
+  from the revision you marked reviewed, the file then shows as viewed in
+  every diff of the pull request, and of its commits, whose right side has
+  that same blob, in any browser: a push that leaves the file alone keeps
+  the mark, one that changes it, a rebase that brings it changes from the
+  base too, clears it. Any other diff, a commit or a range from another
+  revision, may show only part of the file's changes: there the box reads
+  *Viewed here*, with a dashed border, and the mark holds only in a diff
+  between the same two versions of the file. The file list counts the files
+  viewed. The diff of a stack shows each pull request whole: a file is
+  viewed when a member shown has it marked at the blob it has on top of the
+  stack, and ticking it marks it on the members whose own changes touch it.
+  A mark made in one diff does not undo one made at another blob in another.
+- **Viewed on GitHub**: the marks of the whole file at the blob it has in
+  the pull request's diff on GitHub, from the merge base to the latest push,
+  are GitHub's own *Viewed*. Opening a pull request, and its Sync, read
+  GitHub's: the first time dejadiff sends GitHub the marks it has there, so
+  neither loses one, and from then on GitHub's hold, so a file ticked or
+  cleared on GitHub is on dejadiff too. Ticking or clearing one in dejadiff
+  tells GitHub first, and when GitHub says no the box goes back with its
+  error. GitHub marks a file as its latest push has it, so a mark that lands
+  on a push dejadiff has not synced yet is taken back, and the error says to
+  sync. The pull requests of a stack are read when the diff of the stack
+  shows them. Marks at older blobs, and the ones that hold for one diff
+  only, stay in dejadiff: GitHub has no diff to keep them in.
 - **Review effort**: how long a careful review takes, from XS (a quick look,
   up to 50 lines) through S (200), M (400, one sitting) and L (1,200, half a
   day) to XL. It counts added lines, removed lines at half and a minute a

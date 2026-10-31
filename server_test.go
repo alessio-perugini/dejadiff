@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -537,22 +538,31 @@ func TestMarkReviewed(t *testing.T) {
 
 func TestMarkViewed(t *testing.T) {
 	const a, b = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	const reviewed, mergeBase, other = "cccccccccccccccccccccccccccccccccccccccc", "dddddddddddddddddddddddddddddddddddddddd", "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
 	stored := func() map[string][]string { return map[string][]string{"f": {a}} }
+	storedRange := func() map[string][]string { return map[string][]string{"h": {a + ".." + b}} }
 	tests := []struct {
 		name       string
 		path       string
 		body       string
 		wantCode   int
 		wantViewed map[string][]string
+		wantRange  map[string][]string
 	}{
-		{name: "mark", path: "o/r/1", body: `{"path":"g","blob":"` + b + `","viewed":true}`, wantCode: http.StatusOK, wantViewed: map[string][]string{"f": {a}, "g": {b}}},
-		{name: "mark at another blob keeps the first", path: "o/r/1", body: `{"path":"f","blob":"` + b + `","viewed":true}`, wantCode: http.StatusOK, wantViewed: map[string][]string{"f": {a, b}}},
-		{name: "mark again at the same blob", path: "o/r/1", body: `{"path":"f","blob":"` + a + `","viewed":true}`, wantCode: http.StatusOK, wantViewed: stored()},
-		{name: "clear", path: "o/r/1", body: `{"path":"f","blob":"` + a + `"}`, wantCode: http.StatusOK},
-		{name: "clear another blob keeps the mark", path: "o/r/1", body: `{"path":"f","blob":"` + b + `"}`, wantCode: http.StatusOK, wantViewed: stored()},
-		{name: "not a blob", path: "o/r/1", body: `{"path":"g","blob":"main","viewed":true}`, wantCode: http.StatusBadRequest, wantViewed: stored()},
-		{name: "no path", path: "o/r/1", body: `{"blob":"` + b + `","viewed":true}`, wantCode: http.StatusBadRequest, wantViewed: stored()},
-		{name: "not tracked", path: "o/r/2", body: `{"path":"g","blob":"` + b + `","viewed":true}`, wantCode: http.StatusNotFound, wantViewed: stored()},
+		{name: "mark from the base", path: "o/r/1", body: `{"path":"g","blob":"` + b + `","from":"base","viewed":true}`, wantCode: http.StatusOK, wantViewed: map[string][]string{"f": {a}, "g": {b}}, wantRange: storedRange()},
+		{name: "mark from a revision's merge base", path: "o/r/1", body: `{"path":"g","blob":"` + b + `","from":"` + mergeBase + `","viewed":true}`, wantCode: http.StatusOK, wantViewed: map[string][]string{"f": {a}, "g": {b}}, wantRange: storedRange()},
+		{name: "mark from the revision marked reviewed", path: "o/r/1", body: `{"path":"g","blob":"` + b + `","from":"` + reviewed + `","viewed":true}`, wantCode: http.StatusOK, wantViewed: map[string][]string{"f": {a}, "g": {b}}, wantRange: storedRange()},
+		{name: "mark from another revision holds for the range", path: "o/r/1", body: `{"path":"g","blob":"` + b + `","oldBlob":"` + a + `","from":"` + other + `","viewed":true}`, wantCode: http.StatusOK, wantViewed: stored(), wantRange: map[string][]string{"g": {a + ".." + b}, "h": {a + ".." + b}}},
+		{name: "mark in a commit holds for the range", path: "o/r/1", body: `{"path":"g","blob":"` + b + `","oldBlob":"` + a + `","viewed":true}`, wantCode: http.StatusOK, wantViewed: stored(), wantRange: map[string][]string{"g": {a + ".." + b}, "h": {a + ".." + b}}},
+		{name: "mark at another blob keeps the first", path: "o/r/1", body: `{"path":"f","blob":"` + b + `","from":"base","viewed":true}`, wantCode: http.StatusOK, wantViewed: map[string][]string{"f": {a, b}}, wantRange: storedRange()},
+		{name: "mark again at the same blob", path: "o/r/1", body: `{"path":"f","blob":"` + a + `","from":"base","viewed":true}`, wantCode: http.StatusOK, wantViewed: stored(), wantRange: storedRange()},
+		{name: "clear", path: "o/r/1", body: `{"path":"f","blob":"` + a + `"}`, wantCode: http.StatusOK, wantRange: storedRange()},
+		{name: "clear another blob keeps the mark", path: "o/r/1", body: `{"path":"f","blob":"` + b + `"}`, wantCode: http.StatusOK, wantViewed: stored(), wantRange: storedRange()},
+		{name: "clear a range mark", path: "o/r/1", body: `{"path":"h","blob":"` + b + `","oldBlob":"` + a + `"}`, wantCode: http.StatusOK, wantViewed: stored()},
+		{name: "range mark without its left blob", path: "o/r/1", body: `{"path":"g","blob":"` + b + `","from":"` + other + `","viewed":true}`, wantCode: http.StatusBadRequest, wantViewed: stored(), wantRange: storedRange()},
+		{name: "not a blob", path: "o/r/1", body: `{"path":"g","blob":"main","from":"base","viewed":true}`, wantCode: http.StatusBadRequest, wantViewed: stored(), wantRange: storedRange()},
+		{name: "no path", path: "o/r/1", body: `{"blob":"` + b + `","from":"base","viewed":true}`, wantCode: http.StatusBadRequest, wantViewed: stored(), wantRange: storedRange()},
+		{name: "not tracked", path: "o/r/2", body: `{"path":"g","blob":"` + b + `","from":"base","viewed":true}`, wantCode: http.StatusNotFound, wantViewed: stored(), wantRange: storedRange()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -562,7 +572,9 @@ func TestMarkViewed(t *testing.T) {
 				t.Fatal(err)
 			}
 			ref := PRRef{Owner: "o", Repo: "r", Number: 1}
-			if _, err := store.Upsert(ref.Key(), func(p *PR) { *p = PR{PRRef: ref, Viewed: stored()} }); err != nil {
+			if _, err := store.Upsert(ref.Key(), func(p *PR) {
+				*p = PR{PRRef: ref, Reviewed: reviewed, Revisions: []Revision{{N: 1, SHA: reviewed, Base: mergeBase}}, Viewed: stored(), RangeViewed: storedRange()}
+			}); err != nil {
 				t.Fatal(err)
 			}
 			before, _ := store.Get(ref.Key())
@@ -578,11 +590,149 @@ func TestMarkViewed(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, _ := reloaded.Get(ref.Key()); !maps.EqualFunc(got.Viewed, tt.wantViewed, slices.Equal) {
+			got, _ := reloaded.Get(ref.Key())
+			if !maps.EqualFunc(got.Viewed, tt.wantViewed, slices.Equal) {
 				t.Errorf("viewed %v, want %v", got.Viewed, tt.wantViewed)
 			}
-			if !maps.EqualFunc(before.Viewed, stored(), slices.Equal) {
-				t.Errorf("the copy read before changed to %v", before.Viewed)
+			if !maps.EqualFunc(got.RangeViewed, tt.wantRange, slices.Equal) {
+				t.Errorf("range viewed %v, want %v", got.RangeViewed, tt.wantRange)
+			}
+			if !maps.EqualFunc(before.Viewed, stored(), slices.Equal) || !maps.EqualFunc(before.RangeViewed, storedRange(), slices.Equal) {
+				t.Errorf("the copy read before changed to %v and %v", before.Viewed, before.RangeViewed)
+			}
+		})
+	}
+}
+
+// TestViewedOnGitHub checks what GitHub hears of the Viewed marks, and what
+// dejadiff takes of GitHub's: the marks of the whole file at the blob it has
+// in the pull request's diff there, and those only.
+func TestViewedOnGitHub(t *testing.T) {
+	g := newTestRepo(t)
+	base := g.commit(map[string]string{"a.go": "a\n", "b.go": "b\n"})
+	r1 := g.commit(map[string]string{"a.go": "a1\n", "b.go": "b1\n"})
+	reposDir := t.TempDir()
+	g.git("clone", "--quiet", "--bare", ".", filepath.Join(reposDir, "o", "r.git"))
+	blobOf := func(rev, path string) string { return strings.TrimSpace(g.git("rev-parse", rev+":"+path)) }
+	a, b, older := blobOf(r1, "a.go"), blobOf(r1, "b.go"), blobOf(base, "a.go")
+	const other = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+	mutationRe := regexp.MustCompile(`f(\d+): (\w+)\(`)
+	tests := []struct {
+		name   string
+		call   string // the endpoint under the pull request
+		body   string
+		viewed map[string][]string
+		nodeID string
+		// What GitHub has: its head and the files' states, the head a mark
+		// lands on, and the error it answers a mark with.
+		head, markedAt, markErr string
+		states                  map[string]string
+		wantCode                int
+		wantSent                []string
+		wantViewed              map[string][]string
+		wantNodeID              string
+	}{
+		{
+			name: "mark of the whole file at its blob on GitHub goes there", call: "viewed", nodeID: "PR_1",
+			body:     `{"path":"a.go","blob":"` + a + `","from":"base","viewed":true}`,
+			wantCode: http.StatusOK, wantSent: []string{"mark a.go"}, wantViewed: map[string][]string{"a.go": {a}}, wantNodeID: "PR_1",
+		},
+		{
+			name: "mark at an older blob stays here", call: "viewed", nodeID: "PR_1",
+			body:     `{"path":"a.go","blob":"` + older + `","from":"base","viewed":true}`,
+			wantCode: http.StatusOK, wantViewed: map[string][]string{"a.go": {older}}, wantNodeID: "PR_1",
+		},
+		{
+			name: "mark in a range stays here", call: "viewed", nodeID: "PR_1",
+			body:     `{"path":"a.go","blob":"` + a + `","oldBlob":"` + older + `","from":"` + other + `","viewed":true}`,
+			wantCode: http.StatusOK, wantNodeID: "PR_1",
+		},
+		{
+			name: "mark before GitHub was read stays here", call: "viewed",
+			body:     `{"path":"a.go","blob":"` + a + `","from":"base","viewed":true}`,
+			wantCode: http.StatusOK, wantViewed: map[string][]string{"a.go": {a}},
+		},
+		{
+			name: "clearing a mark GitHub has clears it there", call: "viewed", nodeID: "PR_1", viewed: map[string][]string{"a.go": {a}},
+			body:     `{"path":"a.go","blob":"` + a + `"}`,
+			wantCode: http.StatusOK, wantSent: []string{"unmark a.go"}, wantNodeID: "PR_1",
+		},
+		{
+			name: "mark GitHub refuses is not kept", call: "viewed", nodeID: "PR_1", markErr: "Resource not accessible by integration",
+			body:     `{"path":"a.go","blob":"` + a + `","from":"base","viewed":true}`,
+			wantCode: http.StatusBadGateway, wantSent: []string{"mark a.go"}, wantNodeID: "PR_1",
+		},
+		{
+			name: "mark GitHub put on a newer head is taken back", call: "viewed", nodeID: "PR_1", markedAt: other,
+			body:     `{"path":"a.go","blob":"` + a + `","from":"base","viewed":true}`,
+			wantCode: http.StatusConflict, wantSent: []string{"mark a.go", "unmark a.go"}, wantNodeID: "PR_1",
+		},
+		{
+			name: "first read sends dejadiff's marks and takes GitHub's", call: "viewed/sync",
+			viewed: map[string][]string{"a.go": {older, a}}, states: map[string]string{"a.go": "UNVIEWED", "b.go": "VIEWED"},
+			wantCode: http.StatusOK, wantSent: []string{"mark a.go"}, wantViewed: map[string][]string{"a.go": {older, a}, "b.go": {b}}, wantNodeID: "PR_1",
+		},
+		{
+			name: "later reads take GitHub's marks at its blobs", call: "viewed/sync", nodeID: "PR_1",
+			viewed: map[string][]string{"a.go": {older, a}}, states: map[string]string{"a.go": "DISMISSED", "b.go": "VIEWED"},
+			wantCode: http.StatusOK, wantViewed: map[string][]string{"a.go": {older}, "b.go": {b}}, wantNodeID: "PR_1",
+		},
+		{
+			name: "read while GitHub has a newer head changes nothing", call: "viewed/sync", head: other,
+			viewed: map[string][]string{"a.go": {a}}, states: map[string]string{"a.go": "UNVIEWED", "b.go": "VIEWED"},
+			wantCode: http.StatusOK, wantViewed: map[string][]string{"a.go": {a}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			head, markedAt := cmp.Or(tt.head, r1), cmp.Or(tt.markedAt, r1)
+			var sent []string
+			gh := fakeGitHub(t, func(query string, vars map[string]any) string {
+				if !strings.HasPrefix(query, "mutation") {
+					var files []string
+					for path, state := range tt.states {
+						files = append(files, fmt.Sprintf(`{"path":%q,"viewerViewedState":%q}`, path, state))
+					}
+					return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"id":"PR_1","headRefOid":%q,"files":{"pageInfo":{"hasNextPage":false},"nodes":[%s]}}}}}`,
+						head, strings.Join(files, ","))
+				}
+				var answers []string
+				for _, m := range mutationRe.FindAllStringSubmatch(query, -1) {
+					sent = append(sent, fmt.Sprintf("%s %s", map[string]string{"markFileAsViewed": "mark", "unmarkFileAsViewed": "unmark"}[m[2]], vars["p"+m[1]]))
+					answers = append(answers, fmt.Sprintf(`"f%s":{"pullRequest":{"headRefOid":%q}}`, m[1], markedAt))
+				}
+				if tt.markErr != "" && strings.Contains(query, " markFileAsViewed(") {
+					return `{"data":null,"errors":[{"message":"` + tt.markErr + `"}]}`
+				}
+				return `{"data":{` + strings.Join(answers, ",") + `}}`
+			})
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref := PRRef{Owner: "o", Repo: "r", Number: 1}
+			if _, err := store.Upsert(ref.Key(), func(p *PR) {
+				*p = PR{PRRef: ref, Revisions: []Revision{{N: 1, SHA: r1, Base: base}}, Viewed: tt.viewed, NodeID: tt.nodeID}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "http://localhost/api/prs/o/r/1/"+tt.call, strings.NewReader(cmp.Or(tt.body, "{}")))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			NewServer(&Tracker{gh: gh, store: store, reposDir: reposDir}, store).Handler().ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tt.wantCode, rec.Body)
+			}
+			if !slices.Equal(sent, tt.wantSent) {
+				t.Errorf("GitHub got %q, want %q", sent, tt.wantSent)
+			}
+			got, _ := store.Get(ref.Key())
+			if !maps.EqualFunc(got.Viewed, tt.wantViewed, slices.Equal) {
+				t.Errorf("viewed %v, want %v", got.Viewed, tt.wantViewed)
+			}
+			if got.NodeID != tt.wantNodeID {
+				t.Errorf("node id %q, want %q", got.NodeID, tt.wantNodeID)
 			}
 		})
 	}

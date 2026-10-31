@@ -376,10 +376,11 @@ type FileChange struct {
 	// Owners are, as markOwners found them, the file's code owners; nil when
 	// no rule of CODEOWNERS matches it.
 	Owners *Owners `json:"owners,omitempty"`
-	// Blob is the file's blob on the right side and oldBlob on the left, the
-	// null id on the side where it does not exist. Viewed goes by Blob.
+	// Blob is the file's blob on the right side and OldBlob on the left, the
+	// null id on the side where it does not exist. Viewed goes by Blob, and
+	// in a diff that shows part of the file's changes, by both.
 	Blob    string `json:"blob"`
-	oldBlob string
+	OldBlob string `json:"oldBlob"`
 }
 
 // Changes lists the files that differ between from and to with their line
@@ -390,6 +391,24 @@ func (r *Repo) Changes(ctx context.Context, from, to string, o DiffOptions) ([]F
 		return nil, err
 	}
 	return parseChanges(string(out))
+}
+
+// Blobs maps the files that differ between from and to, by their path on
+// the right side, to their blob there: the null id for a deleted file.
+func (r *Repo) Blobs(ctx context.Context, from, to string) (map[string]string, error) {
+	out, err := r.run(ctx, nil, nil, append(changesArgs(DiffOptions{}), from, to)...)
+	if err != nil {
+		return nil, err
+	}
+	changes, _, err := parseRaw(strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"))
+	if err != nil {
+		return nil, err
+	}
+	blobs := make(map[string]string, len(changes))
+	for _, c := range changes {
+		blobs[c.New] = c.Blob
+	}
+	return blobs, nil
 }
 
 // Paths lists the paths that differ between from and to, a renamed file by
@@ -455,7 +474,7 @@ func parseRaw(fields []string) ([]FileChange, int, error) {
 		if len(meta) != 5 || i+1 >= len(fields) {
 			return nil, 0, fmt.Errorf("unexpected git diff --raw record %q", fields[i])
 		}
-		c := FileChange{Status: meta[4][:1], Old: fields[i+1], New: fields[i+1], oldBlob: meta[2], Blob: meta[3]}
+		c := FileChange{Status: meta[4][:1], Old: fields[i+1], New: fields[i+1], OldBlob: meta[2], Blob: meta[3]}
 		i++
 		if c.Status == "R" || c.Status == "C" {
 			if i+1 >= len(fields) {

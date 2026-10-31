@@ -62,7 +62,8 @@ builder that keeps multi-platform images.
 ## What you get
 
 - **Open pull requests** of every watched repository (one with tracked pull
-  requests), 25 per page, most recently updated first. Page 1 is synced
+  requests), 25 per page, most recently updated first unless sorted
+  otherwise. Page 1 is synced
   right away when dejadiff starts and on every poll; another page is synced
   when you open it, and after that the poller keeps its pull requests
   current. A sync only asks GitHub for the pull requests that are new or got
@@ -96,11 +97,19 @@ builder that keeps multi-platform images.
   while the page syncs them, 100 at a time, and lists them again; the count
   says how many still wait, and which failed. Clicking a label on a row
   filters by it too. Labels are tinted with their GitHub colour, and their
-  `:emoji:` codes show as emoji.
+  `:emoji:` codes show as emoji. Sort by the last update, the least recent
+  first too; by number, which follows creation, newest or oldest first; or
+  by review effort, the least or the most first: the level the list shows,
+  then the minutes, of the latest revision or, with *Since my review*, of
+  what is left for you. Pull requests without a level come last either way:
+  the ones with nothing left for you, and the ones dejadiff has no estimate
+  for yet, which the page syncs as it does for the effort filter, and puts
+  in their place. A row pushed to since its last sync is placed by the
+  estimate it had until the page syncs it, then takes its new place.
 - **Saved filters**: *Save filters…* opens a box next to the filters to name
-  them, and keeps them for that repository, on the server, so every browser,
-  `localhost` and `127.0.0.1` alike, sees them; a name in use replaces that
-  one's filters, as the button says. They line up in a sidebar on the left
+  them, with the sort, and keeps them for that repository, on the server,
+  so every browser, `localhost` and `127.0.0.1` alike, sees them; a name in
+  use replaces that one's filters, as the button says. They line up in a sidebar on the left
   of the list, above it in a narrow window, under *All open pull requests*:
   a click applies one, each is a link to open in another tab, and the one
   the list shows is lit. Next to each, ☆ makes it the default, ✎ renames it
@@ -112,8 +121,8 @@ builder that keeps multi-platform images.
   GitHub URL. The link back from a pull request returns to the list as you
   left it, when that was the last list you looked at, and opens the
   repository otherwise. A link that carries filters keeps them, and *Clear
-  filters* shows every open pull request, reload included, as its address
-  says (`all=1`).
+  filters* shows every open pull request, most recently updated first,
+  reload included, as its address says (`all=1`).
 - **Revisions**: every head the branch pointed to, from GitHub's
   force-push events plus the current head. Each one is marked *initial*,
   *pushed* (fast-forward) or *force-pushed*, with who and when, and a *rebased*

@@ -737,6 +737,11 @@ table.diff td.code { padding: 0 10px 0 22px; white-space: pre-wrap; overflow-wra
 table.diff td.code::before { content: attr(data-s); position: absolute; left: 8px; user-select: none; color: var(--muted); }
 table.diff tr.hunk td { background: var(--hunk-bg); color: var(--muted); }
 table.diff tr.hunk td.code { padding-left: 10px; }
+table.diff tr.expander td { background: var(--hunk-bg); color: var(--muted); }
+table.diff tr.expander td.code { padding: 2px 10px; white-space: normal; }
+.expand-btn { margin-right: 14px; padding: 0; border: 0; background: none; font: inherit; color: var(--accent); cursor: pointer; }
+.expand-btn:hover { text-decoration: underline; }
+.expand-btn:disabled { color: var(--muted); cursor: default; text-decoration: none; }
 table.diff td.add { background: var(--add-bg); color: inherit; }
 table.diff td.ln.add { background: var(--add-ln); color: var(--fg); }
 table.diff td.del { background: var(--del-bg); color: inherit; }

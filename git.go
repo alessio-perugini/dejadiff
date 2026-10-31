@@ -373,6 +373,9 @@ type FileChange struct {
 	// PRs are, in the diff of a stack, the pull requests of the stack whose
 	// own changes touch the file.
 	PRs []int `json:"prs,omitempty"`
+	// Owners are, as markOwners found them, the file's code owners; nil when
+	// no rule of CODEOWNERS matches it.
+	Owners *Owners `json:"owners,omitempty"`
 	// oldBlob and newBlob are the file's blobs on either side, the null id
 	// on the side where it does not exist.
 	oldBlob, newBlob string

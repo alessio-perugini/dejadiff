@@ -179,6 +179,27 @@ builder that keeps multi-platform images.
   Generated files wear a dashed tag that says why, come
   last in the file list and the diff in a group of their own (or stay in
   place), and their diffs start closed. The counts keep their lines apart.
+- **Code owners**: the files of a diff come by code owner, after the
+  CODEOWNERS file GitHub reads (`.github/CODEOWNERS`, else `CODEOWNERS`,
+  else `docs/CODEOWNERS`) on the base branch as it was at the latest push,
+  when GitHub asked the code owners for their reviews; the last rule that
+  matches a file decides. First *Your review*: the files whose owners
+  are you, or a team you are in, through a team under it too; on a pull
+  request of yours, or a stack of yours, it reads *Owned by you*. Then a
+  group for each other set of owners, then the files no rule gives an
+  owner. Each file wears its owners, yours lit; resting the pointer on one
+  shows the rules of CODEOWNERS that decide the file. dejadiff asks GitHub
+  who the token is and its teams in the repository's organization, which
+  takes the `read:org` scope that `gh auth login` grants; without it only
+  the files you own yourself count, and the file list says so. An owner
+  named by an email address is never taken for you. A diff waits a second
+  at most for GitHub's answer, and is drawn again when it comes. *Group by
+  owner* leaves the files in place, the ones you own tagged *yours*; with
+  *Group generated* the generated files come last of their group. The
+  whole stack takes the owners of its bottom's base branch for every
+  member. After a rebase GitHub may also ask the owners of files that came
+  in from the base branch, which are not the pull request's: dejadiff
+  leaves them out.
 - **Massive diffs**: a diff arrives as its list of files with their line
   counts; a file's patch is fetched when the file is open and near the
   screen, the files on screen first, batched with its neighbours (with an

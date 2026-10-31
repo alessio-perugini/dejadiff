@@ -97,7 +97,17 @@ type PR struct {
 	// Viewed maps the paths the user marked viewed to the blobs each had on
 	// the right side of the diffs they were marked in: a file shows as viewed
 	// wherever it has one of them, so a push that changes it clears the mark.
+	// Only a diff that shows the whole of the file's changes, as GitHub's
+	// does, marks it here: see wholeFrom.
 	Viewed map[string][]string `json:"viewed,omitempty"`
+	// RangeViewed maps the paths marked viewed in the other diffs to their
+	// blobs there, as "left..right": such a file shows as viewed only in a
+	// diff between the same blobs, and GitHub is not told.
+	RangeViewed map[string][]string `json:"rangeViewed,omitempty"`
+	// NodeID is the pull request's GitHub node id, set by the first read of
+	// its Viewed marks from GitHub. From then on, at the blobs of its diff
+	// there, GitHub's marks are the ones that hold, and a mark goes to GitHub.
+	NodeID string `json:"nodeId,omitempty"`
 }
 
 // Seen is the head the branch had, as the pair moved compares, when the user
@@ -200,23 +210,67 @@ func (p PR) updatedSinceSeen(head string, forcePushes int) bool {
 	return p.Seen.Head != "" && (p.Seen.Head != head || p.Seen.ForcePushes != forcePushes)
 }
 
-// markViewed marks path viewed at blob, or clears that mark. It changes
-// copies: the store's readers share the map and slices they got.
-func (p *PR) markViewed(path, blob string, on bool) {
-	viewed := maps.Clone(p.Viewed)
-	if viewed == nil {
-		viewed = map[string][]string{}
+// markViewed marks path viewed at blob in a diff whose left side is from,
+// where the file has oldBlob, or clears what shows it viewed there. It
+// changes copies: the store's readers share the maps and slices they got.
+func (p *PR) markViewed(path, oldBlob, blob, from string, on bool) {
+	viewed, ranges := marks(p.Viewed), marks(p.RangeViewed)
+	pair := oldBlob + ".." + blob
+	switch {
+	case !on:
+		toggle(viewed, path, blob, false)
+		toggle(ranges, path, pair, false)
+	case p.wholeFrom(from):
+		toggle(viewed, path, blob, true)
+	default:
+		toggle(ranges, path, pair, true)
 	}
-	blobs := slices.DeleteFunc(slices.Clone(viewed[path]), func(b string) bool { return b == blob })
-	if on {
-		blobs = append(blobs, blob)
-	}
-	if len(blobs) == 0 {
-		delete(viewed, path)
-	} else {
-		viewed[path] = blobs
+	p.Viewed, p.RangeViewed = viewed, ranges
+}
+
+// wholeFrom tells whether a diff whose left side is from shows the whole
+// of each file's changes up to its right side, as GitHub's diff does: from
+// the base ("base", or the merge base of a revision, the parent of its
+// first commit), or from the revision marked reviewed, which the user said
+// they went through.
+func (p PR) wholeFrom(from string) bool {
+	return from == "base" || from != "" &&
+		(from == p.Reviewed || slices.ContainsFunc(p.Revisions, func(r Revision) bool { return r.Base == from }))
+}
+
+// takeViewed takes GitHub's Viewed marks, states by path, for the files at
+// blobs, their blobs in the pull request's diff on GitHub: a file GitHub
+// has as viewed gets marked at its blob there, any other cleared there.
+func (p *PR) takeViewed(states, blobs map[string]string) {
+	viewed := marks(p.Viewed)
+	for path, state := range states {
+		if blob := blobs[path]; blob != "" {
+			toggle(viewed, path, blob, state == "VIEWED")
+		}
 	}
 	p.Viewed = viewed
+}
+
+// marks is a copy of m to change.
+func marks(m map[string][]string) map[string][]string {
+	if m == nil {
+		return map[string][]string{}
+	}
+	return maps.Clone(m)
+}
+
+// toggle adds v to the values of key in m, or takes it out, in a copy of
+// the slice m had.
+func toggle(m map[string][]string, key, v string, on bool) {
+	vs := slices.DeleteFunc(slices.Clone(m[key]), func(x string) bool { return x == v })
+	if on {
+		vs = append(vs, v)
+	}
+	if len(vs) == 0 {
+		delete(m, key)
+	} else {
+		m[key] = vs
+	}
 }
 
 func (p *PR) setInfo(info PRInfo) {
@@ -374,6 +428,10 @@ func pathSegment(name string) string {
 	}
 	return name
 }
+
+// errMovedOnGitHub fails a Viewed mark that GitHub put at a head dejadiff
+// has not synced yet, on a version of the file the user did not see.
+var errMovedOnGitHub = errors.New("the pull request was pushed to since dejadiff synced it: sync it and mark the file again")
 
 // errRemoved fails a sync whose pull request got removed, or its repository
 // unwatched, while it asked GitHub: storing it would track it again.
@@ -678,6 +736,91 @@ func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, i
 
 func (t *Tracker) recordError(ref PRRef, err error) {
 	_, _ = t.store.Update(ref.Key(), func(p *PR) { p.SyncError = err.Error() })
+}
+
+// SyncViewed reads the Viewed marks GitHub has on the pull request and takes
+// them for the files at the blobs of its diff there. The first time, it
+// first sends GitHub the marks dejadiff has there, so that neither loses
+// one. While GitHub has a head dejadiff has not synced, it changes nothing.
+func (t *Tracker) SyncViewed(ctx context.Context, pr PR) (PR, error) {
+	got, err := t.gh.ViewedFiles(ctx, pr.PRRef)
+	if err != nil || got.Head != pr.head() {
+		return pr, err
+	}
+	blobs, err := t.diffBlobs(ctx, pr)
+	if err != nil {
+		return pr, err
+	}
+	if pr.NodeID == "" {
+		var send []string
+		for path, state := range got.States {
+			if state != "VIEWED" && blobs[path] != "" && slices.Contains(pr.Viewed[path], blobs[path]) {
+				send = append(send, path)
+			}
+		}
+		slices.Sort(send)
+		if len(send) > 0 {
+			if err := t.markViewedAt(ctx, got.ID, got.Head, send); err != nil {
+				return pr, err
+			}
+		}
+		for _, path := range send {
+			got.States[path] = "VIEWED"
+		}
+	}
+	return t.store.Update(pr.Key(), func(p *PR) {
+		if p.head() == got.Head {
+			p.NodeID = got.ID
+			p.takeViewed(got.States, blobs)
+		}
+	})
+}
+
+// PushViewed tells GitHub that path is viewed, or no longer, when blob is
+// the one it has in the pull request's diff there. Before the first read of
+// the pull request's marks from GitHub it does nothing: that read sends them.
+func (t *Tracker) PushViewed(ctx context.Context, pr PR, path, blob string, on bool) error {
+	if pr.NodeID == "" {
+		return nil
+	}
+	blobs, err := t.diffBlobs(ctx, pr)
+	if err != nil || blobs[path] != blob {
+		return err
+	}
+	if on {
+		return t.markViewedAt(ctx, pr.NodeID, pr.head(), []string{path})
+	}
+	_, err = t.gh.MarkViewed(ctx, pr.NodeID, []string{path}, false)
+	return err
+}
+
+// markViewedAt marks paths viewed on GitHub, and unmarks them again when
+// GitHub marked them at another head than head: it takes no head, it marks
+// the files as its own head has them, which a push may have moved.
+func (t *Tracker) markViewedAt(ctx context.Context, id, head string, paths []string) error {
+	at, err := t.gh.MarkViewed(ctx, id, paths, true)
+	if err != nil || at == head {
+		return err
+	}
+	if _, err := t.gh.MarkViewed(ctx, id, paths, false); err != nil {
+		return err
+	}
+	return errMovedOnGitHub
+}
+
+// diffBlobs are the blobs of the files of the pull request's diff as GitHub
+// shows it, from the merge base of its head, by path: none before the head
+// is built.
+func (t *Tracker) diffBlobs(ctx context.Context, pr PR) (map[string]string, error) {
+	i := latestBuilt(pr.Revisions)
+	if i < 0 || i != len(pr.Revisions)-1 || pr.Revisions[i].Base == "" {
+		return nil, nil
+	}
+	repo, err := t.Repo(ctx, pr.PRRef)
+	if err != nil {
+		return nil, err
+	}
+	return repo.Blobs(ctx, pr.Revisions[i].Base, pr.Revisions[i].SHA)
 }
 
 // OpenPullRequests lists the open pull requests of a repository, most recently

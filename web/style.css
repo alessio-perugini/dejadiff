@@ -719,6 +719,8 @@ label.viewed {
 }
 label.viewed:has(input:checked) { color: var(--add-fg); border-color: color-mix(in srgb, var(--add-fg) 40%, transparent); background: var(--add-bg); }
 label.viewed input { margin: 0; }
+/* A diff that shows part of a file's changes marks it viewed there only. */
+label.viewed.range { border-style: dashed; }
 .file-body { overflow-x: auto; border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: var(--bg); color: var(--fg); }
 .file-note { padding: 10px 12px; color: var(--muted); font-size: var(--fs-sm); }
 

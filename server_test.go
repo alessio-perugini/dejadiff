@@ -111,6 +111,13 @@ func TestOpenPRsPage(t *testing.T) {
 		{name: "the quick re-reviews", path: "o/r/open?unreviewed=1&effort=XS&sincereview=1", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 3, wantRows: 1},
 		{name: "only what the other conditions keep waits", path: "o/r/open?effort=XS&author=alice", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 12, wantRows: 1, wantUnestimated: 13},
 		{name: "since my review alone does nothing", path: "o/r/open?sincereview=1", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25},
+		{name: "least recently updated", path: "o/r/open?sort=updated-asc", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 1, wantRows: 25},
+		{name: "oldest, second page", path: "o/r/open?sort=created-asc&page=2", wantPage: 2, wantPages: 2, wantTotal: 30, wantFirst: 26, wantRows: 5},
+		{name: "unknown sort keeps the listing order", path: "o/r/open?sort=bogus", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25},
+		{name: "least effort, the unestimated last", path: "o/r/open?sort=effort-asc", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 12, wantRows: 25, wantUnestimated: 26},
+		{name: "most effort", path: "o/r/open?sort=effort-desc", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 3, wantRows: 25, wantUnestimated: 26},
+		{name: "most effort since my review", path: "o/r/open?sort=effort-desc&sincereview=1", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 12, wantRows: 25, wantUnestimated: 26},
+		{name: "sorted by effort and filtered by it", path: "o/r/open?effort=XS&effort=L&sort=effort-desc", wantPage: 1, wantPages: 1, wantTotal: 3, wantFirst: 3, wantRows: 3, wantUnestimated: 26},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -194,6 +201,78 @@ func TestEffortFilter(t *testing.T) {
 			ok, waiting := filterFrom(q).match(PRSummary{Number: 1, Author: "alice", HeadOID: "b"}, tt.tracked)
 			if ok != tt.wantOK || waiting != tt.wantWaiting {
 				t.Errorf("match = %t, waiting %t; want %t, waiting %t", ok, waiting, tt.wantOK, tt.wantWaiting)
+			}
+		})
+	}
+}
+
+func TestSortRows(t *testing.T) {
+	// The rows come as the server lists them, most recently updated first,
+	// and their numbers in another order. Review effort of the latest
+	// revision: #7 S in 30 minutes, #2 and #9 XS in 10, #5 L, reviewed at its
+	// head, #8 S in 10, #3 XL and XS in 5 since its review; #4 is not tracked
+	// and #6 was synced before dejadiff estimated effort.
+	effort := func(level string, minutes int) Effort { return Effort{Level: level, Minutes: minutes} }
+	pr := func(n int, e Effort) *PR {
+		return &PR{Revisions: []Revision{{SHA: fmt.Sprintf("h%d", n), Effort: e}}}
+	}
+	reviewedHead := pr(5, effort("L", 300))
+	reviewedHead.Reviewed = "h5"
+	reviewedBefore := &PR{
+		Reviewed:    "old",
+		Revisions:   []Revision{{SHA: "old", Effort: effort("XL", 800)}, {SHA: "h3", Effort: effort("XL", 900)}},
+		SinceReview: SinceReview{From: "old", To: "h3", Effort: effort("XS", 5)},
+	}
+	listed := []*PR{4: nil, 7: pr(7, effort("S", 30)), 2: pr(2, effort("XS", 10)), 9: pr(9, effort("XS", 10)),
+		5: reviewedHead, 8: pr(8, effort("S", 10)), 3: reviewedBefore, 6: pr(6, Effort{})}
+	order := []int{4, 7, 2, 9, 5, 8, 3, 6}
+	rows := func() []openRow {
+		at := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
+		var rows []openRow
+		for i, n := range order {
+			sum := PRSummary{Number: n, HeadOID: fmt.Sprintf("h%d", n), UpdatedAt: at.Add(-time.Duration(i) * time.Minute)}
+			rows = append(rows, openRow{PRSummary: sum, Tracked: listed[n]})
+		}
+		return rows
+	}
+
+	tests := []struct {
+		name            string
+		by              string
+		sinceReview     bool
+		want            []int
+		wantUnestimated []int
+	}{
+		{name: "recently updated, the listing order", by: "", want: order},
+		{name: "unknown sort keeps the listing order", by: "updated", want: order},
+		{name: "least recently updated", by: "updated-asc", want: []int{6, 3, 8, 5, 9, 2, 7, 4}},
+		{name: "newest by number", by: "created-desc", want: []int{9, 8, 7, 6, 5, 4, 3, 2}},
+		{name: "oldest by number", by: "created-asc", want: []int{2, 3, 4, 5, 6, 7, 8, 9}},
+		{
+			name: "least effort: level, then minutes, ties in listing order, no estimate last", by: "effort-asc",
+			want: []int{2, 9, 8, 7, 5, 3, 4, 6}, wantUnestimated: []int{4, 6},
+		},
+		{name: "most effort, no estimate still last", by: "effort-desc", want: []int{3, 5, 7, 8, 2, 9, 4, 6}, wantUnestimated: []int{4, 6}},
+		{
+			name: "least effort since my review: nothing left to review goes last", by: "effort-asc", sinceReview: true,
+			want: []int{3, 2, 9, 8, 7, 4, 5, 6}, wantUnestimated: []int{4, 6},
+		},
+		{
+			name: "most effort since my review", by: "effort-desc", sinceReview: true,
+			want: []int{7, 8, 2, 9, 3, 4, 5, 6}, wantUnestimated: []int{4, 6},
+		},
+		{name: "since my review alone sorts nothing", by: "created-asc", sinceReview: true, want: []int{2, 3, 4, 5, 6, 7, 8, 9}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rows := rows()
+			unestimated := sortRows(rows, tt.by, tt.sinceReview)
+			var got []int
+			for _, r := range rows {
+				got = append(got, r.Number)
+			}
+			if !slices.Equal(got, tt.want) || !slices.Equal(unestimated, tt.wantUnestimated) {
+				t.Errorf("sorted %v, unestimated %v; want %v, unestimated %v", got, unestimated, tt.want, tt.wantUnestimated)
 			}
 		})
 	}

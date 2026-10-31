@@ -4224,6 +4224,7 @@ const NATIVE = [
   ['Enter', 'Open what has the focus; on a file, open or close it'],
   ['Tab', 'Every other control, Shift-Tab back; Space and Enter use it'],
   ['Esc', 'Leave a text box or a list box, close a picker, drop a count'],
+  ['C-Enter', 'In the box of a review comment, save the draft (Cmd-Enter on a Mac)'],
 ];
 
 const CTRL_KEYS = new Set(['C-d', 'C-u', 'C-o', 'C-i']);

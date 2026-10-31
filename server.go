@@ -62,6 +62,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/stack", s.stack)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/diff", s.diff)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/files", s.fileDiffs)
+	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/lines", s.fileLines)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/rangediff", s.rangeDiff)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/commits/{sha}", s.commit)
 	mux.Handle("GET /", s.static())
@@ -990,6 +991,44 @@ func (s *Server) fileDiffs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// maxFileLines caps the lines one request for a file's lines returns.
+const maxFileLines = 2000
+
+// fileLines returns count lines of a file at the revision rev, from line
+// start, for the built-in view to show the lines a gap between its hunks
+// leaves out, with the number of lines the file has.
+func (s *Server) fileLines(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	start, errStart := strconv.Atoi(q.Get("start"))
+	count, errCount := strconv.Atoi(q.Get("count"))
+	path := gitPath(q.Get("path"))
+	if !shaRe.MatchString(q.Get("rev")) || errStart != nil || errCount != nil || start < 1 || count < 1 || path == "" || strings.ContainsAny(path, "\n\r") {
+		writeError(w, http.StatusBadRequest, errors.New("expected rev, path, start and count"))
+		return
+	}
+	repo, err := s.tracker.Repo(r.Context(), pr.PRRef)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	lines, total, err := repo.BlobLines(r.Context(), q.Get("rev"), path, start, min(count, maxFileLines))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if lines == nil {
+		lines = []string{}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Total int      `json:"total"`
+		Lines []string `json:"lines"`
+	}{total, lines})
 }
 
 // patches diffs the asked files the way the file list paired them: a renamed

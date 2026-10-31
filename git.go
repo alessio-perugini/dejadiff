@@ -527,6 +527,37 @@ func (r *Repo) TreePaths(ctx context.Context, from, to string, paths []string) (
 	return trees, nil
 }
 
+// maxBlobBytes caps the file that BlobLines reads.
+const maxBlobBytes = 8 << 20
+
+// BlobLines reads count lines of a file at a revision, from line start (1 is
+// the first), and how many lines the file has in all. The lines keep their
+// carriage returns, as the patches do.
+func (r *Repo) BlobLines(ctx context.Context, rev, path string, start, count int) ([]string, int, error) {
+	spec := rev + ":" + path
+	info, err := r.run(ctx, nil, strings.NewReader(spec+"\n"), "cat-file", "--batch-check=%(objecttype) %(objectsize)")
+	if err != nil {
+		return nil, 0, err
+	}
+	kind, size, _ := strings.Cut(strings.TrimSuffix(string(info), "\n"), " ")
+	if kind != "blob" {
+		return nil, 0, fmt.Errorf("%s is not a file", path)
+	}
+	if n, err := strconv.Atoi(size); err != nil || n > maxBlobBytes {
+		return nil, 0, fmt.Errorf("%s is too big to show its lines", path)
+	}
+	body, err := r.run(ctx, nil, nil, "cat-file", "blob", spec)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(body) == 0 {
+		return nil, 0, nil
+	}
+	all := strings.Split(strings.TrimSuffix(string(body), "\n"), "\n")
+	from, to := min(start-1, len(all)), min(start-1+count, len(all))
+	return all[from:to], len(all), nil
+}
+
 // jsonPath makes a path safe to send as JSON and back: a path that is not
 // UTF-8 (or that starts with a quote) is sent quoted, as git quotes it.
 func jsonPath(p string) string {

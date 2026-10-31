@@ -26,7 +26,7 @@ Sizes: S a few hours, M a day or two, L about a week.
 | [#2](https://github.com/alessio-perugini/dejadiff/issues/2) | [Turn the pull request list into a review inbox: my review requests, review decision, checks, conflicts](#2-turn-the-pull-request-list-into-a-review-inbox-my-review-requests-review-decision-checks-conflicts) | now | M | open |
 | [#3](https://github.com/alessio-perugini/dejadiff/issues/3) | [Add keyboard shortcuts and a link to the line on GitHub](#3-add-keyboard-shortcuts-and-a-link-to-the-line-on-github) | now | S | open |
 | [#4](https://github.com/alessio-perugini/dejadiff/issues/4) | [Show GitHub review threads on the diff (read only)](#4-show-github-review-threads-on-the-diff-read-only) | next | M | open |
-| [#5](https://github.com/alessio-perugini/dejadiff/issues/5) | [Keep per-file Viewed across pushes and browsers](#5-keep-per-file-viewed-across-pushes-and-browsers) | next | M | open |
+| [#5](https://github.com/alessio-perugini/dejadiff/issues/5) | [Keep per-file Viewed across pushes and browsers](#5-keep-per-file-viewed-across-pushes-and-browsers) | next | M | done |
 | [#6](https://github.com/alessio-perugini/dejadiff/issues/6) | [Search the diff and filter its files by path](#6-search-the-diff-and-filter-its-files-by-path) | next | M | open |
 | [#7](https://github.com/alessio-perugini/dejadiff/issues/7) | [Expand the context around hunks](#7-expand-the-context-around-hunks) | next | M | open |
 | [#8](https://github.com/alessio-perugini/dejadiff/issues/8) | [Write review comments and submit a review from dejadiff](#8-write-review-comments-and-submit-a-review-from-dejadiff) | later | L | open |
@@ -175,9 +175,9 @@ The diff's file list needs the right side's blob id, if it doesn't carry it alre
 
 #### Done when
 
-- [ ] *Viewed* survives a reload, a new push that leaves the file alone and another browser.
-- [ ] A push that changes the file clears it.
-- [ ] Stack views either follow or say they don't.
+- [x] *Viewed* survives a reload, a new push that leaves the file alone and another browser.
+- [x] A push that changes the file clears it.
+- [x] Stack views either follow or say they don't: they follow, a file viewed when a member shown has it marked at the blob it has on top of the stack.
 
 ### 6 Search the diff and filter its files by path
 

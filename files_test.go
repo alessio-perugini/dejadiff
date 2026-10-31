@@ -27,18 +27,18 @@ func TestParseChanges(t *testing.T) {
 				":000000 100644 0000000 d5f7fc3 A\x00sp ace\x00" +
 				"-\t-\tbin\x000\t1\tgone\x001\t1\tkeep\x000\t0\t\x00old\x00new\x001\t0\tsp ace\x00",
 			want: []FileChange{
-				{Status: "M", Old: "bin", New: "bin", Binary: true, oldBlob: "bdc955b", newBlob: "8835708"},
-				{Status: "D", Old: "gone", New: "gone", Deletions: 1, oldBlob: "587be6b", newBlob: "0000000"},
-				{Status: "M", Old: "keep", New: "keep", Additions: 1, Deletions: 1, oldBlob: "71ac1b5", newBlob: "007f726"},
-				{Status: "R", Old: "old", New: "new", oldBlob: "ebc3a7c", newBlob: "ebc3a7c"},
-				{Status: "A", Old: "sp ace", New: "sp ace", Additions: 1, oldBlob: "0000000", newBlob: "d5f7fc3"},
+				{Status: "M", Old: "bin", New: "bin", Binary: true, oldBlob: "bdc955b", Blob: "8835708"},
+				{Status: "D", Old: "gone", New: "gone", Deletions: 1, oldBlob: "587be6b", Blob: "0000000"},
+				{Status: "M", Old: "keep", New: "keep", Additions: 1, Deletions: 1, oldBlob: "71ac1b5", Blob: "007f726"},
+				{Status: "R", Old: "old", New: "new", oldBlob: "ebc3a7c", Blob: "ebc3a7c"},
+				{Status: "A", Old: "sp ace", New: "sp ace", Additions: 1, oldBlob: "0000000", Blob: "d5f7fc3"},
 			},
 		},
 		{name: "no changes", out: "", want: []FileChange{}},
 		{
 			name: "name that is not UTF-8 travels quoted",
 			out:  ":100644 100644 a b M\x00caf\xe9.txt\x001\t1\tcaf\xe9.txt\x00",
-			want: []FileChange{{Status: "M", Old: `"caf\xe9.txt"`, New: `"caf\xe9.txt"`, Additions: 1, Deletions: 1, oldBlob: "a", newBlob: "b"}},
+			want: []FileChange{{Status: "M", Old: `"caf\xe9.txt"`, New: `"caf\xe9.txt"`, Additions: 1, Deletions: 1, oldBlob: "a", Blob: "b"}},
 		},
 		{name: "numstat missing", out: ":100644 100644 a b M\x00f\x00", wantErr: true},
 	}
@@ -217,6 +217,61 @@ func TestFileDiffs(t *testing.T) {
 						t.Errorf("file %d: diff has %q:\n%s", i, s, f.Diff)
 					}
 				}
+			}
+		})
+	}
+}
+
+// TestViewedBlob checks what Viewed goes by: the blob a file has on the right
+// side of a diff, the same in every diff whose right side leaves it alone.
+func TestViewedBlob(t *testing.T) {
+	g := newTestRepo(t)
+	base := g.commit(map[string]string{"a.go": "a\n", "b.go": "b\n"})
+	r1 := g.commit(map[string]string{"a.go": "a1\n", "b.go": "b1\n", "gone.go": "gone\n"})
+	r2 := g.commit(map[string]string{"a.go": "a2\n", "gone.go": ""})
+	reposDir := t.TempDir()
+	g.git("clone", "--quiet", "--bare", ".", filepath.Join(reposDir, "o", "r.git"))
+	store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := PRRef{Owner: "o", Repo: "r", Number: 1}
+	if _, err := store.Upsert(ref.Key(), func(p *PR) {
+		p.PRRef, p.Revisions = ref, []Revision{{N: 1, SHA: r1, Base: base}, {N: 2, SHA: r2, Base: base}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewServer(&Tracker{store: store, reposDir: reposDir}, store).Handler()
+	blobs := func(query string) map[string]string {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost/api/prs/o/r/1/diff?"+query, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status %d: %s", query, rec.Code, rec.Body)
+		}
+		var got diffResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		byPath := map[string]string{}
+		for _, f := range got.Files {
+			byPath[f.New] = f.Blob
+		}
+		return byPath
+	}
+	blobOf := func(rev, path string) string { return strings.TrimSpace(g.git("rev-parse", rev+":"+path)) }
+	tests := []struct {
+		name, query, path, want string
+	}{
+		{name: "file of the first push", query: "from=base&to=1", path: "a.go", want: blobOf(r1, "a.go")},
+		{name: "file a later push left alone keeps its blob", query: "from=base&to=2", path: "b.go", want: blobOf(r1, "b.go")},
+		{name: "file a later push changed gets another", query: "from=base&to=2", path: "a.go", want: blobOf(r2, "a.go")},
+		{name: "interdiff has the blob of the later push", query: "from=1&to=2", path: "a.go", want: blobOf(r2, "a.go")},
+		{name: "deleted file has the null blob", query: "from=1&to=2", path: "gone.go", want: nullBlob},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := blobs(tt.query)[tt.path]; got != tt.want {
+				t.Errorf("blob of %s = %q, want %q", tt.path, got, tt.want)
 			}
 		})
 	}

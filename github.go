@@ -454,6 +454,79 @@ func (g *GitHub) listPullRequests(ctx context.Context, query, owner, repo string
 	}
 }
 
+const viewerQuery = `query { viewer { login } }`
+
+const viewerTeamsQuery = `query($org: String!, $login: String!, $cursor: String) {
+  organization(login: $org) {
+    teams(first: 100, after: $cursor, userLogins: [$login]) {
+      pageInfo { hasNextPage endCursor }
+      nodes { slug ancestors(first: 20) { nodes { slug } } }
+    }
+  }
+}`
+
+// Viewer is who the token acts as on GitHub, and the teams of an
+// organization they are in.
+type Viewer struct {
+	Login string `json:"login"`
+	// Teams are, as org/slug, the teams they are a member of, then the teams
+	// above those, which they are a member of through them.
+	Teams []string `json:"teams"`
+	// TeamsError says why the teams could not be read: the token may lack
+	// the read:org scope, or the organization's single sign-on.
+	TeamsError string `json:"teamsError,omitempty"`
+}
+
+// Viewer tells who the token acts as and the teams they are in of org,
+// none when org is a user.
+func (g *GitHub) Viewer(ctx context.Context, org string) (Viewer, error) {
+	var me struct{ Viewer gqlLogin }
+	if err := g.graphql(ctx, viewerQuery, map[string]any{}, &me); err != nil {
+		return Viewer{}, err
+	}
+	v := Viewer{Login: me.Viewer.Login, Teams: []string{}}
+	var above []string
+	vars := map[string]any{"org": org, "login": v.Login}
+	for {
+		var data struct {
+			Organization *struct {
+				Teams struct {
+					PageInfo gqlPageInfo
+					Nodes    []struct {
+						Slug      string
+						Ancestors struct{ Nodes []struct{ Slug string } }
+					}
+				}
+			}
+		}
+		err := g.graphql(ctx, viewerTeamsQuery, vars, &data)
+		var gerrs gqlErrors
+		switch {
+		case errors.As(err, &gerrs) && !slices.ContainsFunc(gerrs, func(e gqlError) bool { return e.Type != "NOT_FOUND" }):
+			return v, nil // a user, not an organization
+		case errors.As(err, &gerrs):
+			v.TeamsError = gerrs.Error()
+			return v, nil
+		case err != nil:
+			return Viewer{}, err
+		case data.Organization == nil:
+			return v, nil
+		}
+		teams := data.Organization.Teams
+		for _, t := range teams.Nodes {
+			v.Teams = append(v.Teams, org+"/"+t.Slug)
+			for _, a := range t.Ancestors.Nodes {
+				above = append(above, org+"/"+a.Slug)
+			}
+		}
+		if !teams.PageInfo.HasNextPage {
+			v.Teams = union(v.Teams, above)
+			return v, nil
+		}
+		vars["cursor"] = teams.PageInfo.EndCursor
+	}
+}
+
 func login(l *gqlLogin) string {
 	if l == nil {
 		return ""

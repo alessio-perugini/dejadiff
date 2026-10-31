@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -449,6 +451,59 @@ func TestMarkReviewed(t *testing.T) {
 			}
 			if got, _ := store.Get(ref.Key()); got.Reviewed != tt.wantReviewed || got.SinceReview != tt.wantSince {
 				t.Errorf("reviewed %q since %+v, want %q since %+v", got.Reviewed, got.SinceReview, tt.wantReviewed, tt.wantSince)
+			}
+		})
+	}
+}
+
+func TestMarkViewed(t *testing.T) {
+	const a, b = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	stored := func() map[string][]string { return map[string][]string{"f": {a}} }
+	tests := []struct {
+		name       string
+		path       string
+		body       string
+		wantCode   int
+		wantViewed map[string][]string
+	}{
+		{name: "mark", path: "o/r/1", body: `{"path":"g","blob":"` + b + `","viewed":true}`, wantCode: http.StatusOK, wantViewed: map[string][]string{"f": {a}, "g": {b}}},
+		{name: "mark at another blob keeps the first", path: "o/r/1", body: `{"path":"f","blob":"` + b + `","viewed":true}`, wantCode: http.StatusOK, wantViewed: map[string][]string{"f": {a, b}}},
+		{name: "mark again at the same blob", path: "o/r/1", body: `{"path":"f","blob":"` + a + `","viewed":true}`, wantCode: http.StatusOK, wantViewed: stored()},
+		{name: "clear", path: "o/r/1", body: `{"path":"f","blob":"` + a + `"}`, wantCode: http.StatusOK},
+		{name: "clear another blob keeps the mark", path: "o/r/1", body: `{"path":"f","blob":"` + b + `"}`, wantCode: http.StatusOK, wantViewed: stored()},
+		{name: "not a blob", path: "o/r/1", body: `{"path":"g","blob":"main","viewed":true}`, wantCode: http.StatusBadRequest, wantViewed: stored()},
+		{name: "no path", path: "o/r/1", body: `{"blob":"` + b + `","viewed":true}`, wantCode: http.StatusBadRequest, wantViewed: stored()},
+		{name: "not tracked", path: "o/r/2", body: `{"path":"g","blob":"` + b + `","viewed":true}`, wantCode: http.StatusNotFound, wantViewed: stored()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "state.json")
+			store, err := LoadStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref := PRRef{Owner: "o", Repo: "r", Number: 1}
+			if _, err := store.Upsert(ref.Key(), func(p *PR) { *p = PR{PRRef: ref, Viewed: stored()} }); err != nil {
+				t.Fatal(err)
+			}
+			before, _ := store.Get(ref.Key())
+			req := httptest.NewRequest(http.MethodPost, "http://localhost/api/prs/"+tt.path+"/viewed", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			NewServer(&Tracker{store: store}, store).Handler().ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tt.wantCode, rec.Body)
+			}
+			reloaded, err := LoadStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := reloaded.Get(ref.Key()); !maps.EqualFunc(got.Viewed, tt.wantViewed, slices.Equal) {
+				t.Errorf("viewed %v, want %v", got.Viewed, tt.wantViewed)
+			}
+			if !maps.EqualFunc(before.Viewed, stored(), slices.Equal) {
+				t.Errorf("the copy read before changed to %v", before.Viewed)
 			}
 		})
 	}

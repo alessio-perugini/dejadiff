@@ -373,9 +373,10 @@ type FileChange struct {
 	// PRs are, in the diff of a stack, the pull requests of the stack whose
 	// own changes touch the file.
 	PRs []int `json:"prs,omitempty"`
-	// oldBlob and newBlob are the file's blobs on either side, the null id
-	// on the side where it does not exist.
-	oldBlob, newBlob string
+	// Blob is the file's blob on the right side and oldBlob on the left, the
+	// null id on the side where it does not exist. Viewed goes by Blob.
+	Blob    string `json:"blob"`
+	oldBlob string
 }
 
 // Changes lists the files that differ between from and to with their line
@@ -451,7 +452,7 @@ func parseRaw(fields []string) ([]FileChange, int, error) {
 		if len(meta) != 5 || i+1 >= len(fields) {
 			return nil, 0, fmt.Errorf("unexpected git diff --raw record %q", fields[i])
 		}
-		c := FileChange{Status: meta[4][:1], Old: fields[i+1], New: fields[i+1], oldBlob: meta[2], newBlob: meta[3]}
+		c := FileChange{Status: meta[4][:1], Old: fields[i+1], New: fields[i+1], oldBlob: meta[2], Blob: meta[3]}
 		i++
 		if c.Status == "R" || c.Status == "C" {
 			if i+1 >= len(fields) {

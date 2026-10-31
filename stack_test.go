@@ -116,7 +116,7 @@ func newStackFixture(t *testing.T) stackFixture {
 	t.Helper()
 	g := newTestRepo(t)
 	const six = "1\n2\n3\n4\n5\n6\n"
-	main0 := g.commit(map[string]string{"base.txt": "base\n"})
+	main0 := g.commit(map[string]string{"base.txt": "base\n", "CODEOWNERS": "* @o/all\nb.txt @bee\n"})
 	var f stackFixture
 	f.a = append(f.a, g.commit(map[string]string{"a.txt": "1\n2\n3\n4\n5\n6\n7\n8\n"}))
 	f.b = append(f.b, g.commit(map[string]string{"b.txt": six}))
@@ -171,11 +171,13 @@ func TestStackDiff(t *testing.T) {
 		wantConflict []string
 		wantSides    []stackSide // when not every member is only on the right
 		wantRebased  bool
-		wantB        []string // the changed lines of b.txt
+		wantB        []string          // the changed lines of b.txt
+		wantOwners   map[string]string // what owns some files, as owned spells it
 	}{
 		{
 			name: "stack stacked again folds into its top", query: "to=1.2,2.2,3.2", wantCode: http.StatusOK,
 			wantFiles: []file{{"a.txt", []int{1}}, {"b.txt", []int{2, 3}}, {"c.txt", []int{3}}}, wantFrom: f.main1, wantTo: f.c[1],
+			wantOwners: map[string]string{"a.txt": "@o/all:[1]", "b.txt": "@bee:[2]"},
 		},
 		{
 			name: "member not on the latest revision of the one below is replayed onto it", query: "to=1.2,2.3,3.2", wantCode: http.StatusOK,
@@ -271,6 +273,11 @@ func TestStackDiff(t *testing.T) {
 			}
 			if (tt.wantFrom != "" && got.From != tt.wantFrom) || (tt.wantTo != "" && got.To != tt.wantTo) {
 				t.Errorf("diff %s..%s, want %s..%s", got.From, got.To, tt.wantFrom, tt.wantTo)
+			}
+			for _, fc := range got.Files {
+				if want, ok := tt.wantOwners[fc.New]; ok && owned(fc.Owners) != want {
+					t.Errorf("%s: owners %q, want %q", fc.New, owned(fc.Owners), want)
+				}
 			}
 			if tt.wantSides != nil && !reflect.DeepEqual(got.Members, tt.wantSides) {
 				t.Errorf("members %+v, want %+v", got.Members, tt.wantSides)

@@ -46,6 +46,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/emojis", s.emojis)
 	mux.HandleFunc("GET /api/repos", s.listRepos)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/open", s.openPRs)
+	mux.HandleFunc("GET /api/repos/{owner}/{repo}/viewer", s.viewer)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/filters", s.savedFilters)
 	mux.HandleFunc("PUT /api/repos/{owner}/{repo}/filters", s.saveFilters)
 	mux.HandleFunc("POST /api/repos/{owner}/{repo}/sync", s.syncNumbers)
@@ -364,6 +365,25 @@ func (s *Server) unwatchRepo(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// viewer tells who dejadiff acts as on GitHub and the teams they are in of
+// the repository's owner, for the page to tell the files they own from the
+// others'. The browser keeps a full answer for an hour.
+func (s *Server) viewer(w http.ResponseWriter, r *http.Request) {
+	repo, ok := repoFromPath(w, r)
+	if !ok {
+		return
+	}
+	v, err := s.tracker.gh.Viewer(r.Context(), repo.Owner)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	if v.TeamsError == "" {
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
 // savedFilters lists the saved filters of a repository, in the order saved.
 func (s *Server) savedFilters(w http.ResponseWriter, r *http.Request) {
 	repo, ok := repoFromPath(w, r)
@@ -631,6 +651,14 @@ func (s *Server) stackDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp, err := compareStack(r.Context(), repo, from, to, opts)
+	if err == nil {
+		// The bottom's base branch stands for every member's: GitHub reads a
+		// member's CODEOWNERS on the branch of the one below it, which differs
+		// only where a member below changes CODEOWNERS.
+		ref := RepoRef{Owner: canonical(r.PathValue("owner")), Repo: canonical(r.PathValue("repo"))}
+		bottom, _ := s.store.Get(PRRef{Owner: ref.Owner, Repo: ref.Repo, Number: to[0].Number}.Key())
+		err = markOwners(r.Context(), repo, bottom.ownersBase(), &resp.diffResponse)
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -739,6 +767,9 @@ type diffResponse struct {
 	Rebased   bool     `json:"rebased"`
 	Conflicts []string `json:"conflicts"`
 	Effort    Effort   `json:"effort"`
+	// Codeowners is the CODEOWNERS file the owners of the files come from,
+	// none when the base of the pull request has none.
+	Codeowners *Codeowners `json:"codeowners,omitempty"`
 }
 
 // diff shows revision "to" against revision "from", or against its merge base
@@ -774,6 +805,9 @@ func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp, err := compare(r.Context(), repo, from, to, opts)
+	if err == nil {
+		err = markOwners(r.Context(), repo, pr.ownersBase(), &resp)
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -866,7 +900,10 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) {
 		CommitDetail
 		diffResponse
 	}{CommitDetail: c, diffResponse: diffResponse{From: parent, To: sha, Conflicts: []string{}}}
-	if resp.Files, err = repo.ChangesMarked(r.Context(), parent, sha, opts); err != nil {
+	if resp.Files, err = repo.ChangesMarked(r.Context(), parent, sha, opts); err == nil {
+		err = markOwners(r.Context(), repo, pr.ownersBase(), &resp.diffResponse)
+	}
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}

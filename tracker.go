@@ -79,6 +79,7 @@ type PR struct {
 	Labels    []Label    `json:"labels"`
 	BaseRef   string     `json:"baseRef"`
 	HeadRef   string     `json:"headRef"`
+	BaseOID   string     `json:"baseOid,omitempty"` // the base branch at the latest push, as the last rebuild pinned it
 	Revisions []Revision `json:"revisions"`
 	// ForcePushes is how many head force pushes GitHub listed at the last rebuild.
 	ForcePushes int       `json:"forcePushes"`
@@ -156,6 +157,20 @@ func (p PR) syncedSince(asked time.Time) bool {
 func (p PR) unestimated() bool {
 	i := latestBuilt(p.Revisions)
 	return i >= 0 && p.Revisions[i].Effort.Level == ""
+}
+
+// ownersBase is where the code owners of the pull request's files come from:
+// the base branch at the latest push, when GitHub read its CODEOWNERS to ask
+// them for reviews, or for a pull request built before dejadiff kept that,
+// the base of its latest revision. None before its first build.
+func (p PR) ownersBase() string {
+	if p.BaseOID != "" {
+		return p.BaseOID
+	}
+	if i := latestBuilt(p.Revisions); i >= 0 {
+		return p.Revisions[i].Base
+	}
+	return ""
 }
 
 // latestBuilt is the index of the latest revision that is not missing, or -1.
@@ -631,7 +646,7 @@ func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, i
 	return func(p *PR) {
 		p.PRRef = ref
 		p.setInfo(info)
-		p.Revisions, p.ForcePushes = revs, len(info.ForcePushes)
+		p.Revisions, p.ForcePushes, p.BaseOID = revs, len(info.ForcePushes), info.BaseOID
 		// The estimate goes to the head stored here, from the revision marked
 		// reviewed when old was read, which the user may have changed since.
 		p.setSinceReview(old.Reviewed, p.head(), since)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strconv"
@@ -291,6 +292,92 @@ func TestUpdatedPullRequests(t *testing.T) {
 			if queries != tt.wantQueries || len(prs) != tt.wantCount || prs[0].Number != tt.wantFirst {
 				t.Errorf("%d queries, %d pull requests from #%d; want %d, %d from #%d",
 					queries, len(prs), prs[0].Number, tt.wantQueries, tt.wantCount, tt.wantFirst)
+			}
+		})
+	}
+}
+
+func TestViewer(t *testing.T) {
+	team := func(slug string, above ...string) string {
+		var nodes []string
+		for _, a := range above {
+			nodes = append(nodes, `{"slug":"`+a+`"}`)
+		}
+		return `{"slug":"` + slug + `","ancestors":{"nodes":[` + strings.Join(nodes, ",") + `]}}`
+	}
+	page := func(more bool, teams ...string) string {
+		return fmt.Sprintf(`{"data":{"organization":{"teams":{"pageInfo":{"hasNextPage":%t,"endCursor":"c1"},"nodes":[%s]}}}}`,
+			more, strings.Join(teams, ","))
+	}
+	tests := []struct {
+		name       string
+		teams      func(vars map[string]any) string // answers the teams query
+		want       Viewer
+		wantStatus int
+		wantCache  string
+	}{
+		{
+			name: "teams over two pages, then the teams above them",
+			teams: func(vars map[string]any) string {
+				if vars["cursor"] == nil {
+					return page(true, team("backend", "engineering", "company"))
+				}
+				return page(false, team("eagle", "engineering"))
+			},
+			want:       Viewer{Login: "me", Teams: []string{"o/backend", "o/eagle", "o/engineering", "o/company"}},
+			wantStatus: http.StatusOK,
+			wantCache:  "private, max-age=3600",
+		},
+		{
+			name: "a user has no teams",
+			teams: func(map[string]any) string {
+				return `{"data":{"organization":null},"errors":[{"type":"NOT_FOUND","path":["organization"],"message":"Could not resolve to an Organization with the login of 'o'."}]}`
+			},
+			want:       Viewer{Login: "me", Teams: []string{}},
+			wantStatus: http.StatusOK,
+			wantCache:  "private, max-age=3600",
+		},
+		{
+			name: "token without read:org",
+			teams: func(map[string]any) string {
+				return `{"errors":[{"type":"INSUFFICIENT_SCOPES","message":"The 'teams' field requires one of the following scopes: ['read:org']"}]}`
+			},
+			want:       Viewer{Login: "me", Teams: []string{}, TeamsError: "github: The 'teams' field requires one of the following scopes: ['read:org']"},
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "GitHub fails",
+			teams:      func(map[string]any) string { return `not json` },
+			wantStatus: http.StatusBadGateway,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := fakeGitHub(t, func(query string, vars map[string]any) string {
+				if query == viewerQuery {
+					return `{"data":{"viewer":{"login":"me"}}}`
+				}
+				if vars["org"] != "o" || vars["login"] != "me" {
+					t.Errorf("teams asked for org %v and login %v", vars["org"], vars["login"])
+				}
+				return tt.teams(vars)
+			})
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := httptest.NewRecorder()
+			NewServer(&Tracker{gh: g, store: store}, store).Handler().
+				ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost/api/repos/O/r/viewer", nil))
+			if rec.Code != tt.wantStatus || rec.Header().Get("Cache-Control") != tt.wantCache {
+				t.Fatalf("status %d, cache %q: %s; want %d, cache %q", rec.Code, rec.Header().Get("Cache-Control"), rec.Body, tt.wantStatus, tt.wantCache)
+			}
+			var got Viewer
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if tt.wantStatus == http.StatusOK && !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("viewer %+v, want %+v", got, tt.want)
 			}
 		})
 	}

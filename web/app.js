@@ -32,6 +32,7 @@ const prefs = {
   diffTheme: local.get('dejadiff:diff-theme', 'auto'),
   style: local.get('dejadiff:style', 'classic'),
   genInPlace: local.get('dejadiff:generated-in-place', false),
+  ownersInPlace: local.get('dejadiff:owners-in-place', false),
   savedHidden: local.get('dejadiff:saved-hidden', false),
 };
 
@@ -1210,6 +1211,11 @@ async function openPR(owner, repo, number) {
     return;
   }
   const page = (current = { key, pr: null, openRevs: new Set(), cache: null });
+  // A diff drawn before GitHub said who you are is drawn again once it has.
+  page.viewer = viewerOf(owner, repo).then((me) => {
+    page.me = me;
+    if (current === page && page.blind) load(page, true);
+  });
   const listHash = lastRepoPage?.startsWith(`#/r/${owner}/${repo}?`) ? lastRepoPage : `#/r/${owner}/${repo}`;
   crumb.replaceChildren(el('a', { href: listHash, title: 'Back to the open pull requests' }, `${owner}/${repo}`), `#${number}`);
   document.title = key;
@@ -1630,6 +1636,12 @@ function setGenInPlace(page, inPlace) {
   load(page, true);
 }
 
+function setOwnersInPlace(page, inPlace) {
+  prefs.ownersInPlace = inPlace;
+  local.set('dejadiff:owners-in-place', inPlace);
+  load(page, true);
+}
+
 // engineOptions is how the server renders files with an external engine,
 // laid out for the room the diff has on screen; null for the built-in view.
 function engineOptions(page) {
@@ -1691,6 +1703,14 @@ async function load(page, rerender = false) {
     }
   }
   if (seq !== loadSeq || current !== page) return;
+  // Who you are on GitHub, asked along with the first diff, tells your
+  // files. The diff waits a second for it at most: GitHub may be slow, or
+  // out of reach, while the diff is all on this machine.
+  if (data.codeowners && !page.me) {
+    await Promise.race([page.viewer, new Promise((resolve) => setTimeout(resolve, 1000))]);
+    if (seq !== loadSeq || current !== page) return;
+  }
+  page.blind = Boolean(data.codeowners && !page.me);
   page.observer?.disconnect(); // the previous diff's lazy loading stops with it
   page.content.replaceChildren(...render(data, previous).filter(Boolean));
   if (!rerender) window.scrollTo({ top: 0 });
@@ -2236,6 +2256,94 @@ function stackRangeDiffView(page, d) {
   }));
 }
 
+// ---------- code owners ----------
+//
+// A diff names the CODEOWNERS file of the pull request's base and the code
+// owners of each of its files, as GitHub asks for their reviews. The page
+// asks GitHub once per repository who you are and which teams of its owner
+// you are in, to tell the files you own, yourself or through a team.
+
+const viewers = new Map(); // owner/repo: a promise of who you are there
+
+// viewerOf asks who you are on GitHub and which teams you are in. It never
+// fails: an answer it could not have, or without your teams, says why, and
+// is asked again next time.
+function viewerOf(owner, repo) {
+  const key = `${owner}/${repo}`;
+  if (!viewers.has(key)) {
+    viewers.set(key, api(`/repos/${owner}/${repo}/viewer`).then((me) => {
+      if (me.teamsError) viewers.delete(key);
+      return me;
+    }, (err) => {
+      viewers.delete(key);
+      return { error: err.message };
+    }));
+  }
+  return viewers.get(key);
+}
+
+// ownership tells which code owners of a diff are you: your login and your
+// teams, as GitHub said. me is null while GitHub has not said, pending, or
+// when it could not say, and error says why it could not, or why it could
+// not say your teams.
+function ownership(page, d) {
+  const me = page.me?.login ? page.me : null;
+  const handles = new Set(me ? [me.login, ...me.teams].map((h) => `@${h}`.toLowerCase()) : []);
+  const isMe = (name) => handles.has(name.toLowerCase());
+  const file = d.codeowners.path;
+  const authors = page.sel.stack ? page.sel.stack.range.map((m) => m.author) : [page.pr.author];
+  return {
+    me,
+    file,
+    pending: page.me === undefined,
+    error: page.me?.error || page.me?.teamsError,
+    // A pull request of yours asks no review of you.
+    authored: Boolean(me) && authors.every((a) => a?.toLowerCase() === me.login.toLowerCase()),
+    isMe,
+    yours: (f) => Boolean(f.owners?.names.some(isMe)),
+    rules: (f) => (f.owners ? f.owners.rules.map((r) => `${file} line ${r.line}: ${r.pattern}`).join('\n') : `No rule of ${file} matches it`),
+  };
+}
+
+// ownerGroups splits the files of a diff by their code owners, each group in
+// the order its first file comes: the ones you own, yourself or through a
+// team, then the ones of each other set of owners, then the ones nobody owns.
+function ownerGroups(owners, files) {
+  const yours = { key: 'yours', yours: true, names: [], files: [] };
+  const others = new Map();
+  for (const f of files) {
+    if (owners.yours(f)) {
+      yours.files.push(f);
+      continue;
+    }
+    const names = f.owners?.names || [];
+    const k = [...names].sort().join(' ');
+    if (!others.has(k)) others.set(k, { key: `owners:${k}`, names, files: [] });
+    others.get(k).files.push(f);
+  }
+  const nobody = others.get('');
+  others.delete('');
+  return [owners.me && yours, ...others.values(), nobody].filter(Boolean);
+}
+
+// groupTitle names a group of files by owner, and groupNote says what it holds.
+function groupTitle(owners, g) {
+  if (g.yours) return owners.authored ? 'Owned by you' : 'Your review';
+  return g.names.length ? g.names.join(' ') : 'No code owner';
+}
+
+function groupNote(owners, g) {
+  if (!g.yours) {
+    return g.names.length ? `Files ${owners.file} gives ${g.names.join(', ')} as code owner${g.names.length > 1 ? 's' : ''}`
+      : `Files ${owners.file} gives no code owner: anyone who can approve the pull request can approve them`;
+  }
+  const { login, teams } = owners.me;
+  return [owners.authored ? `Files of your pull request that ${owners.file} gives you as code owner`
+    : `Files ${owners.file} gives you as code owner, yourself or through a team: GitHub asks your review of them`,
+  `You are @${login}${teams.length ? `, in ${teams.map((t) => `@${t}`).join(', ')}` : ''}`,
+  owners.error && `Your teams are not known: ${owners.error}`].filter(Boolean).join('\n');
+}
+
 // ---------- diff rendering ----------
 //
 // A diff arrives as its list of files with their line counts. A file's patch
@@ -2306,7 +2414,8 @@ function lazyBox(near, height, draw) {
 
 // diffView shows a diff: its file list and its files. In the diff of a stack,
 // prTag tags each file with the pull requests that touch it, and replays are
-// the files whose right side holds conflict markers.
+// the files whose right side holds conflict markers. With code owners, the
+// files come by owner, the ones you own first.
 function diffView(page, d, { key, previous = new Map(), what, conflicts = [], replays = [], empty = 'No changes.', prTag }) {
   const near = nearObserver(page);
   if (!d.files?.length) return el('div', { class: 'empty' }, empty);
@@ -2315,9 +2424,13 @@ function diffView(page, d, { key, previous = new Map(), what, conflicts = [], re
   const replayed = new Set(replays);
   const written = d.files.filter((f) => !f.generated);
   const generated = d.files.filter((f) => f.generated);
-  // Grouped, the generated files come last, in the file list and in the diff.
+  // Grouped, the generated files come last, in the file list and in the
+  // diff: in a group of their own, or last of their owners' group.
   const grouped = generated.length > 0 && !prefs.genInPlace;
-  const files = grouped ? [...written, ...generated] : d.files;
+  const owners = d.codeowners ? ownership(page, d) : null;
+  const groups = owners && !prefs.ownersInPlace ? ownerGroups(owners, d.files) : null;
+  for (const g of (grouped && groups) || []) g.files = [...g.files.filter((f) => !f.generated), ...g.files.filter((f) => f.generated)];
+  const files = groups ? groups.flatMap((g) => g.files) : grouped ? [...written, ...generated] : d.files;
   // A move links its two ends: label names the other end of one, jump shows it.
   const sectionOf = new Map();
   const moves = {
@@ -2335,7 +2448,7 @@ function diffView(page, d, { key, previous = new Map(), what, conflicts = [], re
     if (autoOpen) budget -= lines;
     const conflict = (conflicted.has(f.new) && 'Did not replay cleanly onto the new base: the left side holds conflict markers')
       || (replayed.has(f.new) && 'Did not replay cleanly onto the pull request below: the right side holds conflict markers, or the side git kept');
-    const section = fileSection(f, { key, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves });
+    const section = fileSection(f, { key, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves, owners, inGroup: Boolean(groups) });
     sectionOf.set(f, section);
     return section;
   });
@@ -2343,48 +2456,86 @@ function diffView(page, d, { key, previous = new Map(), what, conflicts = [], re
     el('span', { class: 'del' }, `−${fs.reduce((n, f) => n + f.del, 0)}`)];
   const ul = el('ul');
   const genUl = el('ul');
-  const genGroup = grouped && el('li', { class: 'gen-group' }, el('details', {
+  const genGroup = grouped && !groups && el('li', { class: 'gen-group' }, el('details', {
     open: page.genListOpen,
     ontoggle: (e) => {
       page.genListOpen = e.target.open;
     },
   }, el('summary', {}, `Generated (${generated.length}) `, stat(generated)), genUl));
-  const groupToggle = generated.length > 0 && el('button', {
-    class: `btn small toggle gen-toggle${grouped ? ' on' : ''}`,
+  // Whether the files are yours goes first, when GitHub has not said.
+  const notice = owners && (owners.pending ? 'Asking GitHub which files are yours'
+    : !owners.me ? `Which files are yours is not known: ${owners.error}`
+      : owners.error && `Your teams are not known, so only the files owned by @${owners.me.login} count as yours: ${owners.error}`);
+  if (notice) ul.append(el('li', { class: 'owner-none' }, notice));
+  // Each owner's group opens and closes apart, and stays so while the page does.
+  page.ownerListOpen ||= {};
+  for (const g of groups || []) {
+    g.ul = el('ul');
+    ul.append(g.yours && !g.files.length
+      ? el('li', { class: 'owner-none', title: groupNote(owners, g) }, `${groupTitle(owners, g)}: none of these files`)
+      : el('li', { class: `owner-group${g.yours ? ' yours' : ''}` }, el('details', {
+        open: page.ownerListOpen[g.key] ?? true,
+        ontoggle: (e) => {
+          page.ownerListOpen[g.key] = e.target.open;
+        },
+      }, el('summary', { title: groupNote(owners, g) }, groupTitle(owners, g), ` (${g.files.length}) `, stat(g.files)), g.ul)));
+  }
+  const toggle = (on, label, title, onclick) => el('button', {
+    class: `btn small toggle${on ? ' on' : ''}`,
     type: 'button',
-    'aria-pressed': String(grouped),
-    title: grouped ? 'Generated files come last, in the list and in the diff; click to leave them in place'
-      : 'Click to list generated files last, in the list and in the diff',
+    'aria-pressed': String(on),
+    title,
     onclick: (e) => {
       e.preventDefault(); // a click in the summary would close the list
-      setGenInPlace(page, grouped);
+      onclick();
     },
-  }, 'Group generated');
+  }, label);
+  const groupToggle = generated.length > 0 && toggle(grouped, 'Group generated',
+    grouped ? `Generated files come last${groups ? ' of their group' : ''}, in the list and in the diff; click to leave them in place`
+      : 'Click to list generated files last, in the list and in the diff',
+    () => setGenInPlace(page, grouped));
+  const ownerToggle = owners && toggle(Boolean(groups), 'Group by owner',
+    groups ? `Files come by code owner, as ${owners.file} says, yours first, in the list and in the diff; click to leave them in place`
+      : `Click to list files by code owner, as ${owners.file} says, yours first, in the list and in the diff`,
+    () => setOwnersInPlace(page, Boolean(groups)));
+  const yours = owners ? d.files.filter(owners.yours) : [];
   const list = el('details', { class: 'filelist', open: d.files.length > 1 },
     el('summary', {},
       written.length > 0 && [`${plural(written.length, 'file')} changed `, stat(written)],
       generated.length > 0 && el('span', { class: 'gen-count' }, written.length > 0 ? ' · ' : '',
         `${plural(generated.length, 'generated file')}${written.length > 0 ? '' : ' changed'} `, stat(generated)),
+      yours.length > 0 && [' ', el('span', { class: 'tag owner yours', title: groupNote(owners, { yours: true }) }, `${yours.length} yours`)],
       d.effort && [' ', effortChip(d.effort, what)],
-      groupToggle),
+      (groupToggle || ownerToggle) && el('span', { class: 'list-toggles' }, ownerToggle, groupToggle)),
     ul);
   // A long list is built a slice per task, so the page shows at once.
+  const into = groups ? groups.flatMap((g) => g.files.map(() => g.ul)) : files.map((f, i) => (genGroup && i >= written.length ? genUl : ul));
   let next = 0;
   const fill = () => {
     if (page.observer !== near) return; // the view was replaced
     const end = Math.min(next + LIST_SLICE, sections.length);
     for (; next < end; next++) {
       if (genGroup && next === written.length) ul.append(genGroup);
-      (genGroup && next >= written.length ? genUl : ul).append(sections[next].listItem());
+      into[next].append(sections[next].listItem());
     }
     if (next < sections.length) setTimeout(fill, 0);
   };
   fill();
-  const box = el('div', {}, list, grouped
-    ? [sections.slice(0, written.length),
+  let body = sections;
+  if (groups) {
+    let at = 0;
+    body = groups.map((g) => {
+      const part = sections.slice(at, at + g.files.length);
+      at += g.files.length;
+      return part.length > 0 && [el('div', { class: `gen-divider owner-divider${g.yours ? ' yours' : ''}`, title: groupNote(owners, g) },
+        `${groupTitle(owners, g)} (${part.length})`), part];
+    });
+  } else if (grouped) {
+    body = [sections.slice(0, written.length),
       el('div', { class: 'gen-divider' }, `Generated (${generated.length}), closed until you open them`),
-      sections.slice(written.length)]
-    : sections);
+      sections.slice(written.length)];
+  }
+  const box = el('div', {}, list, body);
   pinKeeper.disconnect();
   pinKeeper.observe(box);
   return box;
@@ -2393,7 +2544,7 @@ function diffView(page, d, { key, previous = new Map(), what, conflicts = [], re
 // fileSection is one file of a diff. Its header and body are built when it
 // first comes near the screen or is jumped to: until then a file costs one
 // empty element, however many files the diff has.
-function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag, moves }) {
+function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag, moves, owners, inGroup }) {
   const storeKey = `dejadiff:viewed:${key}:${f.new}`;
   const wasViewed = local.get(storeKey, false);
   // What the file stands for before it is drawn: its height when this diff
@@ -2458,6 +2609,15 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag
   const stat = () => el('span', { class: 'fstat' }, el('span', { class: 'add' }, `+${f.add}`), ' ', el('span', { class: 'del' }, `−${f.del}`));
   // The file list is made of links, which cannot hold the tags' own.
   const prTags = (link) => prTag && f.prs?.length > 0 && el('span', { class: 'pr-tags' }, f.prs.map((n) => prTag(n, link)));
+  // Its code owners, you lit, with the rule that names them; in the list,
+  // out of the owners' groups, only whether it is yours.
+  const ownerTags = () => owners && el('span', { class: 'owner-tags' }, f.owners?.names.length
+    ? f.owners.names.map((n) => el('span', {
+      class: `tag owner${owners.isMe(n) ? ' yours' : ''}`,
+      title: [owners.isMe(n) && (n.toLowerCase() === `@${owners.me.login}`.toLowerCase() ? 'You' : 'A team you are in'), owners.rules(f)].filter(Boolean).join('\n'),
+    }, n))
+    : el('span', { class: 'tag owner none', title: owners.rules(f) }, 'no owner'));
+  const yoursTag = () => owners && !inGroup && owners.yours(f) && el('span', { class: 'tag owner yours', title: owners.rules(f) }, 'yours');
   section.prepare = () => {
     if (body) return;
     section.style.minHeight = '';
@@ -2481,7 +2641,7 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag
       onclick: (e) => {
         if (!e.target.closest('label, a')) setOpen(!isOpen());
       },
-    }, fold, badge(), el('span', { class: 'fpath' }, name), prTags(true), conflictTag(), genTag(), big, loadHint, stat(),
+    }, fold, badge(), el('span', { class: 'fpath' }, name), prTags(true), ownerTags(), conflictTag(), genTag(), big, loadHint, stat(),
     el('label', { class: 'viewed' }, viewed, 'Viewed'));
     section.append(head, body);
   };
@@ -2520,7 +2680,7 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag
         scrollToFile(section);
         section.focus({ preventScroll: true });
       },
-    }, badge(), el('span', { class: 'fpath' }, name), prTags(false), conflictTag(), genTag(), stat());
+    }, badge(), el('span', { class: 'fpath' }, name), prTags(false), yoursTag(), conflictTag(), genTag(), stat());
     a.section = section;
     return (li = el('li', { class: wasViewed ? 'viewed' : '' }, a));
   };

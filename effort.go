@@ -48,6 +48,17 @@ var effortLevels = []struct {
 	{"L", 1200}, // about 4 hours: three such sittings, half a day
 }
 
+// levelRank orders the effort levels from XS, 0, to XL, past the last of
+// effortLevels.
+func levelRank(level string) int {
+	for i, l := range effortLevels {
+		if l.name == level {
+			return i
+		}
+	}
+	return len(effortLevels)
+}
+
 // Effort is the review effort of a diff and what it counted.
 type Effort struct {
 	Level   string `json:"level"`   // XS, S, M, L or XL

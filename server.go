@@ -144,7 +144,9 @@ type openPage struct {
 	Authors []string     `json:"authors"`
 	// Unestimated are the open pull requests, in listing order, that pass
 	// every other condition of the filter but that its effort condition has
-	// no estimate for yet: the page syncs them.
+	// no estimate for yet, or, in a list sorted by effort, that pass the
+	// filter and have no estimate to sort by, which come last: the page
+	// syncs them.
 	Unestimated []int `json:"unestimated"`
 }
 
@@ -207,32 +209,77 @@ func (f prFilter) match(sum PRSummary, tracked *PR) (ok, waiting bool) {
 	if len(f.efforts) == 0 {
 		return true, false
 	}
-	level, known := effortLevel(sum, tracked, f.sinceReview)
-	return known && level != "" && slices.ContainsFunc(f.efforts, is(level)), !known
+	e, known := reviewEffort(sum, tracked, f.sinceReview)
+	return known && e.Level != "" && slices.ContainsFunc(f.efforts, is(e.Level)), !known
 }
 
-// effortLevel is the review effort the effort filter goes by, the chip the
-// list shows: of the latest revision GitHub still has, or with sinceReview of
-// what is left to review since the revision marked reviewed. That is nothing,
-// no level, when the head is the one reviewed, and all of it when none is or
-// the estimate since could not be made. known is false while dejadiff has no
-// estimate to go by: the pull request is not tracked, or was synced before
-// dejadiff estimated effort.
-func effortLevel(sum PRSummary, tracked *PR, sinceReview bool) (level string, known bool) {
+// reviewEffort is the review effort the effort filter and sort go by, the
+// chip the list shows: of the latest revision GitHub still has, or with
+// sinceReview of what is left to review since the revision marked reviewed.
+// That is nothing, no level, when the head is the one reviewed, and all of it
+// when none is or the estimate since could not be made. known is false while
+// dejadiff has no estimate to go by: the pull request is not tracked, or was
+// synced before dejadiff estimated effort.
+func reviewEffort(sum PRSummary, tracked *PR, sinceReview bool) (e Effort, known bool) {
 	switch {
 	case tracked == nil:
-		return "", false
+		return Effort{}, false
 	case sinceReview && tracked.Reviewed == sum.HeadOID:
-		return "", true
+		return Effort{}, true
 	case sinceReview && tracked.Reviewed != "" && tracked.sinceReviewHolds():
-		return tracked.SinceReview.Level, true
+		return tracked.SinceReview.Effort, true
 	case tracked.unestimated():
-		return "", false
+		return Effort{}, false
 	}
 	if i := latestBuilt(tracked.Revisions); i >= 0 {
-		return tracked.Revisions[i].Effort.Level, true
+		return tracked.Revisions[i].Effort, true
 	}
-	return "", true
+	return Effort{}, true
+}
+
+// sortRows orders the rows of the list, which come most recently updated
+// first, as by says, like GitHub's sorts: updated-asc puts the least recently
+// updated first, created-desc and created-asc go by number, which follows
+// creation, and effort-asc and effort-desc by the review effort the effort
+// filter goes by, its level first, then its minutes. Rows without a level go
+// last either way: those with nothing left to review, and those dejadiff has
+// no estimate for yet, which unestimated lists for the page to sync. Any other
+// by, and every tie, keeps the listing order.
+func sortRows(rows []openRow, by string, sinceReview bool) (unestimated []int) {
+	switch by {
+	case "updated-asc":
+		slices.SortStableFunc(rows, func(a, b openRow) int { return a.UpdatedAt.Compare(b.UpdatedAt) })
+	case "created-desc":
+		slices.SortStableFunc(rows, func(a, b openRow) int { return cmp.Compare(b.Number, a.Number) })
+	case "created-asc":
+		slices.SortStableFunc(rows, func(a, b openRow) int { return cmp.Compare(a.Number, b.Number) })
+	case "effort-asc", "effort-desc":
+		var sized, rest []openRow
+		effort := map[int]Effort{}
+		for _, r := range rows {
+			e, known := reviewEffort(r.PRSummary, r.Tracked, sinceReview)
+			switch {
+			case !known:
+				unestimated = append(unestimated, r.Number)
+				rest = append(rest, r)
+			case e.Level == "":
+				rest = append(rest, r)
+			default:
+				effort[r.Number] = e
+				sized = append(sized, r)
+			}
+		}
+		slices.SortStableFunc(sized, func(a, b openRow) int {
+			ea, eb := effort[a.Number], effort[b.Number]
+			c := cmp.Or(cmp.Compare(levelRank(ea.Level), levelRank(eb.Level)), cmp.Compare(ea.Minutes, eb.Minutes))
+			if by == "effort-desc" {
+				return -c
+			}
+			return c
+		})
+		copy(rows, append(sized, rest...))
+	}
+	return unestimated
 }
 
 // listOpen lists the open pull requests of a repository as GitHub has them
@@ -303,6 +350,7 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 			resp.Unestimated = append(resp.Unestimated, sum.Number)
 		}
 	}
+	resp.Unestimated = append(resp.Unestimated, sortRows(rows, q.Get("sort"), filter.sinceReview)...)
 	resp.Total = len(rows)
 	resp.Pages = max(1, (len(rows)+PageSize-1)/PageSize)
 	resp.Page, _ = strconv.Atoi(q.Get("page"))

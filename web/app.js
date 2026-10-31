@@ -271,10 +271,20 @@ async function showHome() {
 
 // ---------- filters and labels ----------
 
+// SORTS order the list, like GitHub's sorts. The first, the order the
+// server lists in, is the default the address leaves out. Newest and Oldest
+// go by number, which follows creation; the effort ones put the pull
+// requests without a level last either way.
+const SORTS = [['', 'Recently updated'], ['updated-asc', 'Least recently updated'], ['created-desc', 'Newest'],
+  ['created-asc', 'Oldest'], ['effort-asc', 'Least effort'], ['effort-desc', 'Most effort']];
+const SORT_KEYS = new Set(SORTS.map(([key]) => key));
+const effortSort = (f) => f.sort.startsWith('effort');
+
 // The filters keep pull requests with every label of labels and none of
 // notLabels, by one of authors, when any, and none of notAuthors, and with
 // effort, at one of those review effort levels: of the latest revision, or
-// with sinceReview of what changed since the one marked reviewed.
+// with sinceReview of what changed since the one marked reviewed, which the
+// effort sorts go by too. sort is one of SORTS.
 function filtersFrom(q) {
   return {
     q: q.get('q') || '',
@@ -288,6 +298,7 @@ function filtersFrom(q) {
     forced: q.get('forced') === '1',
     updated: q.get('updated') === '1',
     unreviewed: q.get('unreviewed') === '1',
+    sort: SORT_KEYS.has(q.get('sort')) ? q.get('sort') : '',
   };
 }
 
@@ -306,14 +317,19 @@ function filterParams(f, pageNo) {
   each('notauthor', f.notAuthors);
   if (f.draft) qs.set('draft', f.draft);
   for (const l of EFFORT_LEVELS) if (f.effort.includes(l)) qs.append('effort', l);
-  if (f.effort.length > 0 && f.sinceReview) qs.set('sincereview', '1');
+  if ((f.effort.length > 0 || effortSort(f)) && f.sinceReview) qs.set('sincereview', '1');
   if (f.forced) qs.set('forced', '1');
   if (f.updated) qs.set('updated', '1');
   if (f.unreviewed) qs.set('unreviewed', '1');
+  if (f.sort) qs.set('sort', f.sort);
   return qs;
 }
 
+// A sort goes in the address and in saved filters like a filter, and Clear
+// filters drops it, as on GitHub; narrowing tells whether anything but the
+// sort leaves pull requests out.
 const filterKey = (f) => filterParams(f, 1).toString();
+const narrowing = (f) => filterKey({ ...f, sort: '' }) !== '';
 const savedKey = (s) => filterKey(filtersFrom(new URLSearchParams(s.query)));
 const filtering = (f) => filterKey(f) !== '';
 
@@ -850,10 +866,12 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     labels.update(data.labels, f.labels, f.notLabels);
     authors.update(data.authors.map((name) => ({ name })), f.authors, f.notAuthors);
     count.replaceChildren(...[
-      filtering(f) ? `${data.total} of ${plural(data.open, 'open pull request')}` : plural(data.open, 'open pull request'),
+      narrowing(f) ? `${data.total} of ${plural(data.open, 'open pull request')}` : plural(data.open, 'open pull request'),
       data.unestimated.length > 0 && el('span', {
-        title: ['dejadiff has no review effort estimate for them yet: the page syncs them, then lists the ones that match',
-          ...Object.entries(data.failed).map(([n, msg]) => `#${n}: ${msg}`)].join('\n'),
+        title: [f.effort.length > 0
+          ? 'dejadiff has no review effort estimate for them yet: the page syncs them, then lists the ones that match'
+          : 'dejadiff has no review effort estimate for them yet: they come last while the page syncs them, then take their place',
+        ...Object.entries(data.failed).map(([n, msg]) => `#${n}: ${msg}`)].join('\n'),
       }, ` · ${data.unestimated.length} not estimated yet`,
       Object.keys(data.failed).length > 0 && el('span', { class: 'error' }, `, ${Object.keys(data.failed).length} failed to sync`)),
     ].filter(Boolean));
@@ -866,13 +884,14 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
         authors,
         labels,
         select(f.draft, [['', 'Drafts and ready'], ['ready', 'Ready for review'], ['draft', 'Drafts']], 'Draft', (draft) => apply({ ...f, draft })),
+        select(f.sort, SORTS, 'Sort', (sort) => apply({ ...f, sort })),
         search),
       el('div', { class: 'filter-row' },
         el('span', { class: 'muted small' }, 'Effort'),
         el('span', { class: 'seg', role: 'group', 'aria-label': 'Review effort' },
           EFFORT_LEVELS.map((l) => toggle(f.effort.includes(l), l, `Keep the pull requests of review effort ${l}, ${EFFORT_MEANING[l]}`,
             (on) => apply({ ...f, effort: on ? [...f.effort, l] : f.effort.filter((e) => e !== l) })))),
-        f.effort.length > 0 && toggle(f.sinceReview, 'Since my review',
+        (f.effort.length > 0 || effortSort(f)) && toggle(f.sinceReview, 'Since my review',
           'Size what is left to review: what changed since the revision you marked reviewed, all of it where you marked none, nothing where you marked the head',
           (sinceReview) => apply({ ...f, sinceReview })),
         toggle(f.forced, 'Force-pushed', 'Only pull requests that were force-pushed', (forced) => apply({ ...f, forced })),
@@ -968,21 +987,25 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     repoPages.set(pageKey, page);
     render(page);
     // Tracked pull requests that left the open list but still say OPEN got
-    // merged or closed; the unestimated ones wait for the effort filter.
-    const numbers = [
+    // merged or closed; the unestimated ones wait for the effort filter, or
+    // come last in a list sorted by effort, rows of this page among them.
+    const numbers = [...new Set([
       ...data.prs.filter(needsSync).map((p) => p.number),
       ...data.closed.filter((p) => p.state === 'OPEN').map((p) => p.number),
       ...data.unestimated,
-    ].slice(0, 4 * 25);
+    ])].slice(0, 4 * 25);
     if (!numbers.length) return;
     const sent = new Set(numbers);
     const waiting = new Set(data.unestimated);
-    let estimated = false;
+    let relist = false;
     try {
       const res = await api(`/repos/${owner}/${repo}/sync`, { method: 'POST', body: { numbers } });
       for (const pr of res.prs) {
-        estimated ||= waiting.has(pr.number);
         const row = page.rows.get(pr.number);
+        // A list sorted by effort placed a row by the estimate of the head
+        // it had: one the sync moved takes its place on the next listing.
+        const moved = effortSort(f) && Boolean(row?.tracked) && headOf(row.tracked) !== headOf(pr);
+        relist ||= waiting.has(pr.number) || moved;
         if (row) Object.assign(row, { tracked: pr, status: null });
         const i = data.closed.findIndex((c) => c.number === pr.number);
         if (i >= 0) data.closed[i] = pr;
@@ -1000,9 +1023,9 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     if (!live()) return;
     render(page);
     // A sync stores a pull request only with its estimate: list the page
-    // again to place the ones it sized, until none of those waiting is left
-    // or a sync sizes none of them.
-    if (estimated) load(false);
+    // again to place the ones it sized, and the rows it moved, until none of
+    // those waiting is left or a sync sizes and moves none of them.
+    if (relist) load(false);
   };
   renderSaved();
   await load(true);

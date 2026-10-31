@@ -57,14 +57,16 @@ func TestParseChanges(t *testing.T) {
 
 // fileDiffsFixture is a repository with every kind of file change between
 // base and head, mirrored where a Tracker finds it, behind a server that
-// tracks pull request o/r#1 with one revision from base to head.
-func fileDiffsFixture(t *testing.T) (handler http.Handler, base, head string) {
+// tracks pull request o/r#1 with one revision from base to head, its base
+// branch moved on to tip since, with a line more in CODEOWNERS.
+func fileDiffsFixture(t *testing.T) (handler http.Handler, base, head, tip string) {
 	t.Helper()
 	g := newTestRepo(t)
 	base = g.commit(map[string]string{
 		"a.go": "a\n", "old.go": "moved\nunchanged\ncontent\n", "gone.go": "gone\n", "glob*[x].go": "glob\n", "globx.go": "other\n",
 		"js.js": "one\ntwo\nthree\nfour\n", `say "hi".go`: "a\nb\nc\nd\n", "vendor": "a file\n", "caf\xe9.txt": "one\n",
 		"link": "one\ntwo\n", `x\y.txt`: "backslash\n", "cafe\u0301.md": "decomposed\n",
+		".github/CODEOWNERS": "*.go @alice\n/vendor/ @o/vendors\nnew.go @bob # moved here\nadded.go\ncaf*.txt @carol\n",
 	})
 	g.stage("120000", map[string]string{"link": "other"}) // a regular file turned into a symlink
 	head = g.commit(map[string]string{
@@ -74,6 +76,10 @@ func fileDiffsFixture(t *testing.T) (handler http.Handler, base, head string) {
 		"vendor": "", "vendor/f1.go": "vendored 1\n", "vendor/f2.go": "vendored 2\n", "caf\xe9.txt": "two\n",
 		`x\y.txt`: "backslash changed\n", "cafe\u0301.md": "decomposed changed\n",
 	})
+	g.checkout(base)
+	tip = g.commit(map[string]string{
+		".github/CODEOWNERS": "*.go @alice\n/vendor/ @o/vendors\nnew.go @bob # moved here\nadded.go\ncaf*.txt @carol\na.go @dan\n",
+	})
 	reposDir := t.TempDir()
 	g.git("clone", "--quiet", "--bare", ".", filepath.Join(reposDir, "o", "r.git"))
 	store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
@@ -82,36 +88,49 @@ func fileDiffsFixture(t *testing.T) (handler http.Handler, base, head string) {
 	}
 	ref := PRRef{Owner: "o", Repo: "r", Number: 1}
 	if _, err := store.Upsert(ref.Key(), func(p *PR) {
-		p.PRRef, p.Revisions = ref, []Revision{{N: 1, SHA: head, Base: base}}
+		p.PRRef, p.BaseOID = ref, tip
+		p.Revisions = []Revision{{N: 1, SHA: head, Base: base, Commits: []Commit{{SHA: head}}}}
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return NewServer(&Tracker{store: store, reposDir: reposDir}, store).Handler(), base, head
+	return NewServer(&Tracker{store: store, reposDir: reposDir}, store).Handler(), base, head, tip
 }
 
 func TestDiffList(t *testing.T) {
-	handler, _, _ := fileDiffsFixture(t)
+	handler, _, head, tip := fileDiffsFixture(t)
+	owners := map[string]string{
+		"a.go": "@dan:[6]", "new.go": "@alice,@bob:[1 3]", "added.go": ":[4]", "vendor/f1.go": "@o/vendors:[2]",
+		`"caf\xe9.txt"`: "@carol:[5]", "js.ts": "", "link": "",
+	}
 	tests := []struct {
 		name          string
 		query         string
+		path          string // instead of the diff
 		wantFiles     int
 		wantGenerated []string
 		wantEffort    Effort
+		wantOwners    map[string]string // what owns some files, as owned spells it
 	}{
 		{
 			name: "pull request against its base", query: "from=base&to=1", wantFiles: 15, wantGenerated: []string{"vendor/f1.go", "vendor/f2.go"},
 			wantEffort: Effort{Level: "S", Minutes: 15, Additions: 10, Deletions: 10, Files: 12, Generated: 2, GeneratedLines: 2, Renames: 1, DeletedLines: 2},
+			wantOwners: owners,
 		},
 		{
 			name: "ignoring whitespace", query: "from=base&to=1&ws=1", wantFiles: 15, wantGenerated: []string{"vendor/f1.go", "vendor/f2.go"},
 			wantEffort: Effort{Level: "S", Minutes: 15, Additions: 10, Deletions: 10, Files: 12, Generated: 2, GeneratedLines: 2, Renames: 1, DeletedLines: 2},
 		},
 		{name: "a revision against itself is an empty list, not null", query: "from=1&to=1", wantEffort: Effort{Level: "XS"}},
+		{
+			name: "commit", path: "commits/" + head, wantFiles: 15, wantGenerated: []string{"vendor/f1.go", "vendor/f2.go"},
+			wantEffort: Effort{Level: "S", Minutes: 15, Additions: 10, Deletions: 10, Files: 12, Generated: 2, GeneratedLines: 2, Renames: 1, DeletedLines: 2},
+			wantOwners: owners,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost/api/prs/o/r/1/diff?"+tt.query, nil))
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost/api/prs/o/r/1/"+cmp.Or(tt.path, "diff?"+tt.query), nil))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status %d: %s", rec.Code, rec.Body)
 			}
@@ -134,12 +153,20 @@ func TestDiffList(t *testing.T) {
 			if got.Effort != tt.wantEffort {
 				t.Errorf("effort = %+v, want %+v", got.Effort, tt.wantEffort)
 			}
+			if got.Codeowners == nil || got.Codeowners.Path != ".github/CODEOWNERS" || got.Codeowners.Commit != tip {
+				t.Errorf("codeowners = %+v, want .github/CODEOWNERS at the base branch, %s", got.Codeowners, tip)
+			}
+			for _, f := range got.Files {
+				if want, ok := tt.wantOwners[f.New]; ok && owned(f.Owners) != want {
+					t.Errorf("%s: owners %q, want %q", f.New, owned(f.Owners), want)
+				}
+			}
 		})
 	}
 }
 
 func TestFileDiffs(t *testing.T) {
-	handler, base, head := fileDiffsFixture(t)
+	handler, base, head, _ := fileDiffsFixture(t)
 	type file struct {
 		Old string `json:"old"`
 		New string `json:"new"`

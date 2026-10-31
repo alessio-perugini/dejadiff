@@ -94,6 +94,10 @@ type PR struct {
 	// SinceReview is the review effort of what changed since Reviewed. It
 	// holds only while Reviewed and the head are the ones it names.
 	SinceReview SinceReview `json:"sinceReview,omitzero"`
+	// Viewed maps the paths the user marked viewed to the blobs each had on
+	// the right side of the diffs they were marked in: a file shows as viewed
+	// wherever it has one of them, so a push that changes it clears the mark.
+	Viewed map[string][]string `json:"viewed,omitempty"`
 }
 
 // Seen is the head the branch had, as the pair moved compares, when the user
@@ -194,6 +198,25 @@ func (p PR) moved(head string, forcePushes int) bool {
 // opened the pull request; never opened is not updated.
 func (p PR) updatedSinceSeen(head string, forcePushes int) bool {
 	return p.Seen.Head != "" && (p.Seen.Head != head || p.Seen.ForcePushes != forcePushes)
+}
+
+// markViewed marks path viewed at blob, or clears that mark. It changes
+// copies: the store's readers share the map and slices they got.
+func (p *PR) markViewed(path, blob string, on bool) {
+	viewed := maps.Clone(p.Viewed)
+	if viewed == nil {
+		viewed = map[string][]string{}
+	}
+	blobs := slices.DeleteFunc(slices.Clone(viewed[path]), func(b string) bool { return b == blob })
+	if on {
+		blobs = append(blobs, blob)
+	}
+	if len(blobs) == 0 {
+		delete(viewed, path)
+	} else {
+		viewed[path] = blobs
+	}
+	p.Viewed = viewed
 }
 
 func (p *PR) setInfo(info PRInfo) {

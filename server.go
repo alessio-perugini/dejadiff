@@ -60,6 +60,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/sync", s.syncPR)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/reviewed", s.markReviewed)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/seen", s.markSeen)
+	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/viewed", s.markViewed)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/stack", s.stack)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/diff", s.diff)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/files", s.fileDiffs)
@@ -541,6 +542,34 @@ func (s *Server) markReviewed(w http.ResponseWriter, r *http.Request) {
 	}
 	// A sync may have stored a new head since pr was read.
 	updated, err := s.store.Update(pr.Key(), func(p *PR) { p.markReviewed(body.SHA, pr.head(), since) })
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+// markViewed marks a file viewed at the blob the right side of the diff on
+// screen has for it, or clears that mark.
+func (s *Server) markViewed(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Path   string `json:"path"`
+		Blob   string `json:"blob"`
+		Viewed bool   `json:"viewed"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if body.Path == "" || !shaRe.MatchString(body.Blob) {
+		writeError(w, http.StatusBadRequest, errors.New("expected a path and the blob it has"))
+		return
+	}
+	updated, err := s.store.Update(pr.Key(), func(p *PR) { p.markViewed(body.Path, body.Blob, body.Viewed) })
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

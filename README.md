@@ -157,6 +157,16 @@ builder that keeps multi-platform images.
 - **Mark reviewed**: next time, the pull request opens on the changes since
   the revision you marked. The pull request list flags the ones with newer
   pushes and counts them.
+- **Viewed**: ticking *Viewed* on a file keeps, with the pull request, the
+  blob the file has on the right side of the diff. The file shows as viewed
+  in every diff of the pull request, and of its commits, whose right side
+  has that same blob, in any browser: a push that leaves the file alone
+  keeps the mark, one that changes it, a rebase that brings it changes from
+  the base too, clears it. The file list counts the files viewed. In the
+  diff of a stack a file is viewed when a member shown has it marked at the
+  blob it has on top of the stack; ticking it marks it on the members whose
+  own changes touch it. A mark made in one diff does not undo one made at
+  another blob in another.
 - **Review effort**: how long a careful review takes, from XS (a quick look,
   up to 50 lines) through S (200), M (400, one sitting) and L (1,200, half a
   day) to XL. It counts added lines, removed lines at half and a minute a
@@ -243,8 +253,7 @@ builder that keeps multi-platform images.
   more; other files stay plain. Each side of a hunk is coloured from its
   first line on, so a comment or string that opened above the hunk is not
   known. Moved code stays dimmed.
-- Unified/split view, word-level highlights, hide whitespace, per-file
-  "Viewed".
+- Unified/split view, word-level highlights, hide whitespace.
 - **Keys, as in vim**: every page works from the keyboard. `?` lists the
   keys, or the button in the top bar does.
 

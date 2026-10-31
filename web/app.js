@@ -1342,6 +1342,44 @@ async function markReviewed(page, sha) {
   }
 }
 
+// Viewed marks live on the server with each tracked pull request: a path and
+// the blob the right side of the diff had for it when marked. A file shows as
+// viewed in any diff whose right side still has that blob, so a push that
+// changes it clears the mark and one that leaves it alone keeps it.
+const isViewed = (pr, f) => Boolean(f.blob) && Boolean(pr?.viewed?.[f.new]?.includes(f.blob));
+
+// postViewed marks a file of a diff viewed on pr, or clears that mark, and
+// keeps the marks the page holds of pr current. The page sends them one at
+// a time: each answer holds all of pr's marks, which a later one replaces.
+async function postViewed(page, pr, f, on) {
+  const { viewed } = await api(prPath(pr) + '/viewed', { method: 'POST', body: { path: f.new, blob: f.blob, viewed: on } });
+  for (const p of new Set([pr, page.pr, ...(page.stack?.members || []).map((m) => m.tracked)])) {
+    if (p?.number === pr.number) p.viewed = viewed;
+  }
+}
+
+// prViewed is what a diff of the pull request, or of one of its commits,
+// goes by for Viewed.
+const prViewed = (page) => ({
+  has: (f) => isViewed(page.pr, f),
+  set: (f, on) => postViewed(page, page.pr, f, on),
+});
+
+// stackViewed is what the diff of a stack goes by: a file is viewed when a
+// member shown has it marked at the blob it has on top of the stack. Viewed
+// marks it on the members whose own changes touch it, all of them when none
+// is known, and clearing it clears it on every member shown.
+const stackViewed = (page, range) => ({
+  has: (f) => range.some((m) => isViewed(m.tracked, f)),
+  set: async (f, on) => {
+    const members = on ? range.filter((m) => !f.prs?.length || f.prs.includes(m.number)) : range;
+    for (const m of members) await postViewed(page, m.tracked, f, on);
+  },
+});
+
+// viewedQueue sends the Viewed ticks of every diff in the order they came.
+let viewedQueue = Promise.resolve();
+
 function showSelection() {
   const page = current;
   const q = hashQuery();
@@ -1727,7 +1765,7 @@ function viewOf(page, sel) {
   if (sel.commit) {
     return {
       url: `${prPath(pr)}/commits/${sel.commit}?${params}`,
-      render: (d, previous) => [commitHead(d), diffView(page, d, { key: `${page.key}@${sel.commit}`, previous, what: 'this commit' })],
+      render: (d, previous) => [commitHead(d), diffView(page, d, { viewed: prViewed(page), previous, what: 'this commit' })],
     };
   }
   params.set('from', sel.from);
@@ -1735,11 +1773,10 @@ function viewOf(page, sel) {
   const to = revByN(pr, sel.to);
   const from = sel.from === 'base' ? null : revByN(pr, sel.from);
   if (sel.tab === 'commits') return { url: `${prPath(pr)}/rangediff?${params}`, render: (d) => [rangeDiffView(pr, d.text, from, to)] };
-  const key = `${page.key}@${from ? from.sha : 'base'}..${to.sha}`;
   return {
     url: `${prPath(pr)}/diff?${params}`,
     render: (d, previous) => [diffNote(pr, from, to, d), diffView(page, d, {
-      key,
+      viewed: prViewed(page),
       previous,
       what: from ? `what changed from r${from.n} to r${to.n}` : `r${to.n} against its base`,
       conflicts: d.conflicts,
@@ -2186,7 +2223,7 @@ function stackDiff(page, sel, params) {
   return {
     url: `${path}/diff?${params}`,
     render: (d, previous) => [stackNote(page, d), diffView(page, d, {
-      key: `${pr.owner}/${pr.repo}#${span}@${from.length ? stackState(from) : 'base'}..${stackState(to)}`,
+      viewed: stackViewed(page, range),
       previous,
       what: from.length ? `what changed in ${span} since your review` : span,
       conflicts: d.conflicts,
@@ -2420,7 +2457,7 @@ function lazyBox(near, height, draw) {
 // prTag tags each file with the pull requests that touch it, and replays are
 // the files whose right side holds conflict markers. With code owners, the
 // files come by owner, the ones you own first.
-function diffView(page, d, { key, previous = new Map(), what, conflicts = [], replays = [], empty = 'No changes.', prTag }) {
+function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [], replays = [], empty = 'No changes.', prTag }) {
   const near = nearObserver(page);
   if (!d.files?.length) return el('div', { class: 'empty' }, empty);
   const loader = bodyLoader(page, d);
@@ -2444,6 +2481,12 @@ function diffView(page, d, { key, previous = new Map(), what, conflicts = [], re
     },
     jump: (m) => sectionOf.get(d.files[m.file])?.reveal(m.side === '+' ? '-' : '+', m.to),
   };
+  const viewedCount = el('span', { class: 'viewed-count' });
+  const countViewed = () => {
+    const n = d.files.filter((f) => viewed.has(f)).length;
+    viewedCount.textContent = n > 0 ? ` · ${n} of ${d.files.length} viewed` : '';
+  };
+  countViewed();
   let budget = AUTO_OPEN_TOTAL;
   const sections = files.map((f) => {
     const lines = f.add + f.del;
@@ -2452,7 +2495,7 @@ function diffView(page, d, { key, previous = new Map(), what, conflicts = [], re
     if (autoOpen) budget -= lines;
     const conflict = (conflicted.has(f.new) && 'Did not replay cleanly onto the new base: the left side holds conflict markers')
       || (replayed.has(f.new) && 'Did not replay cleanly onto the pull request below: the right side holds conflict markers, or the side git kept');
-    const section = fileSection(f, { key, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves, owners, inGroup: Boolean(groups), lines: lineSource(page, d) });
+    const section = fileSection(f, { viewed, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves, owners, inGroup: Boolean(groups), lines: lineSource(page, d), onViewed: countViewed });
     sectionOf.set(f, section);
     return section;
   });
@@ -2509,6 +2552,7 @@ function diffView(page, d, { key, previous = new Map(), what, conflicts = [], re
       generated.length > 0 && el('span', { class: 'gen-count' }, written.length > 0 ? ' · ' : '',
         `${plural(generated.length, 'generated file')}${written.length > 0 ? '' : ' changed'} `, stat(generated)),
       yours.length > 0 && [' ', el('span', { class: 'tag owner yours', title: groupNote(owners, { yours: true }) }, `${yours.length} yours`)],
+      viewedCount,
       d.effort && [' ', effortChip(d.effort, what)],
       (groupToggle || ownerToggle) && el('span', { class: 'list-toggles' }, ownerToggle, groupToggle)),
     ul);
@@ -2548,9 +2592,8 @@ function diffView(page, d, { key, previous = new Map(), what, conflicts = [], re
 // fileSection is one file of a diff. Its header and body are built when it
 // first comes near the screen or is jumped to: until then a file costs one
 // empty element, however many files the diff has.
-function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag, moves, owners, inGroup, lines }) {
-  const storeKey = `dejadiff:viewed:${key}:${f.new}`;
-  const wasViewed = local.get(storeKey, false);
+function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previous, prTag, moves, owners, inGroup, lines, onViewed }) {
+  const wasViewed = marks.has(f);
   // What the file stands for before it is drawn: its height when this diff
   // was last drawn, else a guess from its line counts.
   const estimate = previous?.open && previous.height > 60 ? previous.height - sizes.closedFile
@@ -2627,12 +2670,26 @@ function fileSection(f, { key, autoOpen, conflict, near, loader, previous, prTag
     section.style.minHeight = '';
     body = el('div', { class: 'file-body' });
     if (isOpen()) body.style.minHeight = `${estimate}px`;
-    const viewed = el('input', { type: 'checkbox', checked: local.get(storeKey, false) });
-    viewed.addEventListener('change', () => {
-      local.set(storeKey, viewed.checked);
-      li?.classList.toggle('viewed', viewed.checked);
-      setOpen(!viewed.checked);
-      if (viewed.checked && section.getBoundingClientRect().top < stickyOffset()) scrollToFile(section);
+    const viewed = el('input', { type: 'checkbox', checked: marks.has(f) });
+    const showViewed = (on) => {
+      viewed.checked = on;
+      li?.classList.toggle('viewed', on);
+      onViewed();
+    };
+    viewed.addEventListener('change', async () => {
+      const on = viewed.checked;
+      showViewed(on);
+      setOpen(!on);
+      if (on && section.getBoundingClientRect().top < stickyOffset()) scrollToFile(section);
+      const done = viewedQueue.then(() => marks.set(f, on));
+      viewedQueue = done.catch(() => {});
+      try {
+        await done;
+      } catch (err) {
+        showViewed(marks.has(f));
+        alert(`Could not mark ${name} ${on ? 'viewed' : 'not viewed'}: ${err.message}`);
+      }
+      onViewed();
     });
     const big = !f.generated && f.add + f.del > AUTO_OPEN_FILE && el('span', { class: 'tag', title: 'Big diffs start closed; open it to load it' }, 'large');
     // A click anywhere on the header opens the file; the button says so, and

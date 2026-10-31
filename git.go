@@ -396,11 +396,7 @@ func (r *Repo) Changes(ctx context.Context, from, to string, o DiffOptions) ([]F
 // Blobs maps the files that differ between from and to, by their path on
 // the right side, to their blob there: the null id for a deleted file.
 func (r *Repo) Blobs(ctx context.Context, from, to string) (map[string]string, error) {
-	out, err := r.run(ctx, nil, nil, append(changesArgs(DiffOptions{}), from, to)...)
-	if err != nil {
-		return nil, err
-	}
-	changes, _, err := parseRaw(strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"))
+	changes, err := r.rawChanges(ctx, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -409,6 +405,17 @@ func (r *Repo) Blobs(ctx context.Context, from, to string) (map[string]string, e
 		blobs[c.New] = c.Blob
 	}
 	return blobs, nil
+}
+
+// rawChanges lists the files that differ between from and to with their
+// paths and blobs on both sides, without line counts.
+func (r *Repo) rawChanges(ctx context.Context, from, to string) ([]FileChange, error) {
+	out, err := r.run(ctx, nil, nil, append(changesArgs(DiffOptions{}), from, to)...)
+	if err != nil {
+		return nil, err
+	}
+	changes, _, err := parseRaw(strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"))
+	return changes, err
 }
 
 // Paths lists the paths that differ between from and to, a renamed file by

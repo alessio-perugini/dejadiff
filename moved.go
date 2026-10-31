@@ -33,8 +33,9 @@ const (
 	maxMoveSources = 100
 )
 
-// hunkRe reads where a hunk starts on either side.
-var hunkRe = regexp.MustCompile(`^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@`)
+// hunkRe reads where a hunk starts on either side, and how many lines it
+// has there when that is not 1.
+var hunkRe = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 
 // Move is a run of lines of a file of a diff that moved: removed here and
 // added at the other end, or added here and removed there.
@@ -133,7 +134,7 @@ func changedLinesOf(diff string, index map[[2]string]int, ignoreSpace bool) (rem
 				if m := hunkRe.FindStringSubmatch(l); m != nil {
 					hunk++
 					oldNo, _ = strconv.Atoi(m[1])
-					newNo, _ = strconv.Atoi(m[2])
+					newNo, _ = strconv.Atoi(m[3])
 				}
 			case strings.HasPrefix(l, "-"):
 				removed = append(removed, newMovedLine(file, oldNo, hunk, l[1:], ignoreSpace))

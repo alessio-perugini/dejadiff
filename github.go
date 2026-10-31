@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -188,6 +189,32 @@ type gqlError struct {
 type gqlErrors []gqlError
 
 func (e gqlErrors) Error() string { return "github: " + e[0].Message }
+
+// statusError is an answer of GitHub other than 200 OK.
+type statusError struct {
+	code int
+	msg  string
+}
+
+func (e *statusError) Error() string { return e.msg }
+
+// cannotWrite tells whether GitHub refused a write for want of permission:
+// the token's, or one the organization's rules take away from it. A 403 for
+// a rate limit is not one.
+func cannotWrite(err error) bool {
+	var gerrs gqlErrors
+	var status *statusError
+	switch {
+	case errors.As(err, &gerrs):
+		return slices.ContainsFunc(gerrs, func(e gqlError) bool {
+			return e.Type == "FORBIDDEN" || e.Type == "INSUFFICIENT_SCOPES" || strings.Contains(e.Message, "Resource not accessible by")
+		})
+	case errors.As(err, &status):
+		return status.code == http.StatusUnauthorized ||
+			status.code == http.StatusForbidden && !strings.Contains(strings.ToLower(status.msg), "rate limit")
+	}
+	return false
+}
 
 type gqlOID struct{ OID string }
 
@@ -620,6 +647,315 @@ func (g *GitHub) MarkViewed(ctx context.Context, id string, paths []string, on b
 	return head, nil
 }
 
+const reviewThreadsQuery = `query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id path line originalLine diffSide isResolved isOutdated subjectType viewerCanReply
+          comments(first: 100) { totalCount nodes { id author { login } body createdAt state url } }
+        }
+      }
+    }
+  }
+}`
+
+// Thread is a review thread of a pull request on GitHub, with its first 100
+// comments.
+type Thread struct {
+	ID       string `json:"id"`
+	Path     string `json:"path"`
+	Line     int    `json:"line,omitempty"` // none when outdated or on the file
+	OrigLine int    `json:"originalLine,omitempty"`
+	Side     string `json:"side"` // LEFT or RIGHT
+	File     bool   `json:"file,omitempty"`
+	Resolved bool   `json:"resolved,omitempty"`
+	Outdated bool   `json:"outdated,omitempty"`
+	CanReply bool   `json:"canReply,omitempty"`
+	// Comments are the thread's first comments and More counts the others.
+	Comments []ThreadComment `json:"comments"`
+	More     int             `json:"more,omitempty"`
+}
+
+// ThreadComment is a comment of a review thread. Author is empty for a
+// deleted account, and Pending is set while it is in a review the token's
+// user has not submitted, which only they see.
+type ThreadComment struct {
+	ID      string    `json:"id"`
+	Author  string    `json:"author"`
+	Body    string    `json:"body"`
+	At      time.Time `json:"at"`
+	Pending bool      `json:"pending,omitempty"`
+	URL     string    `json:"url"`
+}
+
+// ReviewThreads reads the review threads of a pull request.
+func (g *GitHub) ReviewThreads(ctx context.Context, ref PRRef) ([]Thread, error) {
+	threads := []Thread{}
+	vars := map[string]any{"owner": ref.Owner, "repo": ref.Repo, "number": ref.Number}
+	for {
+		var data struct {
+			Repository struct {
+				PullRequest *struct {
+					ReviewThreads struct {
+						PageInfo gqlPageInfo
+						Nodes    []struct {
+							ID, Path, DiffSide, SubjectType        string
+							Line, OriginalLine                     int
+							IsResolved, IsOutdated, ViewerCanReply bool
+							Comments                               struct {
+								TotalCount int
+								Nodes      []struct {
+									ID, Body, State, URL string
+									Author               *gqlLogin
+									CreatedAt            time.Time
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		if err := g.graphql(ctx, reviewThreadsQuery, vars, &data); err != nil {
+			return nil, err
+		}
+		pr := data.Repository.PullRequest
+		if pr == nil {
+			return nil, fmt.Errorf("github: %s not found", ref.Key())
+		}
+		for _, n := range pr.ReviewThreads.Nodes {
+			t := Thread{
+				ID: n.ID, Path: n.Path, Line: n.Line, OrigLine: n.OriginalLine, Side: n.DiffSide, File: n.SubjectType == "FILE",
+				Resolved: n.IsResolved, Outdated: n.IsOutdated, CanReply: n.ViewerCanReply,
+				Comments: []ThreadComment{}, More: n.Comments.TotalCount - len(n.Comments.Nodes),
+			}
+			// A thread on the file reads line 1.
+			if t.File {
+				t.Line, t.OrigLine = 0, 0
+			}
+			for _, c := range n.Comments.Nodes {
+				t.Comments = append(t.Comments, ThreadComment{
+					ID: c.ID, Author: login(c.Author), Body: c.Body, At: c.CreatedAt, Pending: c.State == "PENDING", URL: c.URL,
+				})
+			}
+			threads = append(threads, t)
+		}
+		if !pr.ReviewThreads.PageInfo.HasNextPage {
+			return threads, nil
+		}
+		vars["cursor"] = pr.ReviewThreads.PageInfo.EndCursor
+	}
+}
+
+const reviewTargetQuery = `query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      id headRefOid baseRefOid viewerDidAuthor
+      reviews(states: [PENDING], first: 1) { nodes { viewerDidAuthor } }
+    }
+  }
+}`
+
+// ReviewTarget is what posting a review needs to know of the pull request on
+// GitHub: its node id, head and base, whether the token's user opened it,
+// and whether they have a review of it pending, which only they see.
+type ReviewTarget struct {
+	ID, Head, Base    string
+	Authored, Pending bool
+}
+
+// ReviewTarget reads what posting a review of a pull request needs to know.
+func (g *GitHub) ReviewTarget(ctx context.Context, ref PRRef) (ReviewTarget, error) {
+	var data struct {
+		Repository struct {
+			PullRequest *struct {
+				ID, HeadRefOid, BaseRefOid string
+				ViewerDidAuthor            bool
+				Reviews                    struct {
+					Nodes []struct{ ViewerDidAuthor bool }
+				}
+			}
+		}
+	}
+	vars := map[string]any{"owner": ref.Owner, "repo": ref.Repo, "number": ref.Number}
+	if err := g.graphql(ctx, reviewTargetQuery, vars, &data); err != nil {
+		return ReviewTarget{}, err
+	}
+	pr := data.Repository.PullRequest
+	if pr == nil {
+		return ReviewTarget{}, fmt.Errorf("github: %s not found", ref.Key())
+	}
+	target := ReviewTarget{ID: pr.ID, Head: pr.HeadRefOid, Base: pr.BaseRefOid, Authored: pr.ViewerDidAuthor}
+	for _, r := range pr.Reviews.Nodes {
+		target.Pending = target.Pending || r.ViewerDidAuthor
+	}
+	return target, nil
+}
+
+const startReviewMutation = `mutation($id: ID!, $head: GitObjectID!) {
+  addPullRequestReview(input: {pullRequestId: $id, commitOID: $head}) { pullRequestReview { id } }
+}`
+
+// StartReview starts a pending review of the pull request with node id at
+// its commit head, and returns the review's node id.
+func (g *GitHub) StartReview(ctx context.Context, id, head string) (string, error) {
+	var data struct {
+		AddPullRequestReview *struct{ PullRequestReview *struct{ ID string } }
+	}
+	if err := g.graphql(ctx, startReviewMutation, map[string]any{"id": id, "head": head}, &data); err != nil {
+		return "", err
+	}
+	if data.AddPullRequestReview == nil || data.AddPullRequestReview.PullRequestReview == nil {
+		return "", errors.New("github: the review was not started")
+	}
+	return data.AddPullRequestReview.PullRequestReview.ID, nil
+}
+
+// ReviewComment is a comment to add to a pending review: a reply to the
+// thread with node id Thread, or else a new thread on Path, on its line Line
+// on Side, or on the whole file when Line is 0.
+type ReviewComment struct {
+	Path, Side, Thread, Body string
+	Line                     int
+}
+
+// reviewBatch bounds how many comments one request adds to a review: GitHub
+// ends a request that takes longer than 10 seconds.
+const reviewBatch = 20
+
+// errNotTaken is a comment GitHub answered null for, without an error: a
+// line outside its diff, for one.
+var errNotTaken = errors.New("github: not taken")
+
+// AddReviewComments adds comments to the pending review with node id review,
+// reviewBatch per request. It returns why GitHub did not take some of them,
+// by index, and the heads of the pull request it put the line comments on.
+func (g *GitHub) AddReviewComments(ctx context.Context, review string, comments []ReviewComment) (refused map[int]error, heads []string, err error) {
+	refused = map[int]error{}
+	for start := 0; start < len(comments); start += reviewBatch {
+		batch := comments[start:min(start+reviewBatch, len(comments))]
+		var params, fields []string
+		vars := map[string]any{}
+		for i, c := range batch {
+			alias := fmt.Sprintf("a%d", i)
+			if c.Thread != "" {
+				params = append(params, "$"+alias+": AddPullRequestReviewThreadReplyInput!")
+				fields = append(fields, "  "+alias+": addPullRequestReviewThreadReply(input: $"+alias+") { comment { id } }")
+				vars[alias] = map[string]any{"pullRequestReviewId": review, "pullRequestReviewThreadId": c.Thread, "body": c.Body}
+				continue
+			}
+			params = append(params, "$"+alias+": AddPullRequestReviewThreadInput!")
+			fields = append(fields, "  "+alias+": addPullRequestReviewThread(input: $"+alias+") { thread { id pullRequest { headRefOid } } }")
+			input := map[string]any{"pullRequestReviewId": review, "path": c.Path, "body": c.Body}
+			if c.Line > 0 {
+				input["line"], input["side"] = c.Line, c.Side
+			} else {
+				input["subjectType"] = "FILE"
+			}
+			vars[alias] = input
+		}
+		query := "mutation(" + strings.Join(params, ", ") + ") {\n" + strings.Join(fields, "\n") + "\n}"
+		var data map[string]*struct {
+			Thread  *struct{ PullRequest struct{ HeadRefOid string } }
+			Comment *struct{ ID string }
+		}
+		err := g.graphql(ctx, query, vars, &data)
+		// An error on an alias refuses its comment; any other fails them all.
+		var gerrs gqlErrors
+		if err != nil && !errors.As(err, &gerrs) {
+			return nil, nil, err
+		}
+		for _, e := range gerrs {
+			i := aliasIndex(e.Path, len(batch))
+			if i < 0 {
+				return nil, nil, gerrs
+			}
+			refused[start+i] = gqlErrors{e}
+		}
+		for i, c := range batch {
+			if refused[start+i] != nil {
+				continue
+			}
+			switch a := data[fmt.Sprintf("a%d", i)]; {
+			case a == nil || c.Thread == "" && a.Thread == nil || c.Thread != "" && a.Comment == nil:
+				refused[start+i] = errNotTaken
+			case c.Line > 0:
+				heads = append(heads, a.Thread.PullRequest.HeadRefOid)
+			}
+		}
+	}
+	return refused, heads, nil
+}
+
+// aliasIndex is the index of the alias "aN" an error path starts with, below
+// n, or -1.
+func aliasIndex(path []any, n int) int {
+	if len(path) == 0 {
+		return -1
+	}
+	s, _ := path[0].(string)
+	i, err := strconv.Atoi(strings.TrimPrefix(s, "a"))
+	if !strings.HasPrefix(s, "a") || err != nil || i < 0 || i >= n {
+		return -1
+	}
+	return i
+}
+
+const submitReviewMutation = `mutation($id: ID!, $event: PullRequestReviewEvent!, $body: String) {
+  submitPullRequestReview(input: {pullRequestReviewId: $id, event: $event, body: $body}) { pullRequestReview { url } }
+}`
+
+// SubmitReview submits the pending review with node id with its verdict
+// event and text body, and returns its URL.
+func (g *GitHub) SubmitReview(ctx context.Context, id, event, body string) (string, error) {
+	var data struct {
+		SubmitPullRequestReview *struct{ PullRequestReview *struct{ URL string } }
+	}
+	if err := g.graphql(ctx, submitReviewMutation, map[string]any{"id": id, "event": event, "body": body}, &data); err != nil {
+		return "", err
+	}
+	if data.SubmitPullRequestReview == nil || data.SubmitPullRequestReview.PullRequestReview == nil {
+		return "", errors.New("github: the review was not submitted")
+	}
+	return data.SubmitPullRequestReview.PullRequestReview.URL, nil
+}
+
+const reviewStateQuery = `query($id: ID!) { node(id: $id) { ... on PullRequestReview { state url } } }`
+
+// ReviewState reads the state of the review with node id, PENDING until it
+// is submitted, and its URL. A review that is gone has no state.
+func (g *GitHub) ReviewState(ctx context.Context, id string) (state, url string, err error) {
+	var data struct{ Node *struct{ State, URL string } }
+	err = g.graphql(ctx, reviewStateQuery, map[string]any{"id": id}, &data)
+	var gerrs gqlErrors
+	switch {
+	case errors.As(err, &gerrs) && !slices.ContainsFunc(gerrs, func(e gqlError) bool { return e.Type != "NOT_FOUND" }):
+		return "", "", nil
+	case err != nil:
+		return "", "", err
+	case data.Node == nil:
+		return "", "", nil
+	}
+	return data.Node.State, data.Node.URL, nil
+}
+
+const deleteReviewMutation = `mutation($id: ID!) {
+  deletePullRequestReview(input: {pullRequestReviewId: $id}) { pullRequestReview { id } }
+}`
+
+// DeleteReview deletes the pending review with node id, and its comments.
+func (g *GitHub) DeleteReview(ctx context.Context, id string) error {
+	var data struct{ DeletePullRequestReview *struct{} }
+	if err := g.graphql(ctx, deleteReviewMutation, map[string]any{"id": id}, &data); err != nil {
+		return err
+	}
+	if data.DeletePullRequestReview == nil {
+		return errors.New("github: the review was not deleted")
+	}
+	return nil
+}
+
 func login(l *gqlLogin) string {
 	if l == nil {
 		return ""
@@ -647,7 +983,7 @@ func (g *GitHub) graphql(ctx context.Context, query string, vars map[string]any,
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("github: %s: %s", resp.Status, bytes.TrimSpace(msg))
+		return &statusError{code: resp.StatusCode, msg: fmt.Sprintf("github: %s: %s", resp.Status, bytes.TrimSpace(msg))}
 	}
 	var envelope struct {
 		Data   json.RawMessage

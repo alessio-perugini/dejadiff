@@ -108,6 +108,33 @@ type PR struct {
 	// its Viewed marks from GitHub. From then on, at the blobs of its diff
 	// there, GitHub's marks are the ones that hold, and a mark goes to GitHub.
 	NodeID string `json:"nodeId,omitempty"`
+	// Review is the review the user is writing, kept until it is posted to GitHub.
+	Review Review `json:"review,omitzero"`
+}
+
+// Review is a review of a pull request being written: its own text and its
+// comments, posted to GitHub together.
+type Review struct {
+	Body   string  `json:"body,omitempty"`
+	Drafts []Draft `json:"drafts,omitempty"`
+}
+
+// Draft is a comment of the review being written: on a line, on a file, or a
+// reply to a thread.
+type Draft struct {
+	ID string `json:"id"` // random hex the server made
+	// Path is the file's path at the head, for a comment on a line or a
+	// file, and the thread's path, to group them, for a reply.
+	Path string `json:"path,omitempty"`
+	Line int    `json:"line,omitempty"` // a comment on a line only
+	// Side is LEFT for a removed line, numbered in the merge base, or RIGHT,
+	// and Blob is the blob the line is counted in: the head's on the right,
+	// the merge base's on the left.
+	Side   string    `json:"side,omitempty"`
+	Blob   string    `json:"blob,omitempty"`
+	Thread string    `json:"thread,omitempty"` // a reply: the GitHub node id of its thread
+	Body   string    `json:"body"`
+	At     time.Time `json:"at"`
 }
 
 // Seen is the head the branch had, as the pair moved compares, when the user
@@ -397,6 +424,7 @@ type Tracker struct {
 	// asked GitHub before one leaves that repository's pull requests out.
 	unwatchMu sync.Mutex
 	unwatches map[RepoRef]uint64
+	posting   sync.Map // the keys of the pull requests whose review is being posted
 }
 
 // openList is a listing of the open pull requests of a repository.
@@ -812,15 +840,25 @@ func (t *Tracker) markViewedAt(ctx context.Context, id, head string, paths []str
 // shows it, from the merge base of its head, by path: none before the head
 // is built.
 func (t *Tracker) diffBlobs(ctx context.Context, pr PR) (map[string]string, error) {
-	i := latestBuilt(pr.Revisions)
-	if i < 0 || i != len(pr.Revisions)-1 || pr.Revisions[i].Base == "" {
+	base, head, ok := pr.latestDiff()
+	if !ok {
 		return nil, nil
 	}
 	repo, err := t.Repo(ctx, pr.PRRef)
 	if err != nil {
 		return nil, err
 	}
-	return repo.Blobs(ctx, pr.Revisions[i].Base, pr.Revisions[i].SHA)
+	return repo.Blobs(ctx, base, head)
+}
+
+// latestDiff is the pull request's diff as GitHub shows it: from the merge
+// base of its head to its head. ok is false before the head is built.
+func (p PR) latestDiff() (base, head string, ok bool) {
+	i := latestBuilt(p.Revisions)
+	if i < 0 || i != len(p.Revisions)-1 || p.Revisions[i].Base == "" {
+		return "", "", false
+	}
+	return p.Revisions[i].Base, p.Revisions[i].SHA, true
 }
 
 // OpenPullRequests lists the open pull requests of a repository, most recently

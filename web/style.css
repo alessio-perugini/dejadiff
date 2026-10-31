@@ -1208,6 +1208,123 @@ dialog.keys dl { display: grid; grid-template-columns: minmax(120px, max-content
 dialog.keys dt { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; }
 dialog.keys dd { margin: 0; }
 
+/* ---------- review ----------
+
+   A review's comments: the threads on GitHub and your drafts, between a
+   file's header and its body; the drafts on lines under them in the diff;
+   the composer that writes them, docked at the foot of the window; the
+   dialog that posts the review. A line's number takes a comment: on hover it
+   lights where the view's side takes them (takes-right and takes-left on the
+   file's body) and dims elsewhere, where a click says why. Comments are
+   text, kept as typed. */
+
+.file-body td.ln[data-n]:hover,
+.file-body td.ln[data-o]:hover { background: var(--bg-inset); color: var(--fg); cursor: pointer; }
+.file-body.takes-right td.ln[data-n]:hover,
+.file-body.takes-left td.ln[data-o]:hover { background: var(--accent); color: var(--bg); }
+.file-body.takes-right td.ln[data-n]:hover::before,
+.file-body.takes-left td.ln[data-o]:hover::before { content: "+"; float: left; font-weight: 700; }
+
+.review-note { color: var(--muted); }
+.commit-head .review-note { margin: 6px 0 0; font-size: var(--fs-md); }
+
+.file-comments { display: grid; gap: 8px; padding: 8px var(--row-px); border-bottom: 1px solid var(--border); background: var(--bg-subtle); font-size: var(--fs-md); }
+.file-comments:empty,
+.file.collapsed .file-comments { display: none; }
+.thread { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); }
+.thread.resolved { border-style: dashed; }
+.thread-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 10px; border-bottom: 1px solid var(--border-muted); color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
+.tc { padding: 6px 10px; }
+.tc + .tc { border-top: 1px solid var(--border-muted); }
+.tc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-sm); }
+.tc-head b { color: var(--fg); }
+.tc-body, .draft-body { margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.thread-foot { padding: 0 10px 8px; }
+.thread .comment-draft { margin: 0 10px 8px; }
+.tag.pending { color: var(--warn-fg); background: var(--warn-bg); border-color: var(--warn-border); }
+.tag.unposted { color: var(--accent); border-color: var(--accent); }
+
+/* A draft, under its line in the diff or in its thread: read only, with its
+   buttons; the composer edits it. */
+.comment-draft { padding: 6px 10px; border: 1px solid var(--border-muted); border-left: 3px solid var(--accent); border-radius: var(--radius-md); background: var(--bg); color: var(--fg); font: var(--fs-md)/var(--lh) var(--sans); }
+.draft-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-sm); }
+table.diff tr.draft-row td { padding: 4px 10px; background: var(--bg-subtle); }
+
+/* All the file's drafts, one line each. */
+.draft-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.draft-list li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.draft-list .what { flex: none; font-weight: 600; }
+.draft-list .excerpt { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+
+.comment-text {
+  display: block;
+  width: 100%;
+  min-height: 84px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--fg);
+  font: var(--fs-md)/var(--lh) var(--sans);
+  resize: vertical;
+}
+.comment-text:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+/* The composer floats over the foot of the diff, clear of the command line,
+   and the diff makes room to scroll its last lines above it. */
+dialog.composer {
+  position: fixed;
+  z-index: 35;
+  inset: auto 0 32px;
+  width: min(760px, calc(100vw - 24px));
+  margin: 0 auto;
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: var(--shadow-pop);
+}
+body:has(> dialog.composer[open]) .content { padding-bottom: 320px; }
+.composer-title { margin-bottom: 6px; font-size: var(--fs-md); font-weight: 600; overflow-wrap: anywhere; }
+.composer-quote { margin: 0 0 6px; padding: 2px 8px; overflow-x: auto; border-left: 3px solid var(--border); background: var(--bg-subtle); font: var(--code-fs)/var(--code-lh) var(--mono); white-space: pre; }
+.composer-why { margin: 0; color: var(--warn-fg); font-size: var(--fs-md); }
+dialog.composer .error { margin: 6px 0 0; }
+.composer-actions, .review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+
+/* The review dialog: what will be posted and where, the text, the verdict.
+   Its body scrolls, so the dialog's edges stay put. */
+dialog.review-box {
+  width: min(720px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: var(--shadow-pop);
+}
+dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
+.review-body { display: grid; gap: 10px; max-height: calc(100vh - 66px); padding: 14px 18px 16px; overflow-y: auto; }
+.review-body h2 { font-size: var(--fs-xl); }
+.review-body p, .review-body .warn { margin: 0; }
+.review-drafts { display: grid; gap: 10px; }
+.review-file h3 { margin: 0 0 4px; font-size: var(--fs-sm); font-weight: 600; }
+.review-file ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.review-file li { padding: 6px 10px; border: 1px solid var(--border-muted); border-left: 3px solid var(--accent); border-radius: var(--radius-md); font-size: var(--fs-md); }
+.review-file li.refused { border-color: var(--del-fg); }
+.review-file .draft-body { max-height: 9em; overflow-y: auto; }
+.review-draft-head { display: flex; align-items: center; gap: 6px; }
+.review-text { display: grid; gap: 4px; color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
+.verdicts { display: grid; gap: 4px; font-size: var(--fs-md); }
+.verdict { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
+.verdict:has(input:disabled) { opacity: 0.5; cursor: default; }
+.review-actions { margin-top: 0; }
+
+/* Posted: the review's link, under the header. */
+.posted { margin: 12px 0 0; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--add-fg) 40%, transparent); border-radius: var(--radius-md); background: var(--add-bg); color: var(--add-fg); }
+
 /* ---------- style: compact ----------
 
    Dense, for reviewing big pull requests with more on screen: a smaller type
@@ -1333,6 +1450,19 @@ dialog.keys dd { margin: 0; }
 :root[data-style="compact"] .rd-head { gap: 6px; padding: 5px 10px; }
 :root[data-style="compact"] .rd-body span { padding: 0 10px; }
 :root[data-style="compact"] pre.ansi { padding: 8px 10px; }
+
+/* Review: the comment areas, the drafts, the composer and the dialog a size down. */
+:root[data-style="compact"] .file-comments { gap: 6px; padding: 6px var(--row-px); }
+:root[data-style="compact"] .thread-head { padding: 3px 8px; }
+:root[data-style="compact"] .tc { padding: 4px 8px; }
+:root[data-style="compact"] .thread-foot { padding: 0 8px 6px; }
+:root[data-style="compact"] .thread .comment-draft { margin: 0 8px 6px; }
+:root[data-style="compact"] .comment-draft { padding: 4px 8px; }
+:root[data-style="compact"] table.diff tr.draft-row td { padding: 3px 8px; }
+:root[data-style="compact"] dialog.composer { padding: 8px 10px; }
+:root[data-style="compact"] .review-body { gap: 8px; padding: 10px 12px 12px; }
+:root[data-style="compact"] .review-file li { padding: 4px 8px; }
+:root[data-style="compact"] .posted { margin-top: 8px; padding: 6px 10px; }
 
 /* ---------- style: terminal ---------- */
 
@@ -1516,10 +1646,14 @@ dialog.keys dd { margin: 0; }
 :root[data-style="cyber"] .picker-panel,
 :root[data-style="cyber"] .warn,
 :root[data-style="cyber"] .error-box,
+:root[data-style="cyber"] .posted,
+:root[data-style="cyber"] dialog.composer,
+:root[data-style="cyber"] dialog.review-box,
 :root[data-style="cyber"] .btn,
 :root[data-style="cyber"] label.viewed,
 :root[data-style="cyber"] .track-form input,
 :root[data-style="cyber"] .filter-text,
+:root[data-style="cyber"] .comment-text,
 :root[data-style="cyber"] .filters select,
 :root[data-style="cyber"] .bar select,
 :root[data-style="cyber"] .theme-picker select,
@@ -1543,12 +1677,16 @@ dialog.keys dd { margin: 0; }
 :root[data-style="cyber"] .rev-card,
 :root[data-style="cyber"] .picker-panel,
 :root[data-style="cyber"] .warn,
-:root[data-style="cyber"] .error-box {
+:root[data-style="cyber"] .error-box,
+:root[data-style="cyber"] .posted {
   --c: var(--cut);
   --edge: var(--hud);
   position: relative;
 }
 :root[data-style="cyber"] .picker-panel { position: absolute; }
+/* The dialogs stay where they float. */
+:root[data-style="cyber"] dialog.composer,
+:root[data-style="cyber"] dialog.review-box { --c: var(--cut); --edge: var(--hud); border-color: var(--line); }
 :root[data-style="cyber"] table.prs::before,
 :root[data-style="cyber"] .filelist::before,
 :root[data-style="cyber"] .file::before,
@@ -1557,7 +1695,10 @@ dialog.keys dd { margin: 0; }
 :root[data-style="cyber"] .rev-card::before,
 :root[data-style="cyber"] .picker-panel::before,
 :root[data-style="cyber"] .warn::before,
-:root[data-style="cyber"] .error-box::before {
+:root[data-style="cyber"] .error-box::before,
+:root[data-style="cyber"] .posted::before,
+:root[data-style="cyber"] dialog.composer::before,
+:root[data-style="cyber"] dialog.review-box::before {
   content: "";
   position: absolute;
   z-index: 11;
@@ -1576,7 +1717,10 @@ dialog.keys dd { margin: 0; }
 :root[data-style="cyber"] .rev-card::after,
 :root[data-style="cyber"] .picker-panel::after,
 :root[data-style="cyber"] .warn::after,
-:root[data-style="cyber"] .error-box::after {
+:root[data-style="cyber"] .error-box::after,
+:root[data-style="cyber"] .posted::after,
+:root[data-style="cyber"] dialog.composer::after,
+:root[data-style="cyber"] dialog.review-box::after {
   content: "";
   position: absolute;
   z-index: 11;
@@ -1598,6 +1742,7 @@ dialog.keys dd { margin: 0; }
 :root[data-style="cyber"] label.viewed,
 :root[data-style="cyber"] .track-form input,
 :root[data-style="cyber"] .filter-text,
+:root[data-style="cyber"] .comment-text,
 :root[data-style="cyber"] .filters select,
 :root[data-style="cyber"] .bar select,
 :root[data-style="cyber"] .theme-picker select,
@@ -1619,6 +1764,7 @@ dialog.keys dd { margin: 0; }
 :root[data-style="cyber"] label.viewed,
 :root[data-style="cyber"] .track-form input,
 :root[data-style="cyber"] .filter-text,
+:root[data-style="cyber"] .comment-text,
 :root[data-style="cyber"] .filters select,
 :root[data-style="cyber"] .bar select,
 :root[data-style="cyber"] .theme-picker select { --edge: var(--line); border-color: var(--line); }
@@ -1636,11 +1782,13 @@ dialog.keys dd { margin: 0; }
 :root[data-style="cyber"] .btn:focus-visible,
 :root[data-style="cyber"] .track-form input:focus,
 :root[data-style="cyber"] .filter-text:focus,
+:root[data-style="cyber"] .comment-text:focus,
 :root[data-style="cyber"] .filters select:focus-visible,
 :root[data-style="cyber"] .bar select:focus-visible,
 :root[data-style="cyber"] .theme-picker select:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 :root[data-style="cyber"] .track-form input:focus,
-:root[data-style="cyber"] .filter-text:focus { box-shadow: var(--glow-in); }
+:root[data-style="cyber"] .filter-text:focus,
+:root[data-style="cyber"] .comment-text:focus { box-shadow: var(--glow-in); }
 
 /* ---------- type ---------- */
 
@@ -1751,6 +1899,7 @@ dialog.keys dd { margin: 0; }
 :root[data-style="cyber"] .seg .btn:last-child { --c2: var(--c); }
 :root[data-style="cyber"] .track-form input,
 :root[data-style="cyber"] .filter-text,
+:root[data-style="cyber"] .comment-text,
 :root[data-style="cyber"] label.viewed { background-color: var(--bg); }
 :root[data-style="cyber"] input[type="checkbox"] { accent-color: var(--accent); }
 :root[data-style="cyber"] label.viewed { font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
@@ -1881,6 +2030,18 @@ dialog.keys dd { margin: 0; }
 :root[data-style="cyber"] .filelist li a:hover,
 :root[data-style="cyber"] .commits a.current { box-shadow: inset 2px 0 0 var(--accent); }
 :root[data-style="cyber"] .picker-panel { border-color: var(--accent); }
+
+/* Review: the composer edged in the accent, the comment areas, threads and
+   drafts in the tinted edges, a draft's own edge lit. */
+:root[data-style="cyber"] dialog.composer { --edge: var(--accent); border-color: var(--accent); }
+:root[data-style="cyber"] .posted { --edge: var(--add-fg); }
+:root[data-style="cyber"] .file-comments,
+:root[data-style="cyber"] .thread,
+:root[data-style="cyber"] .thread-head { border-color: var(--line); }
+:root[data-style="cyber"] .comment-draft,
+:root[data-style="cyber"] .review-file li { border-color: var(--line); border-left-color: var(--accent); }
+:root[data-style="cyber"] .review-file li.refused { border-color: var(--del-fg); }
+:root[data-style="cyber"] .review-body h2 { font: 600 var(--fs-xl) var(--display); font-stretch: condensed; letter-spacing: 0.04em; text-transform: uppercase; }
 
 @media (max-width: 720px) {
   /* The brand and the bar make room for the address field. */

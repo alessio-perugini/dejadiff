@@ -62,6 +62,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/seen", s.markSeen)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/viewed", s.markViewed)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/viewed/sync", s.syncViewed)
+	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/threads", s.reviewThreads)
+	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/drafts", s.saveDraft)
+	mux.HandleFunc("DELETE /api/prs/{owner}/{repo}/{number}/drafts/{id}", s.deleteDraft)
+	mux.HandleFunc("PUT /api/prs/{owner}/{repo}/{number}/review", s.saveReview)
+	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/review/submit", s.submitReview)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/stack", s.stack)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/diff", s.diff)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/files", s.fileDiffs)
@@ -651,12 +656,166 @@ func (s *Server) syncViewed(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
-// githubStatus is the status of a failure to tell GitHub of Viewed marks.
+// githubStatus is the status of a failure to write to GitHub: to tell it of
+// Viewed marks, or to post a review.
 func githubStatus(err error) int {
-	if errors.Is(err, errMovedOnGitHub) {
+	switch {
+	case errors.Is(err, errOwnPullRequest):
+		return http.StatusBadRequest
+	case errors.Is(err, errCannotWrite):
+		return http.StatusForbidden
+	case errors.Is(err, errMovedOnGitHub), errors.Is(err, errReviewMoved), errors.Is(err, errPendingReview),
+		errors.Is(err, errReviewChanged), errors.Is(err, errPostRunning), errors.Is(err, errNoDiff):
 		return http.StatusConflict
 	}
 	return http.StatusBadGateway
+}
+
+// reviewThreads lists the review threads of the pull request, as GitHub has
+// them now.
+func (s *Server) reviewThreads(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	threads, err := s.tracker.gh.ReviewThreads(r.Context(), pr.PRRef)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]Thread{"threads": threads})
+}
+
+// maxComment bounds the text of a comment, in bytes; GitHub takes up to as
+// many characters.
+const maxComment = 65536
+
+// saveDraft adds a comment to the review being written, once it is sure
+// that GitHub takes a comment where it goes, or with the id of one, gives
+// that one a new text.
+func (s *Server) saveDraft(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	var d Draft
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&d); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(d.Body) == "" || len(d.Body) > maxComment {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("expected the text of the comment, up to %d bytes", maxComment))
+		return
+	}
+	if d.ID != "" {
+		s.changeReview(w, pr, func(p *PR) bool { return p.editDraft(d.ID, d.Body) })
+		return
+	}
+	if !d.valid() {
+		writeError(w, http.StatusBadRequest, errors.New("expected a line with its side and blob, a file, or a thread to reply to"))
+		return
+	}
+	d.ID, d.At = newDraftID(), time.Now()
+	problems, err := s.tracker.draftProblems(r.Context(), pr, "", []Draft{d})
+	switch {
+	case errors.Is(err, errNoDiff):
+		writeError(w, http.StatusConflict, err)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+	case problems[d.ID] != "":
+		writeError(w, http.StatusBadRequest, errors.New(problems[d.ID]))
+	default:
+		s.changeReview(w, pr, func(p *PR) bool { p.addDraft(d); return true })
+	}
+}
+
+// deleteDraft takes a comment out of the review being written.
+func (s *Server) deleteDraft(w http.ResponseWriter, r *http.Request) {
+	if pr, ok := s.lookup(w, r); ok {
+		s.changeReview(w, pr, func(p *PR) bool { return p.deleteDraft(r.PathValue("id")) })
+	}
+}
+
+// saveReview keeps the text of the review being written.
+func (s *Server) saveReview(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Body string `json:"body"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if len(body.Body) > maxComment {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("expected a text of up to %d bytes", maxComment))
+		return
+	}
+	s.changeReview(w, pr, func(p *PR) bool { p.Review.Body = body.Body; return true })
+}
+
+// changeReview changes the review of pr with change, which tells whether the
+// draft it changes is there, and answers with the review.
+func (s *Server) changeReview(w http.ResponseWriter, pr PR, change func(*PR) bool) {
+	found := false
+	updated, err := s.store.Update(pr.Key(), func(p *PR) { found = change(p) })
+	switch {
+	case errors.Is(err, errNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+	case !found:
+		writeError(w, http.StatusNotFound, errDraftGone)
+	default:
+		writeJSON(w, http.StatusOK, updated.Review)
+	}
+}
+
+// submitReview posts the review being written to GitHub as one review: the
+// drafts the page listed, the text and the verdict it sends, on the head it
+// showed. It answers with what is left of the review and the posted
+// review's URL.
+func (s *Server) submitReview(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Event  string   `json:"event"`
+		Body   string   `json:"body"`
+		Drafts []string `json:"drafts"`
+		Head   string   `json:"head"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	switch {
+	case body.Event != "COMMENT" && body.Event != "APPROVE" && body.Event != "REQUEST_CHANGES":
+		writeError(w, http.StatusBadRequest, errors.New("expected the event COMMENT, APPROVE or REQUEST_CHANGES"))
+		return
+	case !shaRe.MatchString(body.Head):
+		writeError(w, http.StatusBadRequest, errors.New("expected the head the review is of"))
+		return
+	case body.Event != "APPROVE" && strings.TrimSpace(body.Body) == "" && len(body.Drafts) == 0:
+		writeError(w, http.StatusBadRequest, errors.New("nothing to post: write a comment or the review's text"))
+		return
+	}
+	// Once started, the review is posted or deleted even if the page goes away.
+	review, url, err := s.tracker.SubmitReview(context.WithoutCancel(r.Context()), pr.PRRef, body.Event, body.Body, body.Head, body.Drafts)
+	var drafts *draftsError
+	switch {
+	case errors.Is(err, errNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case errors.As(err, &drafts):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "drafts": drafts.drafts})
+	case err != nil:
+		writeError(w, githubStatus(err), err)
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"review": review, "url": url})
+	}
 }
 
 // stackMember is a pull request of a stack, as the open pull request list
@@ -1045,26 +1204,34 @@ func (s *Server) engines(w http.ResponseWriter, _ *http.Request) {
 // fileDiffsRequest asks for the patches of some files of a diff, and how to
 // render them.
 type fileDiffsRequest struct {
-	From  string `json:"from"`
-	To    string `json:"to"`
-	Files []struct {
-		Old string `json:"old"`
-		New string `json:"new"`
-	} `json:"files"`
-	IgnoreSpace bool   `json:"ws"`
-	Engine      string `json:"engine"`
-	Split       bool   `json:"split"`
-	Width       int    `json:"width"`
-	Dark        bool   `json:"dark"`
-	Syntax      string `json:"syntax"` // delta's syntax theme, for the diff theme of the page
+	From        string     `json:"from"`
+	To          string     `json:"to"`
+	Files       []filePair `json:"files"`
+	IgnoreSpace bool       `json:"ws"`
+	Engine      string     `json:"engine"`
+	Split       bool       `json:"split"`
+	Width       int        `json:"width"`
+	Dark        bool       `json:"dark"`
+	Syntax      string     `json:"syntax"` // delta's syntax theme, for the diff theme of the page
+}
+
+// filePair is a file of a diff by its paths on both sides.
+type filePair struct {
+	Old string `json:"old"`
+	New string `json:"new"`
 }
 
 // fileDiff is the patch of one file and, with an external engine, its
 // rendering; Error says why the engine left it to the built-in renderer.
+// Hunks, when the right side is the head of the pull request and the
+// built-in renderer draws it, are where GitHub takes line comments on the
+// file, as reviewHunks reads them: none when the pull request's diff leaves
+// it alone.
 type fileDiff struct {
-	Diff  string  `json:"diff"`
-	HTML  *string `json:"html,omitempty"`
-	Error string  `json:"error,omitempty"`
+	Diff  string   `json:"diff"`
+	HTML  *string  `json:"html,omitempty"`
+	Error string   `json:"error,omitempty"`
+	Hunks [][4]int `json:"hunks,omitzero"`
 }
 
 // maxFileDiffs bounds one request; the page asks for the files near the
@@ -1106,8 +1273,49 @@ func (s *Server) fileDiffs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	byPaths := sectionsByPaths(text)
+	sections := make([]string, len(req.Files))
+	resp := struct {
+		Files []fileDiff `json:"files"`
+	}{Files: make([]fileDiff, len(req.Files))}
+	for i, f := range req.Files {
+		sections[i] = byPaths[[2]string{f.Old, f.New}]
+		resp.Files[i].Diff = sections[i]
+	}
+	if base, head, ok := pr.latestDiff(); ok && req.To == head && !external {
+		paths := make([]string, len(req.Files))
+		for i, f := range req.Files {
+			paths[i] = jsonPath(f.New)
+		}
+		files, err := headFiles(r.Context(), repo, base, head)
+		var hunks map[string][][4]int
+		if err == nil {
+			hunks, err = reviewHunks(r.Context(), repo, base, head, files, paths)
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		for i := range resp.Files {
+			resp.Files[i].Hunks = hunks[paths[i]]
+		}
+	}
+	if external {
+		rendered, errs := render(r.Context(), repo, req.From, req.To, sections, ro)
+		for i := range resp.Files {
+			resp.Files[i].HTML = rendered[i]
+			if errs[i] != nil {
+				resp.Files[i].Error = errs[i].Error()
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// sectionsByPaths splits a diff into its files, by their old and new path.
+func sectionsByPaths(diff string) map[[2]string]string {
 	byPaths := map[[2]string]string{}
-	for _, section := range diffSections(text) {
+	for _, section := range diffSections(diff) {
 		oldPath, newPath := sectionPaths(section)
 		key := [2]string{oldPath, newPath}
 		if prev, ok := byPaths[key]; ok {
@@ -1121,24 +1329,7 @@ func (s *Server) fileDiffs(w http.ResponseWriter, r *http.Request) {
 		}
 		byPaths[key] = section
 	}
-	sections := make([]string, len(req.Files))
-	resp := struct {
-		Files []fileDiff `json:"files"`
-	}{Files: make([]fileDiff, len(req.Files))}
-	for i, f := range req.Files {
-		sections[i] = byPaths[[2]string{f.Old, f.New}]
-		resp.Files[i].Diff = sections[i]
-	}
-	if external {
-		rendered, errs := render(r.Context(), repo, req.From, req.To, sections, ro)
-		for i := range resp.Files {
-			resp.Files[i].HTML = rendered[i]
-			if errs[i] != nil {
-				resp.Files[i].Error = errs[i].Error()
-			}
-		}
-	}
-	writeJSON(w, http.StatusOK, resp)
+	return byPaths
 }
 
 // maxFileLines caps the lines one request for a file's lines returns.

@@ -477,3 +477,179 @@ func TestMarkViewedBatches(t *testing.T) {
 		})
 	}
 }
+
+func TestReviewThreads(t *testing.T) {
+	comment := func(id, author, state string) string {
+		by := "null"
+		if author != "" {
+			by = `{"login":"` + author + `"}`
+		}
+		return fmt.Sprintf(`{"id":%q,"author":%s,"body":"text of %s","createdAt":"2026-10-30T09:00:00Z","state":%q,"url":"https://github.com/o/r/pull/1#%s"}`,
+			id, by, id, state, id)
+	}
+	page := func(cursor string, more bool, threads ...string) string {
+		return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":%t,"endCursor":%q},"nodes":[%s]}}}}}`,
+			more, cursor, strings.Join(threads, ","))
+	}
+	at := time.Date(2026, 10, 30, 9, 0, 0, 0, time.UTC)
+	want := func(id, author string, pending bool) ThreadComment {
+		return ThreadComment{ID: id, Author: author, Body: "text of " + id, At: at, Pending: pending, URL: "https://github.com/o/r/pull/1#" + id}
+	}
+	tests := []struct {
+		name       string
+		pages      map[string]string // by the cursor asked with, "" for none
+		want       []Thread
+		wantStatus int
+	}{
+		{
+			name: "threads over two pages, with a deleted account's comment and a pending one",
+			pages: map[string]string{
+				"": page("c1", true, `{"id":"T1","path":"a.go","line":12,"originalLine":10,"diffSide":"RIGHT","subjectType":"LINE","viewerCanReply":true,`+
+					`"comments":{"totalCount":2,"nodes":[`+comment("C1", "alice", "SUBMITTED")+`,`+comment("C2", "", "PENDING")+`]}}`),
+				"c1": page("", false, `{"id":"T2","path":"b.go","line":1,"originalLine":1,"diffSide":"RIGHT","isResolved":true,"isOutdated":true,"subjectType":"FILE",`+
+					`"comments":{"totalCount":101,"nodes":[`+comment("C3", "bob", "SUBMITTED")+`]}}`),
+			},
+			want: []Thread{
+				{ID: "T1", Path: "a.go", Line: 12, OrigLine: 10, Side: "RIGHT", CanReply: true, Comments: []ThreadComment{want("C1", "alice", false), want("C2", "", true)}},
+				{ID: "T2", Path: "b.go", Side: "RIGHT", File: true, Resolved: true, Outdated: true, Comments: []ThreadComment{want("C3", "bob", false)}, More: 100},
+			},
+			wantStatus: http.StatusOK,
+		},
+		{name: "no threads is an empty list, not null", pages: map[string]string{"": page("", false)}, want: []Thread{}, wantStatus: http.StatusOK},
+		{name: "GitHub fails", pages: map[string]string{"": "not json"}, wantStatus: http.StatusBadGateway},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gh := fakeGitHub(t, func(_ string, vars map[string]any) string {
+				cursor, _ := vars["cursor"].(string)
+				return tt.pages[cursor]
+			})
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref := PRRef{Owner: "o", Repo: "r", Number: 1}
+			if _, err := store.Upsert(ref.Key(), func(p *PR) { p.PRRef = ref }); err != nil {
+				t.Fatal(err)
+			}
+			rec := httptest.NewRecorder()
+			NewServer(&Tracker{gh: gh, store: store}, store).Handler().
+				ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost/api/prs/o/r/1/threads", nil))
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tt.wantStatus, rec.Body)
+			}
+			var got struct{ Threads []Thread }
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.Threads, tt.want) {
+				t.Errorf("got %+v\nwant %+v", got.Threads, tt.want)
+			}
+		})
+	}
+}
+
+// TestAddReviewComments checks that comments go to a review in batches, as
+// one alias each, and that a comment GitHub refuses is named by its index.
+// The second batch starts with a reply.
+func TestAddReviewComments(t *testing.T) {
+	comments := make([]ReviewComment, 2*reviewBatch+1)
+	var bodies []string
+	for i := range comments {
+		comments[i] = ReviewComment{Path: "a.go", Line: i + 1, Side: "RIGHT", Body: fmt.Sprintf("c%d", i)}
+		bodies = append(bodies, comments[i].Body)
+	}
+	comments[reviewBatch].Thread, comments[reviewBatch].Line = "PRRT_1", 0
+	tests := []struct {
+		name         string
+		null, fail   int  // the comments GitHub answers null for, and with an error on their alias; -1 for none
+		stray        bool // GitHub answers an error on no alias
+		wantRequests int
+		wantRefused  map[int]string
+		wantHeads    int
+		wantErr      bool
+	}{
+		{
+			name: "refusals are named by the index of their comment", null: reviewBatch + 3, fail: 2 * reviewBatch, wantRequests: 3,
+			wantRefused: map[int]string{reviewBatch + 3: "github: not taken", 2 * reviewBatch: "github: line must be part of the diff"},
+			wantHeads:   2*reviewBatch - 2,
+		},
+		{name: "an error on no alias fails them all", null: -1, fail: -1, stray: true, wantRequests: 1, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var sent []string
+			requests := 0
+			gh := fakeGitHub(t, func(query string, vars map[string]any) string {
+				requests++
+				var answers, errs []string
+				for i := 0; vars[fmt.Sprintf("a%d", i)] != nil; i++ {
+					in := vars[fmt.Sprintf("a%d", i)].(map[string]any)
+					sent = append(sent, in["body"].(string))
+					n := (requests-1)*reviewBatch + i
+					reply := in["pullRequestReviewThreadId"] != nil
+					if field := map[bool]string{false: "addPullRequestReviewThread(", true: "addPullRequestReviewThreadReply("}[reply]; !strings.Contains(query, fmt.Sprintf("a%d: %s", i, field)) {
+						t.Errorf("comment %d is not sent with %s: %s", n, field, query)
+					}
+					switch {
+					case n == tt.null:
+						answers = append(answers, fmt.Sprintf(`"a%d":{"thread":null}`, i))
+					case n == tt.fail:
+						answers = append(answers, fmt.Sprintf(`"a%d":null`, i))
+						errs = append(errs, fmt.Sprintf(`{"type":"UNPROCESSABLE","path":["a%d"],"message":"line must be part of the diff"}`, i))
+					case reply:
+						answers = append(answers, fmt.Sprintf(`"a%d":{"comment":{"id":"C%d"}}`, i, n))
+					default:
+						answers = append(answers, fmt.Sprintf(`"a%d":{"thread":{"id":"T%d","pullRequest":{"headRefOid":"h"}}}`, i, n))
+					}
+				}
+				if tt.stray {
+					errs = append(errs, `{"message":"Something went wrong"}`)
+				}
+				return `{"data":{` + strings.Join(answers, ",") + `},"errors":[` + strings.Join(errs, ",") + `]}`
+			})
+			refused, heads, err := gh.AddReviewComments(context.Background(), "PRR_1", comments)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, want error %t", err, tt.wantErr)
+			}
+			if requests != tt.wantRequests || !reflect.DeepEqual(sent, bodies[:min(len(bodies), tt.wantRequests*reviewBatch)]) {
+				t.Errorf("%d requests sent %v, want %d", requests, sent, tt.wantRequests)
+			}
+			got := map[int]string{}
+			for i, err := range refused {
+				got[i] = err.Error()
+			}
+			if !tt.wantErr && !reflect.DeepEqual(got, tt.wantRefused) {
+				t.Errorf("refused %v, want %v", got, tt.wantRefused)
+			}
+			if len(heads) != tt.wantHeads {
+				t.Errorf("%d heads, want %d", len(heads), tt.wantHeads)
+			}
+		})
+	}
+}
+
+func TestCannotWrite(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "token without the scope", err: gqlErrors{{Type: "INSUFFICIENT_SCOPES", Message: "Your token has not been granted the required scopes"}}, want: true},
+		{name: "forbidden, by single sign-on for one", err: gqlErrors{{Type: "FORBIDDEN", Message: "Resource protected by organization SAML enforcement"}}, want: true},
+		{name: "resource not accessible, without a type", err: gqlErrors{{Message: "Resource not accessible by integration"}}, want: true},
+		{name: "refused as 401", err: &statusError{code: http.StatusUnauthorized}, want: true},
+		{name: "refused as 403, wrapped", err: fmt.Errorf("posting: %w", &statusError{code: http.StatusForbidden}), want: true},
+		{name: "a 403 for a rate limit is not one", err: &statusError{code: http.StatusForbidden, msg: `github: 403 Forbidden: {"message":"You have exceeded a secondary Rate Limit."}`}},
+		{name: "GitHub down", err: &statusError{code: http.StatusBadGateway}},
+		{name: "a refusal of what was asked", err: gqlErrors{{Type: "UNPROCESSABLE", Message: "Can not approve your own pull request"}}},
+		{name: "no answer", err: context.DeadlineExceeded},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := cannotWrite(tt.err); got != tt.want {
+				t.Errorf("cannotWrite(%v) = %t, want %t", tt.err, got, tt.want)
+			}
+		})
+	}
+}

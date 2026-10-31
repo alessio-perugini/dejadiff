@@ -193,6 +193,43 @@ builder that keeps multi-platform images.
   sync. The pull requests of a stack are read when the diff of the stack
   shows them. Marks at older blobs, and the ones that hold for one diff
   only, stay in dejadiff: GitHub has no diff to keep them in.
+- **Review threads**: the review threads of the pull request, read from
+  GitHub when you open it and at each sync that brings a push, are listed
+  at the top of their file, in every diff that shows the file: on which
+  line, or on the file, tagged *resolved*, *outdated* or *pending* (a
+  review of yours not submitted on GitHub), each comment with its author,
+  its age and a link to it on GitHub. Their text shows as written, never as
+  HTML, so a script in a comment is only text. The note above the diff
+  counts the threads on files it does not show, with a link to the diff
+  from the base, which shows them all. Placing threads under their lines
+  is still to come.
+- **Writing a review**: comment on a line, on a file, or answer a thread,
+  and post it all to GitHub as one review. Clicking a line number opens a
+  box at the foot of the window, *Comment* in a file's header comments on
+  the file, *Reply* answers a thread; `Ctrl-Enter` saves. Each comment is a
+  draft, kept with the pull request on the server, so a reload or another
+  browser finds it: under its line, wherever the file is as it was when you
+  wrote it, and listed at the top of its file. GitHub takes a line comment
+  only on the pull request's diff at its latest push, on a changed line or
+  one of the 3 around it, so lines take one only where the right side of
+  the diff is the latest revision, and the left side only in the diff from
+  the base; the note above the diff says what the view takes, and the box
+  of any other line says why it takes none and offers to comment on the
+  file. With difftastic or delta, which draw no lines of their own, only
+  files take comments. *Submit review* lists every draft, takes the
+  review's own text and *Comment*, *Approve* or *Request changes*, and says
+  where it posts, as whom and on which push, before *Post review* posts it.
+  A push since leaves a comment in place when it leaves its file alone;
+  one on a file it changed is named, to delete or write again, and a push
+  dejadiff has not synced stops the post until you sync. The review starts
+  pending on GitHub, takes each comment and is submitted; when a step
+  fails, it is deleted again, and the drafts stay. Posting needs a token
+  that can write pull request reviews, the `repo` scope that
+  `gh auth login` grants, or *Pull requests: write* for a fine-grained
+  token; without it GitHub's refusal shows, with what the token needs. A
+  review you started on GitHub and did not submit stops the post until you
+  submit or discard it there, and your own pull request takes *Comment*
+  only.
 - **Review effort**: how long a careful review takes, from XS (a quick look,
   up to 50 lines) through S (200), M (400, one sitting) and L (1,200, half a
   day) to XL. It counts added lines, removed lines at half and a minute a
@@ -327,7 +364,8 @@ repeats it, as `5j`, and the keys typed half way show at the bottom right.
 - **Everything else**: `Tab` reaches every control, `Space` and `Enter` use
   it. In an author or label picker, `↓` or `Enter` goes from its box to the
   entries, `j`/`k` move among them and `/` goes back to the box; a picker
-  closes when the focus leaves it.
+  closes when the focus leaves it. In the box of a review comment,
+  `Ctrl-Enter` (`Cmd-Enter` on a Mac) saves the draft.
 
 The keys take `Ctrl-d`, `Ctrl-u`, `Ctrl-o` and `Ctrl-i` from the browser,
 never in a text box. Extensions such as Vimium and Tridactyl take the keys
@@ -349,6 +387,7 @@ newer than the ones it keeps, fetches only the commits the mirror lacks,
 all of them in one fetch, and computes only the new revisions. The Sync
 button of a pull request computes all its revisions again.
 
-Tracked pull requests live in `<data>/state.json`, saved filters in
-`<data>/filters.json`. The server only answers on localhost, because it acts
-with your GitHub token.
+Tracked pull requests live in `<data>/state.json`, with the review you are
+writing on each, saved filters in `<data>/filters.json`. Stop watching and
+Remove forget the drafts of a review not posted yet. The server only answers
+on localhost, because it acts with your GitHub token.

@@ -226,7 +226,7 @@ func patchLines(t *testing.T, repo *Repo, from, to string, f FileChange, ws bool
 			case strings.HasPrefix(l, "@@"):
 				m := hunkRe.FindStringSubmatch(l)
 				oldNo, _ = strconv.Atoi(m[1])
-				newNo, _ = strconv.Atoi(m[2])
+				newNo, _ = strconv.Atoi(m[3])
 			case strings.HasPrefix(l, "-"):
 				lines["-"+strconv.Itoa(oldNo)] = l[1:]
 				oldNo++

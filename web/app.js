@@ -113,6 +113,7 @@ async function api(path, { method = 'GET', body } = {}) {
   if (!res.ok) {
     const err = new Error(data?.error || `${res.status} ${res.statusText}`);
     err.status = res.status;
+    err.data = data;
     throw err;
   }
   return data;
@@ -181,16 +182,22 @@ function route() {
   if (view?.page) view.page.scroll = window.scrollY;
   view = null;
   const parts = location.hash.replace(/^#/, '').split('?')[0].split('/').filter(Boolean);
+  // GitHub ignores case in names; the server keeps them in lower case.
+  const [owner, repo] = [parts[1]?.toLowerCase(), parts[2]?.toLowerCase()];
+  const key = parts[0] === 'pr' && parts.length === 4 && /^\d+$/.test(parts[3]) ? `${owner}/${repo}#${Number(parts[3])}` : null;
   // Keys typed half way and the command line go with the page; the list the
   // page goes back to puts the focus on the pull request it was showing.
+  // The comment being written and the review go with the pull request.
   resetKeys();
   if (asking) closeCmd();
   helpBox?.close();
+  if (key !== current?.key) {
+    closeComposer();
+    reviewBox?.close();
+  }
   if (current?.pr && parts[0] !== 'pr') backTo = prHash(current.pr);
   document.body.dataset.page = parts[0] === 'pr' ? 'pr' : 'list';
-  // GitHub ignores case in names; the server keeps them in lower case.
-  const [owner, repo] = [parts[1]?.toLowerCase(), parts[2]?.toLowerCase()];
-  if (parts[0] === 'pr' && parts.length === 4 && /^\d+$/.test(parts[3])) {
+  if (key) {
     openPR(owner, repo, Number(parts[3]));
   } else if (parts[0] === 'r' && parts.length === 3) {
     const q = hashQuery();
@@ -477,7 +484,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     class: 'btn small quiet',
     title: 'Forget the tracked pull requests of this repository; its local mirror and saved filters stay on disk',
     onclick: async () => {
-      if (!confirm(`Stop watching ${key}? dejadiff forgets its tracked pull requests and review marks; its saved filters stay.`)) return;
+      if (!confirm(`Stop watching ${key}? dejadiff forgets its tracked pull requests, review marks and review comments not posted yet; its saved filters stay.`)) return;
       try {
         await api(`/repos/${owner}/${repo}`, { method: 'DELETE' });
         lastRepoPage = null;
@@ -1199,7 +1206,7 @@ function closedTable(closed, title) {
     const remove = el('button', {
       class: 'btn small',
       onclick: async () => {
-        if (!confirm(`Stop tracking ${pr.owner}/${pr.repo}#${pr.number}?`)) return;
+        if (!confirm(`Stop tracking ${pr.owner}/${pr.repo}#${pr.number}? dejadiff forgets its review marks and review comments not posted yet.`)) return;
         try {
           await api(prPath(pr), { method: 'DELETE' });
           route();
@@ -1262,6 +1269,7 @@ async function openPR(owner, repo, number) {
   if (current !== page) return;
   renderPage(page);
   showSelection();
+  loadThreads(page);
   markSeen(page.pr);
   if (Date.now() - Date.parse(page.pr.syncedAt) > 60_000) syncNow(page, false);
   else pullViewed(page, page.pr);
@@ -1305,6 +1313,7 @@ function renderPage(page) {
 function renderHeader(page) {
   const { pr, syncing } = page;
   const state = stateOf(pr);
+  const drafts = draftsOf(pr).length;
   document.title = `${pr.title} · ${page.key}`;
   page.header.replaceChildren(el('header', { class: 'pr-header' },
     el('div', { class: 'pr-title' },
@@ -1312,6 +1321,12 @@ function renderHeader(page) {
       el('h1', {}, pr.title, ' ', el('span', { class: 'muted' }, `#${pr.number}`)),
       el('span', { class: 'pr-actions muted' },
         el('span', { title: when(pr.syncedAt) }, syncing ? 'syncing…' : `synced ${ago(pr.syncedAt)}`),
+        // The diff of a stack takes no comments: the review is of this pull request.
+        !page.sel?.stack && el('button', {
+          class: `btn small${drafts ? ' primary' : ''}`,
+          title: 'Look over your review, its comments, text and verdict, and post it to GitHub',
+          onclick: () => openReview(page),
+        }, drafts ? `Submit review · ${drafts}` : 'Submit review'),
         el('button', { class: 'btn small', disabled: syncing, title: 'Fetch it again from GitHub and rebuild every revision', onclick: () => syncNow(page, true) }, 'Sync'),
         el('a', { class: 'btn small', href: pr.url, target: '_blank', rel: 'noopener' }, 'Open on GitHub ↗'))),
     el('div', { class: 'pr-sub muted' },
@@ -1319,10 +1334,18 @@ function renderHeader(page) {
       labelChips(pr.labels, Infinity)),
     pr.syncError && el('div', { class: 'warn' }, `Last sync failed: ${pr.syncError}`),
     page.viewedErrors?.size > 0 && el('div', { class: 'warn' }, `Could not read Viewed from GitHub: ${
-      [...page.viewedErrors].map(([n, msg]) => (n === pr.number ? msg : `#${n}: ${msg}`)).join('; ')}`)));
+      [...page.viewedErrors].map(([n, msg]) => (n === pr.number ? msg : `#${n}: ${msg}`)).join('; ')}`),
+    page.threads?.error && el('div', { class: 'warn' }, `Could not read the review threads from GitHub: ${page.threads.error}`),
+    pendingOnGitHub(page) && el('div', { class: 'warn' },
+      'You have a review pending on GitHub: dejadiff can’t post yours until you submit or discard that one there.'),
+    page.posted && el('div', { class: 'posted' }, 'Review posted to GitHub. ',
+      el('a', { href: page.posted, target: '_blank', rel: 'noopener' }, 'See it there ↗'))));
 }
 
-const revKey = (pr) => (pr.revisions || []).map((r) => r.sha + (r.missing ? '?' : '')).join();
+const revKey = (pr) => (pr.revisions || []).map((r) => r.sha + '@' + (r.base || '') + (r.missing ? '?' : '')).join();
+// reviewKey is what the review comments a diff takes go by: the head and its
+// merge base, which a forced sync can move without a push.
+const reviewKey = (pr) => { const h = reviewHead(pr); return h ? h.sha + '@' + h.base : ''; };
 // drawn is what the timeline, the diff and the stack show of a pull request.
 const drawn = (pr) => JSON.stringify([pr.revisions, pr.baseRef, pr.state, pr.reviewed, Boolean(pr.syncError)]);
 
@@ -1333,12 +1356,22 @@ async function syncNow(page, force) {
   page.syncing = true;
   renderHeader(page);
   const before = drawn(page.pr);
+  const head = reviewKey(page.pr);
   try {
     const pr = await api(prPath(page.pr) + '/sync' + (force ? '?force=1' : ''), { method: 'POST' });
-    if (revKey(pr) !== revKey(page.pr)) page.cache = null;
+    // New revisions drop the diffs kept, and the patches with them: those of
+    // the head carry GitHub's hunks of that head.
+    const rebuilt = revKey(pr) !== revKey(page.pr);
+    if (rebuilt) {
+      page.cache = null;
+      page.bodies = new Map();
+      page.bodiesSize = 0;
+    }
     const moved = headOf(pr) !== headOf(page.pr) || pr.forcePushes !== page.pr.forcePushes;
     page.pr = pr;
+    redrawReview(page);
     if (moved && current === page) markSeen(pr);
+    if (rebuilt && current === page) loadThreads(page);
     pullViewed(page, pr);
   } catch (err) {
     page.pr = { ...page.pr, syncError: err.message };
@@ -1354,7 +1387,11 @@ async function syncNow(page, force) {
     if (page.stack?.error) loadStack(page);
     return;
   }
+  const shown = page.shown;
   showSelection();
+  // What a diff takes of review comments goes by the head and its base: a
+  // new one draws the diff shown again, when it stays the one shown.
+  if (reviewKey(page.pr) !== head && page.shown === shown) load(page, true);
   loadStack(page);
 }
 
@@ -1449,6 +1486,7 @@ function showSelection() {
   const page = current;
   const q = hashQuery();
   page.sel = q.has('stack') && stacked(page) !== false ? stackSelection(page, q) : selection(page.pr, q);
+  renderHeader(page);
   renderStackStrip(page);
   renderTimeline(page);
   renderBar(page);
@@ -1818,6 +1856,7 @@ async function load(page, rerender = false) {
   }
   page.blind = Boolean(data.codeowners && !page.me);
   page.observer?.disconnect(); // the previous diff's lazy loading stops with it
+  page.reviewNote = null; // a view that takes comments says so again
   page.content.replaceChildren(...render(data, previous).filter(Boolean));
   if (!rerender) window.scrollTo({ top: 0 });
   else if (readingKey) scrollToFile([...page.content.querySelectorAll('section.file')].find((sec) => sec.fileKey === readingKey));
@@ -1833,7 +1872,11 @@ function viewOf(page, sel) {
   if (sel.commit) {
     return {
       url: `${prPath(pr)}/commits/${sel.commit}?${params}`,
-      render: (d, previous) => [commitHead(d), diffView(page, d, { viewed: prViewed(page, d.parent), previous, what: 'this commit' })],
+      render: (d, previous) => {
+        const comments = commentsOf(page, d);
+        return [commitHead(d, reviewNote(page, comments, d)),
+          diffView(page, d, { viewed: prViewed(page, d.parent), previous, what: 'this commit', comments })];
+      },
     };
   }
   params.set('from', sel.from);
@@ -1843,13 +1886,17 @@ function viewOf(page, sel) {
   if (sel.tab === 'commits') return { url: `${prPath(pr)}/rangediff?${params}`, render: (d) => [rangeDiffView(pr, d.text, from, to)] };
   return {
     url: `${prPath(pr)}/diff?${params}`,
-    render: (d, previous) => [diffNote(pr, from, to, d), diffView(page, d, {
-      viewed: prViewed(page, from ? from.sha : 'base'),
-      previous,
-      what: from ? `what changed from r${from.n} to r${to.n}` : `r${to.n} against its base`,
-      conflicts: d.conflicts,
-      empty: d.rebased ? `No changes: going from r${from.n} to r${to.n} only rebased the branch.` : undefined,
-    })],
+    render: (d, previous) => {
+      const comments = commentsOf(page, d);
+      return [diffNote(pr, from, to, d, reviewNote(page, comments, d)), diffView(page, d, {
+        viewed: prViewed(page, from ? from.sha : 'base'),
+        previous,
+        what: from ? `what changed from r${from.n} to r${to.n}` : `r${to.n} against its base`,
+        conflicts: d.conflicts,
+        empty: d.rebased ? `No changes: going from r${from.n} to r${to.n} only rebased the branch.` : undefined,
+        comments,
+      })];
+    },
   };
 }
 
@@ -1896,7 +1943,9 @@ document.addEventListener('pointerdown', (e) => {
   if (a) prefetch(a);
 });
 
-function diffNote(pr, from, to, d) {
+// diffNote says what a diff of revisions shows and, after review, what of it
+// takes review comments.
+function diffNote(pr, from, to, d, review) {
   const b = (t) => el('b', {}, t);
   const lines = [];
   if (!from) {
@@ -1910,6 +1959,7 @@ function diffNote(pr, from, to, d) {
     }
     lines.push(p);
   }
+  lines.push(review);
   const conflicts = d.conflicts || [];
   if (conflicts.length) {
     lines.push(el('div', { class: 'warn' },
@@ -1921,14 +1971,17 @@ function diffNote(pr, from, to, d) {
   return el('div', { class: 'note' }, lines);
 }
 
-function commitHead(d) {
+// commitHead shows a commit's message and author and, after review, what of
+// its diff takes review comments.
+function commitHead(d, review) {
   const [subject, ...rest] = (d.message || d.subject || '').split('\n');
   const body = rest.join('\n').trim();
   return el('div', { class: 'commit-head' },
     el('h2', {}, subject),
     body && el('pre', { class: 'commit-body' }, body),
     el('div', { class: 'muted small' }, d.author, ' · ', el('span', { title: when(d.date) }, ago(d.date)), ' · ',
-      el('code', {}, d.sha), d.parent ? '' : ' · root commit'));
+      el('code', {}, d.sha), d.parent ? '' : ' · root commit'),
+    review);
 }
 
 // ---------- stacks ----------
@@ -2303,20 +2356,26 @@ function stackDiff(page, sel, params) {
   }, `#${n}`);
   return {
     url: `${path}/diff?${params}`,
-    render: (d, previous) => [stackNote(page, d), diffView(page, d, {
-      viewed: stackViewed(page, range, from),
-      previous,
-      what: from.length ? `what changed in ${span} since your review` : span,
-      conflicts: d.conflicts,
-      replays: d.replays,
-      empty: !from.length ? undefined
-        : d.rebased ? 'No changes since your review: the stack only moved to a new base.' : 'No changes since your review.',
-      prTag: range.length > 1 ? prTag : null,
-    })],
+    render: (d, previous) => {
+      const comments = commentsOf(page, d, true);
+      return [stackNote(page, d, reviewNote(page, comments, d)), diffView(page, d, {
+        viewed: stackViewed(page, range, from),
+        previous,
+        what: from.length ? `what changed in ${span} since your review` : span,
+        conflicts: d.conflicts,
+        replays: d.replays,
+        empty: !from.length ? undefined
+          : d.rebased ? 'No changes since your review: the stack only moved to a new base.' : 'No changes since your review.',
+        prTag: range.length > 1 ? prTag : null,
+        comments,
+      })];
+    },
   };
 }
 
-function stackNote(page, d) {
+// stackNote says what the diff of a stack shows and, after review, that it
+// takes no review comments.
+function stackNote(page, d, review) {
   const { range, from } = page.sel.stack;
   const b = (t) => el('b', {}, t);
   const base = range[0].baseRef;
@@ -2335,6 +2394,7 @@ function stackNote(page, d) {
     }
     lines.push(p);
   }
+  lines.push(review);
   const below = new Map(range.slice(1).map((m, i) => [m.number, range[i].number]));
   const behind = d.members.filter((m) => m.behind);
   if (behind.length) {
@@ -2462,6 +2522,570 @@ function groupNote(owners, g) {
   owners.error && `Your teams are not known: ${owners.error}`].filter(Boolean).join('\n');
 }
 
+// ---------- review ----------
+//
+// A review is written in dejadiff and posted to GitHub in one go, as
+// GitHub's own Start a review does. Until then its comments are drafts the
+// server keeps with the pull request: on a line of the head, or of its merge
+// base on the left side, on a file, or a reply to a review thread. GitHub
+// takes a line comment only on a line of its diff of the pull request, a
+// changed one or one of the 3 around it: the server gives each file of a
+// diff whose right side is the head those lines, as its hunks. The threads
+// come live from GitHub and show with their file. One editor, the composer,
+// docked at the foot of the window, writes every comment, and Submit review
+// shows what will be posted, and where, before it posts.
+
+const draftsOf = (pr) => pr?.review?.drafts || [];
+const threadsOf = (page) => (Array.isArray(page.threads) ? page.threads : []);
+
+// reviewHead is the revision review comments go on: the latest, the head of
+// the pull request on GitHub, while dejadiff has it.
+function reviewHead(pr) {
+  const r = (pr.revisions || []).at(-1);
+  return r && !r.missing && r.base ? r : null;
+}
+
+// commentsOf is what a diff of the pull request takes of review comments,
+// by one rule: line comments on its right side when that is the head, and on
+// its left side too when that is the head's merge base, in the built-in
+// view; file comments on any file. The diff of a stack takes none. The names
+// say what the sides are, for the reasons a line takes none.
+function commentsOf(page, d, stack = false) {
+  const { sel } = page;
+  const head = stack ? null : reviewHead(page.pr);
+  const right = Boolean(head) && d.to === head.sha;
+  return {
+    page,
+    stack,
+    head,
+    right,
+    left: right && d.from === head.base,
+    builtin: prefs.engine === 'builtin',
+    rightName: sel.commit ? `commit ${short(sel.commit)}` : `r${sel.to}`,
+    leftName: sel.commit ? 'the commit’s parent' : `r${sel.from}, an older revision`,
+  };
+}
+
+// takeReview puts the review the server answered with on the page's pull
+// request, where the page reads it; the rest of the pull request stays as
+// the page has it. An open review dialog draws again when the drafts changed,
+// so that it posts what it shows.
+function takeReview(page, review) {
+  const was = JSON.stringify(draftsOf(page.pr));
+  page.pr.review = review || {};
+  if (JSON.stringify(draftsOf(page.pr)) !== was) redrawReview(page);
+}
+
+// pendingOnGitHub tells whether a review of yours is pending on GitHub: its
+// comments show among the threads, to you alone.
+const pendingOnGitHub = (page) => threadsOf(page).some((t) => t.comments.some((c) => c.pending));
+
+// loadThreads asks GitHub for the review threads of the pull request, and
+// shows them, or why it could not.
+async function loadThreads(page) {
+  const seq = (page.threadsSeq = (page.threadsSeq || 0) + 1);
+  let threads;
+  try {
+    threads = (await api(prPath(page.pr) + '/threads')).threads || [];
+    for (const t of threads) t.comments ||= [];
+  } catch (err) {
+    threads = { error: err.message };
+  }
+  if (current !== page || page.threadsSeq !== seq) return;
+  page.threads = threads;
+  renderHeader(page);
+  drawReview(page);
+}
+
+// drawReview shows the review as it is now in the diff shown: in the note
+// above it and in each file's comment area. The drafts under their lines are
+// drawn again in the files of paths, the ones whose drafts changed, or in
+// every file when paths is null.
+function drawReview(page, paths = new Set()) {
+  page.reviewNote?.draw();
+  for (const section of page.content.querySelectorAll('section.file')) section.drawReview?.(!paths || paths.has(section.newPath));
+}
+
+// showReview shows a change of the review's drafts, of the file at path or
+// of any when it is not known: their count in the header, and the diff.
+function showReview(page, path) {
+  if (current !== page) return;
+  renderHeader(page);
+  drawReview(page, path ? new Set([path]) : null);
+}
+
+// reviewNote says, above a diff, what of it takes review comments, and how
+// many review threads are on files it does not show. It draws again as the
+// threads come.
+function reviewNote(page, c, d) {
+  const note = el('p', { class: 'review-note' });
+  note.draw = () => note.replaceChildren(...reviewNoteText(page, c, d));
+  note.draw();
+  page.reviewNote = note;
+  return note;
+}
+
+function reviewNoteText(page, c, d) {
+  const { pr, sel } = page;
+  if (c.stack) return ['Review comments: open a pull request of the stack to comment on it.'];
+  if (!c.head) return ['Review comments wait for dejadiff to have the latest push of the pull request: sync it.'];
+  const head = `r${c.head.n}`;
+  const parts = ['Review comments: '];
+  if (!c.right) {
+    const from = typeof sel.from === 'number' && sel.from < c.head.n ? sel.from : 'base';
+    parts.push(`this is ${c.rightName}, so line comments go on the head, `, el('a', { href: prHash(pr, { from, to: c.head.n }) }, `${head} →`),
+      '; comment on a file from its header.');
+  } else if (!c.builtin) {
+    parts.push(`line comments on ${head}, the head, take the built-in view; comment on a file from its header.`);
+  } else if (c.left) {
+    parts.push(`line comments on either side of ${head}, the head, against its base, as GitHub shows it: on a changed line or one of the 3 around it.`);
+  } else {
+    parts.push(`line comments on the right side, ${head}, the head; the left side is ${c.leftName}: comment on its files instead.`);
+  }
+  // The head against its base shows every file the pull request changes,
+  // with its threads; a diff of it shows only the threads of its files.
+  const files = new Set((d.files || []).map((f) => f.new));
+  const away = threadsOf(page).filter((t) => !files.has(t.path)).length;
+  if (away) {
+    parts.push(` ${plural(away, 'review thread')} ${away === 1 ? 'is' : 'are'} on files this diff doesn't show`);
+    if (c.left) parts.push('.');
+    else parts.push(': ', el('a', { href: prHash(pr, { from: 'base', to: c.head.n }) }, 'compare with the base'), ' to see them.');
+  }
+  return parts;
+}
+
+// lineDrafts maps the lines of a file that drafts are on, as R12 or L12, to
+// those drafts: the ones counted in the blob the file has on that side here,
+// so on the same line of the same code. It is null when there are none.
+function lineDrafts(c, f) {
+  if (c.stack) return null;
+  let drafts = null;
+  for (const d of draftsOf(c.page.pr)) {
+    if (!d.line || d.path !== f.new || d.blob !== (d.side === 'LEFT' ? f.oldBlob : f.blob)) continue;
+    const key = `${d.side === 'LEFT' ? 'L' : 'R'}${d.line}`;
+    drafts ||= new Map();
+    drafts.set(key, [...(drafts.get(key) || []), d]);
+  }
+  return drafts;
+}
+
+// inHunks tells whether a line of a side is in one of a file's hunks on
+// GitHub, each [oldStart, oldCount, newStart, newCount].
+const inHunks = (hunks, side, line) => hunks.some(([a, b, c, d]) => (side === 'LEFT' ? line >= a && line < a + b : line >= c && line < c + d));
+
+// lineWhyNot tells why a line of a side of a file takes no review comment,
+// or '' when it takes one; res is the file's patch, with its hunks.
+function lineWhyNot(c, res, side, line) {
+  if (c.stack) return 'The diff of a stack takes no review comments: open a pull request of the stack to comment on it.';
+  if (!c.head) return 'dejadiff does not have the latest push of the pull request: sync it to comment on its lines.';
+  if (!c.right) return `The right side of this diff is ${c.rightName}, not the head: line comments go on the head, r${c.head.n}.`;
+  if (!c.builtin) return 'Line comments take the built-in view.';
+  if (side === 'LEFT' && !c.left) {
+    return `The left side here is ${c.leftName}: GitHub takes comments on the left side only against the merge base, as r${c.head.n} against its base shows it.`;
+  }
+  if (!res.hunks) return 'The pull request has a newer push than this page shows: sync it to comment on its lines.';
+  if (!res.hunks.length) return 'GitHub’s diff of the pull request has no lines of this file to comment on.';
+  if (!inHunks(res.hunks, side, line)) {
+    return `Line ${line} is not in the pull request’s diff on GitHub, which takes comments only on changed lines and the 3 lines around them.`;
+  }
+  return '';
+}
+
+// commentLine opens the composer on the line of a file whose number was
+// clicked, quoting it; on a line that takes no comment it says why.
+function commentLine(c, f, res, number) {
+  const left = number.dataset.o !== undefined;
+  const side = left ? 'LEFT' : 'RIGHT';
+  const line = Number(left ? number.dataset.o : number.dataset.n);
+  const code = number.closest('table.split') ? number.nextElementSibling : number.parentElement.lastElementChild;
+  const quote = [...code.childNodes].filter((n) => !n.matches?.('.trunc, .nonl, .mv-link')).map((n) => n.textContent).join('');
+  openComposer(c.page, { path: f.new, line, side, blob: left ? f.oldBlob : f.blob, quote, why: lineWhyNot(c, res, side, line), fileOk: !c.stack });
+}
+
+// threadWhere says where on its file a review thread is: on a line, the one
+// it was on when GitHub no longer finds it in the diff, or on the file.
+const threadWhere = (t) => (t.file ? 'the file' : `line ${t.line || t.originalLine}${t.side === 'LEFT' ? ', left side' : ''}`);
+
+// draftWhere says what a draft comments on in its file.
+function draftWhere(page, d) {
+  if (d.thread) {
+    const t = threadsOf(page).find((x) => x.id === d.thread);
+    return t ? `reply to @${t.comments[0]?.author || 'ghost'} on ${threadWhere(t)}` : 'reply to a review thread';
+  }
+  return d.line ? `line ${d.line}${d.side === 'LEFT' ? ', left side' : ''}` : 'the file';
+}
+
+// threadBox shows a review thread of GitHub: where it is, its comments, your
+// replies not posted yet, and Reply, unless the thread is in a review still
+// pending on GitHub, which takes no reply from here. Bodies are text, never
+// HTML.
+function threadBox(t, replies) {
+  const pending = t.comments.some((c) => c.pending);
+  return el('div', { class: `thread${t.resolved ? ' resolved' : ''}` },
+    el('div', { class: 'thread-head' }, el('span', {}, `On ${threadWhere(t)}`),
+      t.resolved && el('span', { class: 'tag' }, 'resolved'),
+      t.outdated && el('span', { class: 'tag', title: 'The code it is on changed since: it shows the line it was on' }, 'outdated')),
+    t.comments.map((c) => el('div', { class: 'tc' },
+      el('div', { class: 'tc-head' },
+        el('b', {}, c.author || 'ghost'),
+        el('span', { title: when(c.at) }, ago(c.at)),
+        c.pending && el('span', { class: 'tag pending', title: 'In your review pending on GitHub, which only you see until you submit it there' }, 'pending on GitHub'),
+        el('span', { class: 'spacer' }),
+        c.url && el('a', { href: c.url, target: '_blank', rel: 'noopener', title: 'This comment on GitHub' }, 'GitHub ↗')),
+      el('div', { class: 'tc-body' }, c.body))),
+    t.more > 0 && el('div', { class: 'tc muted small' }, `${plural(t.more, 'more comment')} on GitHub`),
+    replies.map((d) => draftBox(d, 'Your reply')),
+    t.canReply && !pending && el('div', { class: 'thread-foot' },
+      el('button', { class: 'btn small', type: 'button', 'data-act': 'reply', 'data-thread': t.id }, 'Reply')));
+}
+
+// draftBox shows a draft, read only, what saying what it comments on, with
+// buttons that edit and delete it. Its text is text, never HTML.
+function draftBox(d, what) {
+  return el('div', { class: 'comment-draft', 'data-draft': d.id },
+    el('div', { class: 'draft-head' }, el('span', { class: 'tag unposted' }, 'draft'), el('span', {}, what), el('span', { class: 'spacer' }),
+      el('button', { class: 'btn small', type: 'button', 'data-act': 'edit' }, 'Edit'),
+      el('button', { class: 'btn small quiet', type: 'button', 'data-act': 'delete' }, 'Delete')),
+    el('div', { class: 'draft-body' }, d.body));
+}
+
+// draftItem is a draft in the list of a file's drafts: what it comments on,
+// its first words, Edit and Delete.
+const draftItem = (page, d) => el('li', { 'data-draft': d.id },
+  el('span', { class: 'tag unposted' }, 'draft'),
+  el('span', { class: 'what' }, draftWhere(page, d)),
+  el('span', { class: 'excerpt' }, d.body),
+  el('button', { class: 'btn small', type: 'button', 'data-act': 'edit' }, 'Edit'),
+  el('button', { class: 'btn small quiet', type: 'button', 'data-act': 'delete' }, 'Delete'));
+
+// removeDraft deletes a draft of the page's review, and shows the review
+// without it.
+async function removeDraft(page, d) {
+  takeReview(page, await api(`${prPath(page.pr)}/drafts/${encodeURIComponent(d.id)}`, { method: 'DELETE' }));
+  showReview(page, d.path);
+}
+
+// dropDraft deletes a draft once asked, as its text goes with it, and tells
+// whether it did.
+async function dropDraft(page, d) {
+  if (!confirm(`Delete your draft comment on ${d.path ? `${d.path}, ` : ''}${draftWhere(page, d)}?`)) return false;
+  try {
+    await removeDraft(page, d);
+    return true;
+  } catch (err) {
+    alert(`Could not delete the draft: ${err.message}`);
+    return false;
+  }
+}
+
+// draftAct runs a button of a draft the diff shows: Edit opens the draft in
+// the composer, Delete deletes it.
+function draftAct(page, id, act) {
+  const d = draftsOf(page.pr).find((x) => x.id === id);
+  if (d && act === 'edit') openComposer(page, { draft: d });
+  else if (d && act === 'delete') dropDraft(page, d);
+}
+
+// The composer is the one editor of review comments: a dialog docked at the
+// foot of the window, out of the diff, which draws itself again under it as
+// it likes, and not modal, so the code stays there to scroll and read. Keys
+// typed in it stay in it; Escape leaves its text box, the text kept;
+// Ctrl-Enter, or Cmd-Enter, saves the draft, and Cancel drops it.
+let composer = null;
+
+// openComposer opens the composer on target: { path, line, side, blob,
+// quote } for a line, { path } for a file, { thread, path } for a reply, or
+// { draft } to edit one. A line that takes no comment comes with why, and
+// fileOk when its file takes one instead. A comment being written stays
+// until it is saved or cancelled.
+function openComposer(page, target) {
+  if (!composer) {
+    composer = el('dialog', { class: 'composer', 'aria-label': 'Review comment' });
+    document.body.append(composer);
+  }
+  const was = composer.open && composer.target;
+  if (was?.text?.value.trim() && was.text.value !== was.start) {
+    was.fail('Save or cancel this comment first.');
+    was.text.focus();
+    return;
+  }
+  const { draft, thread, why } = target;
+  const t = { ...target, page, start: draft?.body || '' };
+  const path = draft ? draft.path : target.path;
+  const head = reviewHead(page.pr);
+  const title = draft ? `Your draft on ${path ? `${path}, ` : ''}${draftWhere(page, draft)}`
+    : thread ? `Reply to @${thread.comments[0]?.author || 'ghost'} on ${path}, ${threadWhere(thread)}`
+      : !target.line ? `${path}, the file`
+        : why ? `${path}, line ${target.line}`
+          : `${path}, line ${target.line}, ${target.side === 'LEFT' ? 'left side (the merge base)' : `right side${head ? ` (r${head.n}, the head)` : ''}`}`;
+  const error = el('p', { class: 'error small', role: 'alert', hidden: true });
+  t.fail = (msg) => {
+    error.textContent = msg;
+    error.hidden = !msg;
+  };
+  const quote = target.quote && el('pre', { class: 'composer-quote' }, target.quote);
+  let parts;
+  if (why) {
+    parts = [quote, el('p', { class: 'composer-why' }, why),
+      el('div', { class: 'composer-actions' }, el('span', { class: 'spacer' }),
+        target.fileOk && el('button', { class: 'btn small primary', type: 'button', onclick: () => openComposer(page, { path }) }, 'Comment on the file'),
+        el('button', { class: 'btn small', type: 'button', onclick: closeComposer }, 'Close'))];
+  } else {
+    const text = el('textarea', { class: 'comment-text', rows: 4, 'aria-label': title, placeholder: 'Leave a comment, posted with your review' });
+    text.value = t.start;
+    t.text = text;
+    const save = el('button', { class: 'btn small primary', type: 'button', title: 'Keep it in your review, to post with it (Ctrl-Enter)' }, 'Save draft');
+    const cancel = el('button', { class: 'btn small', type: 'button', title: draft ? 'Leave the draft as it was' : 'Drop this comment', onclick: closeComposer }, 'Cancel');
+    const remove = draft && el('button', { class: 'btn small danger', type: 'button' }, 'Delete');
+    const busy = (on) => {
+      for (const b of [save, cancel, remove]) if (b) b.disabled = on;
+      text.readOnly = on;
+    };
+    const keep = async () => {
+      if (save.disabled) return; // saving already
+      if (!text.value.trim()) {
+        t.fail('Write the comment first.');
+        text.focus();
+        return;
+      }
+      const body = text.value;
+      busy(true);
+      try {
+        takeReview(page, await api(prPath(page.pr) + '/drafts', {
+          method: 'POST',
+          body: draft ? { id: draft.id, body } : { path, line: target.line, side: target.side, blob: target.blob, thread: thread?.id, body },
+        }));
+      } catch (err) {
+        busy(false);
+        t.fail(err.message);
+        return;
+      }
+      if (composer.target === t) closeComposer();
+      showReview(page, path);
+    };
+    save.addEventListener('click', keep);
+    remove?.addEventListener('click', async () => {
+      if (!confirm('Delete this draft comment?')) return;
+      busy(true);
+      try {
+        await removeDraft(page, draft);
+      } catch (err) {
+        busy(false);
+        t.fail(err.message);
+        return;
+      }
+      if (composer.target === t) closeComposer();
+    });
+    text.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.isComposing) return;
+      e.preventDefault();
+      keep();
+    });
+    parts = [quote, text, error, el('div', { class: 'composer-actions' }, remove, el('span', { class: 'spacer' }), cancel, save)];
+  }
+  composer.target = t;
+  const from = document.activeElement;
+  composer.replaceChildren(el('div', { class: 'composer-title' }, title), ...parts.filter(Boolean));
+  if (!composer.open) composer.show();
+  // Why a line takes no comment leaves the focus, and the keys, where they were.
+  if (t.text) {
+    t.text.focus();
+  } else if (composer.contains(document.activeElement)) {
+    document.activeElement.blur();
+    if (from?.isConnected && !composer.contains(from)) from.focus({ preventScroll: true });
+  }
+}
+
+// closeComposer closes the composer, dropping what it holds.
+function closeComposer() {
+  if (!composer?.open) return;
+  composer.target = null;
+  composer.close();
+}
+
+// queueReview runs the writes of a page's review one after the other: its
+// text as it is typed, then the post, which must come after it.
+function queueReview(page, write) {
+  const done = (page.reviewQueue || Promise.resolve()).then(write);
+  page.reviewQueue = done.catch(() => {});
+  return done;
+}
+
+// saveReviewText keeps the review's own text on the server, so that a
+// reload, or another tab, has it.
+function saveReviewText(page, body) {
+  return queueReview(page, async () => {
+    if (body !== (page.pr.review?.body || '')) takeReview(page, await api(prPath(page.pr) + '/review', { method: 'PUT', body: { body } }));
+  });
+}
+
+// reviewBox is the dialog that posts the review. It shows what will be
+// posted, where and as whom, takes the review's own text and its verdict,
+// and posts on a click of Post review, never on a key. The text is kept on
+// the server as it is typed, and when the dialog closes.
+let reviewBox = null;
+
+// redrawReview draws the review dialog again when it shows page's review,
+// so that what it shows, and posts, is the review as it is now.
+function redrawReview(page) {
+  if (reviewBox?.page === page && reviewBox.open) reviewBox.draw();
+}
+
+function openReview(page) {
+  if (!reviewBox) {
+    reviewBox = el('dialog', {
+      class: 'review-box',
+      'aria-label': 'Submit review',
+      // A click outside closes it, as Escape does, but not while it posts.
+      onclick: (e) => e.target === reviewBox && !reviewBox.page.posting && reviewBox.close(),
+      oncancel: (e) => reviewBox.page.posting && e.preventDefault(),
+      onclose: () => {
+        const { page: p, text } = reviewBox;
+        clearTimeout(reviewBox.timer);
+        if (!p.posting) saveReviewText(p, text.value).catch((err) => say(`Could not keep the review’s text: ${err.message}`, true));
+      },
+    });
+    document.body.append(reviewBox);
+  }
+  page.verdict ||= 'COMMENT';
+  // The drafts the last post was refused for, with why: they stay, with the
+  // error, until the next post.
+  page.refused ||= {};
+  const text = el('textarea', { class: 'comment-text', rows: 4, placeholder: 'Leave a comment on the whole pull request' });
+  text.value = page.pr.review?.body || '';
+  const where = el('p', { class: 'muted small' });
+  const pending = el('div', { class: 'warn' }, 'You have a review pending on GitHub: dejadiff can’t post yours until you submit or discard that one there.');
+  const list = el('div', { class: 'review-drafts' });
+  const verdicts = el('div', { class: 'verdicts', role: 'radiogroup', 'aria-label': 'Verdict' });
+  const error = el('p', { class: 'error small', role: 'alert' });
+  const status = el('span', { class: 'muted small', role: 'status' });
+  const cancel = el('button', { class: 'btn quiet', type: 'button', onclick: () => reviewBox.close() }, 'Cancel');
+  const post = el('button', { class: 'btn primary', type: 'button' }, 'Post review');
+  // shown is what the dialog last drew, which a post posts: the drafts' ids
+  // and the head it names.
+  let shown = {};
+  // refresh says whether there is something to post, as the text is typed.
+  const refresh = () => {
+    const head = reviewHead(page.pr);
+    const nothing = page.verdict !== 'APPROVE' && !draftsOf(page.pr).length && !text.value.trim();
+    post.disabled = Boolean(page.posting) || nothing || !head;
+    cancel.disabled = Boolean(page.posting);
+    text.readOnly = Boolean(page.posting);
+    status.textContent = page.posting ? 'Posting to GitHub…' : nothing ? 'Nothing to post yet'
+      : !head ? 'dejadiff does not have the latest push of the pull request: sync it first' : '';
+    error.textContent = page.reviewError;
+    error.hidden = !page.reviewError;
+  };
+  const draw = () => {
+    const { pr } = page;
+    const head = reviewHead(pr);
+    const me = page.me?.login;
+    // GitHub takes no verdict on your own pull request, only comments.
+    const own = Boolean(me) && pr.author?.toLowerCase() === me.toLowerCase();
+    if (own) page.verdict = 'COMMENT';
+    const busy = Boolean(page.posting);
+    shown = { drafts: draftsOf(pr).map((d) => d.id), head: head?.sha };
+    where.replaceChildren('Posts to ', el('b', {}, `${pr.owner}/${pr.repo}#${pr.number}`), ' on GitHub as ', me ? `@${me}` : 'the account of dejadiff’s GitHub token',
+      head ? `, on r${head.n} (${short(head.sha)}), the head` : '', '. Everyone who can read the repository will see it.');
+    pending.hidden = !pendingOnGitHub(page);
+    const byFile = new Map();
+    for (const d of draftsOf(pr)) byFile.set(d.path || '', [...(byFile.get(d.path || '') || []), d]);
+    const order = (d) => (d.thread ? Infinity : d.line || 0);
+    list.replaceChildren(...(byFile.size ? [...byFile].sort(([a], [b]) => a.localeCompare(b)).map(([path, drafts]) => el('section', { class: 'review-file' },
+      el('h3', {}, path ? el('code', {}, path) : 'Replies'),
+      el('ul', {}, drafts.sort((a, b) => order(a) - order(b)).map((d) => el('li', { class: page.refused[d.id] && 'refused' },
+        el('div', { class: 'review-draft-head' }, el('b', {}, draftWhere(page, d)), el('span', { class: 'spacer' }),
+          el('button', {
+            class: 'btn small quiet',
+            type: 'button',
+            disabled: busy,
+            onclick: () => dropDraft(page, d),
+          }, 'Remove')),
+        el('div', { class: 'draft-body' }, d.body),
+        page.refused[d.id] && el('p', { class: 'error small' }, page.refused[d.id]))))))
+      : [el('p', { class: 'muted small' }, 'No comments yet: comment on a line from its number in the diff, or on a file from its header.')]));
+    const choice = (value, name, what) => el('label', { class: 'verdict' },
+      el('input', {
+        type: 'radio',
+        name: 'verdict',
+        value,
+        checked: page.verdict === value,
+        disabled: busy || (own && value !== 'COMMENT'),
+        onchange: () => {
+          page.verdict = value;
+          refresh();
+        },
+      }),
+      el('span', {}, el('b', {}, name), ' ', el('span', { class: 'muted' }, what)));
+    verdicts.replaceChildren(
+      choice('COMMENT', 'Comment', 'feedback, without a verdict'),
+      choice('APPROVE', 'Approve', 'the changes can be merged'),
+      choice('REQUEST_CHANGES', 'Request changes', 'the changes need more work before they are merged'),
+      ...(own ? [el('p', { class: 'muted small' }, 'You can’t approve or request changes on your own pull request: GitHub takes only comments on it.')] : []));
+    refresh();
+  };
+  text.addEventListener('input', () => {
+    refresh();
+    clearTimeout(reviewBox.timer);
+    reviewBox.timer = setTimeout(() => saveReviewText(page, text.value).catch((err) => {
+      page.reviewError = `Could not keep the review’s text: ${err.message}`;
+      redrawReview(page);
+    }), 800);
+  });
+  // Post review posts the drafts the dialog shows, on the head it names, with
+  // the text and the verdict. A draft the post was refused for says why; one
+  // gone meanwhile, in another tab, shows the review as it is now. A dialog
+  // closed meanwhile shows the error when opened again.
+  post.addEventListener('click', async () => {
+    const { drafts, head } = shown;
+    const body = text.value;
+    clearTimeout(reviewBox.timer);
+    page.posting = true;
+    page.reviewError = '';
+    page.refused = {};
+    redrawReview(page);
+    let res;
+    try {
+      await saveReviewText(page, body);
+      res = await queueReview(page, () => api(prPath(page.pr) + '/review/submit', { method: 'POST', body: { event: page.verdict, body, drafts, head } }));
+    } catch (err) {
+      page.posting = false;
+      page.reviewError = err.message;
+      page.refused = err.data?.drafts || {};
+      if (err.status === 409) {
+        await api(prPath(page.pr)).then((pr) => takeReview(page, pr.review), () => {});
+        showReview(page);
+      }
+      if (reviewBox.page === page && reviewBox.open) reviewBox.draw();
+      else say(`Could not post the review of ${page.key}: ${err.message}`, true);
+      return;
+    }
+    page.posting = false;
+    page.posted = res.url;
+    page.verdict = 'COMMENT';
+    takeReview(page, res.review);
+    if (reviewBox.page === page && reviewBox.open) {
+      reviewBox.text.value = page.pr.review.body || ''; // posted: nothing to keep
+      reviewBox.close();
+    }
+    showReview(page);
+    if (current === page) loadThreads(page);
+  });
+  reviewBox.page = page;
+  reviewBox.text = text;
+  reviewBox.draw = draw;
+  const body = el('div', { class: 'review-body' },
+    el('h2', {}, 'Submit review'), where, pending, list,
+    el('label', { class: 'review-text' }, 'The review’s own text', text),
+    verdicts, error,
+    el('div', { class: 'review-actions' }, status, el('span', { class: 'spacer' }), cancel, post));
+  reviewBox.replaceChildren(body);
+  draw();
+  if (!reviewBox.open) reviewBox.showModal();
+  text.focus({ preventScroll: true });
+  body.scrollTop = 0;
+}
+
 // ---------- diff rendering ----------
 //
 // A diff arrives as its list of files with their line counts. A file's patch
@@ -2537,8 +3161,9 @@ function lazyBox(near, height, draw) {
 // diffView shows a diff: its file list and its files. In the diff of a stack,
 // prTag tags each file with the pull requests that touch it, and replays are
 // the files whose right side holds conflict markers. With code owners, the
-// files come by owner, the ones you own first.
-function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [], replays = [], empty = 'No changes.', prTag }) {
+// files come by owner, the ones you own first. comments is what the diff
+// takes of review comments (commentsOf).
+function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [], replays = [], empty = 'No changes.', prTag, comments }) {
   const near = nearObserver(page);
   if (!d.files?.length) return el('div', { class: 'empty' }, empty);
   const loader = bodyLoader(page, d);
@@ -2576,7 +3201,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     if (autoOpen) budget -= lines;
     const conflict = (conflicted.has(f.new) && 'Did not replay cleanly onto the new base: the left side holds conflict markers')
       || (replayed.has(f.new) && 'Did not replay cleanly onto the pull request below: the right side holds conflict markers, or the side git kept');
-    const section = fileSection(f, { viewed, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves, owners, inGroup: Boolean(groups), lines: lineSource(page, d), onViewed: countViewed });
+    const section = fileSection(f, { viewed, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves, owners, inGroup: Boolean(groups), lines: lineSource(page, d), onViewed: countViewed, comments });
     sectionOf.set(f, section);
     return section;
   });
@@ -2673,7 +3298,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
 // fileSection is one file of a diff. Its header and body are built when it
 // first comes near the screen or is jumped to: until then a file costs one
 // empty element, however many files the diff has.
-function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previous, prTag, moves, owners, inGroup, lines, onViewed }) {
+function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previous, prTag, moves, owners, inGroup, lines, onViewed, comments }) {
   const wasViewed = marks.has(f);
   // What the file stands for before it is drawn: its height when this diff
   // was last drawn, else a guess from its line counts.
@@ -2684,7 +3309,9 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
   const section = el('section', { class: f.generated ? 'file collapsed generated' : 'file collapsed', tabindex: '-1' });
   section.fileKey = fileKey(f);
   section.path = name;
+  section.newPath = f.new;
   let body = null;
+  let notes = null; // the review threads on the file and your drafts for it
   let li = null;
   let loadHint = null;
   let fold = null;
@@ -2714,7 +3341,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
       return;
     }
     state = 'shown';
-    renderBody(body, f, res, near, moves, (start, count) => lines(f, start, count));
+    renderBody(body, f, res, near, moves, (start, count) => lines(f, start, count), comments);
     onShown?.();
     onShown = null;
   };
@@ -2778,18 +3405,58 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     loadHint = f.generated ? el('button', { class: 'linkish load-diff', type: 'button' }, 'Load diff') : null;
     fold = el('button', { class: 'fold', type: 'button', title: 'Open or close the file (za)', 'aria-label': `Open or close ${name}`,
       'aria-expanded': String(isOpen()) }, el('span', { class: 'chevron' }));
+    // Comment writes a comment on the whole file; its click opens no file.
+    const comment = !comments.stack && el('button', {
+      class: 'btn small quiet',
+      type: 'button',
+      title: 'Comment on the whole file, in your review',
+      onclick: (e) => {
+        e.stopPropagation();
+        openComposer(comments.page, { path: f.new });
+      },
+    }, 'Comment');
     const head = el('header', {
       class: 'file-head',
       onclick: (e) => {
         if (!e.target.closest('label, a')) setOpen(!isOpen());
       },
-    }, fold, badge(), el('span', { class: 'fpath' }, name), prTags(true), ownerTags(), conflictTag(), genTag(), big, loadHint, stat(),
+    }, fold, badge(), el('span', { class: 'fpath' }, name), prTags(true), ownerTags(), conflictTag(), genTag(), big, loadHint, stat(), comment,
     el('label', {
       class: `viewed${marks.whole ? '' : ' range'}`,
       title: marks.whole ? 'Marks the file viewed in every diff with this version of it, and on GitHub when it is the version of the latest push (v)'
         : 'Marks the file viewed in this diff only: it starts neither from the base nor from the revision you marked reviewed, so it may not show all of the file\'s changes, and GitHub is not told (v)',
     }, viewed, marks.whole ? 'Viewed' : 'Viewed here'));
-    section.append(head, body);
+    notes = el('div', {
+      class: 'file-comments',
+      onclick: (e) => {
+        const button = e.target.closest('button[data-act]');
+        if (!button) return;
+        const t = button.dataset.thread && threadsOf(comments.page).find((x) => x.id === button.dataset.thread);
+        if (t) openComposer(comments.page, { thread: t, path: t.path });
+        else draftAct(comments.page, button.closest('[data-draft]')?.dataset.draft, button.dataset.act);
+      },
+    });
+    section.append(head, notes, body);
+    drawComments();
+  };
+  // drawComments lists, between the header and the body, the review threads
+  // on the file, each with your replies to it, then every draft of yours for
+  // it, one line each: the diff may not draw the lines they are on.
+  const drawComments = () => {
+    if (comments.stack) return;
+    const { page } = comments;
+    const at = (t) => (t.file ? 0 : t.line || t.originalLine);
+    const threads = threadsOf(page).filter((t) => t.path === f.new).sort((a, b) => at(a) - at(b));
+    const drafts = draftsOf(page.pr).filter((d) => d.path === f.new);
+    notes.replaceChildren(...threads.map((t) => threadBox(t, drafts.filter((d) => d.thread === t.id))),
+      ...(drafts.length ? [el('ul', { class: 'draft-list' }, drafts.map((d) => draftItem(page, d)))] : []));
+  };
+  // drawReview shows the review as it is now: the threads and drafts above
+  // the body and, when drafts says they changed, those under its lines.
+  section.drawReview = (drafts) => {
+    if (!body) return;
+    drawComments();
+    if (drafts) body.redrawDrafts?.();
   };
   section.setOpen = setOpen;
   section.isOpen = isOpen;
@@ -2918,7 +3585,9 @@ function bodyLoader(page, d) {
   };
 }
 
-function renderBody(body, f, res, near, moves, fetchLines) {
+// renderBody draws a file's patch. In the built-in view a line's number takes
+// a review comment, by what the diff takes of them, comments.
+function renderBody(body, f, res, near, moves, fetchLines, comments) {
   if (res.html != null) {
     const lines = (res.html.match(/\n/g) || []).length + 1;
     body.replaceChildren(lazyBox(near, lines * sizes.ansiLine + 16, () => `<pre class="ansi">${res.html}</pre>`));
@@ -2941,6 +3610,11 @@ function renderBody(body, f, res, near, moves, fetchLines) {
   // The lines an expander shows, by their number on the new side; a deleted file has no new side to show.
   model.texts = new Map();
   model.gaps = f.status === 'D' ? new Map() : gapsOf(model.lines);
+  model.drafts = lineDrafts(comments, f);
+  // The sides whose lines take comments light their numbers, the others dim them.
+  const takes = comments.builtin && res.hunks?.length > 0;
+  body.classList.toggle('takes-right', takes && comments.right);
+  body.classList.toggle('takes-left', takes && comments.left);
   body.innerHTML = notes;
   const boxes = model.chunks.map((chunk) => {
     const draw = () => chunkTable(model, chunk);
@@ -2987,6 +3661,14 @@ function renderBody(body, f, res, near, moves, fetchLines) {
     row.classList.add('flash');
     row.addEventListener('animationend', () => row.classList.remove('flash'), { once: true });
   };
+  // redrawDrafts draws the chunks on screen again when drafts are, or were,
+  // on the file's lines; the others take them as they come near.
+  body.redrawDrafts = () => {
+    const drafts = lineDrafts(comments, f);
+    if (!drafts && !model.drafts) return;
+    model.drafts = drafts;
+    for (const box of boxes) if (box.childElementCount) box.redraw();
+  };
   body.onclick = (e) => {
     // A cut long line shows in full on click.
     const cut = e.target.closest('.trunc');
@@ -2999,6 +3681,11 @@ function renderBody(body, f, res, near, moves, fetchLines) {
       const at = link.parentElement.dataset.mv;
       moves.jump(model.moved[at[0]].get(Number(at.slice(1))));
     }
+    // A line's number comments on it; a draft drawn under it edits it.
+    const number = e.target.closest('td.ln[data-n], td.ln[data-o]');
+    if (number) commentLine(comments, f, res, number);
+    const act = e.target.closest('.comment-draft [data-act]');
+    if (act) draftAct(comments.page, act.closest('[data-draft]').dataset.draft, act.dataset.act);
   };
 }
 
@@ -3114,12 +3801,14 @@ function chunkRows(chunk) {
   return prefs.split ? Math.max(dels.length, adds.length) : dels.length + adds.length;
 }
 
-// chunkTable draws the lines of one chunk as a table.
+// chunkTable draws the lines of one chunk as a table, the drafts on a line
+// under it.
 function chunkTable(model, chunk) {
   const rows = [];
   let run = [];
+  const note = draftsUnder(model);
   const flush = () => {
-    for (const b of blocks(run)) rows.push(prefs.split ? splitRows(b) : unifiedRows(b));
+    for (const b of blocks(run)) rows.push(prefs.split ? splitRows(b, note) : unifiedRows(b, note));
     run = [];
   };
   const nonlAfter = (i) => model.lines[i + 1]?.[0] === '\\';
@@ -3263,7 +3952,7 @@ function revealedRows(model, from, to, delta) {
     }
     ctx.push({ o: n + delta, n, s, i, tk: tokens, tko: tokens });
   }
-  return prefs.split ? splitRows({ ctx }) : unifiedRows({ ctx });
+  return prefs.split ? splitRows({ ctx }, draftsUnder(model)) : unifiedRows({ ctx }, draftsUnder(model));
 }
 
 // expanderRow is the row that shows more of a gap: a step from the hunk above
@@ -3302,19 +3991,25 @@ function codeCell(l, html) {
   return `<td class="code ${l.t === '-' ? 'del' : 'add'}${l.mv ? ' moved' : ''}" data-s="${l.t}"${at}>${link}${html}${nonl(l)}</td>`;
 }
 
-function unifiedRows(b) {
+// unifiedRows and splitRows draw a block of lines, and note the rows under
+// a line, keyed by its side and number (R12, L12), when the file has any.
+// A line's number says which line a comment on it is about: a removed line
+// is one of the left side (data-o), an added or unchanged one of the right
+// (data-n), from either of its numbers.
+function unifiedRows(b, note) {
   if (b.ctx) {
-    return b.ctx.map((l) => `<tr><td class="ln">${l.o}</td><td class="ln">${l.n}</td><td class="code">${lineHTML(l.s, l.i, l.tk)}${nonl(l)}</td></tr>`).join('');
+    return b.ctx.map((l) => `<tr><td class="ln" data-n="${l.n}">${l.o}</td><td class="ln" data-n="${l.n}">${l.n}</td><td class="code">${lineHTML(l.s, l.i, l.tk)}${nonl(l)}</td></tr>`
+      + (note ? note(`R${l.n}`) : '')).join('');
   }
   const [dels, adds] = highlight(b);
-  return b.dels.map((l, i) => `<tr><td class="ln del">${l.o}</td><td class="ln del"></td>${codeCell(l, dels[i])}</tr>`).join('')
-    + b.adds.map((l, i) => `<tr><td class="ln add"></td><td class="ln add">${l.n}</td>${codeCell(l, adds[i])}</tr>`).join('');
+  return b.dels.map((l, i) => `<tr><td class="ln del" data-o="${l.o}">${l.o}</td><td class="ln del"></td>${codeCell(l, dels[i])}</tr>${note ? note(`L${l.o}`) : ''}`).join('')
+    + b.adds.map((l, i) => `<tr><td class="ln add"></td><td class="ln add" data-n="${l.n}">${l.n}</td>${codeCell(l, adds[i])}</tr>${note ? note(`R${l.n}`) : ''}`).join('');
 }
 
-function splitRows(b) {
+function splitRows(b, note) {
   if (b.ctx) {
-    return b.ctx.map((l) => `<tr><td class="ln">${l.o}</td><td class="code">${lineHTML(l.s, l.i, l.tko)}${nonl(l)}</td>`
-      + `<td class="ln">${l.n}</td><td class="code">${lineHTML(l.s, l.i, l.tk)}${nonl(l)}</td></tr>`).join('');
+    return b.ctx.map((l) => `<tr><td class="ln" data-n="${l.n}">${l.o}</td><td class="code">${lineHTML(l.s, l.i, l.tko)}${nonl(l)}</td>`
+      + `<td class="ln" data-n="${l.n}">${l.n}</td><td class="code">${lineHTML(l.s, l.i, l.tk)}${nonl(l)}</td></tr>${note ? note(`R${l.n}`) : ''}`).join('');
   }
   const EMPTY = '<td class="ln empty"></td><td class="code empty"></td>';
   const [dels, adds] = highlight(b);
@@ -3323,11 +4018,21 @@ function splitRows(b) {
     const d = b.dels[i];
     const a = b.adds[i];
     html += '<tr>'
-      + (d ? `<td class="ln del">${d.o}</td>${codeCell(d, dels[i])}` : EMPTY)
-      + (a ? `<td class="ln add">${a.n}</td>${codeCell(a, adds[i])}` : EMPTY)
-      + '</tr>';
+      + (d ? `<td class="ln del" data-o="${d.o}">${d.o}</td>${codeCell(d, dels[i])}` : EMPTY)
+      + (a ? `<td class="ln add" data-n="${a.n}">${a.n}</td>${codeCell(a, adds[i])}` : EMPTY)
+      + '</tr>'
+      + (note ? (d ? note(`L${d.o}`) : '') + (a ? note(`R${a.n}`) : '') : '');
   }
   return html;
+}
+
+// draftsUnder draws the drafts saved on a line of the file of model, the
+// rows under it; null when no draft is on its lines here.
+function draftsUnder(model) {
+  return model.drafts && ((key) => {
+    const drafts = model.drafts.get(key);
+    return drafts ? drafts.map((d) => `<tr class="draft-row"><td colspan="${prefs.split ? 4 : 3}">${draftBox(d, `Your comment on line ${d.line}`).outerHTML}</td></tr>`).join('') : '';
+  });
 }
 
 // blocks groups hunk lines into context runs and change runs (deletions, then additions).
@@ -3556,7 +4261,9 @@ function onKey(e) {
     enter(e.target);
     return;
   }
-  if (e.key.length !== 1 || isTextBox(e.target) || e.target.closest?.('details.picker[open], dialog')) return;
+  // Keys typed in a dialog stay there, as do keys while the review dialog
+  // holds the page, its text box left.
+  if (e.key.length !== 1 || isTextBox(e.target) || e.target.closest?.('details.picker[open], dialog') || reviewBox?.open) return;
   // AltGr types [ and ] on many layouts; Windows tells it as Ctrl and Alt.
   const altGr = e.getModifierState('AltGraph') || (e.ctrlKey && e.altKey);
   if (e.metaKey || (e.altKey && !altGr && /^[a-z0-9]$/i.test(e.key))) return;

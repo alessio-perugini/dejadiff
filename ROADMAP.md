@@ -29,7 +29,7 @@ Sizes: S a few hours, M a day or two, L about a week.
 | [#5](https://github.com/alessio-perugini/dejadiff/issues/5) | [Keep per-file Viewed across pushes and browsers](#5-keep-per-file-viewed-across-pushes-and-browsers) | next | M | done |
 | [#6](https://github.com/alessio-perugini/dejadiff/issues/6) | [Search the diff and filter its files by path](#6-search-the-diff-and-filter-its-files-by-path) | next | M | open |
 | [#7](https://github.com/alessio-perugini/dejadiff/issues/7) | [Expand the context around hunks](#7-expand-the-context-around-hunks) | next | M | open |
-| [#8](https://github.com/alessio-perugini/dejadiff/issues/8) | [Write review comments and submit a review from dejadiff](#8-write-review-comments-and-submit-a-review-from-dejadiff) | later | L | open |
+| [#8](https://github.com/alessio-perugini/dejadiff/issues/8) | [Write review comments and submit a review from dejadiff](#8-write-review-comments-and-submit-a-review-from-dejadiff) | later | L | done |
 | [#9](https://github.com/alessio-perugini/dejadiff/issues/9) | [One review inbox across all watched repositories](#9-one-review-inbox-across-all-watched-repositories) | later | M | open |
 | [#10](https://github.com/alessio-perugini/dejadiff/issues/10) | [Show what came in from the base when a revision is rebased](#10-show-what-came-in-from-the-base-when-a-revision-is-rebased) | later | S | open |
 | [#11](https://github.com/alessio-perugini/dejadiff/issues/11) | [Notify on pushes and review requests](#11-notify-on-pushes-and-review-requests) | later | S | open |
@@ -152,12 +152,16 @@ Carrying threads across revisions through the interdiff's line mapping can come 
 
 Comment bodies are Markdown written by others. Render them without raw HTML: the page talks to an API that acts with my GitHub token, so a script injected in a comment could act as me.
 
+#### Notes
+
+#8 reads the threads already, to reply to them (`GitHub.ReviewThreads`, `GET /api/prs/{owner}/{repo}/{number}/threads`), and lists them at the top of their file with their text as plain text. Left: placing them under their lines, the summary, folding resolved threads, and Markdown.
+
 #### Done when
 
 - [ ] Threads show on their line for the revision they belong to, and at the top of the file otherwise.
-- [ ] Resolved and outdated threads are told apart.
+- [x] Resolved and outdated threads are told apart.
 - [ ] The summary counts the open threads on files changed since my review.
-- [ ] A comment containing HTML or a script shows as text.
+- [x] A comment containing HTML or a script shows as text.
 
 ### 5 Keep per-file Viewed across pushes and browsers
 
@@ -240,12 +244,20 @@ Draft comments on lines and replies to threads, kept on the server until I submi
 
 Depends on #4.
 
+#### Settled
+
+- #4 is not done, so this item reads the threads itself, to reply to them: from GitHub, as the pull request opens and at each sync that brings a push, listed at the top of their file with their text as plain text and *Reply*. Placing them under their lines, the summary and folding stay with #4.
+- `addPullRequestReview` with `threads` takes neither comments on a file nor replies, so a review is posted as GitHub's own page does: `addPullRequestReview` with the head and no event starts it pending, `addPullRequestReviewThread` (a line, or `subjectType: FILE`) and `addPullRequestReviewThreadReply` add each draft, and `submitPullRequestReview` gives it the text and the verdict. When a step fails the pending review is deleted, after reading whether a submit whose answer got lost went through.
+- A line comment keeps the blob its line is counted in. It holds while the file keeps that blob at the head, and at the post it is checked against GitHub's merge base and the hunks of the diff there, so a push or a moved base that changes it stops the post and names it.
+- A line takes a comment only where the right side is the latest revision, which maps its lines to the head one to one, and on the left side only in the diff from the base. Lines are single: no ranges.
+- The token is not checked up front: its scopes say nothing for a fine-grained token. The post's first write starts an empty pending review, so a refusal there costs nothing and shows GitHub's message with what the token needs.
+
 #### Done when
 
-- [ ] A review with line comments, replies and a verdict lands on GitHub as one review.
-- [ ] Drafts survive a reload.
-- [ ] Lines that can't take a comment say so.
-- [ ] A missing write permission shows a clear message.
+- [x] A review with line comments, replies and a verdict lands on GitHub as one review.
+- [x] Drafts survive a reload.
+- [x] Lines that can't take a comment say so.
+- [x] A missing write permission shows a clear message.
 
 ### 9 One review inbox across all watched repositories
 

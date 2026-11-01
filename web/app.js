@@ -2411,18 +2411,20 @@ function showPushes(page) {
 
 // fillPushes writes stats, what each push changed, into the places that
 // wait for it ([data-push]): "…" while it is on its way, and "could not
-// compute", why in the title, when asking failed.
+// compute", why in the title, when asking failed or for a push the server
+// could not compare.
 function fillPushes(page, stats, err) {
   const by = new Map((stats || []).map((p) => [p.n, p]));
   for (const x of [...page.bar.querySelectorAll('[data-push]'), ...page.timeline.querySelectorAll('[data-push]')]) {
     const p = by.get(Number(x.dataset.push));
-    const known = p && !p.missing;
+    const known = p && !p.missing && !p.error;
     if (x.matches('.rev-main')) {
       x.title = known ? `${x.dataset.title}\nThis push: ${pushSummary(page.pr, p).textContent}` : x.dataset.title;
       continue;
     }
     const size = x.dataset.as === 'size';
-    const what = err ? el('span', { class: 'error', title: err.message }, 'could not compute')
+    const why = err?.message || p?.error;
+    const what = why ? el('span', { class: 'error', title: why }, 'could not compute')
       : !stats ? '…'
         : known && (size ? pushSize(p) : pushSummary(page.pr, p));
     x.replaceChildren(...[size && what && ' · ', what].filter(Boolean));

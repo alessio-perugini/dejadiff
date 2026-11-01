@@ -1352,8 +1352,9 @@ table.closed-prs .c-act { width: 96px; text-align: right; }
 .toolbar { gap: 6px; }
 .toolbar .btn { padding: 0 8px; }
 /* The search box takes the free room first, up to its widest; only what
-   is left pushes the view's toggles to the right. */
-.toolbar .spacer { flex: none; margin-left: auto; }
+   is left pushes the view's toggles to the right. They wrap as one, so that
+   Sort, whose menu opens leftwards, always ends a row at the right. */
+.toolbar-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: inherit; margin-left: auto; }
 .search-box { position: relative; display: flex; flex: 1 1 160px; max-width: 340px; }
 .search-box .filter-text { min-width: 0; height: var(--ctl); padding-right: 28px; text-overflow: ellipsis; }
 .search-key { position: absolute; top: 50%; right: 6px; translate: 0 -50%; color: var(--muted); font-size: var(--fs-xs); line-height: 14px; pointer-events: none; }

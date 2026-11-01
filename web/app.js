@@ -865,11 +865,12 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     },
   }, 'Group by status');
   // The toolbar stays as it is across reloads, so a menu open stays open;
-  // the chips under it are drawn again.
+  // the chips under it are drawn again. Group and Sort keep together at its
+  // end.
   const chips = el('div', { class: 'filter-row active-filters', hidden: true });
   bar.replaceChildren(el('div', { class: 'filter-row toolbar' },
     el('span', { class: 'search-box' }, search, el('kbd', { class: 'search-key', 'aria-hidden': 'true' }, '/')),
-    authors, labels, effort, more, el('span', { class: 'spacer' }), group, sort), chips);
+    authors, labels, effort, more, el('span', { class: 'toolbar-end' }, group, sort)), chips);
 
   // editSaved changes the saved views as the server has them now, so that
   // what another page saved meanwhile stays, and tells whether it stored the

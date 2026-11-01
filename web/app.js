@@ -2572,7 +2572,7 @@ function drawBar(page) {
     }, 'Commits', from && el('span', { class: 'n' }, `${num(newCommits(from, to).length)} new`)));
   const reviewed = to.sha === pr.reviewed;
   const mark = el('button', {
-    class: `btn${reviewed ? '' : ' primary'}`,
+    class: reviewed ? 'btn ctl' : 'btn primary',
     'data-key': 'mark',
     title: reviewed ? 'Click to clear the mark' : 'From now on, dejadiff opens the changes since this revision (:w)',
     onclick: () => markReviewed(page, reviewed ? '' : to.sha),
@@ -3498,7 +3498,7 @@ function renderStackBar(page, view) {
     }, 'Commits'));
   const reviewed = range.every((m, i) => m.tracked.reviewed === to[i].rev.sha);
   const mark = el('button', {
-    class: `btn${reviewed ? '' : ' primary'}`,
+    class: reviewed ? 'btn ctl' : 'btn primary',
     'data-key': 'mark',
     disabled: page.markingStack,
     title: reviewed ? 'Click to clear the marks of its pull requests'

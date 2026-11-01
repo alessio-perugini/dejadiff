@@ -34,6 +34,9 @@
   --ctl-lg: 34px;
   --topbar-h: 44px;
   --bar-h: 48px;
+  /* What the bar takes at the top of a pull request: one row of --bar-h,
+     or more when it wraps, as app.js measures. */
+  --bar-stick: var(--bar-h);
   --cmdline-h: 26px;
   /* The list: the nav, the rows, the column header and the section headers,
      and the columns of a fixed width, which fit the widest of their texts. */
@@ -802,26 +805,30 @@ body:has(main .track-form) .topbar .track-form { display: none; }
 .main { flex: 1; min-width: 0; }
 
 /* The bar: the Compare control, the tabs, then View and the button that
-   marks reviewed, in one row. */
+   marks reviewed, in one row. A window too narrow for one row, as beside
+   the left column at 901 to 1000 pixels or on a phone, wraps it rather than
+   hide its end: the rows after the first keep to the right, Mark last, and
+   what sticks under the bar follows its height (--bar-stick). */
 .bar {
   position: sticky;
   top: var(--topbar-h);
   z-index: 20;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  height: var(--bar-h);
-  padding: 0 16px 0 24px;
-  overflow-x: auto;
-  /* A classic scrollbar, 17px on Windows, would make the controls overflow down too. */
-  overflow-y: hidden;
+  justify-content: flex-end;
+  gap: 4px 8px;
+  min-height: var(--bar-h);
+  padding: 4px 16px 4px 24px;
   background: var(--bg);
   border-bottom: 1px solid var(--hairline);
 }
 .bar > :not(.spacer) { flex: none; }
 .bar-title { font-size: var(--fs-md); font-weight: 600; white-space: nowrap; }
-/* Tabs are underlined, the one shown in the text colour. */
-.tabs { display: flex; align-self: stretch; }
+/* The stack's span gives way, alone on its row, rather than run out. */
+.bar > .bar-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Tabs are underlined, the one shown in the text colour, at the bar's foot. */
+.tabs { display: flex; align-self: stretch; margin-block: -4px; }
 .tab { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--muted); font: 500 var(--fs-md) var(--sans); white-space: nowrap; }
 .tab:hover { color: var(--fg); text-decoration: none; }
 .tab.on { color: var(--fg); box-shadow: inset 0 -2px 0 var(--fg); }
@@ -829,7 +836,7 @@ body:has(main .track-form) .topbar .track-form { display: none; }
 .tab .n { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .tab.disabled .n { color: var(--fg-faint); }
 
-/* A menu of the bar opens fixed to the window: the bar would clip it. */
+/* A menu of the bar opens fixed to the window, which it stays inside. */
 .picker-panel.fixed { position: fixed; z-index: 35; overflow: auto; }
 
 /* The Compare control: the two revisions compared and the preset they
@@ -883,7 +890,9 @@ table.hist { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
 .hist tr.missing td { color: var(--muted); font-style: italic; }
 .hist tr.base td { border-top: 1px solid var(--hairline); color: var(--muted); }
 .hist tr.base .h-rev { color: var(--fg); }
-.pop-foot { position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--hairline); background: var(--surface-raised); }
+/* The foot sticks to the bottom, over the history's header when the panel
+   is too short for both. */
+.pop-foot { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--hairline); background: var(--surface-raised); }
 .pop-foot .hints { color: var(--muted); font-size: var(--fs-xs); }
 
 /* The View menu: rows of a label and its control, right-aligned to its
@@ -960,7 +969,7 @@ label.view-row:hover { background: var(--hover-bg); }
 .file { margin-bottom: 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }
 .file-head {
   position: sticky;
-  top: calc(var(--topbar-h) + var(--bar-h));
+  top: calc(var(--topbar-h) + var(--bar-stick));
   z-index: 10;
   display: flex;
   align-items: center;
@@ -1594,7 +1603,7 @@ section.file:focus, .rd-entry:focus { outline: none; }
 section.file:focus-visible > .file-head, .rd-entry:focus-visible > .rd-head { box-shadow: inset 3px 0 0 var(--accent); }
 .pr-side:has(:focus-visible) .side-tabs [aria-selected="true"] { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
 html { scroll-padding-top: calc(var(--topbar-h) + 8px); scroll-padding-bottom: calc(var(--cmdline-h) + 8px); }
-html:has(> body[data-page="pr"]) { scroll-padding-top: calc(var(--topbar-h) + var(--bar-h) + 8px); }
+html:has(> body[data-page="pr"]) { scroll-padding-top: calc(var(--topbar-h) + var(--bar-stick) + 8px); }
 html:has(> body[data-page="list"]) { scroll-padding-top: calc(var(--topbar-h) + var(--cols-h) + 8px); }
 
 /* The command line strip and the keys typed half way, at the foot of the
@@ -1779,7 +1788,7 @@ body:has(> dialog.composer[open]) .content { padding-bottom: calc(var(--composer
 /* The body scrolls, not the box: cyber's corners reach a pixel past the
    box's padding, which would always scroll it. It stops 8px under the bar,
    less the box's borders. */
-.composer-body { max-height: calc(100vh - var(--topbar-h) - var(--bar-h) - var(--cmdline-h) - 18px); padding: 10px 12px; overflow-y: auto; }
+.composer-body { max-height: calc(100vh - var(--topbar-h) - var(--bar-stick) - var(--cmdline-h) - 18px); padding: 10px 12px; overflow-y: auto; }
 .composer-title { margin-bottom: 6px; color: var(--fg); font-size: var(--fs-md); font-weight: 600; overflow-wrap: anywhere; }
 .composer-quote { margin: 0 0 6px; padding: 2px 8px; overflow-x: auto; border-left: 2px solid var(--border); background: var(--hover-bg); font: var(--code-fs)/var(--code-lh) var(--mono); white-space: pre; }
 .composer-why { margin: 0; color: var(--warn-fg); font-size: var(--fs-md); }
@@ -1942,7 +1951,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="compact"] .rev-links { padding: 3px 8px 4px; }
 :root[data-style="compact"] .commits a { padding: 1px 6px; }
 :root[data-style="compact"] .commits .dot { margin-top: 5px; }
-:root[data-style="compact"] .bar { gap: 6px; padding: 0 12px 0 16px; scrollbar-width: thin; }
+:root[data-style="compact"] .bar { column-gap: 6px; padding-inline: 16px 12px; }
 :root[data-style="compact"] .tab { padding: 0 8px; }
 :root[data-style="compact"] .view-row { min-height: 32px; }
 :root[data-style="compact"] .content { padding: 10px 16px 48px; }
@@ -2054,11 +2063,11 @@ dialog.review-box::backdrop { background: var(--backdrop); }
   :root[data-style="terminal"] .toolbar .btn { padding: 0 6px; }
   :root[data-style="terminal"] .search-box { min-width: 160px; }
 }
-:root[data-style="terminal"] .bar { gap: 6px; scrollbar-width: thin; }
+:root[data-style="terminal"] .bar { column-gap: 6px; }
 /* Under 1100px the bar of the whole stack, its widest, keeps to the
    window: its buttons and tabs tighten. */
 @media (max-width: 1100px) {
-  :root[data-style="terminal"] .bar { gap: 4px; }
+  :root[data-style="terminal"] .bar { column-gap: 4px; }
   :root[data-style="terminal"] .bar .btn { padding: 0 6px; }
   :root[data-style="terminal"] .tab { padding: 0 6px; }
 }
@@ -2578,8 +2587,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="cyber"] .side-tabs { border-color: var(--line); }
 /* The diff bar holds a lot, the stack's most: monospace is wide, so its
    controls sit closer, their capitals unspaced, and its title is condensed. */
-:root[data-style="cyber"] .bar { gap: 4px; }
-:root[data-style="cyber"] .bar,
+:root[data-style="cyber"] .bar { column-gap: 4px; }
 :root[data-style="cyber"] .sidebar,
 :root[data-style="cyber"] .picker-list,
 :root[data-style="cyber"] .picker-panel.fixed { scrollbar-width: thin; }

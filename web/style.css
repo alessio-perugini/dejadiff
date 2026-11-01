@@ -681,6 +681,9 @@ body:has(main .track-form) .topbar .track-form { display: none; }
    The empty tick is drawn in the faint colour: a hairline vanished on the
    column's background. */
 .tick { position: relative; flex: none; width: 12px; height: 12px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1.5px var(--fg-faint); }
+/* Forced colours would drop the empty tick's edge, a shadow: the ticks keep
+   the theme's colours. */
+@media (forced-colors: active) { .tick { forced-color-adjust: none; } }
 .tree li.viewed .tick { background: var(--add-fg); box-shadow: none; }
 .tree li.viewed .tick::after { content: ""; position: absolute; top: 2px; left: 4px; width: 3px; height: 6px; border: solid var(--bg); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .tree .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -835,6 +838,12 @@ body:has(main .track-form) .topbar .track-form { display: none; }
 .compare > summary b { font: 600 var(--fs-md) var(--mono); }
 .compare > summary .arrow { color: var(--fg-faint); }
 .compare > summary .named { color: var(--muted); }
+/* Under 1280px the button shows only the range, which leaves the bar room
+   for Submit review: "Compare" and the preset's name leave the row, not
+   its accessible name. */
+@media (max-width: 1279px) {
+  .compare > summary :is(.verb, .named) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 /* The panel has no padding of its own: the history's header sticks to its
    very top, with nothing scrolling above it. */
 .picker-panel.panel.compare-pop { width: var(--compare-w); padding: 0; }
@@ -1334,7 +1343,7 @@ table.closed-prs .c-act { width: 96px; text-align: right; }
 .picker summary { list-style: none; }
 .picker summary::-webkit-details-marker { display: none; }
 .picker summary::after { content: ""; margin-top: 2px; border: 4px solid transparent; border-top-color: currentColor; border-bottom: 0; }
-.picker summary .count { padding: 0 6px; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); font-size: var(--fs-xs); line-height: 16px; }
+:is(.picker summary, .btn.review) .count { padding: 0 6px; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); font-size: var(--fs-xs); line-height: 16px; }
 .picker-panel {
   position: absolute;
   z-index: 25;
@@ -1578,6 +1587,9 @@ a:focus-visible, button:focus-visible, summary:focus-visible, select:focus-visib
 table.prs a.pr-title:focus-visible { outline: none; }
 table.prs tr:has(a.pr-title:focus-visible) { background: var(--hover-bg); }
 table.prs tr:has(a.pr-title:focus-visible) > td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+/* Forced colours drop the fill and the bar that mark a row with the
+   focus: it takes a ring there. */
+@media (forced-colors: active) { :is(.tree li a, .saved-item > a, .rev-line > .rev-main, table.prs a.pr-title):focus-visible { outline: 2px solid Highlight; outline-offset: -2px; } }
 section.file:focus, .rd-entry:focus { outline: none; }
 section.file:focus-visible > .file-head, .rd-entry:focus-visible > .rd-head { box-shadow: inset 3px 0 0 var(--accent); }
 .pr-side:has(:focus-visible) .side-tabs [aria-selected="true"] { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
@@ -1634,7 +1646,7 @@ dialog.keys {
 dialog.keys::backdrop { background: var(--backdrop); }
 .keys-body { padding: 14px 18px 18px; }
 .keys-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
-.keys-head h2 { font-size: var(--fs-xl); }
+.keys-head h2 { font-size: var(--fs-xl); font-weight: 600; }
 dialog.keys h3 { margin: 16px 0 6px; font-size: var(--fs-sm); font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase; color: var(--muted); }
 dialog.keys dl { display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 4px 16px; margin: 0; font-size: var(--fs-md); }
 dialog.keys dt { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; }
@@ -1643,50 +1655,80 @@ dialog.keys dd { margin: 0; }
 /* ---------- review ----------
 
    A review's comments: the threads on GitHub and your drafts, between a
-   file's header and its body; the drafts on lines under them in the diff;
-   the composer that writes them, docked at the foot of the window; the
-   dialog that posts the review. A line's number takes a comment: on hover it
-   lights where the view's side takes them (takes-right and takes-left on the
-   file's body) and dims elsewhere, where a click says why. Comments are
-   text, kept as typed. */
+   file's header and its body, and counted on its row of the tree; the
+   drafts on lines under them in the diff; the composer that writes them,
+   docked at the foot of the diff; the dialog that posts the review. A
+   line's number takes a comment: on hover it lights where the view's side
+   takes them (takes-right and takes-left on the file's body) and dims
+   elsewhere, where a click says why. Comments are text, kept as typed.
+   Inside a file's body only the base tokens hold, so what is drawn there
+   takes the diff theme; the rest takes the page's. */
 
 .file-body td.ln[data-n]:hover,
-.file-body td.ln[data-o]:hover { background: var(--bg-inset); color: var(--fg); cursor: pointer; }
+.file-body td.ln[data-o]:hover { background: var(--bg-subtle); color: var(--fg); cursor: pointer; }
+/* --bg on the accent, not --on-accent: in the body they are the diff
+   theme's pair, and --on-accent is the page's. The "+" takes it too, not
+   the colour a changed line gives its sign. */
 .file-body.takes-right td.ln[data-n]:hover,
 .file-body.takes-left td.ln[data-o]:hover { background: var(--accent); color: var(--bg); }
 .file-body.takes-right td.ln[data-n]:hover::before,
-.file-body.takes-left td.ln[data-o]:hover::before { content: "+"; float: left; font-weight: 700; }
+.file-body.takes-left td.ln[data-o]:hover::before { content: "+"; float: left; color: inherit; font-weight: 700; }
 
-.review-note { color: var(--muted); }
-.commit-head .review-note { margin: 6px 0 0; font-size: var(--fs-md); }
+/* What the view takes of comments ends the sentence over the diff; over a
+   commit and the stack it is a line of its own. */
+.takes { color: var(--muted); }
+.takes-line { margin: 6px 0 0; color: var(--muted); font-size: var(--fs-md); }
 
-.file-comments { display: grid; gap: 8px; padding: 8px var(--row-px); border-bottom: 1px solid var(--border); background: var(--bg-subtle); font-size: var(--fs-md); }
+/* The threads and drafts at the top of a file: quiet cards on the page,
+   apart by hairlines. A resolved thread is dashed, its text muted. */
+.file-comments { display: grid; gap: 8px; padding: 8px var(--row-px); border-bottom: 1px solid var(--hairline); background: var(--bg); font-size: var(--fs-md); }
 .file-comments:empty,
 .file.collapsed .file-comments { display: none; }
-.thread { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); }
+.thread { border: 1px solid var(--hairline); border-radius: var(--radius-md); }
 .thread.resolved { border-style: dashed; }
-.thread-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 10px; border-bottom: 1px solid var(--border-muted); color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
+.thread.resolved .tc-body { color: var(--muted); }
+.thread-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 10px; border-bottom: 1px solid var(--hairline); color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
 .tc { padding: 6px 10px; }
-.tc + .tc { border-top: 1px solid var(--border-muted); }
+.tc + .tc { border-top: 1px solid var(--hairline); }
 .tc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-sm); }
-.tc-head b { color: var(--fg); }
+.tc-head b { color: var(--fg); font-weight: 600; }
+.tc-head .gh { color: var(--muted); }
+.tc-head .gh:hover { color: var(--fg); }
 .tc-body, .draft-body { margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tc-body { color: var(--fg); }
 .thread-foot { padding: 0 10px 8px; }
 .thread .comment-draft { margin: 0 10px 8px; }
-.tag.pending { color: var(--warn-fg); background: var(--warn-bg); border-color: var(--warn-border); }
+/* A draft needs you, to post it: the accent. A review pending on GitHub
+   stops the post: a warning. */
 .tag.unposted { color: var(--accent); border-color: var(--accent); }
+.tag.pending { color: var(--warn-fg); background: var(--warn-bg); border-color: var(--warn-border); }
 
 /* A draft, under its line in the diff or in its thread: read only, with its
-   buttons; the composer edits it. */
-.comment-draft { padding: 6px 10px; border: 1px solid var(--border-muted); border-left: 3px solid var(--accent); border-radius: var(--radius-md); background: var(--bg); color: var(--fg); font: var(--fs-md)/var(--lh) var(--sans); }
+   buttons; the composer edits it. Base tokens only, so under its line it
+   follows the diff theme, buttons too: a ghost control's hover is the
+   page's. */
+.comment-draft { padding: 6px 10px; border: 1px solid var(--border-muted); border-left: 2px solid var(--accent); border-radius: var(--radius-md); background: var(--bg); color: var(--fg); font: var(--fs-md)/var(--lh) var(--sans); }
 .draft-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-sm); }
+.comment-draft .btn { border-color: var(--border-muted); color: var(--muted); }
+.comment-draft .btn:hover { background: var(--bg-subtle); color: var(--fg); }
 table.diff tr.draft-row td { padding: 4px 10px; background: var(--bg-subtle); }
 
-/* All the file's drafts, one line each. */
-.draft-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.draft-list li { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.draft-list .what { flex: none; font-weight: 600; }
+/* All the file's drafts, a row each. */
+.draft-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.draft-list li { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; padding: 0 4px; border-radius: var(--radius-md); }
+.draft-list li:hover { background: var(--hover-bg); }
+.draft-list .what { flex: none; color: var(--fg); font-weight: 600; }
 .draft-list .excerpt { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+
+/* A file's row of the tree counts its open threads and your drafts by a
+   bubble, filled in the accent while drafts of yours wait to be posted:
+   not told by colour alone. Forced colours would paint the fill as the
+   page: it takes the row's link colour there, as its edge does. */
+.tree .notes { display: inline-flex; flex: none; align-items: center; gap: 3px; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.tree .notes::before { content: ""; width: 9px; height: 7px; border: 1.5px solid currentColor; border-radius: var(--radius-xs); }
+.tree .notes.mine { color: var(--accent); }
+.tree .notes.mine::before { background: currentColor; }
+@media (forced-colors: active) { .tree .notes.mine::before { background: LinkText; } }
 
 .comment-text {
   display: block;
@@ -1700,32 +1742,54 @@ table.diff tr.draft-row td { padding: 4px 10px; background: var(--bg-subtle); }
   font: var(--fs-md)/var(--lh) var(--sans);
   resize: vertical;
 }
+/* The placeholder says what the box is for: muted, not faint. */
+.comment-text::placeholder { color: var(--muted); opacity: 1; }
 .comment-text:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 
-/* The composer floats over the foot of the diff, clear of the command line,
-   and the diff makes room to scroll its last lines above it. */
+/* The composer docks at the foot of the diff, 8px over the command line,
+   centred on the main column and never over the left one, which stacks
+   above under 900px. It lies over the files' headers and under the bar,
+   whose menus open over it; in a short window its body scrolls, as the
+   review dialog's does, so its top stays clear of the bar. Its edge takes
+   the accent while it has the focus. The page keeps its height clear
+   (--composer-h, from app.js): the diff scrolls its last lines above it,
+   and the focus stops over it. */
 dialog.composer {
+  --gutter: 24px;
+  --left: var(--side-w);
   position: fixed;
-  z-index: 35;
-  inset: auto 0 32px;
-  width: min(760px, calc(100vw - 24px));
+  z-index: 15;
+  inset: auto var(--gutter) calc(var(--cmdline-h) + 8px) calc(var(--left) + var(--gutter));
+  width: auto;
+  max-width: 760px;
   margin: 0 auto;
-  padding: 10px 12px;
-  border: 1px solid var(--accent);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--bg);
+  background: var(--surface-raised);
   color: var(--fg);
   box-shadow: var(--shadow-pop);
 }
-body:has(> dialog.composer[open]) .content { padding-bottom: 320px; }
-.composer-title { margin-bottom: 6px; font-size: var(--fs-md); font-weight: 600; overflow-wrap: anywhere; }
-.composer-quote { margin: 0 0 6px; padding: 2px 8px; overflow-x: auto; border-left: 3px solid var(--border); background: var(--bg-subtle); font: var(--code-fs)/var(--code-lh) var(--mono); white-space: pre; }
+dialog.composer:focus-within { border-color: var(--accent); }
+@media (max-width: 1100px) { dialog.composer { --gutter: 16px; } }
+@media (max-width: 900px) { dialog.composer { --left: 0px; } }
+html:has(> body > dialog.composer[open]) { scroll-padding-bottom: calc(var(--cmdline-h) + var(--composer-h, 240px) + 16px); }
+body:has(> dialog.composer[open]) .content { padding-bottom: calc(var(--composer-h, 240px) + var(--cmdline-h) + 24px); }
+/* The body scrolls, not the box: cyber's corners reach a pixel past the
+   box's padding, which would always scroll it. It stops 8px under the bar,
+   less the box's borders. */
+.composer-body { max-height: calc(100vh - var(--topbar-h) - var(--bar-h) - var(--cmdline-h) - 18px); padding: 10px 12px; overflow-y: auto; }
+.composer-title { margin-bottom: 6px; color: var(--fg); font-size: var(--fs-md); font-weight: 600; overflow-wrap: anywhere; }
+.composer-quote { margin: 0 0 6px; padding: 2px 8px; overflow-x: auto; border-left: 2px solid var(--border); background: var(--hover-bg); font: var(--code-fs)/var(--code-lh) var(--mono); white-space: pre; }
 .composer-why { margin: 0; color: var(--warn-fg); font-size: var(--fs-md); }
 dialog.composer .error { margin: 6px 0 0; }
 .composer-actions, .review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 
-/* The review dialog: what will be posted and where, the text, the verdict.
-   Its body scrolls, so the dialog's edges stay put. */
+/* The review dialog, a panel: what will be posted and where, the text, the
+   verdict. Its body scrolls, so the dialog's edges stay put, under a footer
+   that stays, as the Compare panel's does; the footer spans the body
+   whatever its padding (--review-px). */
 dialog.review-box {
   width: min(720px, calc(100vw - 32px));
   max-height: calc(100vh - 64px);
@@ -1733,26 +1797,41 @@ dialog.review-box {
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--bg);
+  background: var(--surface-raised);
   color: var(--fg);
   box-shadow: var(--shadow-pop);
 }
-dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
-.review-body { display: grid; gap: 10px; max-height: calc(100vh - 66px); padding: 14px 18px 16px; overflow-y: auto; }
-.review-body h2 { font-size: var(--fs-xl); }
+dialog.review-box::backdrop { background: var(--backdrop); }
+.review-body { --review-px: 18px; display: grid; gap: 10px; max-height: calc(100vh - 66px); padding: 14px var(--review-px) 0; overflow-y: auto; }
+.review-body h2 { font-size: var(--fs-xl); font-weight: 600; }
 .review-body p, .review-body .warn { margin: 0; }
+.review-body p b { color: var(--fg); font-weight: 600; }
 .review-drafts { display: grid; gap: 10px; }
 .review-file h3 { margin: 0 0 4px; font-size: var(--fs-sm); font-weight: 600; }
+.review-file h3 code { color: var(--fg); font-weight: 600; }
 .review-file ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.review-file li { padding: 6px 10px; border: 1px solid var(--border-muted); border-left: 3px solid var(--accent); border-radius: var(--radius-md); font-size: var(--fs-md); }
+.review-file li { padding: 6px 10px; border: 1px solid var(--hairline); border-left: 2px solid var(--accent); border-radius: var(--radius-md); font-size: var(--fs-md); }
 .review-file li.refused { border-color: var(--del-fg); }
 .review-file .draft-body { max-height: 9em; overflow-y: auto; }
 .review-draft-head { display: flex; align-items: center; gap: 6px; }
-.review-text { display: grid; gap: 4px; color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
-.verdicts { display: grid; gap: 4px; font-size: var(--fs-md); }
-.verdict { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
-.verdict:has(input:disabled) { opacity: 0.5; cursor: default; }
-.review-actions { margin-top: 0; }
+.review-draft-head b { font-weight: 600; }
+.review-text { display: grid; gap: 4px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+/* The verdicts are rows, as the View menu's; the one picked is lit in the
+   text colour. One GitHub does not take has its words faint; forced
+   colours would draw them as the others', so there they take the grey of
+   a disabled control. */
+.verdicts { display: grid; gap: 2px; font-size: var(--fs-md); }
+.verdict { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px; border-radius: var(--radius-md); cursor: pointer; }
+.verdict:hover { background: var(--hover-bg); }
+.verdict b { font-weight: 500; }
+.verdict:has(input:checked) { background: var(--selected-bg); }
+.verdict:has(input:checked) b { color: var(--fg); font-weight: 600; }
+.verdict:has(input:disabled) { cursor: default; }
+.verdict:has(input:disabled):hover { background: none; }
+.verdict:has(input:disabled) :is(b, .muted) { color: var(--fg-faint); }
+@media (forced-colors: active) { .verdict:has(input:disabled) :is(b, .muted) { color: GrayText; } }
+.review-actions { position: sticky; bottom: 0; margin: 0 calc(-1 * var(--review-px)); padding: 10px var(--review-px); border-top: 1px solid var(--hairline); background: var(--surface-raised); }
+.review-actions [role="status"] { font-size: var(--fs-xs); }
 
 /* Posted: the review's link, under the header. */
 .posted { margin: 12px 0 0; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--add-fg) 40%, transparent); border-radius: var(--radius-md); background: var(--add-bg); color: var(--add-fg); }
@@ -1898,8 +1977,10 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 :root[data-style="compact"] .thread .comment-draft { margin: 0 8px 6px; }
 :root[data-style="compact"] .comment-draft { padding: 4px 8px; }
 :root[data-style="compact"] table.diff tr.draft-row td { padding: 3px 8px; }
-:root[data-style="compact"] dialog.composer { padding: 8px 10px; }
-:root[data-style="compact"] .review-body { gap: 8px; padding: 10px 12px 12px; }
+:root[data-style="compact"] dialog.composer { --gutter: 16px; }
+:root[data-style="compact"] .composer-body { padding: 8px 10px; }
+:root[data-style="compact"] .review-body { --review-px: 12px; gap: 8px; padding: 10px var(--review-px) 0; }
+:root[data-style="compact"] .review-actions { padding-block: 8px; }
 :root[data-style="compact"] .review-file li { padding: 4px 8px; }
 :root[data-style="compact"] .posted { margin-top: 8px; padding: 6px 10px; }
 
@@ -2007,7 +2088,7 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 :root[data-style="terminal"] :is(.stack-chip, .pr-tag, .rd-member h3, .state)::before { border-radius: 0; }
 /* Labels and table headers in small, spaced-out capitals. */
 :root[data-style="terminal"] :is(table.prs thead th, .sidebar h2, .nav h2, .sec-name, .stack-label, .closed h2, .gen-divider, .theme-picker label,
-  .tree :is(.gen-group, .owner-group) > details > summary, .side-tabs .ctl, .hist th, .pop-head b, .state) {
+  .tree :is(.gen-group, .owner-group) > details > summary, .side-tabs .ctl, .hist th, .pop-head b, .state, .thread-head, .review-text) {
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -2557,15 +2638,13 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 :root[data-style="cyber"] .tree-progress .meter { background: var(--border-muted); }
 :root[data-style="cyber"] .picker-panel { border-color: var(--accent); }
 
-/* Review: the composer edged in the accent, the comment areas, threads and
-   drafts in the tinted edges, a draft's own edge lit. */
-:root[data-style="cyber"] dialog.composer { --edge: var(--accent); border-color: var(--accent); }
+/* Review: the composer in the tinted edge, lit while it has the focus, a
+   draft's own edge lit. The comment areas and threads are in hairlines,
+   which are the tinted edge here. */
+:root[data-style="cyber"] dialog.composer { --edge: var(--line); border-color: var(--line); }
+:root[data-style="cyber"] dialog.composer:focus-within { --edge: var(--accent); border-color: var(--accent); }
 :root[data-style="cyber"] .posted { --edge: var(--add-fg); }
-:root[data-style="cyber"] .file-comments,
-:root[data-style="cyber"] .thread,
-:root[data-style="cyber"] .thread-head { border-color: var(--line); }
-:root[data-style="cyber"] .comment-draft,
-:root[data-style="cyber"] .review-file li { border-color: var(--line); border-left-color: var(--accent); }
+:root[data-style="cyber"] .comment-draft { border-color: var(--line); border-left-color: var(--accent); }
 :root[data-style="cyber"] .review-file li.refused { border-color: var(--del-fg); }
 :root[data-style="cyber"] .review-body h2 { font: 600 var(--fs-xl) var(--display); font-stretch: condensed; letter-spacing: 0.04em; text-transform: uppercase; }
 

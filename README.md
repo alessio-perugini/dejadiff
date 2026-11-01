@@ -262,37 +262,41 @@ builder that keeps multi-platform images.
   line, or on the file, tagged *resolved*, *outdated* or *pending* (a
   review of yours not submitted on GitHub), each comment with its author,
   its age and a link to it on GitHub. Their text shows as written, never as
-  HTML, so a script in a comment is only text. The note above the diff
+  HTML, so a script in a comment is only text. The sentence over the diff
   counts the threads on files it does not show, with a link to the diff
-  from the base, which shows them all. Placing threads under their lines
-  is still to come.
+  from the base, which shows them all, and in the *Files* tab a file's row
+  counts its open threads. Placing threads under their lines is still to
+  come.
 - **Writing a review**: comment on a line, on a file, or answer a thread,
   and post it all to GitHub as one review. Clicking a line number opens a
-  box at the foot of the window, *Comment* in a file's header comments on
-  the file, *Reply* answers a thread; `Ctrl-Enter` saves. Each comment is a
-  draft, kept with the pull request on the server, so a reload or another
-  browser finds it: under its line, wherever the file is as it was when you
-  wrote it, and listed at the top of its file. GitHub takes a line comment
-  only on the pull request's diff at its latest push, on a changed line or
-  one of the 3 around it, so lines take one only where the right side of
-  the diff is the latest revision, and the left side only in the diff from
-  the base; the note above the diff says what the view takes, and the box
-  of any other line says why it takes none and offers to comment on the
-  file. With difftastic or delta, which draw no lines of their own, only
-  files take comments. *Submit review* lists every draft, takes the
+  box at the foot of the diff, over the keys at the bottom of the window,
+  *Comment* in a file's header comments on the file, *Reply* answers a
+  thread; `Ctrl-Enter` saves, and `Esc` goes back to the diff with the box
+  and its text kept. Each comment is a draft, kept with the pull request on
+  the server, so a reload or another browser finds it: under its line,
+  wherever the file is as it was when you wrote it, listed at the top of
+  its file, and counted, in the accent, on the file's row of the *Files*
+  tab. GitHub takes a line comment only on the pull request's diff at its
+  latest push, on a changed line or one of the 3 around it, so lines take
+  one only where the right side of the diff is the latest revision, and the
+  left side only in the diff from the base; the sentence over the diff ends
+  with what the view takes, and the box of any other line says why it takes
+  none and offers to comment on the file. With difftastic or delta, which
+  draw no lines of their own, only files take comments. *Submit review*, in
+  the bar with the number of your drafts, lists every draft, takes the
   review's own text and *Comment*, *Approve* or *Request changes*, and says
-  where it posts, as whom and on which push, before *Post review* posts it.
-  A push since leaves a comment in place when it leaves its file alone;
-  one on a file it changed is named, to delete or write again, and a push
-  dejadiff has not synced stops the post until you sync. The review starts
-  pending on GitHub, takes each comment and is submitted; when a step
-  fails, it is deleted again, and the drafts stay. Posting needs a token
-  that can write pull request reviews, the `repo` scope that
-  `gh auth login` grants, or *Pull requests: write* for a fine-grained
-  token; without it GitHub's refusal shows, with what the token needs. A
-  review you started on GitHub and did not submit stops the post until you
-  submit or discard it there, and your own pull request takes *Comment*
-  only.
+  where it posts, as whom and on which push, before *Post review* posts it,
+  which the header and the bottom of the window then say. A push since
+  leaves a comment in place when it leaves its file alone; one on a file it
+  changed is named, to delete or write again, and a push dejadiff has not
+  synced stops the post until you sync. The review starts pending on
+  GitHub, takes each comment and is submitted; when a step fails, it is
+  deleted again, and the drafts stay. Posting needs a token that can write
+  pull request reviews, the `repo` scope that `gh auth login` grants, or
+  *Pull requests: write* for a fine-grained token; without it GitHub's
+  refusal shows, with what the token needs. A review you started on GitHub
+  and did not submit stops the post until you submit or discard it there,
+  and your own pull request takes *Comment* only.
 - **Review effort**: how long a careful review takes, from XS (a quick look,
   up to 50 lines) through S (200), M (400, one sitting) and L (1,200, half a
   day) to XL. It counts added lines, removed lines at half and a minute a
@@ -394,8 +398,8 @@ The keys work as vim's normal mode whenever the focus is not in a text box
 or a list box; `Esc` leaves one and keeps its text. A count before a key
 repeats it, as `5j`, and the keys typed half way show at the bottom right.
 The keys of the page show at the bottom of the window, where the command
-line and messages also show; a window 720 pixels wide or narrower leaves
-them out.
+line and messages also show, and, while the box of a review comment has the
+focus, its own keys; a window 720 pixels wide or narrower leaves them out.
 
 - **Moving**: `j`/`k` go to the next or previous item: a pull request of the
   list or the header of a folded section, a file of the diff, a commit of

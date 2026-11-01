@@ -35,6 +35,16 @@
   --topbar-h: 44px;
   --bar-h: 48px;
   --cmdline-h: 26px;
+  /* The list: the nav, the rows, the column header and the section headers,
+     and the columns of a fixed width, which fit the widest of their texts. */
+  --nav-w: 232px;
+  --row-h: 36px;
+  --cols-h: 30px;
+  --sec-h: 40px;
+  --col-rev-w: 240px;
+  --col-size-w: 104px;
+  --col-effort-w: 104px;
+  --col-when-w: 52px;
   --shadow-card: none;
   --shadow-pop: 0 1px 2px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.4)), 0 8px 24px light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.45));
 }
@@ -463,6 +473,29 @@ body:has(main .track-form) .topbar .track-form { display: none; }
    it where the two fills come close, as in the high contrast themes; a tab
    picked is underlined instead. */
 .btn.toggle.on { background: linear-gradient(var(--selected-bg) 0 0) var(--bg-subtle); border-color: var(--fg); color: var(--fg); font-weight: 500; }
+/* A ghost control: no edge nor fill until hovered, and the fill of a pick
+   while its menu is open. */
+.ctl { border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; color: var(--fg); cursor: pointer; }
+.ctl:hover, details[open] > summary.ctl { background: var(--hover-bg); }
+.ctl.on { background: var(--selected-bg); color: var(--fg); }
+.btn.ctl.disabled { color: var(--fg-faint); }
+/* A small token in a row of them, like the statuses the list is filtered by. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--fg);
+  font: 500 var(--fs-sm) var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chip:hover { border-color: var(--fg); }
+.chip .x { color: var(--muted); font-size: var(--fs-base); line-height: 1; }
 
 .seg { display: inline-flex; }
 .seg .btn { border-radius: 0; }
@@ -485,7 +518,7 @@ body:has(main .track-form) .topbar .track-form { display: none; }
   white-space: nowrap;
 }
 .tag.reviewed { color: var(--add-fg); border-color: var(--add-fg); }
-.tag.new { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.tag.new, .tag.updated { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 .tag.draft { background: var(--bg-subtle); }
 .tag.conflict { color: var(--warn-fg); background: var(--warn-bg); border-color: var(--warn-border); }
 
@@ -567,25 +600,11 @@ body:has(main .track-form) .topbar .track-form { display: none; }
 .track-form input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .track-form .btn { height: var(--ctl-lg); padding: 0 16px; }
 
-table.prs { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow-card); }
-table.prs th { text-align: left; font-size: var(--fs-sm); color: var(--muted); font-weight: 500; padding: 8px 12px; background: var(--bg-subtle); border-bottom: 1px solid var(--border); }
-table.prs th:first-child { border-radius: var(--radius-lg) 0 0 0; }
-table.prs th:last-child { border-radius: 0 var(--radius-lg) 0 0; }
-table.prs th + th, table.prs td.num { text-align: right; white-space: nowrap; }
-table.prs td { padding: var(--row-py) var(--row-px); border-bottom: 1px solid var(--border-muted); vertical-align: top; }
-table.prs td.num { font-variant-numeric: tabular-nums; }
-table.prs tr:last-child td { border-bottom: 0; }
-table.prs tbody tr:hover { background: var(--hover-bg); }
-.pr-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.pr-title { font-weight: 600; color: var(--fg); }
-.pr-title:hover { color: var(--accent); }
-.sub { display: block; margin-top: 2px; font-size: var(--fs-sm); color: var(--muted); }
-.forced { color: var(--muted); }
 
 /* ---------- pull request page ---------- */
 
 .pr-header { padding: 16px 16px 12px; border-bottom: 1px solid var(--border); }
-.pr-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.pr-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--fg); font-weight: 600; }
 .pr-title h1 { flex: 1 1 320px; min-width: 0; font-size: var(--fs-2xl); font-weight: 600; line-height: 1.3; }
 .pr-actions { display: flex; flex: none; align-items: center; gap: 8px; font-size: var(--fs-sm); white-space: nowrap; }
 .pr-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; font-size: var(--fs-md); }
@@ -874,86 +893,236 @@ table.diff td.code.moved [class^="t-"],
   .hint { display: none; }
 }
 
-/* ---------- repository pages ---------- */
+/* ---------- repository pages ----------
 
-.repo-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.repo-tabs:empty { display: none; }
-.repo-tabs .btn.on, .pager .btn.on { background: linear-gradient(var(--selected-bg) 0 0) var(--bg-subtle); border-color: var(--fg); color: var(--fg); }
+   The list is an inbox: a nav on the left with the sections, the saved
+   views and the repositories, each with its count, and in the main column
+   the pull requests in sections by review status, one line each, under a
+   column header that stays at the top. */
+
+.home.inbox { max-width: 1600px; margin: 0; padding: 0 24px calc(40px + var(--cmdline-h)); }
+@media (max-width: 1100px) { .home.inbox { padding-inline: 16px; } }
+.inbox-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 20px 0 12px; }
+.inbox-head h1 { margin: 0; font-size: var(--fs-2xl); font-weight: 600; }
+.inbox-sub { color: var(--muted); font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+.pager-compact { display: flex; align-items: center; gap: 2px; }
+.pager-compact > .muted { margin-right: 6px; font-variant-numeric: tabular-nums; }
+.pager-compact .btn { justify-content: center; min-width: var(--ctl-sm); padding: 0 4px; font-size: var(--fs-md); }
+.picker.overflow summary { padding: 0 6px; }
+.picker.overflow summary::after { display: none; }
 .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 12px 0; }
-.closed { margin-top: 32px; }
-.closed h2 { font-size: var(--fs-base); color: var(--muted); margin-bottom: 8px; }
+.pager .btn.on { background: var(--selected-bg); color: var(--fg); }
 .syncing::after { content: ""; animation: dots 1.2s steps(4, end) infinite; }
-.home-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 16px; }
-.home-head h1 { margin: 0; font-size: var(--fs-2xl); }
-.home-head .btn { align-self: center; }
 
-/* The saved filters: a sidebar of links, the one the list shows lit. Each
-   has buttons that make it the default, rename it and delete it: they show
-   on hover and focus, always where nothing hovers, and the default's star
-   always. Renaming and deleting take the entry's place. */
-.sidebar.saved-filters { flex-basis: 240px; }
-.saved-filters h2 { padding-right: 28px; }
+/* The nav: a group of links under each heading, the view the list shows
+   lit, and the closed pull requests at the foot. Each saved view has
+   buttons that make it the default, rename it and delete it: they take the
+   place of its count on hover and focus, always where nothing hovers, and
+   the default's star always. Renaming and deleting take the entry's place. */
+.sidebar.saved-filters { display: flex; flex-direction: column; flex-basis: var(--nav-w); padding: 4px 8px 12px; }
+.nav .side-body { display: flex; flex: 1; flex-direction: column; }
+.nav h2 { margin: 16px 8px 4px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0; text-transform: none; }
+.nav .nav-inbox h2 { margin-top: 12px; padding-right: 32px; }
+.nav h2.nav-title { display: none; }
+.nav:has(:focus-visible) h2 { color: var(--accent); }
 /* Folded, it is a strip with the button that opens it, in every style. */
 .layout > .sidebar.saved-filters.folded { flex-basis: 40px; }
-.saved-filters.folded h2,
 .saved-filters.folded .side-body { display: none; }
-.saved-list { display: grid; gap: 2px; }
-.saved-item { display: flex; align-items: center; gap: 2px; min-height: 30px; padding-right: 4px; border-radius: var(--radius-md); font-size: var(--fs-md); }
+.saved-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+.saved-item { display: flex; align-items: center; gap: 2px; min-height: var(--ctl-md); padding-right: 4px; border-radius: var(--radius-md); font-size: var(--fs-md); }
 .saved-item:hover { background: var(--hover-bg); }
-.saved-item.on { background: var(--accent-bg); }
-.saved-item > a { flex: 1; min-width: 0; padding: 5px 8px; color: var(--fg); }
+.saved-item.on { background: var(--selected-bg); box-shadow: inset 2px 0 0 var(--fg); }
+.saved-item > a, .nav-act { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; align-self: stretch; padding: 0 4px 0 8px; color: var(--fg); }
 .saved-item > a:hover { text-decoration: none; }
-.saved-item.on > a { color: var(--accent); font-weight: 600; }
-.saved-item .name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-item.on > a { font-weight: 500; }
+.saved-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-item .count { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.saved-item.on .count { color: var(--fg); }
+/* The keys' cursor on an entry: the hover's fill and a bar in the accent,
+   the lit one keeping its fill. */
+.saved-item:has(> a:focus-visible) { background: var(--hover-bg); box-shadow: inset 2px 0 0 var(--accent); }
+.saved-item.on:has(> a:focus-visible) { background: var(--selected-bg); }
+/* The bar runs straight down the left edge, as a row's does, not round its
+   corners. */
+.saved-item:is(.on, :has(> a:focus-visible)) { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
+.saved-item > a:focus-visible { outline: none; }
+.nav-act { border: 0; background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
+.nav-act:hover { color: var(--fg); }
+.nav-act:focus-visible { outline-offset: -2px; }
+.nav-closed { margin-top: auto; padding-top: 12px; }
+.nav-closed .nav-act { color: var(--fg); }
 /* The icons are symbols, not text: a monospace style would draw them half
    as tall, so they keep the system's face. */
-.icon-btn { flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); font: var(--fs-lg)/1 system-ui, sans-serif; cursor: pointer; opacity: 0; }
-.saved-item:is(:hover, :focus-within) .icon-btn, .icon-btn.on { opacity: 1; }
+.icon-btn { display: none; flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); font: var(--fs-lg)/1 system-ui, sans-serif; cursor: pointer; }
+.saved-item:is(:hover, :focus-within) .icon-btn, .icon-btn.on { display: block; }
+.saved-item:is(:hover, :focus-within):has(.icon-btn) .count { display: none; }
 .icon-btn:hover { background: var(--hover-bg); color: var(--fg); }
 .icon-btn.on { color: var(--accent); }
 .icon-btn.danger:hover { color: var(--del-fg); }
-@media (hover: none) { .icon-btn { opacity: 1; } }
+@media (hover: none) { .icon-btn { display: block; } }
 .saved-item.editing { padding: 2px; }
 .sidebar .saved-item.editing .filter-text { min-width: 0; height: var(--ctl-sm); }
 .saved-item.deleting { flex-wrap: wrap; gap: 4px; padding: 4px 4px 4px 8px; background: var(--del-bg); }
 .saved-item.deleting .name { flex: 1 1 100%; color: var(--del-fg); }
 .btn.danger { border-color: var(--del-fg); color: var(--del-fg); }
-.saved-filters p { margin: 10px 8px; }
+.saved-filters p { margin: 4px 8px; }
 
-/* The box that names the filters to save, in place of Save filters…. */
+/* The box that names the view to save, in place of Save view…. */
 .name-form { display: flex; align-items: center; gap: 6px; }
 .name-form .filter-text { flex: 0 1 220px; min-width: 140px; }
 
-/* The button at the top of the sidebar that folds it and opens it: a
-   window with its sidebar. */
+/* The button at the top of the nav that folds it and opens it: a window
+   with its sidebar. */
 .side-icon { width: 14px; height: 11px; border: 1.5px solid currentColor; border-radius: var(--radius-xs); background: linear-gradient(90deg, currentColor 4px, transparent 4px); }
-.btn.side-toggle { position: absolute; top: 12px; right: 6px; padding: 0 6px; }
+.btn.side-toggle { position: absolute; top: 8px; right: 6px; padding: 0 6px; }
 .saved-filters.folded .side-toggle { right: auto; left: 50%; transform: translateX(-50%); }
 /* The list needs its width more than the pull request page does: below
-   1100px the saved filters go above it. */
-@media (max-width: 1100px) {
+   900px the nav goes above it, its groups side by side, each as wide as
+   the nav is beside the list so that no name is cut that fits there. */
+@media (max-width: 900px) {
   .layout:has(> .saved-filters) { display: block; }
-  .sidebar.saved-filters { position: relative; top: 0; height: auto; max-height: 50vh; padding-bottom: 12px; border-right: 0; border-bottom: 1px solid var(--border); }
-  /* Folded above the list, it keeps its title, and the button its place. */
-  .saved-filters.folded h2 { display: block; }
+  .sidebar.saved-filters { position: relative; top: 0; height: auto; max-height: 50vh; padding: 4px 12px 12px; border-right: 0; border-bottom: 1px solid var(--border); }
+  .nav .side-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--nav-w), 1fr)); align-items: start; column-gap: 16px; }
+  .nav .nav-inbox h2 { margin-top: 16px; padding-right: 0; }
+  /* The closed pull requests stay under the Inbox, clear of the button. */
+  .nav-closed { grid-column: 1; margin-top: 0; }
+  /* Folded above the list, it keeps a title, and the button its place. */
+  .nav.folded h2.nav-title { display: block; margin-top: 12px; }
   .saved-filters.folded .side-toggle { right: 6px; left: auto; transform: none; }
-  :root[data-style="compact"] .sidebar.saved-filters { padding-bottom: 8px; }
 }
 
-/* A bar on the left marks the pull requests not viewed yet, like GitHub's
-   unread marker: never opened, or pushed to since you last opened them, which
-   also stand out with a tint. The ones you opened since their last push step
-   back. The tint goes on the row, which the narrow layout lays out as a box. */
-table.prs tr.seen-updated { background: var(--accent-bg); }
-table.prs tbody tr.seen-updated:hover { background: color-mix(in srgb, var(--accent-bg), var(--accent) 10%); }
-table.prs tr:is(.seen-unopened, .seen-updated) td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
-table.prs tr.seen-seen .pr-title { font-weight: 400; color: var(--muted); }
-.tag.updated { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+/* ---------- the inbox ----------
+
+   A table of one line a row, with no box around it: its column header
+   sticks under the top bar, which a box that clips would stop. Each section
+   is a body of the table under its header row; a folded one is its header
+   alone. The columns that matter least go first as the window narrows. */
+
+table.prs { width: 100%; table-layout: fixed; border: 0; border-collapse: separate; border-spacing: 0; }
+table.prs td { height: var(--row-h); padding: 0 8px; overflow: hidden; border-bottom: 1px solid var(--hairline); font-size: var(--fs-md); text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+table.prs tbody tr.row:hover { background: var(--hover-bg); }
+table.inbox thead th {
+  position: sticky;
+  top: var(--topbar-h);
+  z-index: 5;
+  height: var(--cols-h);
+  padding: 0 8px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+table.prs .c-st { width: 28px; padding-right: 0; }
+table.prs .c-rev { width: var(--col-rev-w); }
+table.prs .c-size { width: var(--col-size-w); }
+table.prs .c-effort { width: var(--col-effort-w); }
+table.prs :is(.c-size, .c-effort) { text-align: right; }
+table.prs .c-author { width: 136px; color: var(--muted); }
+table.prs .c-when { width: var(--col-when-w); padding-left: 0; text-align: right; }
+table.prs td:is(.c-size, .c-when) { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+table.prs .c-when { color: var(--muted); }
+/* The title gives way last: the number, the pull request below and the
+   labels after it take only the room the title leaves, clipped whole under
+   a fade. They grow from nothing rather than shrink first: shrinking
+   shares the shortfall by size, and the title's share, a fraction of a
+   pixel, would put an ellipsis on a title that fits. */
+table.prs td.c-title > .t { display: flex; align-items: center; gap: 8px; min-width: 0; }
+table.prs td.c-title .tag { flex: none; }
+table.prs a.pr-title { display: block; flex: 0 1 auto; min-width: min(24ch, 100%); overflow: hidden; color: var(--muted); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+table.prs a.pr-title:hover { text-decoration: none; color: var(--fg); }
+table.prs .pr-title .pre { color: var(--muted); font-weight: 400; }
+table.prs tr.unread a.pr-title { color: var(--fg); font-weight: 600; }
+table.prs .extras {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  mask-image: linear-gradient(to right, black calc(100% - 16px), transparent);
+}
+table.prs .extras > * { flex: none; }
+table.prs .extras .n { font-variant-numeric: tabular-nums; }
+table.prs .extras a { color: var(--muted); }
+.signal { color: var(--accent); font-weight: 500; }
+.rev-count { font: var(--fs-sm) var(--mono); }
+.effort b { color: var(--fg); font-weight: 600; }
+.effort .t { color: var(--muted); }
+/* A click on a row opens it: the row says so. */
+table.prs tr.row { cursor: pointer; }
+
+/* The glyph of a status, a shape of its own: changed a dot, updated a ring
+   around a dot, not opened a ring, in the accent; up to date a tick, yours
+   a ring half filled, a draft a dashed ring. */
+.st { position: relative; display: inline-block; flex: none; box-sizing: border-box; width: 12px; height: 12px; border-radius: 50%; color: var(--accent); vertical-align: -1px; }
+.st.st-changed { background: currentColor; }
+.st.st-updated { border: 1.5px solid currentColor; background: radial-gradient(circle, currentColor 2px, transparent 2.5px); }
+.st.st-unopened { border: 1.5px solid currentColor; }
+.st.st-seen, .st.st-mine, .st.st-draft { color: var(--muted); }
+.st.st-seen { border-radius: 0; }
+.st.st-seen::before { content: ""; position: absolute; top: 1px; left: 3.5px; width: 4px; height: 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.st.st-mine { border: 1.5px solid currentColor; background: linear-gradient(to right, currentColor 50%, transparent 50%); }
+.st.st-draft { border: 1.5px dashed currentColor; }
+@media (forced-colors: active) { .st { forced-color-adjust: none; } }
+
+/* A section's header: its fold button, glyph, name, count and why. Folded,
+   its name steps back and a click anywhere on it opens it. */
+table.prs tr.sec-head th { height: var(--sec-h); padding: 0 8px 0 0; border-bottom: 1px solid var(--hairline); font-size: var(--fs-md); font-weight: 400; text-align: left; vertical-align: middle; }
+.sec-line { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+.sec-fold { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; }
+.sec-head.folded .chevron, section.closed details:not([open]) .chevron { transform: rotate(-90deg); }
+.sec-name { color: var(--fg); font-weight: 600; }
+.sec-count { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.sec-why { margin-left: 6px; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; }
+.sec-cont { color: var(--muted); }
+.sec-head.folded { cursor: pointer; }
+.sec-head.folded .sec-name { color: var(--muted); }
+.sec-head.folded:hover { background: var(--hover-bg); }
+@media (max-width: 1200px) { .sec-why { display: none; } }
+
+/* The tracked pull requests no longer open fold away under the list, under
+   a header like a folded section's: its name starts where theirs do, after
+   the room of a glyph. */
+section.closed { margin-top: 24px; }
+section.closed > h2 { margin-bottom: 8px; color: var(--muted); font-size: var(--fs-base); }
+section.closed summary { display: flex; align-items: center; gap: 8px; height: var(--sec-h); padding: 0 8px 0 0; border-bottom: 1px solid var(--hairline); color: var(--muted); font-size: var(--fs-md); list-style: none; cursor: pointer; }
+section.closed summary::-webkit-details-marker { display: none; }
+section.closed summary:hover { background: var(--hover-bg); }
+section.closed summary .sec-name { margin-left: 20px; color: var(--muted); }
+table.closed-prs .c-state { width: 96px; }
+table.closed-prs .c-rev { width: 120px; color: var(--muted); font-size: var(--fs-sm); }
+table.closed-prs .c-act { width: 96px; text-align: right; }
+
+/* Under 1280px the author goes, under 1100px the size: their columns keep
+   no width, since a column the cells leave would still be spanned by the
+   section headers and take a share of the room. At 720px a row is a card of
+   two lines: the glyph and the title, then the revisions, the effort and
+   when it was updated. */
+@media (max-width: 1280px) { table.prs .c-author { width: 0; padding: 0; visibility: hidden; } }
+@media (max-width: 1100px) { table.prs .c-size { width: 0; padding: 0; visibility: hidden; } }
 
 /* ---------- filters and labels ---------- */
 
-.filters { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+/* The toolbar of the list: the search box, the menus that filter and the
+   one that sorts; under it the chips of what filters the list, which a
+   menu opening over them hides nothing of: the menus show their own state. */
+.filters { display: flex; flex-direction: column; gap: 8px; padding-bottom: 14px; }
 .filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.filter-row[hidden] { display: none; }
+.toolbar { gap: 6px; }
+.toolbar .btn { padding: 0 8px; }
+/* The search box takes the free room first, up to its widest; only what
+   is left pushes the view's toggles to the right. */
+.toolbar .spacer { flex: none; margin-left: auto; }
+.search-box { position: relative; display: flex; flex: 1 1 160px; max-width: 340px; }
+.search-box .filter-text { min-width: 0; height: var(--ctl); padding-right: 28px; text-overflow: ellipsis; }
+.search-key { position: absolute; top: 50%; right: 6px; translate: 0 -50%; color: var(--muted); font-size: var(--fs-xs); line-height: 14px; pointer-events: none; }
+.search-box:has(.filter-text:not(:placeholder-shown)) .search-key { display: none; }
 .filter-text {
   flex: 1;
   min-width: 220px;
@@ -966,17 +1135,7 @@ table.prs tr.seen-seen .pr-title { font-weight: 400; color: var(--muted); }
   font: var(--fs-md) var(--sans);
 }
 .filter-text:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-.filters select {
-  max-width: 180px;
-  height: var(--ctl-md);
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-subtle);
-  color: var(--fg);
-  font: 500 var(--fs-sm) var(--sans);
-}
-.filters .btn { height: var(--ctl-md); }
+.filters .btn { height: var(--ctl); }
 .active-filters { gap: 6px; font-size: var(--fs-sm); }
 
 .picker { position: relative; }
@@ -993,10 +1152,22 @@ table.prs tr.seen-seen .pr-title { font-weight: 400; color: var(--muted); }
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--bg);
+  background: var(--surface-raised);
   box-shadow: var(--shadow-pop);
 }
 .picker-panel .filter-text { width: 100%; min-width: 0; }
+/* A menu: rows of tick boxes, radio buttons or actions, under small
+   headings, split by hairlines. */
+.picker-panel.panel { width: auto; min-width: 220px; padding: 6px; }
+.picker:is(.sort, .overflow) .picker-panel { left: auto; right: 0; }
+.menu-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: none; color: var(--fg); font: var(--fs-md) var(--sans); text-align: left; white-space: nowrap; cursor: pointer; }
+.menu-item:hover { background: var(--hover-bg); }
+.menu-item input { margin: 0; }
+.menu-item.disabled { color: var(--fg-faint); cursor: default; }
+.menu-item.disabled:hover { background: none; }
+.menu-head { padding: 6px 8px 2px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+.panel hr { margin: 6px 0; border: 0; border-top: 1px solid var(--hairline); }
+.dots { font-size: var(--fs-lg); line-height: 1; }
 .picker-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 340px; overflow-y: auto; }
 .picker-list li.muted { padding: 6px; font-size: var(--fs-sm); }
 .picker-list label { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: var(--radius-md); font-size: var(--fs-md); cursor: pointer; }
@@ -1039,21 +1210,25 @@ table.prs tr.seen-seen .pr-title { font-weight: 400; color: var(--muted); }
 .label .prefix { font-weight: 400; }
 button.label { cursor: pointer; }
 button.label:hover { border-color: currentColor; }
-.label.more { border-color: var(--border); background: transparent; color: var(--muted); cursor: default; }
 .label .x { font-size: var(--fs-base); line-height: 1; opacity: 0.7; }
+/* The quiet label of a row: its dot and its name, no tint. */
+.label.quiet { gap: 5px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--muted); font: var(--fs-sm) var(--sans); }
+button.label.quiet:hover { color: var(--fg); }
 .stale { opacity: 0.55; transition: opacity 0.15s; }
 
 @media (max-width: 720px) {
   table.prs thead { display: none; }
-  table.prs, table.prs tbody { display: block; }
-  table.prs tr { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: var(--row-py) var(--row-px); border-bottom: 1px solid var(--border-muted); }
-  table.prs tr:last-child { border-bottom: 0; }
-  table.prs td { display: block; padding: 0; border: 0; }
-  table.prs td.num { text-align: left; font-size: var(--fs-sm); color: var(--muted); }
-  table.prs td.pr-cell { flex: 1 0 100%; }
-  table.prs td.num .sub { display: inline; margin-left: 4px; }
-  table.prs tr:is(.seen-unopened, .seen-updated) { box-shadow: inset 3px 0 0 var(--accent); }
-  table.prs tr:is(.seen-unopened, .seen-updated) td:first-child { box-shadow: none; }
+  table.prs, table.prs tbody, table.prs tr.sec-head, table.prs tr.sec-head th { display: block; }
+  table.prs tr.sec-head th { display: flex; align-items: center; }
+  table.prs tr.row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 6px 8px; border-bottom: 1px solid var(--hairline); }
+  table.prs tr.row td { display: block; width: auto; height: auto; padding: 0; border: 0; text-align: left; }
+  table.prs tr.row td.c-title { flex: 1 1 calc(100% - 28px); min-width: 0; }
+  table.prs tr.row :is(.c-size, .c-author) { display: none; }
+  table.prs tr.row td:is(.c-rev, .c-effort, .c-when) { font-size: var(--fs-sm); }
+  table.inbox tr.row td.c-rev { padding-left: 20px; }
+  table.inbox tr.row td:is(.c-effort, .c-when)::before { content: "·"; margin-right: 8px; color: var(--fg-faint); }
+  table.closed-prs tr.row td.c-title { order: -1; flex-basis: 100%; }
+  table.closed-prs tr.row td.c-act { margin-left: auto; }
   /* The pickers' panels take the width of their row, under it. */
   .filter-row { position: relative; }
   .filters .picker { position: static; }
@@ -1224,15 +1399,17 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
    command line strip at the foot of the window. */
 a:focus-visible, button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .btn:focus-visible, .linkish:focus-visible, select:focus-visible, summary:focus-visible, .rev-main:focus-visible, .commits a:focus-visible,
-.filelist a:focus-visible, .saved-item > a:focus-visible, .stack-chip:focus-visible, .icon-btn:focus-visible, .crumb a:focus-visible { outline-offset: -2px; }
+.filelist a:focus-visible, .stack-chip:focus-visible, .icon-btn:focus-visible, .crumb a:focus-visible, .ctl:focus-visible, .chip:focus-visible { outline-offset: -2px; }
 .btn.primary:focus-visible { outline-color: var(--on-accent); outline-offset: -4px; }
 table.prs a.pr-title:focus-visible { outline: none; }
-table.prs tr:has(a.pr-title:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+table.prs tr:has(a.pr-title:focus-visible) { background: var(--hover-bg); }
+table.prs tr:has(a.pr-title:focus-visible) > td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
 section.file:focus, .rd-entry:focus { outline: none; }
 section.file:focus-visible > .file-head, .rd-entry:focus-visible > .rd-head { box-shadow: inset 3px 0 0 var(--accent); }
 .sidebar:has(:focus-visible) > h2 { color: var(--accent); }
 html { scroll-padding-top: calc(var(--topbar-h) + 8px); scroll-padding-bottom: calc(var(--cmdline-h) + 8px); }
 html:has(> body[data-page="pr"]) { scroll-padding-top: calc(var(--topbar-h) + var(--bar-h) + 8px); }
+html:has(> body[data-page="list"]) { scroll-padding-top: calc(var(--topbar-h) + var(--cols-h) + 8px); }
 
 /* The command line strip and the keys typed half way, at the foot of the
    window as in vim. Idle, the strip shows the keys of the page; it shows a
@@ -1440,6 +1617,10 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
   --topbar-h: 36px;
   --bar-h: 38px;
   --cmdline-h: 22px;
+  --nav-w: 208px;
+  --row-h: 28px;
+  --cols-h: 26px;
+  --sec-h: 32px;
   --shadow-card: none;
   --shadow-pop: none;
 }
@@ -1460,24 +1641,24 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 :root[data-style="compact"] .warn ul { margin-top: 4px; padding-left: 18px; }
 :root[data-style="compact"] :is(.loading, .empty) { padding: 24px; }
 
-/* List of pull requests: wider, with lower rows. */
+/* List of pull requests: lower rows, narrower gutters. */
 :root[data-style="compact"] .home { max-width: 1200px; padding: 16px 16px calc(16px + var(--cmdline-h)); }
-:root[data-style="compact"] .home-head { margin-bottom: 10px; }
-:root[data-style="compact"] .repo-tabs { gap: 4px; margin-bottom: 8px; }
+:root[data-style="compact"] .home.inbox { max-width: 1600px; padding: 0 16px calc(32px + var(--cmdline-h)); }
+:root[data-style="compact"] .inbox-head { padding: 14px 0 8px; }
 :root[data-style="compact"] .track-form { gap: 6px; }
 :root[data-style="compact"] .track-form .btn { padding: 0 12px; }
-:root[data-style="compact"] .filters { gap: 6px; margin-bottom: 8px; }
+:root[data-style="compact"] .filters { gap: 6px; padding-bottom: 8px; }
 :root[data-style="compact"] .filter-row { gap: 6px; }
 :root[data-style="compact"] .filter-text { min-width: 200px; padding: 0 8px; }
-:root[data-style="compact"] .sidebar.saved-filters:not(.folded) { flex-basis: 220px; }
-:root[data-style="compact"] .saved-item { min-height: 24px; }
-:root[data-style="compact"] .saved-item > a { padding: 3px 6px; }
-:root[data-style="compact"] .side-toggle { top: 8px; }
+:root[data-style="compact"] .search-box .filter-text { min-width: 0; }
+:root[data-style="compact"] .layout > .sidebar.nav:not(.folded) { flex-basis: var(--nav-w); padding: 4px 6px 8px; }
+:root[data-style="compact"] .saved-item > a { padding-left: 6px; }
+:root[data-style="compact"] .label.quiet { padding: 0; }
+:root[data-style="compact"] .sidebar.nav h2 { margin: 12px 8px 4px; }
+:root[data-style="compact"] .side-toggle { top: 6px; }
 :root[data-style="compact"] .pager { margin: 8px 0; }
-:root[data-style="compact"] table.prs th { padding: 5px var(--row-px); }
-:root[data-style="compact"] .pr-line { gap: 3px 6px; }
-:root[data-style="compact"] .sub { margin-top: 1px; }
-:root[data-style="compact"] .closed { margin-top: 24px; }
+:root[data-style="compact"] .menu-item { height: 26px; }
+:root[data-style="compact"] section.closed { margin-top: 16px; }
 :root[data-style="compact"] .picker-panel { top: calc(100% + 3px); padding: 6px; }
 :root[data-style="compact"] .picker-list label { padding: 3px 6px; }
 
@@ -1582,16 +1763,36 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
   --topbar-h: 38px;
   --bar-h: 42px;
   --cmdline-h: 24px;
+  --nav-w: 264px;
+  --row-h: 32px;
+  --cols-h: 28px;
+  --sec-h: 36px;
+  --col-rev-w: 232px;
+  --col-size-w: 120px;
+  --col-when-w: 64px;
   --shadow-card: none;
   --shadow-pop: none;
 }
 :root[data-style="terminal"] .brand { flex: none; white-space: nowrap; letter-spacing: 0; }
 :root[data-style="terminal"] .brand::before { content: "$ "; color: var(--add-fg); }
 :root[data-style="terminal"] .home { max-width: 1240px; }
+:root[data-style="terminal"] .home.inbox { max-width: 1600px; }
 :root[data-style="terminal"] .btn { padding: 0 8px; }
 :root[data-style="terminal"] .btn.small { padding: 0 6px; }
+/* Monospace leaves the Revisions column of the list no room for the
+   estimate since your review, which the title has, and the title column
+   needs the room more. */
+:root[data-style="terminal"] .signal .since { display: none; }
+/* Monospace is wider: the search box grows until its placeholder fits. */
+:root[data-style="terminal"] .search-box { max-width: 380px; }
+/* Under 1100px the toolbar of the list keeps to one row: its buttons
+   tighten, and the search box makes do with less room, though never so
+   little that the toolbar should rather wrap. */
+@media (max-width: 1100px) {
+  :root[data-style="terminal"] .toolbar .btn { padding: 0 6px; }
+  :root[data-style="terminal"] .search-box { min-width: 160px; }
+}
 :root[data-style="terminal"] .bar { gap: 6px; scrollbar-width: thin; }
-:root[data-style="terminal"] .filters select { max-width: 160px; }
 :root[data-style="terminal"] .filter-text { text-overflow: ellipsis; }
 /* In monospace the open box's placeholder fits only a size down. */
 :root[data-style="terminal"] .track-form.compact input { font-size: var(--fs-xs); }
@@ -1605,10 +1806,10 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 :root[data-style="terminal"] .rev.in-range::after { border-left-width: 1px; }
 :root[data-style="terminal"] .rev::before { left: 15.5px; top: 18.5px; border-radius: 0; }
 :root[data-style="terminal"] .rev.is-to .rev-card { box-shadow: none; }
-:root[data-style="terminal"] :is(.commits .dot, .label-dot, .theme-icon) { border-radius: 0; }
+:root[data-style="terminal"] :is(.commits .dot, .label-dot, .theme-icon, .st) { border-radius: 0; }
 :root[data-style="terminal"] :is(.stack-chip, .pr-tag, .rd-member h3, .state)::before { border-radius: 0; }
 /* Labels and table headers in small, spaced-out capitals. */
-:root[data-style="terminal"] :is(table.prs th, .sidebar h2, .stack-label, .closed h2, .gen-divider, .theme-picker label, .filelist :is(.gen-group, .owner-group) > details > summary, .state) {
+:root[data-style="terminal"] :is(table.prs thead th, .sidebar h2, .nav h2, .sec-name, .stack-label, .closed h2, .gen-divider, .theme-picker label, .filelist :is(.gen-group, .owner-group) > details > summary, .state) {
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -1616,8 +1817,7 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 }
 @media (max-width: 720px) {
   /* The counts of a narrow row keep to one line. */
-  :root[data-style="terminal"] table.prs tr { column-gap: 8px; }
-  :root[data-style="terminal"] table.prs td.num { font-size: var(--fs-xs); }
+  :root[data-style="terminal"] table.prs tr.row { column-gap: 8px; }
   /* A path keeps at least 16 columns: what does not fit beside it goes
      under it, Viewed on the right. */
   :root[data-style="terminal"] .file:not(.generated) .file-head { flex-wrap: wrap; row-gap: 2px; }
@@ -1671,6 +1871,14 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
   --topbar-h: 48px;
   --bar-h: 48px;
   --cmdline-h: 28px;
+  --nav-w: 264px;
+  --row-h: 38px;
+  --cols-h: 32px;
+  --sec-h: 42px;
+  --col-rev-w: 232px;
+  --col-size-w: 120px;
+  --col-effort-w: 112px;
+  --col-when-w: 64px;
   --shadow-card: none;
   --shadow-pop: inset 0 0 24px color-mix(in srgb, var(--accent) 10%, transparent);
   /* How deep the cuts are: panels, controls, tags. */
@@ -1723,28 +1931,29 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
    past the right and bottom edges: Firefox snaps an edge that ends on a
    half pixel outward and would clip its border away. Inline code that
    wraps keeps its square corners: a clip would take its second line. */
-:root[data-style="cyber"] table.prs,
 :root[data-style="cyber"] .filelist,
 :root[data-style="cyber"] .file,
 :root[data-style="cyber"] .commit-head,
 :root[data-style="cyber"] .rd-entry,
 :root[data-style="cyber"] .rev-card,
 :root[data-style="cyber"] .picker-panel,
+:root[data-style="cyber"] .panel,
 :root[data-style="cyber"] .warn,
 :root[data-style="cyber"] .error-box,
 :root[data-style="cyber"] .posted,
 :root[data-style="cyber"] dialog.composer,
 :root[data-style="cyber"] dialog.review-box,
 :root[data-style="cyber"] .btn,
+:root[data-style="cyber"] .ctl,
 :root[data-style="cyber"] label.viewed,
 :root[data-style="cyber"] .track-form input,
 :root[data-style="cyber"] .filter-text,
 :root[data-style="cyber"] .comment-text,
-:root[data-style="cyber"] .filters select,
 :root[data-style="cyber"] .bar select,
 :root[data-style="cyber"] .theme-picker select,
 :root[data-style="cyber"] .tag,
 :root[data-style="cyber"] .label,
+:root[data-style="cyber"] .chip,
 :root[data-style="cyber"] .state,
 :root[data-style="cyber"] .stack-chip,
 :root[data-style="cyber"] .side,
@@ -1755,13 +1964,13 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 }
 
 /* Panels: the corner pieces sit over the border, where the cut is. */
-:root[data-style="cyber"] table.prs,
 :root[data-style="cyber"] .filelist,
 :root[data-style="cyber"] .file,
 :root[data-style="cyber"] .commit-head,
 :root[data-style="cyber"] .rd-entry,
 :root[data-style="cyber"] .rev-card,
 :root[data-style="cyber"] .picker-panel,
+:root[data-style="cyber"] .panel,
 :root[data-style="cyber"] .warn,
 :root[data-style="cyber"] .error-box,
 :root[data-style="cyber"] .posted {
@@ -1773,13 +1982,13 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 /* The dialogs stay where they float. */
 :root[data-style="cyber"] dialog.composer,
 :root[data-style="cyber"] dialog.review-box { --c: var(--cut); --edge: var(--hud); border-color: var(--line); }
-:root[data-style="cyber"] table.prs::before,
 :root[data-style="cyber"] .filelist::before,
 :root[data-style="cyber"] .file::before,
 :root[data-style="cyber"] .commit-head::before,
 :root[data-style="cyber"] .rd-entry::before,
 :root[data-style="cyber"] .rev-card::before,
 :root[data-style="cyber"] .picker-panel::before,
+:root[data-style="cyber"] .panel::before,
 :root[data-style="cyber"] .warn::before,
 :root[data-style="cyber"] .error-box::before,
 :root[data-style="cyber"] .posted::before,
@@ -1795,13 +2004,13 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
   background: linear-gradient(135deg, var(--edge) calc(50% + 1px), transparent 0);
   pointer-events: none;
 }
-:root[data-style="cyber"] table.prs::after,
 :root[data-style="cyber"] .filelist::after,
 :root[data-style="cyber"] .file::after,
 :root[data-style="cyber"] .commit-head::after,
 :root[data-style="cyber"] .rd-entry::after,
 :root[data-style="cyber"] .rev-card::after,
 :root[data-style="cyber"] .picker-panel::after,
+:root[data-style="cyber"] .panel::after,
 :root[data-style="cyber"] .warn::after,
 :root[data-style="cyber"] .error-box::after,
 :root[data-style="cyber"] .posted::after,
@@ -1818,22 +2027,22 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
   pointer-events: none;
 }
 /* Opaque, so the grid stays behind them. */
-:root[data-style="cyber"] table.prs,
 :root[data-style="cyber"] .filelist,
 :root[data-style="cyber"] .rd-entry { background-color: var(--bg); }
 
 /* Controls and tags: the cut is a gradient in each corner of the
    background, in the edge's colour; a corner not cut draws nothing. */
 :root[data-style="cyber"] .btn,
+:root[data-style="cyber"] .ctl,
 :root[data-style="cyber"] label.viewed,
 :root[data-style="cyber"] .track-form input,
 :root[data-style="cyber"] .filter-text,
 :root[data-style="cyber"] .comment-text,
-:root[data-style="cyber"] .filters select,
 :root[data-style="cyber"] .bar select,
 :root[data-style="cyber"] .theme-picker select,
 :root[data-style="cyber"] .tag,
 :root[data-style="cyber"] .label,
+:root[data-style="cyber"] .chip,
 :root[data-style="cyber"] .state,
 :root[data-style="cyber"] .stack-chip,
 :root[data-style="cyber"] .side,
@@ -1847,15 +2056,16 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
   background-repeat: no-repeat;
 }
 :root[data-style="cyber"] .btn,
+:root[data-style="cyber"] .ctl,
 :root[data-style="cyber"] label.viewed,
 :root[data-style="cyber"] .track-form input,
 :root[data-style="cyber"] .filter-text,
 :root[data-style="cyber"] .comment-text,
-:root[data-style="cyber"] .filters select,
 :root[data-style="cyber"] .bar select,
 :root[data-style="cyber"] .theme-picker select { --edge: var(--line); border-color: var(--line); }
 :root[data-style="cyber"] .tag,
 :root[data-style="cyber"] .label,
+:root[data-style="cyber"] .chip,
 :root[data-style="cyber"] .state,
 :root[data-style="cyber"] .side,
 :root[data-style="cyber"] kbd { --c: var(--cut-tag); }
@@ -1869,7 +2079,6 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 :root[data-style="cyber"] .track-form input:focus,
 :root[data-style="cyber"] .filter-text:focus,
 :root[data-style="cyber"] .comment-text:focus,
-:root[data-style="cyber"] .filters select:focus-visible,
 :root[data-style="cyber"] .bar select:focus-visible,
 :root[data-style="cyber"] .theme-picker select:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 :root[data-style="cyber"] .track-form input:focus,
@@ -1903,13 +2112,17 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 :root[data-style="cyber"] .sidebar h2::before,
 :root[data-style="cyber"] .closed h2::before,
 :root[data-style="cyber"] .stack-label::before,
-:root[data-style="cyber"] table.prs th:first-child::before { content: "[ "; color: var(--accent); }
+:root[data-style="cyber"] .sec-name::before,
+:root[data-style="cyber"] table.prs th.c-title::before { content: "[ "; color: var(--accent); }
 :root[data-style="cyber"] .sidebar h2::after,
 :root[data-style="cyber"] .closed h2::after,
 :root[data-style="cyber"] .stack-label::after,
-:root[data-style="cyber"] table.prs th:first-child::after { content: " ]"; color: var(--accent); }
+:root[data-style="cyber"] .sec-name::after,
+:root[data-style="cyber"] table.prs th.c-title::after { content: " ]"; color: var(--accent); }
+/* A section's name: spaced-out capitals in the condensed face. */
+:root[data-style="cyber"] .sec-name { font-family: var(--display); font-stretch: condensed; letter-spacing: 0.12em; text-transform: uppercase; }
 /* Small labels: capitals, spaced out. */
-:root[data-style="cyber"] table.prs th,
+:root[data-style="cyber"] table.prs thead th,
 :root[data-style="cyber"] .gen-divider,
 :root[data-style="cyber"] .theme-picker label,
 :root[data-style="cyber"] .filelist :is(.gen-group, .owner-group) > details > summary,
@@ -1999,6 +2212,8 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 :root[data-style="cyber"] :is(.tag.effort .t, label.viewed .scope) { letter-spacing: 0; text-transform: none; }
 :root[data-style="cyber"] .tag.effort { min-width: 30px; }
 :root[data-style="cyber"] .label { padding: 0 8px; font-size: var(--fs-xs); }
+/* The quiet label of a row is a dot and a name: no edge to cut. */
+:root[data-style="cyber"] .label.quiet { --c1: 0px; --c2: 0px; padding: 0; clip-path: none; background-image: none; }
 :root[data-style="cyber"] .state { padding: 0 9px; font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
 :root[data-style="cyber"] .state.small { gap: 4px; padding: 0 6px; }
 /* A state wears a lamp. */
@@ -2017,12 +2232,16 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 :root[data-style="cyber"] .label-dot { border-radius: 0; transform: rotate(45deg) scale(0.85); }
 /* The theme switch stays a half-filled square. */
 :root[data-style="cyber"] .theme-icon { border-radius: 0; }
+/* The glyphs of the statuses are diamonds too; the tick stays a tick. */
+:root[data-style="cyber"] .st { border-radius: 0; transform: rotate(45deg) scale(0.85); }
+:root[data-style="cyber"] .st.st-seen { transform: none; }
 
 /* ---------- list of pull requests ---------- */
 
 /* Monospace is wide: the list gets more room. */
 :root[data-style="cyber"] .home { max-width: 1240px; }
-:root[data-style="cyber"] .home-head { align-items: center; }
+:root[data-style="cyber"] .home.inbox { max-width: 1600px; }
+:root[data-style="cyber"] .sidebar.nav h2 { margin: 16px 8px 6px; font-size: var(--fs-md); }
 :root[data-style="cyber"] .home h1 {
   font-size: var(--fs-3xl);
   font-weight: 600;
@@ -2031,25 +2250,30 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
   text-transform: uppercase;
   text-shadow: 0 0 14px var(--glow);
 }
-:root[data-style="cyber"] table.prs { border-color: var(--line); }
-:root[data-style="cyber"] table.prs th { color: var(--accent); border-bottom-color: var(--line); }
+:root[data-style="cyber"] table.prs thead th { color: var(--accent); border-bottom-color: var(--line); }
 :root[data-style="cyber"] table.prs .pr-title { font-size: var(--fs-xl); font-weight: 400; letter-spacing: 0.02em; }
 /* The condensed faces come in one weight: an unread title is stroked and
    glows rather than only turning bold. */
-:root[data-style="cyber"] table.prs tr.seen-unopened .pr-title,
-:root[data-style="cyber"] table.prs tr.seen-updated .pr-title { font-weight: 600; -webkit-text-stroke: 0.3px currentColor; text-shadow: var(--glow-text); }
-:root[data-style="cyber"] table.prs tbody tr:hover { background: color-mix(in srgb, var(--bg-subtle), var(--accent) 5%); }
+:root[data-style="cyber"] table.prs tr.unread .pr-title { font-weight: 600; -webkit-text-stroke: 0.3px currentColor; text-shadow: var(--glow-text); }
+:root[data-style="cyber"] table.prs tbody tr.row:hover { background: color-mix(in srgb, var(--bg-subtle), var(--accent) 5%); }
 /* The unread bar glows a little into the row. */
-:root[data-style="cyber"] table.prs tr.seen-unopened td:first-child,
-:root[data-style="cyber"] table.prs tr.seen-updated td:first-child { box-shadow: inset 2px 0 0 var(--accent), inset 10px 0 10px -8px var(--glow); }
+:root[data-style="cyber"] table.prs tr.unread td.c-st { box-shadow: inset 2px 0 0 var(--accent), inset 10px 0 10px -8px var(--glow); }
 /* Numbers read like a display: tabular, glowing a little. */
-:root[data-style="cyber"] table.prs td.num { font-size: var(--fs-md); }
-:root[data-style="cyber"] table.prs td.num .add,
-:root[data-style="cyber"] table.prs td.num .del,
+:root[data-style="cyber"] table.prs .c-size .add,
+:root[data-style="cyber"] table.prs .c-size .del,
 :root[data-style="cyber"] .filelist > summary .add,
 :root[data-style="cyber"] .filelist > summary .del,
 :root[data-style="cyber"] .rev-meta .add,
 :root[data-style="cyber"] .rev-meta .del { text-shadow: var(--glow-text); }
+/* As in terminal, the estimate since your review is in the title only. */
+:root[data-style="cyber"] .signal .since { display: none; }
+/* The search box grows until its placeholder fits, and under 1100px the
+   toolbar keeps to one row, as in terminal. */
+:root[data-style="cyber"] .search-box { max-width: 380px; }
+@media (max-width: 1100px) {
+  :root[data-style="cyber"] .toolbar .btn { padding: 0 6px; letter-spacing: 0; }
+  :root[data-style="cyber"] .search-box { min-width: 160px; }
+}
 
 /* ---------- pull request page ---------- */
 
@@ -2144,11 +2368,7 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
   :root[data-style="cyber"] .brand::before { width: 8px; height: 8px; margin: 0 10px 0 0; }
   :root[data-style="cyber"] .home h1 { font-size: var(--fs-2xl); }
   :root[data-style="cyber"] .pr-title h1 { font-size: 22px; }
-  /* A monospace space is wide: the counts keep one between them. */
-  :root[data-style="cyber"] table.prs td.num .sub { margin-left: 8px; }
   /* The narrow list marks a row, not its first cell. */
-  :root[data-style="cyber"] table.prs tr.seen-unopened,
-  :root[data-style="cyber"] table.prs tr.seen-updated { box-shadow: inset 2px 0 0 var(--accent), inset 10px 0 10px -8px var(--glow); }
-  :root[data-style="cyber"] table.prs tr.seen-unopened td:first-child,
-  :root[data-style="cyber"] table.prs tr.seen-updated td:first-child { box-shadow: none; }
+  :root[data-style="cyber"] table.prs tr.unread { box-shadow: inset 2px 0 0 var(--accent), inset 10px 0 10px -8px var(--glow); }
+  :root[data-style="cyber"] table.prs tr.unread td.c-st { box-shadow: none; }
 }

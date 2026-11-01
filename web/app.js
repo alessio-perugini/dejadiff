@@ -146,8 +146,12 @@ const errorBox = (msg) => el('div', { class: 'error-box' }, msg);
 
 function stickyOffset() {
   const css = getComputedStyle(document.documentElement);
-  return parseFloat(css.getPropertyValue('--topbar-h')) + parseFloat(css.getPropertyValue('--bar-h'));
+  return parseFloat(css.getPropertyValue('--topbar-h')) + parseFloat(css.getPropertyValue('--bar-stick'));
 }
+
+// The bar of a pull request wraps on a window too narrow for one row: what
+// sticks under it, and where the keys put a file, follow its height.
+const barSize = new ResizeObserver(([e]) => document.documentElement.style.setProperty('--bar-stick', `${e.target.offsetHeight}px`));
 
 // A jump to a file (file tree, j/k) keeps the file under the bars while the
 // files around it load and change size, until the reader scrolls, clicks or
@@ -1900,6 +1904,8 @@ function renderPage(page) {
   page.shown = null;
   app.replaceChildren(page.header, page.stackStrip,
     el('div', { class: 'layout' }, page.side, el('div', { class: 'main' }, page.bar, page.content)));
+  barSize.disconnect();
+  barSize.observe(page.bar);
   renderHeader(page);
 }
 
@@ -2454,9 +2460,9 @@ function barMenu(page, box) {
 }
 
 // fixedPanel opens the panel of a menu of the bar fixed to the window, under
-// its button, as the bar scrolls sideways and would clip it: placed from the
-// button as it opens, at its left edge or its right (align), kept 16px
-// inside the window, and placed again while it is open as the window
+// its button, so that it stays inside the window and scrolls within: placed
+// from the button as it opens, at its left edge or its right (align), kept
+// 16px inside the window, and placed again while it is open as the window
 // scrolls or resizes. Drawing the diff again scrolls the window, and the
 // View menu stays open through it. before builds what the panel shows.
 function fixedPanel(box, align, before) {
@@ -2472,9 +2478,16 @@ function fixedPanel(box, align, before) {
     panel.style.maxHeight = `${screenBottom() - top - 8}px`;
   };
   // It opens placed, rather than where the bar would put it for a frame.
+  // When the panel would have too little room under the bar, as while the
+  // left column stacks above it on a narrow window, the bar first goes up
+  // to where it sticks.
   box.show = () => {
     before?.();
     box.open = true;
+    const bar = box.closest('.bar');
+    if (bar && screenBottom() - summary.getBoundingClientRect().bottom < Math.min(panel.scrollHeight, innerHeight / 2)) {
+      window.scrollBy(0, bar.getBoundingClientRect().top - (stickyOffset() - bar.offsetHeight));
+    }
     place();
   };
   summary.addEventListener('click', (e) => {

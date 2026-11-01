@@ -1455,15 +1455,18 @@ button.label.quiet:hover { color: var(--fg); }
   table.prs tr.sec-head th { display: flex; align-items: center; }
   table.prs tr.row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 6px 8px; border-bottom: 1px solid var(--hairline); }
   table.prs tr.row td { display: block; width: auto; height: auto; padding: 0; border: 0; text-align: left; }
-  table.prs tr.row td.c-title { flex: 1 1 calc(100% - 28px); min-width: 0; }
+  /* The title has its line to itself: the revisions, the effort and the
+     age go under it. */
+  table.prs tr.row td.c-title { flex: 1 1 100%; min-width: 0; }
   table.prs tr.row :is(.c-size, .c-author) { display: none; }
   table.prs tr.row td:is(.c-rev, .c-effort, .c-when) { font-size: var(--fs-sm); }
   /* The lines under the title start where its text does: the status
-     glyph stands in the row's padding. */
+     glyph stands in the row's padding, its margin taking back its width
+     and the gap after it, which leave the title the whole line. */
   table.inbox tr.row { padding-left: 28px; }
   table.inbox tr.row td.c-st { margin-left: -20px; }
   table.inbox tr.row td:is(.c-effort, .c-when)::before { content: "·"; margin-right: 8px; color: var(--fg-faint); }
-  table.closed-prs tr.row td.c-title { order: -1; flex-basis: 100%; }
+  table.closed-prs tr.row td.c-title { order: -1; }
   table.closed-prs tr.row td.c-act { margin-left: auto; }
   /* The pickers' panels take the width of their row, under it. */
   .filter-row { position: relative; }

@@ -150,8 +150,13 @@ function stickyOffset() {
 }
 
 // The bar of a pull request wraps on a window too narrow for one row: what
-// sticks under it, and where the keys put a file, follow its height.
-const barSize = new ResizeObserver(([e]) => document.documentElement.style.setProperty('--bar-stick', `${e.target.offsetHeight}px`));
+// sticks under it, and where the keys put a file, follow its height. Once
+// the page goes, the bar takes the height style.css gives it again.
+const barSize = new ResizeObserver(([e]) => {
+  const root = document.documentElement.style;
+  if (e.target.isConnected) root.setProperty('--bar-stick', `${e.target.offsetHeight}px`);
+  else root.removeProperty('--bar-stick');
+});
 
 // A jump to a file (file tree, j/k) keeps the file under the bars while the
 // files around it load and change size, until the reader scrolls, clicks or

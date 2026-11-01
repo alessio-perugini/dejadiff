@@ -194,12 +194,14 @@ function route() {
   // GitHub ignores case in names; the server keeps them in lower case.
   const [owner, repo] = [parts[1]?.toLowerCase(), parts[2]?.toLowerCase()];
   const key = parts[0] === 'pr' && parts.length === 4 && /^\d+$/.test(parts[3]) ? `${owner}/${repo}#${Number(parts[3])}` : null;
-  // Keys typed half way and the command line go with the page; the list the
-  // page goes back to puts the focus on the pull request it was showing.
-  // The comment being written and the review go with the pull request.
+  // Keys typed half way, the command line and an open menu go with the page;
+  // the list the page goes back to puts the focus on the pull request it was
+  // showing. The comment being written and the review go with the pull
+  // request.
   resetKeys();
   if (asking) closeCmd();
   helpBox?.close();
+  for (const picker of document.querySelectorAll('details.picker[open]')) picker.open = false;
   if (key !== current?.key) {
     closeComposer();
     reviewBox?.close();
@@ -479,7 +481,8 @@ function picker({ title, noun, item, notTitle, onPick }) {
   const renderList = () => {
     const q = query.value.trim().toLowerCase();
     const shown = items.filter((i) => !q || `${i.name} ${labelName(i.name)}`.toLowerCase().includes(q));
-    list.replaceChildren(...shown.map((i) => {
+    // A tick applies the filter, and the list redraws under the focus.
+    keepFocus(list, () => list.replaceChildren(...shown.map((i) => {
       const out = left.includes(i.name);
       return el('li', {},
         el('label', {},
@@ -498,7 +501,7 @@ function picker({ title, noun, item, notTitle, onPick }) {
           title: out ? `Stop leaving out ${labelName(i.name)}` : notTitle(i.name),
           onclick: () => onPick(i.name, out ? '' : 'leave'),
         }, 'not'));
-    }));
+    })));
     if (!shown.length) list.append(el('li', { class: 'muted' }, `No ${noun} matches.`));
   };
   query.addEventListener('input', renderList);
@@ -1918,7 +1921,7 @@ function renderHeader(page) {
   const forced = revs.filter((r) => r.kind === 'force-push').length;
   document.title = `${pr.title} · ${page.key}`;
   // Sync with GitHub closes the menu before it syncs, so the header shows
-  // the sync.
+  // the sync; the header redraws with the focus kept on the menu's button.
   const actions = menu({
     cls: 'overflow',
     key: 'actions',
@@ -1939,7 +1942,7 @@ function renderHeader(page) {
     el('p', { class: 'menu-note', title: when(pr.syncedAt) }, syncing ? 'syncing…' : `synced ${ago(pr.syncedAt)}`)],
   });
   actions.addEventListener('toggle', () => !actions.open && page.headStale && renderHeader(page));
-  page.header.replaceChildren(el('header', { class: 'pr-header' },
+  keepFocus(page.header, () => page.header.replaceChildren(el('header', { class: 'pr-header' },
     el('div', { class: 'pr-title' },
       el('span', { class: `state state-${state}` }, state),
       el('h1', { title: pr.title }, titleParts(pr.title), el('span', { class: 'num' }, ` #${pr.number}`)),
@@ -1957,7 +1960,7 @@ function renderHeader(page) {
     pendingOnGitHub(page) && el('div', { class: 'warn' },
       'You have a review pending on GitHub: dejadiff can’t post yours until you submit or discard that one there.'),
     page.posted && el('div', { class: 'posted' }, 'Review posted to GitHub. ',
-      el('a', { href: page.posted, target: '_blank', rel: 'noopener' }, 'See it there ↗'))));
+      el('a', { href: page.posted, target: '_blank', rel: 'noopener' }, 'See it there ↗')))));
 }
 
 const revKey = (pr) => (pr.revisions || []).map((r) => r.sha + '@' + (r.base || '') + (r.missing ? '?' : '')).join();
@@ -2811,7 +2814,11 @@ function compareMenu(page) {
     if (!at) return;
     const tick = (side) => {
       const r = at.closest('tr').querySelector(`input[name="${side}"]`);
-      if (r && !r.disabled && !r.checked) r.click();
+      if (r && !r.disabled && !r.checked) {
+        r.click();
+        // t on a From radio turns it off: the focus goes to the To just ticked.
+        if (at.disabled) r.focus();
+      }
     };
     if (e.key === 'j' || e.key === 'k' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const column = [...panel.querySelectorAll(`input[name="${at.name}"]`)].filter((r) => !r.disabled);
@@ -5797,7 +5804,9 @@ const sideTop = (side) => side.getBoundingClientRect().top + (side.querySelector
 
 // focusItem puts the focus on an item of a list and scrolls it into view,
 // clear of the sticky bars (scroll-padding in style.css). A sidebar beside
-// the page scrolls alone, so the diff stays where it is read.
+// the page scrolls alone, so the diff stays where it is read. Near the top
+// of the page it starts under the header and hangs below the window: then
+// the window scrolls the rest of the way.
 function focusItem(item) {
   item.focus({ preventScroll: true });
   const side = item.closest('.sidebar');
@@ -5810,11 +5819,14 @@ function focusItem(item) {
   const bottom = Math.min(side.getBoundingClientRect().bottom, screenBottom());
   if (r.top < top) side.scrollTop += r.top - top;
   else if (r.bottom > bottom) side.scrollTop += r.bottom - bottom;
+  const left = item.getBoundingClientRect().bottom - screenBottom();
+  if (left > 0) window.scrollBy(0, left);
 }
 
 // moveFocus moves the focus n items on from the item that has it, or the one
-// whose row or entry holds it; from anywhere else it goes to the first item
-// on screen.
+// whose row or entry holds it, or from the header of an open section, as if
+// it stood between the items around it; from anywhere else it goes to the
+// first item on screen.
 function moveFocus({ box, items }, n) {
   if (!items.length) return;
   const at = document.activeElement;
@@ -5822,6 +5834,10 @@ function moveFocus({ box, items }, n) {
   if (i < 0) i = items.findIndex((x) => x.closest('tr, .saved-item, .rev, .tree li')?.contains(at));
   if (i >= 0) {
     i += n;
+  } else if (at.closest?.('tr.sec-head')) {
+    // Unfolding a section leaves the focus on its header: its rows come next.
+    const next = items.findIndex((x) => at.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING);
+    i = (next < 0 ? items.length : next) + (n > 0 ? n - 1 : n);
   } else {
     const line = box.matches('.sidebar') ? sideTop(box) : stickyOffset();
     i = items.findIndex((x) => x.getBoundingClientRect().top >= line);

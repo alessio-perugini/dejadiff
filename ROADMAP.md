@@ -23,7 +23,7 @@ Sizes: S a few hours, M a day or two, L about a week.
 | Issue | Feature | Priority | Size | Status |
 |---|---|---|---|---|
 | [#1](https://github.com/alessio-perugini/dejadiff/issues/1) | [Take the reviewed mark from my latest GitHub review](#1-take-the-reviewed-mark-from-my-latest-github-review) | now | S | open |
-| [#2](https://github.com/alessio-perugini/dejadiff/issues/2) | [Turn the pull request list into a review inbox: my review requests, review decision, checks, conflicts](#2-turn-the-pull-request-list-into-a-review-inbox-my-review-requests-review-decision-checks-conflicts) | now | M | open |
+| [#2](https://github.com/alessio-perugini/dejadiff/issues/2) | [Add review requests, review decision, checks and conflicts to the inbox](#2-add-review-requests-review-decision-checks-and-conflicts-to-the-inbox) | now | M | open |
 | [#3](https://github.com/alessio-perugini/dejadiff/issues/3) | [Add keyboard shortcuts and a link to the line on GitHub](#3-add-keyboard-shortcuts-and-a-link-to-the-line-on-github) | now | S | open |
 | [#4](https://github.com/alessio-perugini/dejadiff/issues/4) | [Show GitHub review threads on the diff (read only)](#4-show-github-review-threads-on-the-diff-read-only) | next | M | open |
 | [#5](https://github.com/alessio-perugini/dejadiff/issues/5) | [Keep per-file Viewed across pushes and browsers](#5-keep-per-file-viewed-across-pushes-and-browsers) | next | M | done |
@@ -51,7 +51,7 @@ Is dejadiff a personal tool or one for the team? For the team, #13
 
 #### Problem
 
-Marking a revision reviewed is a manual click. When I approve or comment on GitHub, dejadiff doesn't know, and a pull request I reviewed before dejadiff tracked it opens on the full diff instead of on the changes since my review. *Since my review*, the effort since review and the *New since my review* filter all depend on a mark I may forget to set.
+Marking a revision reviewed is a manual click. When I approve or comment on GitHub, dejadiff doesn't know, and a pull request I reviewed before dejadiff tracked it opens on the full diff instead of on the changes since my review. *Since my review*, the effort since review and the *Changed since your review* section all depend on a mark I may forget to set.
 
 #### Proposal
 
@@ -68,13 +68,13 @@ Should clearing the mark by hand survive the next sync? Applying a GitHub review
 - [ ] The list shows the right *since review* effort without opening the pull request.
 - [ ] README describes it.
 
-### 2 Turn the pull request list into a review inbox: my review requests, review decision, checks, conflicts
+### 2 Add review requests, review decision, checks and conflicts to the inbox
 
 [Issue #2](https://github.com/alessio-perugini/dejadiff/issues/2) · size M
 
 #### Problem
 
-The list shows size, revisions and pushes, but not what decides which pull request to open next: whether my review is requested, whether it is already approved or blocked, whether its checks pass and whether it conflicts. For that I still go to GitHub.
+The list is an inbox already, in sections by what was pushed since I reviewed or looked, with size, revisions and pushes, but it does not show the rest of what decides which pull request to open next: whether my review is requested, whether it is already approved or blocked, whether its checks pass and whether it conflicts. For that I still go to GitHub.
 
 #### Proposal
 
@@ -85,7 +85,7 @@ Add to the `Summary` fragment (`summaryFragment` in `github.go`), which every sy
 - `statusCheckRollup { state }`
 - `mergeable`
 
-Show them on each row as small chips (approved, changes requested, checks failing or pending, conflicts). Add the filters *Needs my review*, *Checks failing* and *Conflicts*, kept in saved filters and in the address like the others. Together with the effort filter, the list becomes "my reviews today, quickest first".
+Add them to the inbox: a *Needs your review* section, before *Changed since your review*, or a toggle that keeps those pull requests in any section, and small chips on each row (approved, changes requested, checks failing or pending, conflicts). Add the filters *Needs my review*, *Checks failing* and *Conflicts*, kept in saved views and in the address like the others. Together with the effort filter, the list becomes "my reviews today, quickest first".
 
 #### Notes
 
@@ -97,7 +97,7 @@ Show them on each row as small chips (approved, changes requested, checks failin
 
 - [ ] Rows show review decision, checks and conflicts.
 - [ ] *Needs my review* keeps the pull requests whose review is requested from me.
-- [ ] Saved filters and the address carry the new filters.
+- [ ] Saved views and the address carry the new filters.
 - [ ] README describes them.
 
 ### 3 Add keyboard shortcuts and a link to the line on GitHub
@@ -154,7 +154,7 @@ Comment bodies are Markdown written by others. Render them without raw HTML: the
 
 #### Notes
 
-#8 reads the threads already, to reply to them (`GitHub.ReviewThreads`, `GET /api/prs/{owner}/{repo}/{number}/threads`), and lists them at the top of their file with their text as plain text. Left: placing them under their lines, the summary, folding resolved threads, and Markdown.
+#8 reads the threads already, to reply to them (`GitHub.ReviewThreads`, `GET /api/prs/{owner}/{repo}/{number}/threads`), and lists them at the top of their file with their text as plain text, and the *Files* tab counts the open ones of each file. Left: placing them under their lines, the summary, folding resolved threads, and Markdown.
 
 #### Done when
 
@@ -194,12 +194,14 @@ A big diff is drawn 400 lines at a time and the lines far from the screen are dr
 #### Proposal
 
 - A search box (`/`, and `Ctrl+F` while a diff is shown) that searches on the server across the patches of the diff on screen, returns the hits as file and line, and jumps from one to the next (`Enter` / `Shift+Enter`), opening and drawing the file. Shows "3 of 17".
-- A path filter in the file list: a substring or a glob, `!` to leave out (`!*_test.go`), applied to the list and the diff.
+- A path filter. The *Files* tab of the left column already has one that keeps the files whose path holds a text, in the tree and not in the diff; this one adds globs and `!` to leave out (`!*_test.go`), and applies to the diff too.
+
+The search across the patches is still to do.
 
 #### Done when
 
 - [ ] Searching finds text in closed files and in lines not drawn yet, and jumps to it.
-- [ ] The path filter hides the files it leaves out, from the list and the diff.
+- [ ] The path filter hides the files it leaves out, from the tree and the diff.
 - [ ] The browser's own find is still reachable (e.g. a second `Ctrl+F`).
 
 ### 7 Expand the context around hunks
@@ -269,14 +271,14 @@ The list is per repository. With several watched repositories, I go through each
 
 #### Proposal
 
-A page that lists the open pull requests of every watched repository together, with a repository column and the same filters, first of all *Needs my review* (#2), effort and *since my review*. The poller already syncs every watched repository, so this is mostly a view over data dejadiff has. Saved filters for this page too.
+The nav's *Repositories* group already switches between the watched repositories. What is left is one inbox across them: a page that lists the open pull requests of every watched repository together, in the same sections, with a repository column and the same filters, first of all *Needs my review* (#2), effort and *since my review*. The poller already syncs every watched repository, so this is mostly a view over data dejadiff has. Saved views for this page too.
 
 Depends on #2.
 
 #### Done when
 
 - [ ] One page lists the open pull requests of all watched repositories.
-- [ ] Filters and saved filters work there as on a repository.
+- [ ] Filters and saved views work there as on a repository.
 
 ### 10 Show what came in from the base when a revision is rebased
 
@@ -381,7 +383,7 @@ It sends source code to an external API. That needs an OK on data policy before 
 
 #### Idea
 
-Today everyone runs their own dejadiff, which answers only on localhost because it acts with their GitHub token. A shared instance would need a GitHub OAuth or GitHub App login, state per user (reviewed marks, seen heads, viewed files, saved filters), shared mirrors, and webhooks instead of polling.
+Today everyone runs their own dejadiff, which answers only on localhost because it acts with their GitHub token. A shared instance would need a GitHub OAuth or GitHub App login, state per user (reviewed marks, seen heads, viewed files, saved views), shared mirrors, and webhooks instead of polling.
 
 #### Why not now
 

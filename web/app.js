@@ -1749,14 +1749,14 @@ function inboxTable(owner, repo, page, f, { me, meError, onLabel, onFold, onClea
 // pager links the pages of the list; ]] and [[ follow the links rel names.
 function pager(owner, repo, data, f) {
   if (data.pages <= 1) return null;
-  const link = (p, label, rel) => (p < 1 || p > data.pages || p === data.page
+  const link = (p, label, rel, title) => (p < 1 || p > data.pages || p === data.page
     ? el('span', { class: `btn small ctl${p === data.page && !label ? ' on' : ' disabled'}` }, label || String(p))
-    : el('a', { class: 'btn small ctl', href: repoHash(owner, repo, f, p), rel }, label || String(p)));
+    : el('a', { class: 'btn small ctl', href: repoHash(owner, repo, f, p), rel, title }, label || String(p)));
   const pages = Array.from({ length: data.pages }, (_, i) => link(i + 1));
   return el('nav', { class: 'pager', 'aria-label': 'Pages' },
     el('span', { class: 'muted small' }, `page ${data.page} of ${data.pages}`),
     el('span', { class: 'spacer' }),
-    link(data.page - 1, '‹ Prev', 'prev'), pages, link(data.page + 1, 'Next ›', 'next'));
+    link(data.page - 1, '‹ Prev', 'prev', 'Previous page ([[)'), pages, link(data.page + 1, 'Next ›', 'next', 'Next page (]])'));
 }
 
 // pagerCompact says which rows of how many the page shows, with the pages
@@ -1829,7 +1829,7 @@ async function openPR(owner, repo, number) {
     if (current === page && page.blind) load(page, true);
   });
   const listHash = lastRepoPage?.startsWith(`#/r/${owner}/${repo}?`) ? lastRepoPage : `#/r/${owner}/${repo}`;
-  crumb.replaceChildren(el('a', { href: listHash, title: 'Back to the open pull requests' }, `${owner}/${repo}`),
+  crumb.replaceChildren(el('a', { href: listHash, title: 'Back to the open pull requests (-)' }, `${owner}/${repo}`),
     el('span', { class: 'sep', 'aria-hidden': 'true' }, ' / '), el('span', {}, `#${number}`));
   document.title = key;
   app.replaceChildren(el('div', { class: 'loading' }, 'Loading'));
@@ -2545,7 +2545,7 @@ function drawBar(page) {
       ? el('a', { class: 'btn', href: prHash(pr, { commit: commits[j].sha, rev: rev.n }), title: j < i ? 'Previous commit (K)' : 'Next commit (J)', 'data-key': label }, label)
       : el('span', { class: 'btn disabled' }, label));
     page.bar.replaceChildren(
-      el('a', { class: 'btn', href: prHash(pr, rev ? { to: rev.n } : {}), 'data-key': 'revisions' }, '← Revisions'),
+      el('a', { class: 'btn', href: prHash(pr, rev ? { to: rev.n } : {}), 'data-key': 'revisions', title: 'Back to the revisions (-)' }, '← Revisions'),
       el('span', { class: 'bar-title' }, rev ? `r${rev.n} · commit ${i + 1} of ${commits.length}` : 'Commit'),
       el('div', { class: 'seg' }, nav(i - 1, '‹ Prev'), nav(i + 1, 'Next ›')),
       el('span', { class: 'spacer' }), view, reviewButton(page));
@@ -5668,6 +5668,7 @@ const COMPARE_KEYS = [
   ['Space', 'Tick the radio with the focus'],
   ['Enter', 'Compare'],
   ['Esc', 'Close'],
+  ['c', 'Close, as Esc does'],
 ];
 const COMMANDS = [
   [':w', 'Mark the revision on the right reviewed, or the stack shown; on the list, save the view: :w name, :w! name to replace'],
@@ -6157,7 +6158,7 @@ function tab(nth, dir) {
   const side = onPR() && keyFocus()?.closest('.pr-side');
   const tabs = [...app.querySelectorAll(side ? '.side-tabs button' : onPR() ? '.bar .tabs a' : '.nav-repos a[href^="#/r/"]')];
   if (tabs.length < 2) {
-    say(onPR() ? 'No tabs here' : 'Only one repository is watched', true);
+    say(onPR() ? 'No tabs here' : tabs.length ? 'Only one repository is watched' : 'No repository is watched', true);
     return;
   }
   const on = Math.max(0, tabs.findIndex((t) => t.matches('.on, [aria-current], [aria-selected="true"]')));
@@ -6526,11 +6527,14 @@ function say(text, error = false) {
 // HINTS are the keys the idle command line shows on each kind of page,
 // which hintMode tells: the few a review goes by, and ? for the rest; or
 // those of the composer while it has the focus: of a comment, or of why a
-// line takes none.
+// line takes none. A pull request that did not load shows home's. The
+// Commits tab lists commits, not files, and its left column the revisions.
 const HINTS = {
   home: [[':e', 'open a repository or pull request'], ['?', 'all keys']],
   list: [['j k', 'move'], ['Enter', 'open'], ['za', 'fold section'], ['/', 'filter'], [']] [[', 'pages'], ['h', 'views'], ['?', 'all keys']],
-  pr: [['J K', 'pushes'], ['c', 'compare'], [']c [c', 'hunks'], ['v', 'viewed'], ['h', 'files'], [':w', 'mark reviewed'], ['?', 'all keys']],
+  pr: [['J K', 'pushes'], ['c', 'compare'], [']c [c', 'hunks'], ['v', 'viewed'], ['h', 'left column'], [':w', 'mark reviewed'], ['?', 'all keys']],
+  commits: [['j k', 'commits'], ['Enter', 'open'], ['J K', 'pushes'], ['c', 'compare'], [']c [c', 'hunks'], ['h', 'revisions'], [':w', 'mark reviewed'],
+    ['?', 'all keys']],
   commit: [['J K', 'commits'], ['-', 'revisions'], [']c [c', 'hunks'], ['v', 'viewed'], ['?', 'all keys']],
   stack: [['gs', 'this pull request'], [']c [c', 'hunks'], ['v', 'viewed'], [':w', 'mark stack reviewed'], ['?', 'all keys']],
   compose: [['C-Enter', 'save draft'], ['Esc', 'back to the diff, text kept']],
@@ -6539,14 +6543,18 @@ const HINTS = {
 
 function hintMode() {
   if (composer?.open && composer.contains(document.activeElement)) return composer.target?.text ? 'compose' : 'why';
-  if (onPR()) return current?.sel?.stack ? 'stack' : current?.sel?.commit ? 'commit' : 'pr';
+  if (onPR()) {
+    const sel = current?.sel;
+    return !sel ? 'home' : sel.stack ? 'stack' : sel.commit ? 'commit' : sel.tab === 'commits' ? 'commits' : 'pr';
+  }
   return location.hash.startsWith('#/r/') ? 'list' : 'home';
 }
 
 // showHints puts the keys of the page in the command line, which shows them
 // while it is idle; a message showing stays.
 function showHints() {
-  hints.replaceChildren(...HINTS[hintMode()].map(([keys, what]) => el('span', {}, keys.split(' ').map((k) => el('kbd', {}, k)), what)));
+  hints.replaceChildren(...HINTS[hintMode()].map(([keys, what]) => el('span', {},
+    keys.split(' ').map((k) => el('kbd', {}, k.replace(/^C-/, 'Ctrl-'))), what)));
 }
 
 // The focus tells which row of the list toMain goes back to, and where the

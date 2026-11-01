@@ -320,7 +320,7 @@ builder that keeps multi-platform images.
   `linguist-vendored=false` turns off the paths of vendored code for it.
   Generated files wear a dashed tag that says why, come
   last in the file tree and the diff in a group of their own (or stay in
-  place, with *Group generated* in the *Files* tab), and their diffs start
+  place, with *Group generated* off in the *Files* tab), and their diffs start
   closed. The counts keep their lines apart.
 - **Code owners**: the files of a diff come by code owner, after the
   CODEOWNERS file GitHub reads (`.github/CODEOWNERS`, else `CODEOWNERS`,
@@ -338,9 +338,9 @@ builder that keeps multi-platform images.
   grants; without it only the files you own yourself count, and the file
   tree says so. An owner named by an email address is never taken for you. A
   diff waits a second at most for GitHub's answer, and is drawn again when
-  it comes. *Group by owner*, in the *Files* tab, leaves the files in
-  place, the ones you own marked with a dot; with *Group generated* the
-  generated files come last of their group. The whole stack takes the owners
+  it comes. Turning *Group by owner* off, in the *Files* tab, leaves the
+  files in place, the ones you own marked with a dot; with *Group
+  generated* on, the generated files come last of their group. The whole stack takes the owners
   of its bottom's base branch for every member. After a rebase GitHub may
   also ask the owners of files that came in from the base branch, which are
   not the pull request's: dejadiff leaves them out.
@@ -431,13 +431,16 @@ focus, its own keys; a window 720 pixels wide or narrower leaves them out.
   what each one changed; in a commit, through the commits of its revision.
   `c` opens the *Compare* menu: there `j`/`k` go down and up the column
   of the radio with the focus, `f` and `t` tick *From* and *To* on its
-  row, `Enter` compares, and `Esc` or `c` closes it. `gt`/`gT` switch Files
+  row, `Space` ticks the radio with the focus, `Enter` compares, and `Esc`
+  or `c` closes it. `gt`/`gT` switch Files
   and Commits; with the cursor in the left column, its *Files* and
   *Revisions* tabs; on a list the repository, in the order of the nav. `gs`
   switches this pull request and the whole stack. `-` goes up, as in
   vim-vinegar: from a commit to its revisions, from a pull request to the
-  list, where the focus is on its row. `Ctrl-o`/`Ctrl-i` go back and
-  forward.
+  list, where the focus is on its row; when opening it moved it into a
+  folded section, such as *Up to date*, the focus goes to the row now in
+  its place and the bottom of the window says where it went.
+  `Ctrl-o`/`Ctrl-i` go back and forward.
 - **Searching**: `/` focuses the filter box of the list, and `Enter` there
   goes to the first pull request. On a pull request it finds a file by its
   path, or a commit by its subject, as you type (lower case matches either

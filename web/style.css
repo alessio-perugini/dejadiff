@@ -602,10 +602,11 @@ body:has(main .track-form) .topbar .track-form { display: none; }
   font: var(--fs-md) var(--sans);
 }
 /* The placeholder is the only text that says what the box is for, here and
-   in the file tree's filter, so it is no decoration: it takes the muted text
-   colour, not the faint one. The high contrast themes keep the box's full
-   edge. */
-.track-form input::placeholder, .tree .tree-filter::placeholder { color: var(--muted); opacity: 1; }
+   in every filter box (the list's search, the author and label menus, the
+   names of views, the file tree's filter), so it is no decoration: it takes
+   the muted text colour, not the faint one nor the browser's. The high
+   contrast themes keep the box's full edge. */
+.track-form input::placeholder, .filter-text::placeholder { color: var(--muted); opacity: 1; }
 :root[data-theme$="-hc"] .track-form input { border-color: var(--border); }
 .track-form input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .track-form .btn { height: var(--ctl-lg); padding: 0 16px; }
@@ -1625,11 +1626,19 @@ a:focus-visible, button:focus-visible, summary:focus-visible, select:focus-visib
 table.prs a.pr-title:focus-visible { outline: none; }
 table.prs tr:has(a.pr-title:focus-visible) { background: var(--hover-bg); }
 table.prs tr:has(a.pr-title:focus-visible) > td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
-/* Forced colours drop the fill and the bar that mark a row with the
-   focus: it takes a ring there. */
+/* Forced colours drop the fill and the bar that mark a row, a file or a
+   commit with the focus: it takes a ring there. */
 @media (forced-colors: active) { :is(.tree li a, .saved-item > a, .rev-line > .rev-main, table.prs a.pr-title):focus-visible { outline: 2px solid Highlight; outline-offset: -2px; } }
 section.file:focus, .rd-entry:focus { outline: none; }
 section.file:focus-visible > .file-head, .rd-entry:focus-visible > .rd-head { box-shadow: inset 3px 0 0 var(--accent); }
+@media (forced-colors: active) { section.file:focus-visible > .file-head, .rd-entry:focus-visible > .rd-head { outline: 2px solid Highlight; outline-offset: -2px; } }
+/* Forced colours drop the fills and the bars that mark what is picked too:
+   the tabs and the view shown are underlined, and the segments and the
+   toggles that are on take the highlight. */
+@media (forced-colors: active) {
+  .tab.on, .side-tabs .ctl[aria-selected="true"], .saved-item.on > a .name { text-decoration: underline 2px; text-underline-offset: 6px; }
+  .seg .btn.on, .btn.toggle.on { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+}
 .pr-side:has(:focus-visible) .side-tabs [aria-selected="true"] { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
 html { scroll-padding-top: calc(var(--topbar-h) + 8px); scroll-padding-bottom: calc(var(--cmdline-h) + 8px); }
 html:has(> body[data-page="pr"]) { scroll-padding-top: calc(var(--topbar-h) + var(--bar-stick) + 8px); }

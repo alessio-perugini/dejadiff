@@ -332,8 +332,15 @@ const statusEmpty = (s) => ({
 })[s] || `No pull request is ${STATUS_NAME[s].toLowerCase()}.`;
 
 // statusGlyph is the mark of a status, a shape of its own, in the accent for
-// the ones that wait for you.
-const statusGlyph = (s, title) => el('span', { class: `st st-${s}`, role: 'img', 'aria-label': STATUS_NAME[s], title });
+// the ones that wait for you. Beside the status's name it is decoration; with
+// label, where no name is written, as on a row, it is an image of that name.
+const statusGlyph = (s, title, label = false) => el('span', {
+  class: `st st-${s}`,
+  role: label ? 'img' : null,
+  'aria-label': label ? STATUS_NAME[s] : null,
+  'aria-hidden': label ? null : 'true',
+  title,
+});
 
 // statusChip is a status the list is filtered by; a click stops filtering by it.
 const statusChip = (s, onclick) => el('button', {
@@ -1631,7 +1638,7 @@ function inboxRow(owner, repo, { sum, tracked, sync, seenNow }, { sinceOn, onLab
       location.hash = href;
     },
   },
-  el('td', { class: 'c-st' }, statusGlyph(glyph, `${STATUS_NAME[glyph]}: ${statusWhy(glyph)}`)),
+  el('td', { class: 'c-st' }, statusGlyph(glyph, `${STATUS_NAME[glyph]}: ${statusWhy(glyph)}`, true)),
   el('td', { class: 'c-title' }, el('div', { class: 't' },
     sum.draft && (prefs.flat || sum.status === 'mine') && el('span', { class: 'tag draft' }, 'Draft'),
     el('a', { class: 'pr-title', href, title: `${sum.title}\n${statusLine}`, 'data-key': `#${sum.number}` }, titleParts(sum.title)),
@@ -1695,7 +1702,7 @@ function inboxTable(owner, repo, page, f, { me, meError, onLabel, onFold, onClea
       type: 'button',
       'data-key': `sec:${s}`,
       'aria-expanded': String(open),
-      'aria-label': `${open ? 'Fold' : 'Unfold'} ${STATUS_NAME[s]}`,
+      'aria-label': `${open ? 'Fold' : 'Unfold'} ${STATUS_NAME[s]}, ${num(counts[s] || 0)}`,
       title: 'Fold or unfold this section (za)',
       onclick: (e) => {
         e.stopPropagation();

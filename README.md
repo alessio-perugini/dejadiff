@@ -340,10 +340,11 @@ builder that keeps multi-platform images.
   diff waits a second at most for GitHub's answer, and is drawn again when
   it comes. Turning *Group by owner* off, in the *Files* tab, leaves the
   files in place, the ones you own marked with a dot; with *Group
-  generated* on, the generated files come last of their group. The whole stack takes the owners
-  of its bottom's base branch for every member. After a rebase GitHub may
-  also ask the owners of files that came in from the base branch, which are
-  not the pull request's: dejadiff leaves them out.
+  generated* on, the generated files come last of their group. The whole
+  stack takes the owners of its bottom's base branch for every member.
+  After a rebase GitHub may also ask the owners of files that came in from
+  the base branch, which are not the pull request's: dejadiff leaves them
+  out.
 - **Massive diffs**: a diff arrives as its list of files with their line
   counts; a file's patch is fetched when the file is open and near the
   screen, the files on screen first, batched with its neighbours (with an
@@ -432,9 +433,9 @@ focus, its own keys; a window 720 pixels wide or narrower leaves them out.
   `c` opens the *Compare* menu: there `j`/`k` go down and up the column
   of the radio with the focus, `f` and `t` tick *From* and *To* on its
   row, `Space` ticks the radio with the focus, `Enter` compares, and `Esc`
-  or `c` closes it. `gt`/`gT` switch Files
-  and Commits; with the cursor in the left column, its *Files* and
-  *Revisions* tabs; on a list the repository, in the order of the nav. `gs`
+  or `c` closes it. `gt`/`gT` switch Files and Commits; with the cursor in
+  the left column, its *Files* and *Revisions* tabs; on a list the
+  repository, in the order of the nav. `gs`
   switches this pull request and the whole stack. `-` goes up, as in
   vim-vinegar: from a commit to its revisions, from a pull request to the
   list, where the focus is on its row; when opening it moved it into a

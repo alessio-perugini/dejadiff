@@ -1204,12 +1204,14 @@ type pushStat struct {
 	Conflicts int  `json:"conflicts,omitempty"`
 	Stat
 	Effort Effort `json:"effort,omitzero"`
+	Error  string `json:"error,omitempty"` // why the pair could not be compared
 }
 
 // pushStats compares each revision with the one before it, as the list of
 // revisions pairs them, so a rebase alone shows no file. A revision GitHub
 // no longer has is not compared, and the next one pairs with the one before
-// it.
+// it. One that cannot be compared says why, and the next one pairs with the
+// one before it too: the other pushes still show what they changed.
 func pushStats(ctx context.Context, repo *Repo, revs []Revision, o DiffOptions) ([]pushStat, error) {
 	stats := make([]pushStat, 0, len(revs))
 	var prev *Revision
@@ -1224,7 +1226,14 @@ func pushStats(ctx context.Context, repo *Repo, revs []Revision, o DiffOptions) 
 		}
 		d, err := compare(ctx, repo, prev, r, o)
 		if err != nil {
-			return nil, fmt.Errorf("r%d: %w", r.N, err)
+			if ctx.Err() != nil {
+				return nil, fmt.Errorf("r%d: %w", r.N, err)
+			}
+			// The mirror lacks a commit of the pair, as after a revision
+			// GitHub dropped.
+			s.Error = err.Error()
+			stats = append(stats, s)
+			continue
 		}
 		s.Rebased, s.Conflicts, s.Stat, s.Effort = d.Rebased, len(d.Conflicts), statOf(d.Files), d.Effort
 		stats = append(stats, s)

@@ -636,15 +636,18 @@ func TestPushStats(t *testing.T) {
 	g.checkout(up3)
 	r5 := g.commit(map[string]string{"f": "a\nc\nb\n", "g": "x\ny\nz\n"})
 	r7 := g.commit(map[string]string{"g": "x\ny\nz\nw\n"})
+	r9 := g.commit(map[string]string{"g": "x\ny\nz\nw\nv\n"})
 	const gone = "1111111111111111111111111111111111111111"
 	revs := []Revision{
 		{N: 1, SHA: r1, Base: base}, {N: 2, SHA: r2, Base: base}, {N: 3, SHA: r3, Base: up1}, {N: 4, SHA: r4, Base: up2},
 		{N: 5, SHA: r5, Base: up3}, {N: 6, SHA: gone, Missing: true}, {N: 7, SHA: r7, Base: up3},
+		{N: 8, SHA: gone, Base: up3}, {N: 9, SHA: r9, Base: up3},
 	}
 	tests := []struct {
-		name string
-		revs []Revision
-		want pushStat // of the last of revs
+		name    string
+		revs    []Revision
+		want    pushStat // of the last of revs
+		wantErr bool     // whether it says why it could not be compared
 	}{
 		{name: "the first revision against its merge base", revs: revs[:1], want: pushStat{N: 1, Stat: Stat{Files: 1, Additions: 1}}},
 		{name: "a push on the same base", revs: revs[:2], want: pushStat{N: 2, From: 1, Stat: Stat{Files: 1, Additions: 2}}},
@@ -656,7 +659,9 @@ func TestPushStats(t *testing.T) {
 			want: pushStat{N: 5, From: 4, Rebased: true, Conflicts: 1, Stat: Stat{Files: 1, Deletions: 3}},
 		},
 		{name: "a revision GitHub dropped is not compared", revs: revs[:6], want: pushStat{N: 6, Missing: true}},
-		{name: "the next revision pairs with the one before the dropped one", revs: revs, want: pushStat{N: 7, From: 5, Stat: Stat{Files: 1, Additions: 1}}},
+		{name: "the next revision pairs with the one before the dropped one", revs: revs[:7], want: pushStat{N: 7, From: 5, Stat: Stat{Files: 1, Additions: 1}}},
+		{name: "a revision the mirror lacks says why", revs: revs[:8], want: pushStat{N: 8, From: 7}, wantErr: true},
+		{name: "the next revision pairs with the one before the one the mirror lacks", revs: revs, want: pushStat{N: 9, From: 7, Stat: Stat{Files: 1, Additions: 1}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -668,7 +673,10 @@ func TestPushStats(t *testing.T) {
 				t.Fatalf("%d stats for %d revisions", len(stats), len(tt.revs))
 			}
 			got := stats[len(stats)-1]
-			got.Effort = Effort{}
+			if (got.Error != "") != tt.wantErr {
+				t.Errorf("error %q, want one: %v", got.Error, tt.wantErr)
+			}
+			got.Effort, got.Error = Effort{}, ""
 			if got != tt.want {
 				t.Errorf("got  %+v\nwant %+v", got, tt.want)
 			}

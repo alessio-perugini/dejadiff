@@ -154,7 +154,7 @@ Comment bodies are Markdown written by others. Render them without raw HTML: the
 
 #### Notes
 
-#8 reads the threads already, to reply to them (`GitHub.ReviewThreads`, `GET /api/prs/{owner}/{repo}/{number}/threads`), and lists them at the top of their file with their text as plain text. Left: placing them under their lines, the summary, folding resolved threads, and Markdown.
+#8 reads the threads already, to reply to them (`GitHub.ReviewThreads`, `GET /api/prs/{owner}/{repo}/{number}/threads`), and lists them at the top of their file with their text as plain text, and the *Files* tab counts the open ones of each file. Left: placing them under their lines, the summary, folding resolved threads, and Markdown.
 
 #### Done when
 

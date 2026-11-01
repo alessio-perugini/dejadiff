@@ -1903,7 +1903,10 @@ function renderPage(page) {
 // renderHeader draws the header: the state, the title and the ⋯ menu, which
 // syncs, then who wants to merge what, the revisions and the labels. Drawing
 // it would close the menu the reader opened: it waits for the menu to close.
+// Every change of the review's drafts draws it, so it shows their count on
+// the bar's Submit review first, which does not wait.
 function renderHeader(page) {
+  showDraftCount(page);
   if (page.header.querySelector('details[open]')) {
     page.headStale = true;
     return;
@@ -1911,7 +1914,6 @@ function renderHeader(page) {
   page.headStale = false;
   const { pr, syncing } = page;
   const state = stateOf(pr);
-  const drafts = draftsOf(pr).length;
   const revs = pr.revisions || [];
   const forced = revs.filter((r) => r.kind === 'force-push').length;
   document.title = `${pr.title} · ${page.key}`;
@@ -1941,12 +1943,6 @@ function renderHeader(page) {
     el('div', { class: 'pr-title' },
       el('span', { class: `state state-${state}` }, state),
       el('h1', { title: pr.title }, titleParts(pr.title), el('span', { class: 'num' }, ` #${pr.number}`)),
-      // The diff of a stack takes no comments: the review is of this pull request.
-      !page.sel?.stack && el('button', {
-        class: `btn small${drafts ? ' primary' : ''}`,
-        title: 'Look over your review, its comments, text and verdict, and post it to GitHub',
-        onclick: () => openReview(page),
-      }, drafts ? `Submit review · ${drafts}` : 'Submit review'),
       el('a', { class: 'btn small ctl', href: pr.url, target: '_blank', rel: 'noopener' }, 'Open on GitHub ↗'),
       actions),
     el('div', { class: 'pr-sub' }, el('div', {},
@@ -2117,7 +2113,6 @@ function showSelection() {
   const page = current;
   const q = hashQuery();
   page.sel = q.has('stack') && stacked(page) !== false ? stackSelection(page, q) : selection(page.pr, q);
-  renderHeader(page);
   renderStackStrip(page);
   renderSideTabs(page);
   renderTimeline(page);
@@ -2501,16 +2496,18 @@ function newCommits(from, to) {
 }
 
 // drawBar draws the bar of what the page shows: two revisions compared, a
-// commit, the whole stack, or nothing left to show.
+// commit, the whole stack, or nothing left to show. Each but the stack's
+// has Submit review: the diff of a stack takes no comments.
 function drawBar(page) {
   const { pr, sel } = page;
   const view = viewMenu(page);
+  page.reviewButton = null;
   if (sel.stack) {
     renderStackBar(page, view);
     return;
   }
   if (sel.empty) {
-    page.bar.replaceChildren(el('span', { class: 'spacer' }), view);
+    page.bar.replaceChildren(el('span', { class: 'spacer' }), view, reviewButton(page));
     return;
   }
   if (sel.commit) {
@@ -2524,7 +2521,7 @@ function drawBar(page) {
       el('a', { class: 'btn', href: prHash(pr, rev ? { to: rev.n } : {}), 'data-key': 'revisions' }, '← Revisions'),
       el('span', { class: 'bar-title' }, rev ? `r${rev.n} · commit ${i + 1} of ${commits.length}` : 'Commit'),
       el('div', { class: 'seg' }, nav(i - 1, '‹ Prev'), nav(i + 1, 'Next ›')),
-      el('span', { class: 'spacer' }), view);
+      el('span', { class: 'spacer' }), view, reviewButton(page));
     return;
   }
   const to = revByN(pr, sel.to);
@@ -2553,7 +2550,33 @@ function drawBar(page) {
     title: reviewed ? 'Click to clear the mark' : 'From now on, dejadiff opens the changes since this revision (:w)',
     onclick: () => markReviewed(page, reviewed ? '' : to.sha),
   }, reviewed ? `✓ r${to.n} reviewed` : `Mark r${to.n} reviewed`);
-  page.bar.replaceChildren(compareMenu(page), tabs, el('span', { class: 'spacer' }), view, mark);
+  page.bar.replaceChildren(compareMenu(page), tabs, el('span', { class: 'spacer' }), view, reviewButton(page), mark);
+}
+
+// reviewButton is the bar's Submit review, which opens the review dialog,
+// with how many drafts wait in it. The bar is built before it shows, so the
+// button shows the count itself.
+function reviewButton(page) {
+  page.reviewButton = el('button', {
+    class: 'btn ctl review',
+    type: 'button',
+    'data-key': 'review',
+    title: 'Look over your review, its comments, text and verdict, and post it to GitHub',
+    onclick: () => openReview(page),
+  });
+  showDraftCount(page);
+  return page.reviewButton;
+}
+
+// showDraftCount shows on the bar's Submit review how many drafts the review
+// holds, in place: drawing the bar again would close a menu of it the reader
+// opened. The bar of a stack has no such button.
+function showDraftCount(page) {
+  const button = page.reviewButton;
+  if (!button) return;
+  const n = draftsOf(page.pr).length;
+  button.replaceChildren(...countSummary('Submit review', n));
+  button.setAttribute('aria-label', n ? `Submit review, ${plural(n, 'draft')}` : 'Submit review');
 }
 
 // showFileCount puts how many files the diff has on the Files tabs, the
@@ -2662,7 +2685,7 @@ function compareMenu(page) {
   const all = presets(page);
   const name = selectionName(all, sel);
   const summary = el('summary', { class: 'btn ctl', 'data-key': 'compare', title: 'Pick the revisions to compare (c)' },
-    el('span', { class: 'muted' }, 'Compare'), el('b', {}, revName(sel.from)), el('span', { class: 'arrow' }, '→'), el('b', {}, revName(sel.to)),
+    el('span', { class: 'muted verb' }, 'Compare'), el('b', {}, revName(sel.from)), el('span', { class: 'arrow' }, '→'), el('b', {}, revName(sel.to)),
     name && el('span', { class: 'named' }, ` · ${name}`));
   const panel = el('div', { class: 'picker-panel panel compare-pop' });
   const box = barMenu(page, el('details', { class: 'picker compare' }, summary, panel));
@@ -3083,10 +3106,10 @@ function authorsOf(commits) {
 // diffNote sums the diff up over it, in a sentence: the preset it is, or its
 // range; how many commits are new or rewritten, across how many pushes and
 // by whom; on which base; about how long it takes to review; and what you
-// marked reviewed. Under it the new commits, then why a rebased revision
-// was replayed and the files that did not replay cleanly. From the base it
-// is the whole pull request, with all its commits. After the rebase
-// sentence, takes says what of the diff takes review comments.
+// marked reviewed; takes, what of the diff takes review comments, ends it.
+// Under it the new commits, then why a rebased revision was replayed and the
+// files that did not replay cleanly. From the base it is the whole pull
+// request, with all its commits.
 function diffNote(page, from, to, d, takes) {
   const { pr } = page;
   const fig = (t) => el('span', { class: 'n' }, t);
@@ -3119,7 +3142,7 @@ function diffNote(page, from, to, d, takes) {
   }
   const shown = commits.slice(0, 5);
   const lines = [
-    el('div', { class: 'sum-line' }, el('p', {}, head, el('span', { class: 's' }, sentence)),
+    el('div', { class: 'sum-line' }, el('p', {}, head, el('span', { class: 's' }, sentence), takes && [' ', takes]),
       from && el('a', { class: 'whole', href: prHash(pr, { from: 'base', to: to.n }), 'data-key': 'whole' }, 'Show the whole pull request')),
     shown.length > 0 && el('ul', { class: 'new-commits' }, shown.map((c) => el('li', {},
       from && el('span', { class: 'new' }, 'NEW'), el('code', {}, short(c.sha)),
@@ -3133,7 +3156,6 @@ function diffNote(page, from, to, d, takes) {
     lines.push(el('p', { class: 'rebase' }, `The branch moved to a new base in between (${short(from.base)} → ${short(to.base)}): `,
       `r${from.n} was replayed onto it first, so the changes that came from ${pr.baseRef} are left out.`));
   }
-  lines.push(takes);
   const conflicts = d.conflicts || [];
   if (conflicts.length) {
     lines.push(el('div', { class: 'warn' },
@@ -3145,8 +3167,8 @@ function diffNote(page, from, to, d, takes) {
   return el('div', { class: 'note summary' }, lines);
 }
 
-// commitHead shows a commit's message and author and, after review, what of
-// its diff takes review comments.
+// commitHead shows a commit's message and author and, on a line of its own
+// after review, what of its diff takes review comments.
 function commitHead(d, review) {
   const [subject, ...rest] = (d.message || d.subject || '').split('\n');
   const body = rest.join('\n').trim();
@@ -3155,7 +3177,7 @@ function commitHead(d, review) {
     body && el('pre', { class: 'commit-body' }, body),
     el('div', { class: 'muted small' }, d.author, ' · ', el('span', { title: when(d.date) }, ago(d.date)), ' · ',
       el('code', {}, d.sha), d.parent ? '' : ' · root commit'),
-    review);
+    el('p', { class: 'takes-line' }, review));
 }
 
 // ---------- stacks ----------
@@ -3552,8 +3574,8 @@ function stackDiff(page, sel, params) {
   };
 }
 
-// stackNote says what the diff of a stack shows and, after review, that it
-// takes no review comments.
+// stackNote says what the diff of a stack shows and, on a line of its own
+// after review, that it takes no review comments.
 function stackNote(page, d, review) {
   const { range, from } = page.sel.stack;
   const b = (t) => el('b', {}, t);
@@ -3573,7 +3595,7 @@ function stackNote(page, d, review) {
     }
     lines.push(p);
   }
-  lines.push(review);
+  lines.push(el('p', { class: 'takes-line' }, review));
   const below = new Map(range.slice(1).map((m, i) => [m.number, range[i].number]));
   const behind = d.members.filter((m) => m.behind);
   if (behind.length) {
@@ -3721,8 +3743,8 @@ function groupNote(owners, g) {
 // changed one or one of the 3 around it: the server gives each file of a
 // diff whose right side is the head those lines, as its hunks. The threads
 // come live from GitHub and show with their file. One editor, the composer,
-// docked at the foot of the window, writes every comment, and Submit review
-// shows what will be posted, and where, before it posts.
+// docked at the foot of the diff, writes every comment, and Submit review,
+// in the bar, shows what will be posted, and where, before it posts.
 
 const draftsOf = (pr) => pr?.review?.drafts || [];
 const threadsOf = (page) => (Array.isArray(page.threads) ? page.threads : []);
@@ -3786,50 +3808,54 @@ async function loadThreads(page) {
   drawReview(page);
 }
 
-// drawReview shows the review as it is now in the diff shown: in the note
-// above it and in each file's comment area. The drafts under their lines are
-// drawn again in the files of paths, the ones whose drafts changed, or in
-// every file when paths is null.
+// drawReview shows the review as it is now in the diff shown: in the
+// sentence over it, in each file's comment area and on its row of the tree.
+// The drafts under their lines are drawn again in the files of paths, the
+// ones whose drafts changed, or in every file when paths is null.
 function drawReview(page, paths = new Set()) {
   page.reviewNote?.draw();
   for (const section of page.content.querySelectorAll('section.file')) section.drawReview?.(!paths || paths.has(section.newPath));
 }
 
 // showReview shows a change of the review's drafts, of the file at path or
-// of any when it is not known: their count in the header, and the diff.
+// of any when it is not known: their count in the bar, and the diff.
 function showReview(page, path) {
   if (current !== page) return;
   renderHeader(page);
   drawReview(page, path ? new Set([path]) : null);
 }
 
-// reviewNote says, above a diff, what of it takes review comments, and how
-// many review threads are on files it does not show. It draws again as the
+// reviewNote says what of a diff takes review comments, and how many review
+// threads are on files it does not show, in a clause that ends the sentence
+// over the diff; its title has GitHub's whole rule. It draws again as the
 // threads come.
 function reviewNote(page, c, d) {
-  const note = el('p', { class: 'review-note' });
-  note.draw = () => note.replaceChildren(...reviewNoteText(page, c, d));
+  const note = el('span', {
+    class: 'takes',
+    title: 'GitHub takes a line comment only on its diff of the pull request at the latest push, on a changed line or one of the 3 lines around it: '
+      + 'on the right side, or on the left side in the diff from the base. Any file takes a comment from its header.',
+  });
+  note.draw = () => note.replaceChildren(...takesText(page, c, d));
   note.draw();
   page.reviewNote = note;
   return note;
 }
 
-function reviewNoteText(page, c, d) {
+function takesText(page, c, d) {
   const { pr, sel } = page;
   if (c.stack) return ['Review comments: open a pull request of the stack to comment on it.'];
-  if (!c.head) return ['Review comments wait for dejadiff to have the latest push of the pull request: sync it.'];
-  const head = `r${c.head.n}`;
-  const parts = ['Review comments: '];
+  if (!c.head) return ['Comments wait for the latest push: sync it.'];
+  const parts = [];
   if (!c.right) {
     const from = typeof sel.from === 'number' && sel.from < c.head.n ? sel.from : 'base';
-    parts.push(`this is ${c.rightName}, so line comments go on the head, `, el('a', { href: prHash(pr, { from, to: c.head.n }) }, `${head} →`),
-      '; comment on a file from its header.');
+    parts.push('Line comments go on the head: ', el('a', { href: prHash(pr, { from, to: c.head.n }), 'data-key': 'takes:head' }, `${revName(from)} → r${c.head.n}`),
+      '; here, comment on a file from its header.');
   } else if (!c.builtin) {
-    parts.push(`line comments on ${head}, the head, take the built-in view; comment on a file from its header.`);
+    parts.push('Line comments take the built-in view (View ▾); here, comment on a file from its header.');
   } else if (c.left) {
-    parts.push(`line comments on either side of ${head}, the head, against its base, as GitHub shows it: on a changed line or one of the 3 around it.`);
+    parts.push('Comment on a line of either side: a changed one or one of the 3 around it.');
   } else {
-    parts.push(`line comments on the right side, ${head}, the head; the left side is ${c.leftName}: comment on its files instead.`);
+    parts.push(`Comment on a line of the right side, ${c.rightName}: a changed one or one of the 3 around it; lines of the left side take none.`);
   }
   // The head against its base shows every file the pull request changes,
   // with its threads; a diff of it shows only the threads of its files.
@@ -3881,7 +3907,8 @@ function lineWhyNot(c, res, side, line) {
 }
 
 // commentLine opens the composer on the line of a file whose number was
-// clicked, quoting it; on a line that takes no comment it says why.
+// clicked, quoting it; on a line that takes no comment it says why. It
+// scrolls the line above the composer, which docks over the foot of the diff.
 function commentLine(c, f, res, number) {
   const left = number.dataset.o !== undefined;
   const side = left ? 'LEFT' : 'RIGHT';
@@ -3889,6 +3916,7 @@ function commentLine(c, f, res, number) {
   const code = number.closest('table.split') ? number.nextElementSibling : number.parentElement.lastElementChild;
   const quote = [...code.childNodes].filter((n) => !n.matches?.('.trunc, .nonl, .mv-link')).map((n) => n.textContent).join('');
   openComposer(c.page, { path: f.new, line, side, blob: left ? f.oldBlob : f.blob, quote, why: lineWhyNot(c, res, side, line), fileOk: !c.stack });
+  number.parentElement.scrollIntoView({ block: 'nearest' });
 }
 
 // threadWhere says where on its file a review thread is: on a line, the one
@@ -3920,12 +3948,12 @@ function threadBox(t, replies) {
         el('span', { title: when(c.at) }, ago(c.at)),
         c.pending && el('span', { class: 'tag pending', title: 'In your review pending on GitHub, which only you see until you submit it there' }, 'pending on GitHub'),
         el('span', { class: 'spacer' }),
-        c.url && el('a', { href: c.url, target: '_blank', rel: 'noopener', title: 'This comment on GitHub' }, 'GitHub ↗')),
+        c.url && el('a', { class: 'gh', href: c.url, target: '_blank', rel: 'noopener', title: 'This comment on GitHub' }, 'GitHub ↗')),
       el('div', { class: 'tc-body' }, c.body))),
     t.more > 0 && el('div', { class: 'tc muted small' }, `${plural(t.more, 'more comment')} on GitHub`),
     replies.map((d) => draftBox(d, 'Your reply')),
     t.canReply && !pending && el('div', { class: 'thread-foot' },
-      el('button', { class: 'btn small', type: 'button', 'data-act': 'reply', 'data-thread': t.id }, 'Reply')));
+      el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'reply', 'data-thread': t.id, 'data-key': `reply:${t.id}` }, 'Reply')));
 }
 
 // draftBox shows a draft, read only, what saying what it comments on, with
@@ -3933,8 +3961,8 @@ function threadBox(t, replies) {
 function draftBox(d, what) {
   return el('div', { class: 'comment-draft', 'data-draft': d.id },
     el('div', { class: 'draft-head' }, el('span', { class: 'tag unposted' }, 'draft'), el('span', {}, what), el('span', { class: 'spacer' }),
-      el('button', { class: 'btn small', type: 'button', 'data-act': 'edit' }, 'Edit'),
-      el('button', { class: 'btn small quiet', type: 'button', 'data-act': 'delete' }, 'Delete')),
+      el('button', { class: 'btn small quiet', type: 'button', 'data-act': 'edit', 'data-key': `edit:${d.id}` }, 'Edit'),
+      el('button', { class: 'btn small quiet', type: 'button', 'data-act': 'delete', 'data-key': `delete:${d.id}` }, 'Delete')),
     el('div', { class: 'draft-body' }, d.body));
 }
 
@@ -3944,14 +3972,12 @@ const draftItem = (page, d) => el('li', { 'data-draft': d.id },
   el('span', { class: 'tag unposted' }, 'draft'),
   el('span', { class: 'what' }, draftWhere(page, d)),
   el('span', { class: 'excerpt' }, d.body),
-  el('button', { class: 'btn small', type: 'button', 'data-act': 'edit' }, 'Edit'),
-  el('button', { class: 'btn small quiet', type: 'button', 'data-act': 'delete' }, 'Delete'));
+  el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'edit', 'data-key': `list-edit:${d.id}` }, 'Edit'),
+  el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'delete', 'data-key': `list-delete:${d.id}` }, 'Delete'));
 
-// removeDraft deletes a draft of the page's review, and shows the review
-// without it.
+// removeDraft deletes a draft of the page's review.
 async function removeDraft(page, d) {
   takeReview(page, await api(`${prPath(page.pr)}/drafts/${encodeURIComponent(d.id)}`, { method: 'DELETE' }));
-  showReview(page, d.path);
 }
 
 // dropDraft deletes a draft once asked, as its text goes with it, and tells
@@ -3960,6 +3986,7 @@ async function dropDraft(page, d) {
   if (!confirm(`Delete your draft comment on ${d.path ? `${d.path}, ` : ''}${draftWhere(page, d)}?`)) return false;
   try {
     await removeDraft(page, d);
+    showReview(page, d.path);
     return true;
   } catch (err) {
     alert(`Could not delete the draft: ${err.message}`);
@@ -3975,12 +4002,18 @@ function draftAct(page, id, act) {
   else if (d && act === 'delete') dropDraft(page, d);
 }
 
-// The composer is the one editor of review comments: a dialog docked at the
-// foot of the window, out of the diff, which draws itself again under it as
-// it likes, and not modal, so the code stays there to scroll and read. Keys
-// typed in it stay in it; Escape leaves its text box, the text kept;
-// Ctrl-Enter, or Cmd-Enter, saves the draft, and Cancel drops it.
+// The composer is the one editor of review comments: a dialog docked over
+// the foot of the diff, above the command line, out of the diff, which draws
+// itself again under it as it likes, and not modal, so the code stays there
+// to scroll and read. The page keeps its height (--composer-h) clear. Keys
+// typed in it stay in it, and the command line shows its own while it has
+// the focus; Escape goes back to the diff, the text kept; Ctrl-Enter, or
+// Cmd-Enter, saves the draft, and Cancel drops it.
 let composer = null;
+
+// composerHeight keeps the composer's height where the page reads it to keep
+// it clear: --composer-h.
+const composerHeight = () => document.documentElement.style.setProperty('--composer-h', `${composer.offsetHeight}px`);
 
 // openComposer opens the composer on target: { path, line, side, blob,
 // quote } for a line, { path } for a file, { thread, path } for a reply, or
@@ -3989,7 +4022,8 @@ let composer = null;
 // until it is saved or cancelled.
 function openComposer(page, target) {
   if (!composer) {
-    composer = el('dialog', { class: 'composer', 'aria-label': 'Review comment' });
+    composer = el('dialog', { class: 'composer', 'aria-label': 'Review comment', onfocusin: showHints, onfocusout: showHints });
+    new ResizeObserver(composerHeight).observe(composer);
     document.body.append(composer);
   }
   const was = composer.open && composer.target;
@@ -4015,18 +4049,22 @@ function openComposer(page, target) {
   const quote = target.quote && el('pre', { class: 'composer-quote' }, target.quote);
   let parts;
   if (why) {
+    composer.onkeydown = null;
     parts = [quote, el('p', { class: 'composer-why' }, why),
       el('div', { class: 'composer-actions' }, el('span', { class: 'spacer' }),
         target.fileOk && el('button', { class: 'btn small primary', type: 'button', onclick: () => openComposer(page, { path }) }, 'Comment on the file'),
-        el('button', { class: 'btn small', type: 'button', onclick: closeComposer }, 'Close'))];
+        el('button', { class: 'btn small ctl', type: 'button', onclick: closeComposer }, 'Close'))];
   } else {
     const text = el('textarea', { class: 'comment-text', rows: 4, 'aria-label': title, placeholder: 'Leave a comment, posted with your review' });
     text.value = t.start;
     t.text = text;
     const save = el('button', { class: 'btn small primary', type: 'button', title: 'Keep it in your review, to post with it (Ctrl-Enter)' }, 'Save draft');
-    const cancel = el('button', { class: 'btn small', type: 'button', title: draft ? 'Leave the draft as it was' : 'Drop this comment', onclick: closeComposer }, 'Cancel');
+    const cancel = el('button', { class: 'btn small ctl', type: 'button', title: draft ? 'Leave the draft as it was' : 'Drop this comment', onclick: closeComposer }, 'Cancel');
     const remove = draft && el('button', { class: 'btn small danger', type: 'button' }, 'Delete');
     const busy = (on) => {
+      // A button disabled with the focus would drop it out of the box, which
+      // then could not give it back to what opened it: the text box keeps it.
+      if (on && [save, cancel, remove].includes(document.activeElement)) text.focus();
       for (const b of [save, cancel, remove]) if (b) b.disabled = on;
       text.readOnly = on;
     };
@@ -4053,6 +4091,8 @@ function openComposer(page, target) {
       showReview(page, path);
     };
     save.addEventListener('click', keep);
+    // Deleting closes the box before the file draws again, as saving does,
+    // so the focus goes back to the button that opened it while it is there.
     remove?.addEventListener('click', async () => {
       if (!confirm('Delete this draft comment?')) return;
       busy(true);
@@ -4064,18 +4104,22 @@ function openComposer(page, target) {
         return;
       }
       if (composer.target === t) closeComposer();
+      showReview(page, path);
     });
-    text.addEventListener('keydown', (e) => {
+    // Ctrl-Enter saves from anywhere in the box, its buttons too.
+    composer.onkeydown = (e) => {
       if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.isComposing) return;
       e.preventDefault();
       keep();
-    });
+    };
     parts = [quote, text, error, el('div', { class: 'composer-actions' }, remove, el('span', { class: 'spacer' }), cancel, save)];
   }
   composer.target = t;
   const from = document.activeElement;
-  composer.replaceChildren(el('div', { class: 'composer-title' }, title), ...parts.filter(Boolean));
+  composer.replaceChildren(el('div', { class: 'composer-body' }, el('div', { class: 'composer-title' }, title), ...parts.filter(Boolean)));
   if (!composer.open) composer.show();
+  // Now, not when the observer next runs: commentLine scrolls by it.
+  composerHeight();
   // Why a line takes no comment leaves the focus, and the keys, where they were.
   if (t.text) {
     t.text.focus();
@@ -4090,6 +4134,7 @@ function closeComposer() {
   if (!composer?.open) return;
   composer.target = null;
   composer.close();
+  showHints();
 }
 
 // queueReview runs the writes of a page's review one after the other: its
@@ -4148,7 +4193,7 @@ function openReview(page) {
   const verdicts = el('div', { class: 'verdicts', role: 'radiogroup', 'aria-label': 'Verdict' });
   const error = el('p', { class: 'error small', role: 'alert' });
   const status = el('span', { class: 'muted small', role: 'status' });
-  const cancel = el('button', { class: 'btn quiet', type: 'button', onclick: () => reviewBox.close() }, 'Cancel');
+  const cancel = el('button', { class: 'btn ctl', type: 'button', onclick: () => reviewBox.close() }, 'Cancel');
   const post = el('button', { class: 'btn primary', type: 'button' }, 'Post review');
   // shown is what the dialog last drew, which a post posts: the drafts' ids
   // and the head it names.
@@ -4180,19 +4225,20 @@ function openReview(page) {
     const byFile = new Map();
     for (const d of draftsOf(pr)) byFile.set(d.path || '', [...(byFile.get(d.path || '') || []), d]);
     const order = (d) => (d.thread ? Infinity : d.line || 0);
-    list.replaceChildren(...(byFile.size ? [...byFile].sort(([a], [b]) => a.localeCompare(b)).map(([path, drafts]) => el('section', { class: 'review-file' },
+    keepFocus(list, () => list.replaceChildren(...(byFile.size ? [...byFile].sort(([a], [b]) => a.localeCompare(b)).map(([path, drafts]) => el('section', { class: 'review-file' },
       el('h3', {}, path ? el('code', {}, path) : 'Replies'),
       el('ul', {}, drafts.sort((a, b) => order(a) - order(b)).map((d) => el('li', { class: page.refused[d.id] && 'refused' },
         el('div', { class: 'review-draft-head' }, el('b', {}, draftWhere(page, d)), el('span', { class: 'spacer' }),
           el('button', {
-            class: 'btn small quiet',
+            class: 'btn small ctl',
             type: 'button',
+            'data-key': `remove:${d.id}`,
             disabled: busy,
             onclick: () => dropDraft(page, d),
           }, 'Remove')),
         el('div', { class: 'draft-body' }, d.body),
         page.refused[d.id] && el('p', { class: 'error small' }, page.refused[d.id]))))))
-      : [el('p', { class: 'muted small' }, 'No comments yet: comment on a line from its number in the diff, or on a file from its header.')]));
+      : [el('p', { class: 'muted small' }, 'No comments yet: comment on a line from its number in the diff, or on a file from its header.')])), text);
     const choice = (value, name, what) => el('label', { class: 'verdict' },
       el('input', {
         type: 'radio',
@@ -4258,7 +4304,11 @@ function openReview(page) {
       reviewBox.close();
     }
     showReview(page);
-    if (current === page) loadThreads(page);
+    if (current !== page) return;
+    // The header that links to the review may have scrolled away from the
+    // bar the post started from: the command line says it too.
+    say('Review posted to GitHub.');
+    loadThreads(page);
   });
   reviewBox.page = page;
   reviewBox.text = text;
@@ -4295,9 +4345,9 @@ function readSizes() {
   sizes.line = parseFloat(css.getPropertyValue('--code-lh')) || 20;
   sizes.ansiLine = parseFloat(css.getPropertyValue('--ansi-lh')) || 18;
   // A closed file is its header, which styles shape: measured on one, with
-  // its tallest Viewed box.
+  // its Comment and its tallest Viewed box.
   const probe = el('section', { class: 'file collapsed', style: 'position: absolute; visibility: hidden; content-visibility: visible' },
-    el('div', { class: 'file-head' }, el('span', { class: 'fpath' }, 'x'),
+    el('div', { class: 'file-head' }, el('span', { class: 'fpath' }, 'x'), el('button', { class: 'btn small ctl comment' }, 'Comment'),
       el('label', { class: 'viewed' }, el('input', { type: 'checkbox' }), 'Viewed', el('span', { class: 'scope' }, '· r1→r2'))));
   document.body.append(probe);
   sizes.closedFile = probe.offsetHeight || 40;
@@ -4671,9 +4721,36 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
   const yours = owners && !inGroup && owners.yours(f);
   // The lines of it that moved within the diff, which it draws dimmed.
   const movedLines = movedCount(f);
+  // The review comments on the file, which its row of the tree counts: the
+  // open threads, and your drafts but the replies to an open one, which count
+  // with their thread. The diff of a stack takes none.
+  const reviewCount = () => {
+    if (comments.stack) return null;
+    const threads = threadsOf(comments.page).filter((t) => t.path === f.new);
+    const open = new Set(threads.filter((t) => !t.resolved).map((t) => t.id));
+    const drafts = draftsOf(comments.page.pr).filter((d) => d.path === f.new);
+    return {
+      n: open.size + drafts.filter((d) => !open.has(d.thread)).length,
+      open: open.size,
+      resolved: threads.length - open.size,
+      drafts: drafts.length,
+    };
+  };
+  // A bubble and the count, filled in the accent while drafts of yours wait;
+  // the row's title says it in words.
+  const notesTag = () => {
+    const c = reviewCount();
+    return c?.n > 0 && el('span', { class: `notes${c.drafts ? ' mine' : ''}`, 'aria-hidden': 'true' }, num(c.n));
+  };
+  const notesLine = () => {
+    const c = reviewCount();
+    return c && [c.open && plural(c.open, 'open review thread'),
+      c.resolved && (c.open ? `${num(c.resolved)} resolved` : plural(c.resolved, 'resolved review thread')),
+      c.drafts && plural(c.drafts, 'draft of yours', 'drafts of yours')].filter(Boolean).join(', ');
+  };
   // The tree's row is named by the file's path and its tags, in words.
   const rowTitle = (viewedNow) => [f.new, f.old !== f.new && `Renamed from ${f.old}`, f.status !== 'M' && f.status !== 'R' && STATUS[f.status],
-    conflict && 'conflict', f.generated && 'generated', yours && 'yours', viewedNow && 'viewed'].filter(Boolean).join('\n');
+    conflict && 'conflict', f.generated && 'generated', yours && 'yours', viewedNow && 'viewed', notesLine()].filter(Boolean).join('\n');
   section.prepare = () => {
     if (body) return;
     section.style.minHeight = '';
@@ -4709,8 +4786,9 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
       'aria-expanded': String(isOpen()) }, el('span', { class: 'chevron' }));
     // Comment writes a comment on the whole file; its click opens no file.
     const comment = !comments.stack && el('button', {
-      class: 'btn small quiet',
+      class: 'btn small ctl comment',
       type: 'button',
+      'data-key': `comment:${f.new}`,
       title: 'Comment on the whole file, in your review',
       onclick: (e) => {
         e.stopPropagation();
@@ -4755,12 +4833,25 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     const at = (t) => (t.file ? 0 : t.line || t.originalLine);
     const threads = threadsOf(page).filter((t) => t.path === f.new).sort((a, b) => at(a) - at(b));
     const drafts = draftsOf(page.pr).filter((d) => d.path === f.new);
-    notes.replaceChildren(...threads.map((t) => threadBox(t, drafts.filter((d) => d.thread === t.id))),
-      ...(drafts.length ? [el('ul', { class: 'draft-list' }, drafts.map((d) => draftItem(page, d)))] : []));
+    keepFocus(notes, () => notes.replaceChildren(...threads.map((t) => threadBox(t, drafts.filter((d) => d.thread === t.id))),
+      ...(drafts.length ? [el('ul', { class: 'draft-list' }, drafts.map((d) => draftItem(page, d)))] : [])), section);
   };
-  // drawReview shows the review as it is now: the threads and drafts above
-  // the body and, when drafts says they changed, those under its lines.
+  // showNotes counts the review comments again on the file's row of the
+  // tree, once the tree has built it, in place: the tree keeps its focus,
+  // filter and scroll.
+  const showNotes = () => {
+    if (!li) return;
+    const a = li.firstChild;
+    a.querySelector(':scope > .notes')?.remove();
+    const tag = notesTag();
+    if (tag) a.lastChild.before(tag);
+    a.title = rowTitle(li.classList.contains('viewed'));
+  };
+  // drawReview shows the review as it is now: the count on the file's row,
+  // which the tree may have built before the file, the threads and drafts
+  // above the body and, when drafts says they changed, those under its lines.
   section.drawReview = (drafts) => {
+    showNotes();
     if (!body) return;
     drawComments();
     if (drafts) body.redrawDrafts?.();
@@ -4811,6 +4902,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     prTags(false),
     conflict && el('span', { class: 'conflict-mark', 'aria-hidden': 'true' }, '!'),
     yours && el('span', { class: 'yours-dot', 'aria-hidden': 'true' }),
+    notesTag(),
     stat());
     a.section = section;
     return (li = el('li', { class: wasViewed ? 'viewed' : '' }, a));
@@ -4985,7 +5077,9 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
     const drafts = lineDrafts(comments, f);
     if (!drafts && !model.drafts) return;
     model.drafts = drafts;
-    for (const box of boxes) if (box.childElementCount) box.redraw();
+    keepFocus(body, () => {
+      for (const box of boxes) if (box.childElementCount) box.redraw();
+    }, body.parentElement);
   };
   body.onclick = (e) => {
     // A cut long line shows in full on click.
@@ -5630,11 +5724,12 @@ function onKey(e) {
 }
 
 // escape drops the keys typed half way and the open pickers, and leaves a
-// text box, keeping its text: a search box would clear itself.
+// text box, keeping its text (a search box would clear itself), or any
+// control of the composer, which stays open: the keys go back to the page.
 function escape(e) {
   resetKeys();
   for (const picker of document.querySelectorAll('details.picker[open]')) picker.open = false;
-  if (isTextBox(e.target) && e.target === document.activeElement) {
+  if ((isTextBox(e.target) || composer?.contains(e.target)) && e.target === document.activeElement) {
     e.preventDefault();
     e.target.blur();
   }
@@ -5648,13 +5743,14 @@ function enter(item) {
 }
 
 // keepFocus draws box again, then gives the focus back to the control with
-// the same data-key, when the keyboard had put it there. A control a click
-// focused is let go, as before, so j and k still jump files after a click.
-function keepFocus(box, draw) {
+// the same data-key, when the keyboard had put it there, or to fallback when
+// that control is gone. A control a click focused is let go, as before, so j
+// and k still jump files after a click.
+function keepFocus(box, draw, fallback) {
   const at = document.activeElement;
   const key = box.contains(at) && at.matches(':focus-visible') && at.dataset.key;
   draw();
-  if (key && document.activeElement !== at) box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  if (key && document.activeElement !== at) (box.querySelector(`[data-key="${CSS.escape(key)}"]`) || fallback)?.focus({ preventScroll: true });
 }
 
 const onPR = () => document.body.dataset.page === 'pr';
@@ -5663,13 +5759,15 @@ const shown = (x) => x.offsetParent !== null;
 // leaves the cursor where the page is read, as it did before the keys.
 const keyFocus = () => (document.activeElement?.matches?.(':focus-visible') ? document.activeElement : null);
 // screenBottom is where the page shows down to: the top of the command line
-// strip, or the foot of the window while the strip is hidden.
-const screenBottom = () => window.innerHeight - cmdline.offsetHeight;
+// strip, or the foot of the window while the strip is hidden. The diff (main)
+// shows down to the composer while it is open, which covers its foot.
+const screenBottom = (main = false) => (main && composer?.open ? composer.getBoundingClientRect().top - 8
+  : window.innerHeight - cmdline.offsetHeight);
 // onScreen tells whether x shows between the bars at the top and the command
-// line at the foot of the window.
+// line, or the composer, at the foot of the window.
 const onScreen = (x) => {
   const r = x.getBoundingClientRect();
-  return r.bottom > stickyOffset() && r.top < screenBottom();
+  return r.bottom > stickyOffset() && r.top < screenBottom(true);
 };
 
 // pane is the list the cursor moves in, with its items: the left column the
@@ -6386,16 +6484,21 @@ function say(text, error = false) {
 }
 
 // HINTS are the keys the idle command line shows on each kind of page,
-// which hintMode tells: the few a review goes by, and ? for the rest.
+// which hintMode tells: the few a review goes by, and ? for the rest; or
+// those of the composer while it has the focus: of a comment, or of why a
+// line takes none.
 const HINTS = {
   home: [[':e', 'open a repository or pull request'], ['?', 'all keys']],
   list: [['j k', 'move'], ['Enter', 'open'], ['za', 'fold section'], ['/', 'filter'], [']] [[', 'pages'], ['h', 'views'], ['?', 'all keys']],
   pr: [['J K', 'pushes'], ['c', 'compare'], [']c [c', 'hunks'], ['v', 'viewed'], ['h', 'files'], [':w', 'mark reviewed'], ['?', 'all keys']],
   commit: [['J K', 'commits'], ['-', 'revisions'], [']c [c', 'hunks'], ['v', 'viewed'], ['?', 'all keys']],
   stack: [['gs', 'this pull request'], [']c [c', 'hunks'], ['v', 'viewed'], [':w', 'mark stack reviewed'], ['?', 'all keys']],
+  compose: [['C-Enter', 'save draft'], ['Esc', 'back to the diff, text kept']],
+  why: [['Esc', 'back to the diff']],
 };
 
 function hintMode() {
+  if (composer?.open && composer.contains(document.activeElement)) return composer.target?.text ? 'compose' : 'why';
   if (onPR()) return current?.sel?.stack ? 'stack' : current?.sel?.commit ? 'commit' : 'pr';
   return location.hash.startsWith('#/r/') ? 'list' : 'home';
 }

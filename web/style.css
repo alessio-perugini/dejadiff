@@ -25,7 +25,6 @@
   --radius-md: 6px;
   --radius-lg: 8px;
   --radius-pill: 999px;
-  --row-py: 10px;
   --row-px: 12px;
   --head-py: 6px;
   --ctl-sm: 24px;
@@ -793,10 +792,9 @@ body:has(main .track-form) .topbar .track-form { display: none; }
 .revs.members .rev { margin-bottom: 8px; padding-left: 30px; }
 .revs.members .rev::before { left: 16px; top: 19px; }
 .rev-card { border: 1px solid var(--border-muted); border-radius: var(--radius-lg); background: var(--bg); overflow: hidden; box-shadow: var(--shadow-card); }
-.rev.is-to .rev-card { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.rev.is-from .rev-card { border-color: var(--accent); border-style: dashed; }
-.side { margin-left: auto; padding: 0 6px; border: 1px dashed var(--accent); border-radius: var(--radius-pill); color: var(--accent); font-size: var(--fs-xs); font-weight: 600; line-height: 16px; }
-.is-to .side { border-style: solid; background: var(--accent); color: var(--on-accent); }
+/* The cards of the stack shown are at full opacity, the others fade; its
+   bottom and its top say so in a neutral tag. */
+.side { margin-left: auto; padding: 0 6px; border: 1px solid var(--hairline); border-radius: var(--radius-pill); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; line-height: 16px; }
 .rev-card > .rev-main { display: block; padding: 8px 10px; color: var(--fg); }
 .rev-card > .rev-main:hover { background: var(--hover-bg); text-decoration: none; }
 .rev-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -839,8 +837,7 @@ body:has(main .track-form) .topbar .track-form { display: none; }
 .tab:hover { color: var(--fg); text-decoration: none; }
 .tab.on { color: var(--fg); box-shadow: inset 0 -2px 0 var(--fg); }
 .tab.disabled { color: var(--fg-faint); cursor: default; }
-.tab .n { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
-.tab.disabled .n { color: var(--fg-faint); }
+.tab .n { color: var(--muted); font-size: var(--fs-sm); font-weight: 400; font-variant-numeric: tabular-nums; }
 
 /* A menu of the bar opens fixed to the window, which it stays inside. */
 .picker-panel.fixed { position: fixed; z-index: 35; overflow: auto; }
@@ -974,7 +971,6 @@ label.view-row:hover { background: var(--hover-bg); }
 }
 .s-A { color: var(--add-fg); background: var(--add-bg); }
 .s-D { color: var(--del-fg); background: var(--del-bg); }
-.s-R, .s-C { color: var(--accent); background: var(--accent-bg); }
 .fstat { flex: none; font: var(--fs-sm) var(--mono); white-space: nowrap; }
 
 .file { margin-bottom: 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }
@@ -1569,7 +1565,7 @@ section.file { content-visibility: auto; contain-intrinsic-size: auto 40px; }
 .stack-strip, .stack-chip, .pr-tag, .rev.member, .rd-member { --member: oklch(0.62 0.15 var(--hue, 250)); }
 .stack-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 24px; border-bottom: 1px solid var(--hairline); background: var(--bg); font-size: var(--fs-md); }
 @media (max-width: 1100px) { .stack-strip { padding-inline: 16px; } }
-.stack-label { font-size: var(--fs-sm); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
+.stack-label { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 .stack-path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .stack-path code { padding: 1px 6px; border-radius: var(--radius-md); background: var(--bg-subtle); color: var(--fg); }
 .stack-sep { color: var(--muted); }
@@ -1588,13 +1584,13 @@ section.file { content-visibility: auto; contain-intrinsic-size: auto 40px; }
 .stack-chip::before, .pr-tag::before, .rd-member h3::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--member); }
 a.stack-chip:hover { border-color: var(--accent); text-decoration: none; }
 .stack-chip.here { border-color: var(--accent); }
-.stack-chip.shown { background: var(--accent-bg); }
+.stack-chip.shown { background: var(--selected-bg); }
 .stack-chip.behind { border-color: var(--warn-border); background: var(--warn-bg); }
 .tag.behind { color: var(--warn-fg); background: var(--warn-bg); border-color: var(--warn-border); }
 .tag.here { color: var(--accent); border-color: var(--accent); }
 
 .stack-base { margin: 2px 4px 10px; }
-.stack-base code { color: var(--accent); }
+.stack-base code { padding: 0 5px; border-radius: var(--radius-sm); background: var(--bg-subtle); color: var(--fg); font-size: var(--fs-sm); }
 .rev.member::before { background: var(--member); box-shadow: 0 0 0 1px var(--member); }
 .rev.member:not(.shown) .rev-card { opacity: 0.7; }
 .member-title { margin-top: 2px; font-size: var(--fs-md); font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -1686,7 +1682,7 @@ dialog.keys {
   padding: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--bg);
+  background: var(--surface-raised);
   color: var(--fg);
   box-shadow: var(--shadow-pop);
 }
@@ -1694,7 +1690,7 @@ dialog.keys::backdrop { background: var(--backdrop); }
 .keys-body { padding: 14px 18px 18px; }
 .keys-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .keys-head h2 { font-size: var(--fs-xl); font-weight: 600; }
-dialog.keys h3 { margin: 16px 0 6px; font-size: var(--fs-sm); font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase; color: var(--muted); }
+dialog.keys h3 { margin: 16px 0 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 dialog.keys dl { display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 4px 16px; margin: 0; font-size: var(--fs-md); }
 dialog.keys dt { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; }
 dialog.keys dd { margin: 0; }
@@ -1907,7 +1903,6 @@ dialog.review-box::backdrop { background: var(--backdrop); }
   --radius-sm: 3px;
   --radius-md: 4px;
   --radius-lg: 5px;
-  --row-py: 6px;
   --row-px: 10px;
   --head-py: 4px;
   --ctl-sm: 20px;
@@ -2057,7 +2052,6 @@ dialog.review-box::backdrop { background: var(--backdrop); }
   --radius-md: 0;
   --radius-lg: 0;
   --radius-pill: 0;
-  --row-py: 7px;
   --row-px: 10px;
   --head-py: 4px;
   --ctl-sm: 22px;
@@ -2127,14 +2121,13 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="terminal"] .rev-line .kind { font-size: var(--fs-xs); }
 :root[data-style="terminal"] .revs.members::before { left: 15px; }
 :root[data-style="terminal"] .revs.members .rev::before { left: 15.5px; top: 18.5px; }
-:root[data-style="terminal"] .rev.is-to .rev-card { box-shadow: none; }
 :root[data-style="terminal"] .tree li.viewed .tick::after { top: 1.5px; }
 :root[data-style="terminal"] .sliders::before,
 :root[data-style="terminal"] .sliders::after { border-radius: 0; }
 :root[data-style="terminal"] :is(.commits .dot, .label-dot, .theme-icon, .st, .yours-dot, .view > summary .dot, .tree-progress .meter) { border-radius: 0; }
 :root[data-style="terminal"] :is(.stack-chip, .pr-tag, .rd-member h3, .state)::before { border-radius: 0; }
 /* Labels and table headers in small, spaced-out capitals. */
-:root[data-style="terminal"] :is(table.prs thead th, .sidebar h2, .nav h2, .sec-name, .stack-label, .closed h2, .gen-divider, .theme-picker label,
+:root[data-style="terminal"] :is(table.prs thead th, .sidebar h2, .nav h2, .sec-name, .stack-label, dialog.keys h3, .closed h2, .gen-divider, .theme-picker label,
   .tree :is(.gen-group, .owner-group) > details > summary, .side-tabs .ctl, .hist th, .pop-head b, .state, .thread-head, .review-text) {
   font-size: var(--fs-xs);
   font-weight: 600;
@@ -2187,7 +2180,6 @@ dialog.review-box::backdrop { background: var(--backdrop); }
   --radius-md: 0;
   --radius-lg: 0;
   --radius-pill: 0;
-  --row-py: 10px;
   --row-px: 12px;
   --head-py: 6px;
   --ctl-sm: 24px;
@@ -2394,8 +2386,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 /* Filled ones have no border to draw again; a state's edge is its tint's. */
 :root[data-style="cyber"] .state { --edge: color-mix(in srgb, var(--state) 35%, transparent); }
 :root[data-style="cyber"] .tag.new,
-:root[data-style="cyber"] .tag.updated,
-:root[data-style="cyber"] .is-to .side { --edge: transparent; }
+:root[data-style="cyber"] .tag.updated { --edge: transparent; }
 /* The clip would cut a focus ring drawn outside: it goes inside. */
 :root[data-style="cyber"] .btn:focus-visible,
 :root[data-style="cyber"] .track-form input:focus,
@@ -2444,6 +2435,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="cyber"] .sec-name { font-family: var(--display); font-stretch: condensed; letter-spacing: 0.12em; text-transform: uppercase; }
 /* Small labels: capitals, spaced out. */
 :root[data-style="cyber"] table.prs thead th,
+:root[data-style="cyber"] dialog.keys h3,
 :root[data-style="cyber"] .gen-divider,
 :root[data-style="cyber"] .theme-picker label,
 :root[data-style="cyber"] .tree :is(.gen-group, .owner-group) > details > summary,
@@ -2649,8 +2641,6 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 /* The glow must not hide the focus bar. */
 :root[data-style="cyber"] .rev.is-to > .rev-line:has(> .rev-main:focus-visible) { box-shadow: inset 2px 0 0 var(--accent), inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), inset 0 0 18px var(--glow); }
 :root[data-style="cyber"] .rev-card { --edge: var(--line); }
-:root[data-style="cyber"] .rev.is-from .rev-card { --edge: var(--accent); }
-:root[data-style="cyber"] .rev.is-to .rev-card { --edge: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), inset 0 0 18px var(--glow); }
 :root[data-style="cyber"] .rev.is-to::before { box-shadow: 0 0 0 1px var(--accent), 0 0 10px var(--glow); }
 :root[data-style="cyber"] .rev.kind-force-push.is-to::before { box-shadow: 0 0 0 1.5px var(--bg-subtle), 0 0 0 3px var(--accent), 0 0 10px var(--glow); }
 :root[data-style="cyber"] .rev.is-to .rev-n { text-shadow: var(--glow-text); }

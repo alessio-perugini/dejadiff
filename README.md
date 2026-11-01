@@ -163,23 +163,31 @@ builder that keeps multi-platform images.
   rail tells the kind by its shape; the two revisions compared and the ones
   between them are banded. Opened, with its arrow or `za`, a revision
   shows its head commit, who pushed it when that is not the author, what
-  the whole pull request held then, and its commits, the new ones marked;
-  the one on the right opens by itself.
+  that push changed, what the whole pull request held then, and its
+  commits, the new ones marked; the one on the right opens by itself.
+  What a push changed is its revision against the one before it that
+  GitHub still has, the first one against its merge base, replayed as in
+  any diff: `+186 −84 · 4 files`, *only rebased onto 0d2c23b* when it only
+  moved the branch to a new base, and the files that did not replay
+  cleanly. The title of each line says it too. It is computed when the
+  *Revisions* tab or the *Compare* menu asks for it, without whitespace
+  changes when the diff hides them, and never stored.
 - **Diff between any two revisions** (`r2 → r5`) or of a revision against its
   merge base (`base → r5`), picked in the *Compare* menu at the left of the
   bar, which names the two revisions compared (`c` opens it). Its presets
   compare *Since your review*, the *Latest push*, *Since you last looked*
   (before this visit) and the *Whole pull request*, each up to the latest
-  revision, and say why when one does not apply. Under them every push,
-  newest first, with its kind, commits and time: tick the left side in
-  *From* and the right side in *To*, then *Compare*. When the base moved,
-  the left revision is replayed onto the right one's base with
-  `git merge-tree`, without touching a work tree, so renames on the base
-  branch are followed. Files that don't replay cleanly are flagged and keep
-  git's conflict markers, so you see how the conflict was resolved. A
-  sentence over the diff names the range, or its preset, how many commits
-  are new or rewritten and by whom, whether the base moved, about how long
-  the review takes and what you marked reviewed, and lists the new commits.
+  revision, sized when that is known, and say why when one does not apply.
+  Under them every push, newest first, with its kind, what it changed, its
+  commits and time: tick the left side in *From* and the right side in
+  *To*, then *Compare*. When the base moved, the left revision is replayed
+  onto the right one's base with `git merge-tree`, without touching a work
+  tree, so renames on the base branch are followed. Files that don't replay
+  cleanly are flagged and keep git's conflict markers, so you see how the
+  conflict was resolved. A sentence over the diff names the range, or its
+  preset, how many commits are new or rewritten and by whom, whether the
+  base moved, about how long the review takes and what you marked reviewed,
+  and lists the new commits.
 - **Commits tab**: `git range-diff` between two revisions, which pairs the
   commits and shows how each patch changed; the tab says how many commits
   of the right side are new. Resting the pointer on the tab, or on a link

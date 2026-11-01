@@ -1517,6 +1517,10 @@ function effortChip(e, what, { cls = 'tag effort', lead = '' } = {}) {
     el('b', {}, e.level), e.minutes > 0 && el('span', { class: 't' }, ` · ${effortTime(e.minutes)}`));
 }
 
+// effortBrief is a review effort in a few letters, where a size or a range
+// goes with it, as in the Compare menu's presets: "M ~45 min".
+const effortBrief = (e) => e?.level && `${e.level} ${effortTime(e.minutes)}`;
+
 // sinceHolds tells whether a tracked pull request's estimate since the
 // review holds: for the review and the head it was made with.
 const sinceHolds = (pr) => Boolean(pr.reviewed) && pr.sinceReview?.from === pr.reviewed && pr.sinceReview.to === headOf(pr);
@@ -1565,7 +1569,7 @@ function rowSignal(sum, tracked, sync) {
       since && `Left since your review: ${effortTitle(since, 'what changed since your review')}`].filter(Boolean).join('\n');
     return el('span', { class: 'signal', title },
       `${range(revs.findLast((r) => r.sha === tracked.reviewed))}since your review`,
-      since && el('span', { class: 'since' }, ` · ${since.level} ${effortTime(since.minutes)}`));
+      since && el('span', { class: 'since' }, ` · ${effortBrief(since)}`));
   }
   if (sum.status === 'updated') {
     return el('span', { class: 'signal', title: seenTitle(tracked, 'updated') },
@@ -2200,6 +2204,7 @@ function showSideTab(page, id) {
   page.timeline.hidden = id !== 'revs';
   page.side.scrollTop = page.sideScroll[id] || 0;
   revealSelected(page);
+  showPushes(page);
 }
 
 // ROVING are the links of a list that share its one stop of Tab, the ones j
@@ -2271,6 +2276,7 @@ function renderTimeline(page) {
   roveStop(page.timeline, page.timeline.querySelector('.commits a.current') || page.timeline.querySelector('.is-to a.rev-main'));
   page.revealKey = selKey;
   revealSelected(page);
+  showPushes(page);
 }
 
 // revealSelected scrolls the left column, and only it, to the revision or
@@ -2290,8 +2296,8 @@ function revealSelected(page) {
 }
 
 // revItem is a revision of the Revisions tab: a line with its number, its
-// kind and the time of its push, and, open, its commits and what the pull
-// request held then.
+// kind and the time of its push, and, open, what the push changed, what the
+// pull request held then and its commits.
 function revItem(page, r, prev) {
   const { pr, sel } = page;
   const cls = ['rev', `kind-${r.kind}`];
@@ -2309,11 +2315,15 @@ function revItem(page, r, prev) {
   const prevShas = new Set((prev?.commits || []).map((c) => c.sha));
   const fresh = commits.filter((c) => !prevShas.has(c.sha)).length;
   const side = compared && (sel.to === r.n ? 'Right side of the diff' : sel.from === r.n ? 'Left side of the diff' : '');
+  const title = side || (prev ? `What changed from r${prev.n} to r${r.n}` : `The pull request at r${r.n}`);
+  // The title gains what the push changed once the server says (showPushes).
   const main = el('a', {
     class: 'rev-main',
     href: prHash(pr, { from: prev ? prev.n : 'base', to: r.n }),
-    title: side || (prev ? `What changed from r${prev.n} to r${r.n}` : `The pull request at r${r.n}`),
+    title,
     'data-key': `r${r.n}`,
+    'data-push': r.n,
+    'data-title': title,
   },
     // The tick rides on the number, so it takes no room from the kind.
     el('span', { class: 'rev-n' }, `r${r.n}`,
@@ -2338,6 +2348,7 @@ function revItem(page, r, prev) {
   }, el('span', { class: 'chevron' }));
   const detail = open && el('div', { class: 'rev-detail' },
     el('div', {}, el('code', {}, short(r.sha)), r.actor && r.actor !== pr.author && ` · by ${r.actor}`),
+    el('div', {}, 'this push: ', el('span', { 'data-push': r.n }, '…')),
     el('div', {}, 'whole pull request: ', el('span', { class: 'add' }, `+${num(r.additions)}`), ' ', el('span', { class: 'del' }, `−${num(r.deletions)}`),
       ' · ', plural(r.files, 'file')),
     commits.length > 0 && el('div', {}, plural(commits.length, 'commit'), prev && `, ${num(fresh)} new since r${prev.n}`),
@@ -2353,6 +2364,76 @@ function revItem(page, r, prev) {
     el('a', { class: 'rev-whole', href: prHash(pr, { from: 'base', to: r.n }), title: 'The whole pull request at this revision', 'data-key': `r${r.n}b` },
       `Whole pull request at r${r.n} ›`));
   return el('li', { class: cls.join(' ') }, el('div', { class: 'rev-line' }, main, toggle), detail);
+}
+
+// What each push changed is its revision against the one before it that
+// GitHub still has, the first one against its base, as the Revisions tab
+// pairs them: so a push that only rebased the branch changes no file. The
+// server computes it when asked and keeps nothing. pushStatsOf asks for it
+// once for each view of the page, since hiding whitespace changes counts
+// other lines: fetchView keeps the answer with the diffs, and a sync that
+// brings new revisions drops it.
+const pushStatsOf = (page) => fetchView(page.cache ||= new Map(), `${prPath(page.pr)}/pushes${prefs.ws ? '?ws=1' : ''}`);
+
+// showPushes writes what each push changed where the page shows it: in the
+// Compare menu's history and its Latest push preset, and in the Revisions
+// tab's lines and their titles. It asks only while the menu is open or the
+// tab shows, as it costs a diff a push, and writes in place: drawing the
+// bar again would close the menu.
+function showPushes(page) {
+  if (current !== page || !page.sel || page.sel.stack) return;
+  if (page.timeline.hidden && !page.bar.querySelector('details.compare[open]')) return;
+  const got = pushStatsOf(page);
+  if (!got.then) {
+    fillPushes(page, got);
+    return;
+  }
+  fillPushes(page, null);
+  if (page.pushesAsked === got) return;
+  page.pushesAsked = got;
+  got.then(() => showPushes(page), (err) => current === page && page.pushesAsked === got && fillPushes(page, null, err));
+}
+
+// fillPushes writes stats, what each push changed, into the places that
+// wait for it ([data-push]): "…" while it is on its way, and "could not
+// compute", why in the title, when asking failed.
+function fillPushes(page, stats, err) {
+  const by = new Map((stats || []).map((p) => [p.n, p]));
+  for (const x of [...page.bar.querySelectorAll('[data-push]'), ...page.timeline.querySelectorAll('[data-push]')]) {
+    const p = by.get(Number(x.dataset.push));
+    const known = p && !p.missing;
+    if (x.matches('.rev-main')) {
+      x.title = known ? `${x.dataset.title}\nThis push: ${pushSummary(page.pr, p).textContent}` : x.dataset.title;
+      continue;
+    }
+    const size = x.dataset.as === 'size';
+    const what = err ? el('span', { class: 'error', title: err.message }, 'could not compute')
+      : !stats ? '…'
+        : known && (size ? pushSize(p) : pushSummary(page.pr, p));
+    x.replaceChildren(...[size && what && ' · ', what].filter(Boolean));
+  }
+}
+
+// pushSummary says what push p changed: "+186 −84 · 4 files", and how many
+// files did not replay cleanly onto a new base; or, when it changed no file,
+// that it only rebased the branch.
+function pushSummary(pr, p) {
+  const what = p.from ? `what changed from r${p.from} to r${p.n}` : `r${p.n} against its base`;
+  if (p.files === 0) {
+    const title = p.rebased ? `Going from r${p.from} to r${p.n} only rebased the branch`
+      : `No file differs between ${p.from ? `r${p.from}` : 'the base'} and r${p.n}`;
+    return el('span', { class: 'push-none', title }, p.rebased ? `only rebased onto ${short(revByN(pr, p.n)?.base)}` : 'no file changes');
+  }
+  const conflicts = p.conflicts > 0 && `${plural(p.conflicts, 'file')} did not replay cleanly onto the new base`;
+  return el('span', { title: [p.effort?.level && effortTitle(p.effort, what), conflicts].filter(Boolean).join('\n') },
+    el('span', { class: 'add' }, `+${num(p.additions)}`), ' ', el('span', { class: 'del' }, `−${num(p.deletions)}`), ' · ', plural(p.files, 'file'),
+    conflicts && [' · ', el('span', { class: 'push-conflicts' }, plural(p.conflicts, 'conflict'))]);
+}
+
+// pushSize is how big push p is, for the Latest push preset: "4 files · M ~45 min".
+function pushSize(p) {
+  if (p.files === 0) return p.rebased ? 'only rebased' : 'no file changes';
+  return [plural(p.files, 'file'), effortBrief(p.effort)].filter(Boolean).join(' · ');
 }
 
 // renderBar draws the bar over the diff, the focus staying on the control it
@@ -2536,14 +2617,14 @@ const updateView = (page) => page?.viewMenu?.update();
 // presets are the comparisons the Compare menu offers, in its order: since
 // your review, the latest push, since you last looked before this visit, and
 // the whole pull request, each to the latest revision. One that does not
-// apply says why.
+// apply says why. The latest push is sized by what that push changed (push),
+// which the menu fills in once the server has it.
 function presets(page) {
   const { pr } = page;
   const revs = available(pr);
   const latest = revs.at(-1);
   if (!latest) return [];
-  const preset = (key, name, from, why, size) => ({ key, name, from: why ? null : from, to: latest.n, disabled: Boolean(why), reason: why, size });
-  const effort = (e) => e?.level && `${e.level} ${effortTime(e.minutes)}`;
+  const preset = (key, name, from, why, size, push) => ({ key, name, from: why ? null : from, to: latest.n, disabled: Boolean(why), reason: why, size, push });
   const reviewed = reviewedRev(pr);
   const seenHead = page.lastSeen?.head;
   const seen = seenHead && revs.findLast((r) => r.sha === seenHead);
@@ -2552,13 +2633,13 @@ function presets(page) {
       !pr.reviewed ? 'No revision marked reviewed yet'
         : !reviewed ? 'The revision you reviewed is no longer on GitHub'
           : reviewed === latest ? 'You reviewed the latest revision' : '',
-      sinceHolds(pr) && effort(pr.sinceReview)),
-    preset('latest', 'Latest push', revs.at(-2)?.n ?? 'base', ''),
+      sinceHolds(pr) && effortBrief(pr.sinceReview)),
+    preset('latest', 'Latest push', revs.at(-2)?.n ?? 'base', '', null, latest.n),
     preset('seen', 'Since you last looked', seen?.n,
       !seenHead ? 'First visit: nothing to compare with'
         : !seen ? 'The revision you last looked at is no longer on GitHub'
           : seen === latest ? 'Nothing pushed since you last looked' : ''),
-    preset('whole', 'Whole pull request', 'base', '', [plural(latest.files, 'file'), effort(latest.effort)].filter(Boolean).join(' · ')),
+    preset('whole', 'Whole pull request', 'base', '', [plural(latest.files, 'file'), effortBrief(latest.effort)].filter(Boolean).join(' · ')),
   ];
 }
 
@@ -2571,10 +2652,11 @@ const revName = (n) => (n === 'base' ? 'base' : `r${n}`);
 // compareMenu is the Compare control of the bar. Its button names the two
 // revisions compared and the preset they make; its panel offers the presets
 // and the history of pushes, newest first, to pick a left side (From) and a
-// right one (To), the From only older than the To. The page's keys do not
-// run in a menu, so it reads its own: j and k move up and down a column, f
-// and t tick From and To in the row with the focus, Enter compares, Escape
-// and c close it. Comparing closes it first, so the bar draws the new one.
+// right one (To), the From only older than the To. What each push changed
+// fills in as it opens (showPushes). The page's keys do not run in a menu,
+// so it reads its own: j and k move up and down a column, f and t tick From
+// and To in the row with the focus, Enter compares, Escape and c close it.
+// Comparing closes it first, so the bar draws the new one.
 function compareMenu(page) {
   const { pr, sel } = page;
   const all = presets(page);
@@ -2620,32 +2702,40 @@ function compareMenu(page) {
   const radio = (side, n, label, disabled) => el('input', { type: 'radio', name: side, value: n, 'data-key': `${side}:${revName(n)}`, 'aria-label': label, disabled });
   const build = () => {
     if (panel.childElementCount) return;
-    const pushed = (r) => el('td', { class: 'h-when', title: when(r.at) }, `${day(r.at)} ${clock(r.at)}`, r.actor && r.actor !== pr.author && ` · by ${r.actor}`);
+    // Who pushed is cut first when the menu is narrow, so the title names them too.
+    const pushed = (r) => {
+      const by = r.actor && r.actor !== pr.author && r.actor;
+      return el('td', { class: 'h-when', title: [when(r.at), by && `Pushed by ${by}`].filter(Boolean).join('\n') },
+        `${day(r.at)} ${clock(r.at)}`, by && ` · by ${by}`);
+    };
     rows = [...(pr.revisions || [])].reverse().map((r, i, newest) => {
       // A revision GitHub no longer has cannot be compared: its row stays,
       // its radios off for good, out of what show turns on.
       if (r.missing) {
         return { n: r.n, tr: el('tr', { class: 'missing' },
           el('td', { class: 'h-pick' }, radio('from', r.n, `From r${r.n}`, true)), el('td', { class: 'h-pick' }, radio('to', r.n, `To r${r.n}`, true)),
-          el('td', { class: 'h-rev' }, `r${r.n}`), el('td', { class: 'h-kind' }, 'no longer on GitHub'), el('td'), pushed(r),
+          el('td', { class: 'h-rev' }, `r${r.n}`), el('td', { class: 'h-kind', title: 'no longer on GitHub' }, 'no longer on GitHub'), el('td'), el('td'), pushed(r),
           el('td', { class: 'h-sha' }, el('code', {}, short(r.sha)))) };
       }
       const prev = newest.slice(i + 1).find((x) => !x.missing);
       const fresh = prev ? newCommits(prev, r).length : 0;
       const from = radio('from', r.n, `From r${r.n}`);
       const to = radio('to', r.n, `To r${r.n}`);
+      const kind = [KIND_LABEL[r.kind] || r.kind, r.rebased && `rebased onto ${short(r.base)}`].filter(Boolean).join(', ');
       const tr = el('tr', {},
         el('td', { class: 'h-pick' }, from), el('td', { class: 'h-pick' }, to),
         el('td', { class: 'h-rev' }, el('b', {}, `r${r.n}`), r === avail.at(-1) && el('span', { class: 'latest' }, ' latest'),
           r.sha === pr.reviewed && el('span', { class: 'reviewed', title: 'The revision you marked as reviewed' }, ' ✓ reviewed')),
-        el('td', { class: 'h-kind' }, [KIND_LABEL[r.kind] || r.kind, r.rebased && `rebased onto ${short(r.base)}`].filter(Boolean).join(', ')),
+        // The kind gives way when the row is too wide for the menu: its title keeps it whole.
+        el('td', { class: 'h-kind', title: kind }, kind),
+        el('td', { class: 'h-push', 'data-push': r.n }, '…'),
         el('td', { class: 'h-commits' }, num((r.commits || []).length), prev && fresh > 0 && [' · ', el('span', { class: 'fresh' }, `${num(fresh)} new`)]),
         pushed(r),
         el('td', { class: 'h-sha' }, el('code', {}, short(r.sha))));
       return { n: r.n, tr, from, to };
     });
     const base = radio('from', 'base', 'From the base');
-    baseNote = el('td', { colspan: 4 });
+    baseNote = el('td', { colspan: 5 });
     rows.push({ n: 'base', tr: el('tr', { class: 'base' }, el('td', { class: 'h-pick' }, base), el('td'), el('td', { class: 'h-rev' }, el('b', {}, 'Base')), baseNote), from: base });
     go = el('button', { class: 'btn primary small', type: 'button', 'data-key': 'go', onclick: () => apply(pick.from, pick.to) });
     presetButtons = all.map((p) => [el('button', {
@@ -2656,13 +2746,14 @@ function compareMenu(page) {
       title: p.disabled ? p.reason : `Compare ${revName(p.from)} → ${revName(p.to)}`,
       onclick: () => apply(p.from, p.to),
     }, el('span', { class: 'name' }, p.name),
-    el('span', { class: 'sub' }, p.disabled ? p.reason : [`${revName(p.from)} → ${revName(p.to)}`, p.size && ` · ${p.size}`])), p]);
+    el('span', { class: 'sub' }, p.disabled ? p.reason : [`${revName(p.from)} → ${revName(p.to)}`, p.size && ` · ${p.size}`,
+      p.push && el('span', { 'data-push': p.push, 'data-as': 'size' })])), p]);
     panel.append(
       el('div', { class: 'pop-head' }, el('b', {}, 'Compare revisions'),
         el('p', {}, 'Pick the left and the right side, or a preset. The left side is replayed onto the right side’s base first, so only what the author changed shows.')),
       el('div', { class: 'presets' }, presetButtons.map(([b]) => b)),
       el('table', { class: 'hist' },
-        el('thead', {}, el('tr', {}, ['From', 'To', 'Revision', 'Kind', 'Commits', 'Pushed', 'Commit'].map((h) => el('th', {}, h)))),
+        el('thead', {}, el('tr', {}, ['From', 'To', 'Revision', 'Kind', 'What the push changed', 'Commits', 'Pushed', 'Commit'].map((h) => el('th', {}, h)))),
         el('tbody', {}, rows.map((r) => r.tr))),
       el('div', { class: 'pop-foot' }, el('span', { class: 'hints' }, 'j k move · f from · t to · Enter compare · Esc close'),
         el('span', { class: 'spacer' }), go));
@@ -2684,6 +2775,7 @@ function compareMenu(page) {
     pick = { from: sel.from, to: sel.to };
     show();
     panel.querySelector('input[name="to"]:checked')?.focus();
+    showPushes(page);
   });
   box.addEventListener('keydown', (e) => {
     if (!box.open || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -2727,6 +2819,8 @@ function setWs(page, ws) {
   if (!page?.sel) return;
   updateView(page);
   load(page);
+  // What each push changed is counted without whitespace too.
+  showPushes(page);
 }
 
 // diffTheme is the diff theme in use: the one picked, or the page's.

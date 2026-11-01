@@ -850,15 +850,25 @@ body:has(main .track-form) .topbar .track-form { display: none; }
 .preset:disabled .name { color: var(--fg-faint); }
 .ctl.preset.on { border-color: var(--accent); background: var(--accent-bg); }
 table.hist { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
-.hist th { position: sticky; top: 0; z-index: 1; height: 28px; padding: 0 8px; border-bottom: 1px solid var(--hairline); background: var(--surface-raised); color: var(--muted); font-size: var(--fs-xs); font-weight: 500; text-align: left; white-space: nowrap; }
-.hist td { height: 28px; padding: 0 8px; white-space: nowrap; }
-.hist th:is(:first-child, :nth-child(2)), .hist .h-pick { width: 40px; padding: 0 4px; text-align: center; }
+.hist th { position: sticky; top: 0; z-index: 1; height: 28px; padding: 0 6px; border-bottom: 1px solid var(--hairline); background: var(--surface-raised); color: var(--muted); font-size: var(--fs-xs); font-weight: 500; text-align: left; white-space: nowrap; }
+.hist td { height: 28px; padding: 0 6px; white-space: nowrap; }
+.hist th:is(:first-child, :nth-child(2)), .hist .h-pick { width: 36px; min-width: 36px; padding: 0 4px; text-align: center; }
 .hist input { margin: 0; vertical-align: middle; }
 .hist tr.in-range td { background: var(--accent-bg); }
 .hist .latest { color: var(--muted); font-size: var(--fs-xs); }
 .hist .reviewed { color: var(--add-fg); font-size: var(--fs-xs); }
-.hist :is(.h-kind, .h-when) { color: var(--muted); }
-.hist :is(.h-commits, .h-when) { font-variant-numeric: tabular-nums; }
+.hist :is(.h-kind, .h-push, .h-when) { color: var(--muted); }
+/* The kind takes the room the other columns leave, and is cut at its end
+   when that is too little, as in the monospace styles, but always keeps
+   room for "force-pushed…". Who pushed, when not the author, gives way
+   first, after a date that stays whole. Their titles keep what is cut. */
+.hist .h-kind { width: 100%; min-width: 15ch; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hist .h-when { max-width: 20ch; overflow: hidden; text-overflow: ellipsis; }
+.hist :is(.h-push, .h-commits, .h-when) { font-variant-numeric: tabular-nums; }
+/* What a push changed: one that changed no file says so quietly, the files
+   that did not replay cleanly warn, their count never apart from its noun. */
+.push-none { color: var(--muted); font-style: italic; }
+.push-conflicts { color: var(--warn-fg); white-space: nowrap; }
 .hist .fresh { color: var(--accent); }
 .hist .h-sha code { color: var(--muted); }
 .hist tr.missing td { color: var(--muted); font-style: italic; }

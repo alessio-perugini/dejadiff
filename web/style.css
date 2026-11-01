@@ -623,14 +623,17 @@ body:has(main .track-form) .topbar .track-form { display: none; }
 .pr-title > :not(h1) { flex: none; }
 /* Who wants to merge what, the revisions and the labels, apart by dots.
    Each part leads with its dot, and the dot of a part that starts a line
-   falls left of the box, which clips it: a wrapped line starts clean. */
+   falls left of the box, which clips it: a wrapped line starts clean. A
+   part that wraps within itself, a long branch name or many labels, hangs
+   its next lines in by the dot, so they start at the box's edge too. */
 .pr-sub { margin-top: 6px; overflow: hidden; color: var(--muted); font-size: var(--fs-md); }
 .pr-sub > div { display: flex; flex-wrap: wrap; align-items: center; row-gap: 4px; margin-left: -16px; }
-.pr-sub > div > *::before { content: "·"; display: inline-block; width: 16px; color: var(--fg-faint); text-align: center; }
+.pr-sub > div > :not(.labels) { padding-left: 16px; text-indent: -16px; }
+.pr-sub > div > *::before { content: "·"; display: inline-block; width: 16px; color: var(--fg-faint); text-align: center; text-indent: 0; }
 .pr-sub b { color: var(--fg); font-weight: 500; }
 .pr-sub code { padding: 0 5px; border-radius: var(--radius-sm); background: var(--bg-subtle); color: var(--fg); font-size: var(--fs-sm); }
-.pr-sub .labels { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; }
-.pr-sub .labels::before { margin-right: -10px; }
+.pr-sub .labels { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; padding-left: 16px; }
+.pr-sub .labels::before { margin-left: -16px; margin-right: -10px; }
 .pr-sub .label.quiet { color: var(--fg); }
 .pr-header .warn { margin-bottom: 0; }
 .menu-note { margin: 2px 8px 4px; color: var(--muted); font-size: var(--fs-xs); }
@@ -897,7 +900,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
 
 /* The View menu: rows of a label and its control, right-aligned to its
    button, which wears a dot while anything differs from the default. */
-.view > .picker-panel.panel { width: var(--pop-w); }
+.view > .picker-panel.panel { width: min(var(--pop-w), 100vw - 32px); }
 .view > summary .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .view > summary .dot[hidden] { display: none; }
 .sliders { width: 12px; height: 10px; background: linear-gradient(currentColor 0 0) 0 2px / 100% 1.5px no-repeat, linear-gradient(currentColor 0 0) 0 7px / 100% 1.5px no-repeat; position: relative; }
@@ -905,6 +908,8 @@ table.hist { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
 .sliders::before { top: -0.25px; left: 6px; }
 .sliders::after { top: 4.75px; left: 1px; }
 .view-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 4px 8px; border-radius: var(--radius-md); font-size: var(--fs-md); }
+/* On a phone a control goes under its label rather than squeeze it. */
+@media (max-width: 440px) { .view-row { flex-wrap: wrap; } }
 label.view-row { cursor: pointer; }
 label.view-row:hover { background: var(--hover-bg); }
 .view-row input { margin: 0; }
@@ -929,8 +934,10 @@ label.view-row:hover { background: var(--hover-bg); }
 .note p { margin: 0 0 4px; }
 .note b { color: var(--fg); font-weight: 600; }
 .note code { color: var(--fg); }
-.sum-line { display: flex; align-items: baseline; gap: 16px; }
-.sum-line p { flex: 1; min-width: 0; margin: 0; }
+/* On a narrow window the link to the whole pull request goes under the
+   sentence rather than squeeze it into a column of words. */
+.sum-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.sum-line p { flex: 1 1 24em; min-width: 0; margin: 0; }
 .summary .n { color: var(--fg); font-weight: 500; }
 .summary .whole { flex: none; font-size: var(--fs-sm); }
 .new-commits { list-style: none; margin: 8px 0 0; padding: 0; font-size: var(--fs-sm); }
@@ -938,7 +945,8 @@ label.view-row:hover { background: var(--hover-bg); }
 .new-commits .new { flex: none; color: var(--accent); font-size: var(--fs-xs); font-weight: 600; }
 .new-commits code { flex: none; color: var(--muted); }
 .new-commits a { min-width: 0; overflow: hidden; color: var(--fg); text-overflow: ellipsis; }
-.new-commits .by { flex: none; color: var(--muted); }
+/* Who and when give way before the subject does. */
+.new-commits .by { flex: 0 1000 auto; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; }
 .new-commits .more { color: var(--muted); }
 .summary .rebase { margin: 8px 0 0; }
 
@@ -1241,6 +1249,9 @@ table.prs .c-when { color: var(--muted); }
    pixel, would put an ellipsis on a title that fits. */
 table.prs td.c-title > .t { display: flex; align-items: center; gap: 8px; min-width: 0; }
 table.prs td.c-title .tag { flex: none; }
+/* Beside a tag the title may take less than its 24 characters, rather than
+   run out of its cell uncut. */
+table.prs td.c-title .tag + a.pr-title { min-width: 0; }
 table.prs a.pr-title { display: block; flex: 0 1 auto; min-width: min(24ch, 100%); overflow: hidden; color: var(--muted); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 table.prs a.pr-title:hover { text-decoration: none; color: var(--fg); }
 table.prs .pr-title .pre { color: var(--muted); font-weight: 400; }
@@ -1315,6 +1326,16 @@ table.closed-prs .c-act { width: 96px; text-align: right; }
    when it was updated. */
 @media (max-width: 1280px) { table.prs .c-author { width: 0; padding: 0; visibility: hidden; } }
 @media (max-width: 1100px) { table.prs .c-size { width: 0; padding: 0; visibility: hidden; } }
+/* There, beside the nav, the title would keep little more than its ticket
+   prefix: the prefix leaves the row, not its accessible name (the tooltip
+   has the whole title), and classic's Revisions column narrows, its
+   estimate since your review left to the tooltip, as terminal and cyber,
+   whose signals need their wider column, always do. */
+@media (max-width: 1100px) {
+  :root { --col-rev-w: 200px; }
+  table.prs .pr-title .pre { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .signal .since { display: none; }
+}
 
 /* ---------- filters and labels ---------- */
 
@@ -1370,6 +1391,9 @@ table.closed-prs .c-act { width: 96px; text-align: right; }
    headings, split by hairlines. */
 .picker-panel.panel { width: auto; min-width: 220px; padding: 6px; }
 .picker:is(.sort, .overflow) .picker-panel { left: auto; right: 0; }
+/* Effort and More end up near the right edge when the toolbar wraps, and
+   open leftwards too; at 720px and under every panel takes its row. */
+@media (min-width: 721px) { .picker:is(.effort, .more) .picker-panel { left: auto; right: 0; } }
 .menu-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: none; color: var(--fg); font: var(--fs-md) var(--sans); text-align: left; white-space: nowrap; cursor: pointer; }
 .menu-item:hover { background: var(--hover-bg); }
 .menu-item input { margin: 0; }
@@ -1435,7 +1459,10 @@ button.label.quiet:hover { color: var(--fg); }
   table.prs tr.row td.c-title { flex: 1 1 calc(100% - 28px); min-width: 0; }
   table.prs tr.row :is(.c-size, .c-author) { display: none; }
   table.prs tr.row td:is(.c-rev, .c-effort, .c-when) { font-size: var(--fs-sm); }
-  table.inbox tr.row td.c-rev { padding-left: 20px; }
+  /* The lines under the title start where its text does: the status
+     glyph stands in the row's padding. */
+  table.inbox tr.row { padding-left: 28px; }
+  table.inbox tr.row td.c-st { margin-left: -20px; }
   table.inbox tr.row td:is(.c-effort, .c-when)::before { content: "·"; margin-right: 8px; color: var(--fg-faint); }
   table.closed-prs tr.row td.c-title { order: -1; flex-basis: 100%; }
   table.closed-prs tr.row td.c-act { margin-left: auto; }

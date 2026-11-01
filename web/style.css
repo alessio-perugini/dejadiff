@@ -45,6 +45,13 @@
   --col-size-w: 104px;
   --col-effort-w: 104px;
   --col-when-w: 52px;
+  /* The pull request: its left column, a line of its revisions and of its
+     file tree, and the View and Compare menus. */
+  --side-w: 288px;
+  --rev-row-h: 26px;
+  --tree-row-h: 28px;
+  --pop-w: 380px;
+  --compare-w: min(800px, 100vw - 32px);
   --shadow-card: none;
   --shadow-pop: 0 1px 2px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.4)), 0 8px 24px light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.45));
 }
@@ -502,9 +509,7 @@ body:has(main .track-form) .topbar .track-form { display: none; }
 .seg .btn + .btn { margin-left: -1px; }
 .seg .btn:first-child { border-radius: var(--radius-md) 0 0 var(--radius-md); }
 .seg .btn:last-child { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
-.seg .btn.on { background: linear-gradient(var(--selected-bg) 0 0) var(--bg-subtle); color: var(--fg); position: relative; }
-.seg:where(:not(.tabs)) .btn.on { border-color: var(--fg); }
-.seg.tabs .btn.on { box-shadow: inset 0 -2px 0 var(--fg); }
+.seg .btn.on { position: relative; border-color: var(--fg); background: linear-gradient(var(--selected-bg) 0 0) var(--bg-subtle); color: var(--fg); }
 
 .tag {
   display: inline-block;
@@ -535,7 +540,6 @@ body:has(main .track-form) .topbar .track-form { display: none; }
 }
 .tag.effort b { font-weight: 600; }
 .tag.effort .t { color: var(--muted); font-weight: 400; }
-.filelist summary .tag.effort { margin-left: 4px; vertical-align: 1px; }
 
 /* The state of a pull request: text on a tint of its colour, after a dot of it. */
 .state {
@@ -592,25 +596,41 @@ body:has(main .track-form) .topbar .track-form { display: none; }
   color: var(--fg);
   font: var(--fs-md) var(--sans);
 }
-/* The placeholder is the only text that says what the box is for, so it is
-   no decoration: it takes the muted text colour, not the faint one. The high
-   contrast themes keep the box's full edge. */
-.track-form input::placeholder { color: var(--muted); opacity: 1; }
+/* The placeholder is the only text that says what the box is for, here and
+   in the file tree's filter, so it is no decoration: it takes the muted text
+   colour, not the faint one. The high contrast themes keep the box's full
+   edge. */
+.track-form input::placeholder, .tree .tree-filter::placeholder { color: var(--muted); opacity: 1; }
 :root[data-theme$="-hc"] .track-form input { border-color: var(--border); }
 .track-form input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .track-form .btn { height: var(--ctl-lg); padding: 0 16px; }
 
 
-/* ---------- pull request page ---------- */
+/* ---------- pull request page ----------
 
-.pr-header { padding: 16px 16px 12px; border-bottom: 1px solid var(--border); }
-.pr-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--fg); font-weight: 600; }
-.pr-title h1 { flex: 1 1 320px; min-width: 0; font-size: var(--fs-2xl); font-weight: 600; line-height: 1.3; }
-.pr-actions { display: flex; flex: none; align-items: center; gap: 8px; font-size: var(--fs-sm); white-space: nowrap; }
-.pr-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; font-size: var(--fs-md); }
-.pr-sub b { color: var(--fg); font-weight: 600; }
-.pr-sub code { padding: 1px 6px; border-radius: var(--radius-md); background: var(--bg-subtle); color: var(--fg); }
+   The header and the stack strip scroll away. Under them the left column,
+   with a tab for the files of the diff and one for the revisions, scrolls
+   alone beside the bar and the diff; the bar stays under the top bar. */
+
+.pr-header { padding: 16px 24px 12px; border-bottom: 1px solid var(--hairline); background: var(--bg); }
+.pr-title { display: flex; align-items: center; gap: 12px; min-width: 0; color: var(--fg); }
+.pr-title h1 { flex: 1; min-width: 0; overflow: hidden; font-size: var(--fs-2xl); font-weight: 600; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.pr-title h1 .pre { color: var(--muted); font-weight: 500; }
+.pr-title h1 .num { color: var(--muted); font-weight: 400; }
+.pr-title > :not(h1) { flex: none; }
+/* Who wants to merge what, the revisions and the labels, apart by dots.
+   Each part leads with its dot, and the dot of a part that starts a line
+   falls left of the box, which clips it: a wrapped line starts clean. */
+.pr-sub { margin-top: 6px; overflow: hidden; color: var(--muted); font-size: var(--fs-md); }
+.pr-sub > div { display: flex; flex-wrap: wrap; align-items: center; row-gap: 4px; margin-left: -16px; }
+.pr-sub > div > *::before { content: "·"; display: inline-block; width: 16px; color: var(--fg-faint); text-align: center; }
+.pr-sub b { color: var(--fg); font-weight: 500; }
+.pr-sub code { padding: 0 5px; border-radius: var(--radius-sm); background: var(--bg-subtle); color: var(--fg); font-size: var(--fs-sm); }
+.pr-sub .labels { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; }
+.pr-sub .labels::before { margin-right: -10px; }
+.pr-sub .label.quiet { color: var(--fg); }
 .pr-header .warn { margin-bottom: 0; }
+.menu-note { margin: 2px 8px 4px; color: var(--muted); font-size: var(--fs-xs); }
 
 .layout { display: flex; align-items: flex-start; }
 
@@ -624,23 +644,81 @@ body:has(main .track-form) .topbar .track-form { display: none; }
   border-right: 1px solid var(--border);
   background: var(--bg-subtle);
 }
-.sidebar h2 { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); margin: 4px 4px 10px; }
 
-.revs { list-style: none; margin: 0; padding: 0; position: relative; }
-.revs::before { content: ""; position: absolute; left: 15px; top: 8px; bottom: 8px; border-left: 2px solid var(--border); }
+/* The left column of a pull request: its tabs stay at its top, as tall as
+   the bar beside it, and each tab keeps its own scroll. */
+.sidebar.pr-side { flex-basis: var(--side-w); padding: 0; border-right-color: var(--hairline); }
+.side-tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 16px; height: var(--bar-h); padding: 0 12px; border-bottom: 1px solid var(--hairline); background: var(--bg-subtle); }
+.side-tabs .ctl { display: inline-flex; align-items: center; gap: 6px; height: 100%; padding: 0 2px; border: 0; border-radius: 0; background: none; color: var(--muted); font: 500 var(--fs-md) var(--sans); white-space: nowrap; }
+.side-tabs .ctl:hover { background: none; color: var(--fg); }
+.side-tabs .ctl[aria-selected="true"] { color: var(--fg); box-shadow: inset 0 -2px 0 var(--fg); }
+.side-tabs .ctl:disabled { color: var(--fg-faint); cursor: default; }
+.side-tabs .n { color: var(--muted); font-size: var(--fs-sm); font-weight: 400; font-variant-numeric: tabular-nums; }
+.side-tabs .ctl:disabled .n { color: var(--fg-faint); }
+.pr-side .loading, .pr-side .empty { padding: 24px 12px; font-size: var(--fs-sm); }
 
-/* Each revision's node sits on the rail, centred at the height of its
-   card's first line, and tells its kind by its shape, not its colour: the
-   first push a ring, a push a dot, a force push a smaller dot in a ring, a
-   revision no longer on GitHub a dashed ring. The range compared is in the
-   accent. */
-.rev { --node: var(--muted); position: relative; margin-bottom: 8px; padding-left: 30px; }
-.rev:is(.in-range, .is-to) { --node: var(--accent); }
+/* The Files tab: what the diff holds, its tools, a filter, how many files
+   are viewed, then the files under the folder lines, and a foot. */
+.tree { padding: 10px 10px 16px 12px; }
+.tree-head { margin-bottom: 8px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.tree-head .tag { margin-left: 4px; }
+/* The generated files' numbers step back with their words. */
+.tree-head .muted :is(.add, .del) { color: inherit; }
+.tree-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.tree .tree-filter { display: block; width: 100%; min-width: 0; height: var(--ctl); margin-bottom: 8px; }
+.tree-progress { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tree-progress .meter { flex: 1; height: 4px; overflow: hidden; border-radius: var(--radius-pill); background: var(--hairline); }
+.tree-progress .meter i { display: block; height: 100%; background: var(--accent); }
+.tree-notice { margin-bottom: 6px; color: var(--muted); font-size: var(--fs-sm); }
+.tree-list, .tree-list ul { list-style: none; margin: 0; padding: 0; }
+.tree li[hidden] { display: none; }
+/* A folder line is cut from its start, so the folder's own name shows. */
+.tree li.dir { overflow: hidden; padding: 6px 6px 2px 10px; color: var(--muted); font: var(--fs-xs) var(--mono); direction: rtl; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.tree li a { display: flex; align-items: center; gap: 8px; height: var(--tree-row-h); padding: 0 6px 0 10px; border-radius: var(--radius-md); color: var(--fg); font-size: var(--fs-md); }
+.tree li a:hover { background: var(--hover-bg); text-decoration: none; }
+.tree li a:focus-visible { outline: none; border-radius: 0 var(--radius-md) var(--radius-md) 0; background: var(--hover-bg); box-shadow: inset 2px 0 0 var(--accent); }
+/* A viewed file's tick is filled, with a check, and its name steps back.
+   The empty tick is drawn in the faint colour: a hairline vanished on the
+   column's background. */
+.tick { position: relative; flex: none; width: 12px; height: 12px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1.5px var(--fg-faint); }
+.tree li.viewed .tick { background: var(--add-fg); box-shadow: none; }
+.tree li.viewed .tick::after { content: ""; position: absolute; top: 2px; left: 4px; width: 3px; height: 6px; border: solid var(--bg); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.tree .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree li.viewed .name { color: var(--muted); }
+.tree .fstat { font-size: var(--fs-xs); }
+/* Dark high contrast's red reads at 4.3:1 on a hovered or focused row, too
+   little at this size: it goes a little towards the text colour there. */
+:root[data-theme="dark-hc"] .tree li a:is(:hover, :focus-visible) .fstat .del { color: color-mix(in srgb, var(--del-fg) 85%, var(--fg)); }
+.conflict-mark { flex: none; color: var(--warn-fg); font-weight: 700; }
+.yours-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+/* The pull requests of a stack that change a file: a dot each. */
+.tree .pr-tags { gap: 2px; }
+.tree .tag.pr-tag { width: 8px; height: 8px; padding: 0; border: 0; font-size: 0; }
+.tree :is(.gen-group, .owner-group) > details > summary { display: flex; align-items: center; gap: 6px; padding: 8px 6px 2px 10px; color: var(--muted); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.tree :is(.gen-group, .owner-group) > details > summary:hover { color: var(--fg); }
+.tree :is(.gen-group, .owner-group) > details > summary .n { font-weight: 400; }
+.tree :is(.gen-group, .owner-group) > details > summary .fstat { margin-left: auto; font-weight: 400; }
+.tree .owner-group.yours > details > summary { color: var(--accent); }
+.tree li.owner-none { padding: 8px 6px 2px 10px; color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
+.tree-none { margin: 8px 10px; color: var(--muted); font-size: var(--fs-sm); }
+.tree-foot { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--hairline); color: var(--muted); font-size: var(--fs-sm); line-height: 1.7; }
+.tree-foot [title] { cursor: help; }
+
+/* The Revisions tab: a line a revision under the day of its push, on a
+   rail. Each node sits on the rail and tells its kind by its shape, not its
+   colour: the first push a ring, a push a dot, a force push a smaller dot
+   in a ring, a revision no longer on GitHub a dashed ring. The range
+   compared is a band, its nodes in the accent. */
+.timeline { padding: 8px 8px 24px; }
+.revs { --rail-x: 20px; --node-bg: var(--bg-subtle); position: relative; list-style: none; margin: 0; padding: 0; }
+.revs::before { content: ""; position: absolute; left: calc(var(--rail-x) - 0.75px); top: 12px; bottom: 12px; border-left: 1.5px solid var(--fg-faint); }
+.rev { --node: var(--muted); position: relative; }
+.rev:is(.in-range, .is-to) { --node: var(--accent); --node-bg: var(--accent-bg); }
 .rev::before {
   content: "";
   position: absolute;
-  left: 16px;
-  top: 19px;
+  left: var(--rail-x);
+  top: calc(var(--rev-row-h) / 2);
   box-sizing: border-box;
   width: 9px;
   height: 9px;
@@ -649,50 +727,79 @@ body:has(main .track-form) .topbar .track-form { display: none; }
   translate: -50% -50%;
   z-index: 1;
 }
-/* The rail from the left side of the diff down to the right side. */
-.rev.in-range::after { content: ""; position: absolute; left: 15px; top: 17px; bottom: -25px; border-left: 2px solid var(--accent); }
-.rev.kind-initial::before { border: 1.5px solid var(--node); background: var(--bg-subtle); }
-.rev.kind-force-push::before { width: 7px; height: 7px; box-shadow: 0 0 0 1.5px var(--bg-subtle), 0 0 0 3px var(--node); }
-.rev.missing::before { width: 9px; height: 9px; border: 1.5px dashed var(--fg-faint); background: var(--bg-subtle); box-shadow: none; }
+.rev.kind-initial::before { border: 1.5px solid var(--node); background: var(--node-bg); }
+.rev.kind-force-push::before { width: 7px; height: 7px; box-shadow: 0 0 0 1.5px var(--node-bg), 0 0 0 3px var(--node); }
+.rev.missing::before { width: 9px; height: 9px; border: 1.5px dashed var(--fg-faint); background: var(--node-bg); box-shadow: none; }
 /* Forced colours would paint a node as the page and drop its ring, which
    leaves a gap in the rail: the nodes keep the theme's colours. */
 @media (forced-colors: active) { .rev::before { forced-color-adjust: none; } }
+/* A heading covers the rail as a revision's line does, so inside the band
+   the band shows unbroken. */
+.revs li.day { position: relative; padding: 8px 0 2px 30px; color: var(--muted); font-size: var(--fs-xs); font-weight: 500; }
+.revs li.day.in-range { background: var(--accent-bg); }
+.rev-line { display: flex; align-items: center; gap: 4px; height: var(--rev-row-h); padding: 0 4px 0 30px; border-radius: var(--radius-md); font-size: var(--fs-md); }
+.rev-line:hover { background-image: linear-gradient(var(--hover-bg), var(--hover-bg)); }
+.rev:is(.in-range, .is-to) > .rev-line { border-radius: 0; background-color: var(--accent-bg); }
+.rev.is-from > .rev-line { border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.rev.is-to > .rev-line { border-radius: 0 0 var(--radius-md) var(--radius-md); }
+.rev-line > .rev-main { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; height: 100%; color: var(--fg); }
+.rev-line > .rev-main:hover { text-decoration: none; }
+.rev-line > .rev-main:focus-visible { outline: none; }
+/* The focus bar squares the left corners only: a line inside the band
+   keeps the corners the band gives it. */
+.rev-line:has(> .rev-main:focus-visible) { border-top-left-radius: 0; border-bottom-left-radius: 0; background-image: linear-gradient(var(--hover-bg), var(--hover-bg)); box-shadow: inset 2px 0 0 var(--accent); }
+/* The kind is the line's longest text, "force-pushed, rebased": the tick of
+   the revision marked reviewed rides on its number, and the kind is a size
+   down, so it fits whole in every style. */
+.rev-line .rev-n { min-width: 28px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kind { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.rev-line .kind { font-size: var(--fs-sm); }
+.rev-tags { flex: none; color: var(--add-fg); }
+.rev-when { flex: none; width: 40px; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: right; }
+.rev.missing .rev-line { color: var(--muted); font-style: italic; }
+.rev.missing > .rev-line { gap: 6px; }
+.rev-toggle { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; cursor: pointer; }
+.rev-toggle:hover { background: var(--hover-bg); }
+.rev-toggle[aria-expanded="false"] .chevron { transform: rotate(-90deg); }
+.rev-detail { margin: 4px 0 8px 30px; color: var(--muted); font-size: var(--fs-sm); }
+.rev-detail > div { margin-bottom: 2px; }
+.rev-detail code { color: var(--fg); }
+.rev-whole { display: inline-block; margin-top: 4px; }
 
+.commits { list-style: none; margin: 4px 0; padding: 0; font-size: var(--fs-sm); }
+.commits a { display: flex; gap: 6px; padding: 2px 6px; border-radius: var(--radius-sm); color: var(--fg); }
+.commits a:hover { background: var(--hover-bg); text-decoration: none; }
+.commits a.current { background: var(--accent-bg); }
+.commits code { flex: none; color: var(--muted); }
+.commits .subj { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commits .same { color: var(--muted); }
+.commits .dot { flex: none; width: 6px; height: 6px; margin-top: 7px; border-radius: 50%; background: var(--accent); }
+.commits .same .dot { background: transparent; }
+
+/* The Stack tab: a card a pull request of the stack, on the rail. */
+.revs.members::before { left: 15px; top: 8px; bottom: 8px; border-left: 2px solid var(--border); }
+.revs.members .rev { margin-bottom: 8px; padding-left: 30px; }
+.revs.members .rev::before { left: 16px; top: 19px; }
 .rev-card { border: 1px solid var(--border-muted); border-radius: var(--radius-lg); background: var(--bg); overflow: hidden; box-shadow: var(--shadow-card); }
 .rev.is-to .rev-card { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .rev.is-from .rev-card { border-color: var(--accent); border-style: dashed; }
 .side { margin-left: auto; padding: 0 6px; border: 1px dashed var(--accent); border-radius: var(--radius-pill); color: var(--accent); font-size: var(--fs-xs); font-weight: 600; line-height: 16px; }
 .is-to .side { border-style: solid; background: var(--accent); color: var(--on-accent); }
-.rev.missing .rev-card { opacity: 0.7; background: transparent; }
-
-.rev-main { display: block; padding: 8px 10px; color: var(--fg); }
-.rev-main:hover { background: var(--hover-bg); text-decoration: none; }
+.rev-card > .rev-main { display: block; padding: 8px 10px; color: var(--fg); }
+.rev-card > .rev-main:hover { background: var(--hover-bg); text-decoration: none; }
 .rev-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.rev-n { font: 700 var(--fs-md) var(--mono); }
-.kind { font-size: var(--fs-sm); font-weight: 500; color: var(--muted); }
-.rev-who, .rev-meta { font-size: var(--fs-sm); }
-.rev-meta { color: var(--muted); margin-top: 2px; }
+.rev-card .rev-n { font: 700 var(--fs-md) var(--mono); }
+.rev-meta { margin-top: 2px; color: var(--muted); font-size: var(--fs-sm); }
 .rev-meta code { color: var(--fg); }
 .rev-counts { white-space: nowrap; }
 .rev-links { display: flex; justify-content: space-between; gap: 10px; padding: 4px 10px 6px; border-top: 1px solid var(--border-muted); font-size: var(--fs-sm); }
-.caret { display: inline-block; margin-right: 5px; border-left: 4px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform 0.1s; }
-[aria-expanded="true"] .caret { transform: rotate(90deg); }
 .linkish { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
 .linkish:hover { text-decoration: underline; }
 
-.commits { list-style: none; margin: 0; padding: 4px 0; border-top: 1px solid var(--border-muted); font-size: var(--fs-sm); }
-.commits a { display: flex; gap: 6px; padding: 2px 10px; color: var(--fg); }
-.commits a:hover { background: var(--hover-bg); text-decoration: none; }
-.commits a.current { background: var(--accent-bg); }
-.commits code { color: var(--accent); flex: none; }
-.commits .subj { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.commits .same { color: var(--muted); }
-.commits .same code { color: var(--muted); }
-.commits .dot { flex: none; width: 6px; height: 6px; margin-top: 7px; border-radius: 50%; background: var(--accent); }
-.commits .same .dot { background: transparent; }
-
 .main { flex: 1; min-width: 0; }
 
+/* The bar: the Compare control, the tabs, then View and the button that
+   marks reviewed, in one row. */
 .bar {
   position: sticky;
   top: var(--topbar-h);
@@ -701,48 +808,119 @@ body:has(main .track-form) .topbar .track-form { display: none; }
   align-items: center;
   gap: 8px;
   height: var(--bar-h);
-  padding: 0 16px;
+  padding: 0 16px 0 24px;
   overflow-x: auto;
   /* A classic scrollbar, 17px on Windows, would make the controls overflow down too. */
   overflow-y: hidden;
   background: var(--bg);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--hairline);
 }
-.bar label { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); white-space: nowrap; color: var(--muted); }
-.bar select {
-  height: var(--ctl);
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-subtle);
-  color: var(--fg);
-  font: 600 var(--fs-sm) var(--mono);
-}
-.bar .arrow { color: var(--muted); }
+.bar > :not(.spacer) { flex: none; }
 .bar-title { font-size: var(--fs-md); font-weight: 600; white-space: nowrap; }
+/* Tabs are underlined, the one shown in the text colour. */
+.tabs { display: flex; align-self: stretch; }
+.tab { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--muted); font: 500 var(--fs-md) var(--sans); white-space: nowrap; }
+.tab:hover { color: var(--fg); text-decoration: none; }
+.tab.on { color: var(--fg); box-shadow: inset 0 -2px 0 var(--fg); }
+.tab.disabled { color: var(--fg-faint); cursor: default; }
+.tab .n { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.tab.disabled .n { color: var(--fg-faint); }
 
-.content { padding: 12px 16px 64px; }
+/* A menu of the bar opens fixed to the window: the bar would clip it. */
+.picker-panel.fixed { position: fixed; z-index: 35; overflow: auto; }
 
-.note { margin-bottom: 12px; font-size: var(--fs-md); color: var(--muted); }
+/* The Compare control: the two revisions compared and the preset they
+   make, and its panel: the presets, then every push, newest first. */
+.compare > summary { gap: 6px; height: var(--ctl-md); padding: 0 8px 0 10px; border-color: var(--border); font-size: var(--fs-md); font-weight: 400; }
+.compare > summary b { font: 600 var(--fs-md) var(--mono); }
+.compare > summary .arrow { color: var(--fg-faint); }
+.compare > summary .named { color: var(--muted); }
+/* The panel has no padding of its own: the history's header sticks to its
+   very top, with nothing scrolling above it. */
+.picker-panel.panel.compare-pop { width: var(--compare-w); padding: 0; }
+.pop-head { padding: 12px 16px 10px; }
+.pop-head b { font-weight: 600; }
+.pop-head p { margin: 2px 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 12px; border-bottom: 1px solid var(--hairline); }
+.ctl.preset { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 10px; border-color: var(--hairline); border-radius: var(--radius-lg); font: var(--fs-md) var(--sans); text-align: left; }
+.preset .name { color: var(--fg); font-weight: 500; }
+.preset .sub { color: var(--muted); font-size: var(--fs-xs); }
+.ctl.preset:disabled { cursor: default; }
+.ctl.preset:disabled:hover { background: none; }
+.preset:disabled .name { color: var(--fg-faint); }
+.ctl.preset.on { border-color: var(--accent); background: var(--accent-bg); }
+table.hist { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
+.hist th { position: sticky; top: 0; z-index: 1; height: 28px; padding: 0 8px; border-bottom: 1px solid var(--hairline); background: var(--surface-raised); color: var(--muted); font-size: var(--fs-xs); font-weight: 500; text-align: left; white-space: nowrap; }
+.hist td { height: 28px; padding: 0 8px; white-space: nowrap; }
+.hist th:is(:first-child, :nth-child(2)), .hist .h-pick { width: 40px; padding: 0 4px; text-align: center; }
+.hist input { margin: 0; vertical-align: middle; }
+.hist tr.in-range td { background: var(--accent-bg); }
+.hist .latest { color: var(--muted); font-size: var(--fs-xs); }
+.hist .reviewed { color: var(--add-fg); font-size: var(--fs-xs); }
+.hist :is(.h-kind, .h-when) { color: var(--muted); }
+.hist :is(.h-commits, .h-when) { font-variant-numeric: tabular-nums; }
+.hist .fresh { color: var(--accent); }
+.hist .h-sha code { color: var(--muted); }
+.hist tr.missing td { color: var(--muted); font-style: italic; }
+.hist tr.base td { border-top: 1px solid var(--hairline); color: var(--muted); }
+.hist tr.base .h-rev { color: var(--fg); }
+.pop-foot { position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--hairline); background: var(--surface-raised); }
+.pop-foot .hints { color: var(--muted); font-size: var(--fs-xs); }
+
+/* The View menu: rows of a label and its control, right-aligned to its
+   button, which wears a dot while anything differs from the default. */
+.view > .picker-panel.panel { width: var(--pop-w); }
+.view > summary .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.view > summary .dot[hidden] { display: none; }
+.sliders { width: 12px; height: 10px; background: linear-gradient(currentColor 0 0) 0 2px / 100% 1.5px no-repeat, linear-gradient(currentColor 0 0) 0 7px / 100% 1.5px no-repeat; position: relative; }
+.sliders::before, .sliders::after { content: ""; position: absolute; width: 4px; height: 4px; border: 1.5px solid currentColor; border-radius: 50%; background: var(--bg); }
+.sliders::before { top: -0.25px; left: 6px; }
+.sliders::after { top: 4.75px; left: 1px; }
+.view-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 4px 8px; border-radius: var(--radius-md); font-size: var(--fs-md); }
+label.view-row { cursor: pointer; }
+label.view-row:hover { background: var(--hover-bg); }
+.view-row input { margin: 0; }
+.view-label { display: flex; flex-direction: column; min-width: 0; }
+.view-label .sub { color: var(--muted); font-size: var(--fs-xs); }
+/* An engine not installed keeps its title, which says so. */
+.view .seg .btn:disabled { pointer-events: auto; }
+.view .seg .btn:disabled:hover { background: var(--bg-subtle); }
+.view .picker-foot { margin: 4px 8px 2px; }
+
+.content { padding: 16px 24px 64px; }
+/* Under 1100px the page's gutters narrow, as the list's do. */
+@media (max-width: 1100px) {
+  .pr-header { padding-inline: 16px; }
+  .bar { padding-left: 16px; }
+  .content { padding-inline: 16px; }
+}
+
+/* The words over a diff, with no box: what it is and what it holds. A
+   paragraph starts where a summary does. */
+.note { margin: 0 0 16px; font-size: var(--fs-md); color: var(--muted); }
 .note p { margin: 0 0 4px; }
-.note b { color: var(--fg); font-family: var(--mono); }
+.note b { color: var(--fg); font-weight: 600; }
+.note code { color: var(--fg); }
+.sum-line { display: flex; align-items: baseline; gap: 16px; }
+.sum-line p { flex: 1; min-width: 0; margin: 0; }
+.summary .n { color: var(--fg); font-weight: 500; }
+.summary .whole { flex: none; font-size: var(--fs-sm); }
+.new-commits { list-style: none; margin: 8px 0 0; padding: 0; font-size: var(--fs-sm); }
+.new-commits li { display: flex; align-items: baseline; gap: 8px; min-width: 0; line-height: 22px; white-space: nowrap; }
+.new-commits .new { flex: none; color: var(--accent); font-size: var(--fs-xs); font-weight: 600; }
+.new-commits code { flex: none; color: var(--muted); }
+.new-commits a { min-width: 0; overflow: hidden; color: var(--fg); text-overflow: ellipsis; }
+.new-commits .by { flex: none; color: var(--muted); }
+.new-commits .more { color: var(--muted); }
+.summary .rebase { margin: 8px 0 0; }
 
 /* ---------- commit header ---------- */
 
-.commit-head { margin-bottom: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-subtle); box-shadow: var(--shadow-card); }
+.commit-head { margin-bottom: 16px; }
 .commit-head h2 { font-size: var(--fs-lg); font-weight: 600; }
 .commit-body { margin: 8px 0; white-space: pre-wrap; font-size: var(--fs-sm); color: var(--fg); }
 
 /* ---------- diff ---------- */
-
-.filelist { margin-bottom: 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }
-.filelist summary { padding: 8px 12px; cursor: pointer; font-size: var(--fs-md); font-weight: 600; background: var(--bg-subtle); border-radius: var(--radius-lg); }
-.filelist[open] summary { border-bottom: 1px solid var(--border); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
-.filelist ul { list-style: none; margin: 0; padding: 4px 0; max-height: 36vh; overflow-y: auto; }
-.filelist li a { display: flex; align-items: center; gap: 8px; padding: 2px 12px; color: var(--fg); font: var(--fs-sm) var(--mono); }
-.filelist li a:hover { background: var(--hover-bg); text-decoration: none; }
-.filelist .fpath { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.filelist li.viewed a { color: var(--muted); }
 
 .fstatus {
   flex: none;
@@ -755,8 +933,6 @@ body:has(main .track-form) .topbar .track-form { display: none; }
   color: var(--muted);
   background: var(--bg-subtle);
 }
-/* The file list keeps a modified file's empty place, so the paths line up. */
-.filelist .fstatus:empty { visibility: hidden; }
 .s-A { color: var(--add-fg); background: var(--add-bg); }
 .s-D { color: var(--del-fg); background: var(--del-bg); }
 .s-R, .s-C { color: var(--accent); background: var(--accent-bg); }
@@ -778,7 +954,12 @@ body:has(main .track-form) .topbar .track-form { display: none; }
 }
 .file.collapsed .file-head { border-bottom: 0; border-radius: var(--radius-lg); }
 .file.collapsed .file-body { display: none; }
-.file-head .fpath { flex: 1; min-width: 0; font: 600 var(--fs-sm) var(--mono); overflow-wrap: anywhere; }
+.file-head .fpath { display: flex; flex: 1; min-width: 0; overflow: hidden; font: var(--fs-sm) var(--mono); white-space: nowrap; }
+/* The header keeps to one line: the folder gives way first, cut from its
+   start, then the file's name. */
+.fpath .dir { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--muted); direction: rtl; text-align: left; text-overflow: ellipsis; }
+.fpath .base { flex: none; max-width: 100%; overflow: hidden; color: var(--fg); font-weight: 600; text-overflow: ellipsis; }
+.file-head .moved { flex: none; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .fold { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0 -5px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; cursor: pointer; }
 .chevron { flex: none; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid var(--muted); transition: transform 0.1s; }
 .file.collapsed .chevron { transform: rotate(-90deg); }
@@ -873,7 +1054,7 @@ table.diff td.code.moved [class^="t-"],
 
 /* ---------- range-diff ---------- */
 
-.rd-entry { margin-bottom: 10px; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow-card); }
+.rd-entry { margin-bottom: 10px; border: 1px solid var(--hairline); border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow-card); }
 .rd-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; background: var(--bg-subtle); font-size: var(--fs-sm); }
 .rd-head code { color: var(--muted); }
 .rd-subject { font-weight: 600; }
@@ -881,7 +1062,7 @@ table.diff td.code.moved [class^="t-"],
 .tag.rd-changed { color: var(--force); border-color: var(--force); }
 .tag.rd-dropped { color: var(--del-fg); border-color: var(--del-fg); }
 .tag.rd-added { color: var(--add-fg); border-color: var(--add-fg); }
-.rd-body { margin: 0; padding: 6px 0; border-top: 1px solid var(--border); overflow-x: auto; background: var(--bg); color: var(--fg); font: var(--code-fs)/var(--ansi-lh) var(--mono); }
+.rd-body { margin: 0; padding: 6px 0; border-top: 1px solid var(--border-muted); overflow-x: auto; background: var(--bg); color: var(--fg); font: var(--code-fs)/var(--ansi-lh) var(--mono); }
 .rd-body span { display: block; padding: 0 12px; white-space: pre; }
 .rd-body .add { background: var(--add-bg); color: inherit; }
 .rd-body .del { background: var(--del-bg); color: inherit; }
@@ -891,6 +1072,7 @@ table.diff td.code.moved [class^="t-"],
   .layout { display: block; }
   .sidebar { position: static; height: auto; max-height: 50vh; border-right: 0; border-bottom: 1px solid var(--border); }
   .hint { display: none; }
+  .sidebar.pr-side { border-bottom-color: var(--hairline); }
 }
 
 /* ---------- repository pages ----------
@@ -1259,9 +1441,13 @@ pre.ansi { margin: 0; padding: 8px 12px; overflow-x: auto; font: var(--code-fs)/
 .trunc { padding: 0; border: 0; background: none; font: inherit; color: var(--accent); font-style: italic; cursor: pointer; -webkit-user-select: none; user-select: none; }
 .trunc:hover { text-decoration: underline; }
 .file-note.error { color: var(--del-fg); }
-/* Off-screen files and file list rows are not laid out or painted. */
+/* Off-screen files and file tree rows are not laid out or painted. A group
+   of the tree is laid out, for its rows to be, and so is a folder line,
+   which is shorter than a row: a row's room taken for one would put the
+   tree drawn again elsewhere than where it was scrolled to. */
 section.file { content-visibility: auto; contain-intrinsic-size: auto 40px; }
-.filelist li { content-visibility: auto; contain-intrinsic-size: auto 20px; }
+.tree li { content-visibility: auto; contain-intrinsic-size: auto var(--tree-row-h); }
+.tree li:is(.gen-group, .owner-group, .owner-none, .dir) { content-visibility: visible; }
 
 /* ---------- theme picker ---------- */
 
@@ -1282,50 +1468,27 @@ section.file { content-visibility: auto; contain-intrinsic-size: auto 40px; }
 /* ---------- generated files ---------- */
 
 /* Generated files wear a dashed tag and border, start closed, and by default
-   come last in the file list, in their own group, and in the diff. */
+   come last in the file tree, in their own group, and in the diff, after a
+   divider: a line of its name and a hairline, as an owner's group has. */
 .tag.generated { flex: none; border-style: dashed; font-family: var(--sans); font-weight: 500; }
-.filelist .tag.generated { line-height: 14px; }
-.filelist summary .gen-count { color: var(--muted); font-weight: 500; }
-.filelist summary .list-toggles { float: right; display: flex; gap: 6px; margin: -3px 0 -3px 8px; }
-.filelist summary .viewed-count { color: var(--muted); font-weight: 500; }
-/* The summary holds the floated toggle, so it does not hang over the list
-   when the summary wraps on a narrow screen. */
-.filelist > summary::after { content: ""; display: table; clear: both; }
-.filelist li:is(.gen-group, .owner-group) { content-visibility: visible; }
-.filelist :is(.gen-group, .owner-group) > details > summary {
-  padding: 4px 12px;
-  border: 0;
-  border-top: 1px solid var(--border-muted);
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-  font: 600 var(--fs-sm) var(--sans);
-}
-.filelist :is(.gen-group, .owner-group) > details > summary:hover { color: var(--fg); }
-.filelist :is(.gen-group, .owner-group) ul { max-height: none; overflow: visible; padding: 0 0 4px; }
 .file.generated { border-style: dashed; }
 .load-diff { flex: none; font-size: var(--fs-sm); }
-.gen-divider { display: flex; align-items: center; gap: 8px; margin: 20px 0 12px; color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
-.gen-divider::after { content: ""; flex: 1; border-top: 1px dashed var(--border); }
+.gen-divider { display: flex; align-items: center; gap: 8px; margin: 20px 0 12px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
+.gen-divider::after { content: ""; flex: 1; border-top: 1px solid var(--hairline); }
 
 /* ---------- code owners ----------
 
-   A file's code owners wear a tag each in its header, lit when they are
-   you or a team you are in. By owner, the files come in groups, yours first,
-   in the file list and in the diff. */
-/* Many owners wrap, so the path keeps its room. */
-.owner-tags { display: inline-flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: 3px; min-width: 0; max-width: 45%; }
+   A file's code owners are a run of text in its header, yours lit: you or
+   a team you are in. By owner, the files come in groups, yours first, in
+   the file tree and in the diff. Many owners are cut, the path keeping its
+   room; the title names them all. */
+.owner-tags { flex: 0 1 auto; min-width: 0; max-width: 30%; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
+.owner-tags b { color: var(--accent); font-weight: 600; }
 .tag.owner { flex: none; font-family: var(--mono); font-weight: 500; }
 .tag.owner.yours { color: var(--accent); border-color: var(--accent); background: var(--accent-bg); }
-.tag.owner.none { border-style: dotted; font-family: var(--sans); }
-.filelist .tag.owner { line-height: 14px; }
-.filelist summary .tag.owner { margin-left: 4px; vertical-align: 1px; }
-.filelist .owner-group:first-child > details > summary { border-top: 0; }
-.filelist .owner-group.yours > details > summary { color: var(--accent); }
-.filelist li.owner-none { padding: 4px 12px; color: var(--muted); font-size: var(--fs-sm); font-weight: 600; content-visibility: visible; }
-.filelist + .owner-divider { margin-top: 12px; }
+.content > div > .owner-divider:first-child { margin-top: 0; }
 .owner-divider.yours { color: var(--accent); }
-.owner-divider.yours::after { border-top: 1px solid var(--accent); }
+.owner-divider.yours::after { border-top-color: var(--accent); }
 
 @media (max-width: 720px) {
   /* The path keeps the first row; the tag, Load diff, counts and Viewed go under it. */
@@ -1335,18 +1498,19 @@ section.file { content-visibility: auto; contain-intrinsic-size: auto 40px; }
   /* A file's owners go under its path, as a generated file's tag does. */
   .file-head:has(.owner-tags) { flex-wrap: wrap; }
   .file-head:has(.owner-tags) .fpath { flex-basis: calc(100% - 40px); }
-  .file-head .owner-tags { max-width: none; justify-content: flex-start; }
-  /* In their group the heading says it already, and the paths need the room. */
-  .filelist .gen-group .tag.generated { display: none; }
+  .file-head .owner-tags { max-width: none; }
 }
 
 /* ---------- stacks ----------
 
    Each member of a stack has a hue of its own (--hue, set by the page) for
-   its dot in the stack and its tag on the files it touches. */
+   its dot in the stack and its tag on the files it touches. The strip
+   under the header is neutral: its chips light only this pull request's
+   edge and the ones the diff shows. */
 
 .stack-strip, .stack-chip, .pr-tag, .rev.member, .rd-member { --member: oklch(0.62 0.15 var(--hue, 250)); }
-.stack-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--bg-subtle); font-size: var(--fs-md); }
+.stack-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 24px; border-bottom: 1px solid var(--hairline); background: var(--bg); font-size: var(--fs-md); }
+@media (max-width: 1100px) { .stack-strip { padding-inline: 16px; } }
 .stack-label { font-size: var(--fs-sm); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
 .stack-path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .stack-path code { padding: 1px 6px; border-radius: var(--radius-md); background: var(--bg-subtle); color: var(--fg); }
@@ -1357,7 +1521,7 @@ section.file { content-visibility: auto; contain-intrinsic-size: auto 40px; }
   align-items: center;
   gap: 5px;
   padding: 0 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--hairline);
   border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--fg);
@@ -1365,13 +1529,13 @@ section.file { content-visibility: auto; contain-intrinsic-size: auto 40px; }
 }
 .stack-chip::before, .pr-tag::before, .rd-member h3::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--member); }
 a.stack-chip:hover { border-color: var(--accent); text-decoration: none; }
-.stack-chip.here { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.stack-chip.here { border-color: var(--accent); }
 .stack-chip.shown { background: var(--accent-bg); }
 .stack-chip.behind { border-color: var(--warn-border); background: var(--warn-bg); }
 .tag.behind { color: var(--warn-fg); background: var(--warn-bg); border-color: var(--warn-border); }
 .tag.here { color: var(--accent); border-color: var(--accent); }
 
-.stack-base { margin: -4px 4px 10px; }
+.stack-base { margin: 2px 4px 10px; }
 .stack-base code { color: var(--accent); }
 .rev.member::before { background: var(--member); box-shadow: 0 0 0 1px var(--member); }
 .rev.member:not(.shown) .rev-card { opacity: 0.7; }
@@ -1382,7 +1546,6 @@ a.stack-chip:hover { border-color: var(--accent); text-decoration: none; }
 .tag.pr-tag { display: inline-flex; align-items: center; gap: 4px; color: var(--fg); font-family: var(--mono); font-weight: 500; }
 .tag.pr-tag::before { width: 7px; height: 7px; }
 a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
-.filelist .tag.pr-tag { line-height: 14px; }
 
 .rd-member { margin-bottom: 20px; }
 .rd-member h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; font-size: var(--fs-base); }
@@ -1393,20 +1556,21 @@ a.tag.pr-tag:hover { border-color: var(--accent); text-decoration: none; }
    overflows it, by scrolling (the bar, the sidebars, lists), by a card's
    rounding or by the cut corners of cyber, the ring goes inside the edge.
    The row of the list with the focus is lit whole, as vim's cursorline,
-   and a file or commit by a bar down its header's left edge. The sidebar
-   with the focus lights its title, as vim lights the status line of the
-   active window. Focus and jumps keep clear of the sticky bars, and of the
-   command line strip at the foot of the window. */
+   and a file or commit by a bar down its header's left edge. The left
+   column with the focus lights its headings, or the tab it shows, as vim
+   lights the status line of the active window. Focus and jumps keep clear
+   of the sticky bars, and of the command line strip at the foot of the
+   window. */
 a:focus-visible, button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .btn:focus-visible, .linkish:focus-visible, select:focus-visible, summary:focus-visible, .rev-main:focus-visible, .commits a:focus-visible,
-.filelist a:focus-visible, .stack-chip:focus-visible, .icon-btn:focus-visible, .crumb a:focus-visible, .ctl:focus-visible, .chip:focus-visible { outline-offset: -2px; }
+.tab:focus-visible, .stack-chip:focus-visible, .icon-btn:focus-visible, .crumb a:focus-visible, .ctl:focus-visible, .chip:focus-visible { outline-offset: -2px; }
 .btn.primary:focus-visible { outline-color: var(--on-accent); outline-offset: -4px; }
 table.prs a.pr-title:focus-visible { outline: none; }
 table.prs tr:has(a.pr-title:focus-visible) { background: var(--hover-bg); }
 table.prs tr:has(a.pr-title:focus-visible) > td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
 section.file:focus, .rd-entry:focus { outline: none; }
 section.file:focus-visible > .file-head, .rd-entry:focus-visible > .rd-head { box-shadow: inset 3px 0 0 var(--accent); }
-.sidebar:has(:focus-visible) > h2 { color: var(--accent); }
+.pr-side:has(:focus-visible) .side-tabs [aria-selected="true"] { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
 html { scroll-padding-top: calc(var(--topbar-h) + 8px); scroll-padding-bottom: calc(var(--cmdline-h) + 8px); }
 html:has(> body[data-page="pr"]) { scroll-padding-top: calc(var(--topbar-h) + var(--bar-h) + 8px); }
 html:has(> body[data-page="list"]) { scroll-padding-top: calc(var(--topbar-h) + var(--cols-h) + 8px); }
@@ -1621,6 +1785,10 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
   --row-h: 28px;
   --cols-h: 26px;
   --sec-h: 32px;
+  --side-w: 272px;
+  --rev-row-h: 22px;
+  --tree-row-h: 22px;
+  --pop-w: 340px;
   --shadow-card: none;
   --shadow-pop: none;
 }
@@ -1660,43 +1828,41 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 :root[data-style="compact"] .menu-item { height: 26px; }
 :root[data-style="compact"] section.closed { margin-top: 16px; }
 :root[data-style="compact"] .picker-panel { top: calc(100% + 3px); padding: 6px; }
+:root[data-style="compact"] .picker-panel.compare-pop { padding: 0; }
 :root[data-style="compact"] .picker-list label { padding: 3px 6px; }
 
-/* Pull request page: a lower header, a narrower timeline. */
-:root[data-style="compact"] .pr-header { padding: 10px 12px 8px; }
-:root[data-style="compact"] .stack-strip { padding: 6px 12px; }
-:root[data-style="compact"] .pr-title { gap: 4px 8px; }
+/* Pull request page: a lower header, narrower gutters; the left column,
+   its rows and the menus take the style's tokens. The member cards of a
+   stack get a smaller padding, their node on their first line. */
+:root[data-style="compact"] .pr-header { padding: 10px 16px 8px; }
+:root[data-style="compact"] .stack-strip { padding: 6px 16px; }
+:root[data-style="compact"] .pr-title { gap: 8px; }
 :root[data-style="compact"] .pr-title h1 { line-height: 1.25; }
-:root[data-style="compact"] .pr-actions { gap: 6px; }
-:root[data-style="compact"] .pr-sub { gap: 4px 6px; margin-top: 5px; }
+:root[data-style="compact"] .pr-sub { margin-top: 5px; }
 :root[data-style="compact"] :is(.pr-sub, .stack-path) code { padding: 0 5px; }
-:root[data-style="compact"] .sidebar { flex-basis: 272px; padding: 8px 8px 32px; }
-:root[data-style="compact"] .sidebar h2 { margin: 2px 4px 8px; }
-:root[data-style="compact"] .rev { margin-bottom: 6px; padding-left: 28px; }
-/* The node sits on the first line of the card, and the rail of the range
-   runs from one node to the next: 6px of gap plus 14px down the next card. */
-:root[data-style="compact"] .rev::before { top: 16px; }
-:root[data-style="compact"] .rev.in-range::after { top: 14px; bottom: -20px; }
-:root[data-style="compact"] .rev-main { padding: 5px 8px; }
+:root[data-style="compact"] .side-tabs { gap: 12px; padding: 0 10px; }
+:root[data-style="compact"] .tree { padding: 8px 8px 12px 10px; }
+:root[data-style="compact"] .tree li a { gap: 6px; padding: 0 6px 0 8px; }
+:root[data-style="compact"] .tree li.dir { padding: 4px 6px 1px 8px; }
+:root[data-style="compact"] .tree :is(.gen-group, .owner-group) > details > summary, :root[data-style="compact"] .tree li.owner-none { padding: 6px 6px 1px 8px; }
+:root[data-style="compact"] .timeline { padding: 6px 6px 16px; }
+:root[data-style="compact"] .revs li.day { padding-top: 6px; }
+:root[data-style="compact"] .revs.members .rev { margin-bottom: 6px; padding-left: 28px; }
+:root[data-style="compact"] .revs.members .rev::before { top: 16px; }
+:root[data-style="compact"] .rev-card > .rev-main { padding: 5px 8px; }
 :root[data-style="compact"] .rev-links { padding: 3px 8px 4px; }
-:root[data-style="compact"] .commits { padding: 3px 0; }
-:root[data-style="compact"] .commits a { padding: 1px 8px; }
+:root[data-style="compact"] .commits a { padding: 1px 6px; }
 :root[data-style="compact"] .commits .dot { margin-top: 5px; }
-:root[data-style="compact"] .bar { gap: 6px; padding: 0 12px; scrollbar-width: thin; }
-:root[data-style="compact"] .content { padding: 8px 12px 48px; }
-:root[data-style="compact"] .note { margin: 0 0 8px; }
-:root[data-style="compact"] .commit-head { margin-bottom: 8px; padding: 8px 10px; }
+:root[data-style="compact"] .bar { gap: 6px; padding: 0 12px 0 16px; scrollbar-width: thin; }
+:root[data-style="compact"] .tab { padding: 0 8px; }
+:root[data-style="compact"] .view-row { min-height: 32px; }
+:root[data-style="compact"] .content { padding: 10px 16px 48px; }
+:root[data-style="compact"] .note { margin: 0 0 10px; }
+:root[data-style="compact"] .commit-head { margin-bottom: 10px; }
 
-/* Files: the list and the headers stay apart by their borders, the gaps
-   between files shrink. */
-:root[data-style="compact"] .filelist { margin-bottom: 8px; }
-:root[data-style="compact"] .filelist summary { padding: 5px 10px; }
-:root[data-style="compact"] .filelist ul { padding: 2px 0; }
-:root[data-style="compact"] .filelist li { contain-intrinsic-size: auto 18px; }
-:root[data-style="compact"] .filelist li a { gap: 6px; padding: 1px 10px; line-height: 16px; }
-:root[data-style="compact"] .filelist :is(.gen-group, .owner-group) > details > summary, :root[data-style="compact"] .filelist .owner-none { padding: 3px 10px; }
+/* Files: the headers stay apart by their borders, the gaps between files
+   shrink. */
 :root[data-style="compact"] .fstatus { width: 14px; height: 14px; font: 700 11px/14px var(--mono); }
-:root[data-style="compact"] .filelist summary .list-toggles { margin: -2px 0 -2px 8px; }
 :root[data-style="compact"] .file { margin-bottom: 8px; }
 :root[data-style="compact"] .file-head { gap: 6px; }
 :root[data-style="compact"] label.viewed { padding: 0 6px; }
@@ -1770,6 +1936,11 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
   --col-rev-w: 232px;
   --col-size-w: 120px;
   --col-when-w: 64px;
+  --side-w: 300px;
+  --rev-row-h: 24px;
+  --tree-row-h: 24px;
+  --pop-w: 400px;
+  --compare-w: min(860px, 100vw - 32px);
   --shadow-card: none;
   --shadow-pop: none;
 }
@@ -1793,23 +1964,40 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
   :root[data-style="terminal"] .search-box { min-width: 160px; }
 }
 :root[data-style="terminal"] .bar { gap: 6px; scrollbar-width: thin; }
+/* Under 1100px the bar of the whole stack, its widest, keeps to the
+   window: its buttons and tabs tighten. */
+@media (max-width: 1100px) {
+  :root[data-style="terminal"] .bar { gap: 4px; }
+  :root[data-style="terminal"] .bar .btn { padding: 0 6px; }
+  :root[data-style="terminal"] .tab { padding: 0 6px; }
+}
 :root[data-style="terminal"] .filter-text { text-overflow: ellipsis; }
 /* In monospace the open box's placeholder fits only a size down. */
 :root[data-style="terminal"] .track-form.compact input { font-size: var(--fs-xs); }
 /* The face sits its text a little high: the check boxes follow it. */
-:root[data-style="terminal"] :is(label.viewed, .bar label) input { translate: 0 -1px; }
+:root[data-style="terminal"] :is(label.viewed, .view-row) input { translate: 0 -1px; }
 /* Hairlines, and squares where classic draws dots. */
 :root[data-style="terminal"] kbd { border-bottom-width: 1px; }
 /* The rails are a pixel wide, and the squares on them an odd number of
-   pixels, so both centre on the same half pixel. */
-:root[data-style="terminal"] .revs::before,
-:root[data-style="terminal"] .rev.in-range::after { border-left-width: 1px; }
-:root[data-style="terminal"] .rev::before { left: 15.5px; top: 18.5px; border-radius: 0; }
+   pixels, so both centre on the same half pixel; a revision's square sits
+   on the middle of its line, a member's on its card's first line. */
+:root[data-style="terminal"] .revs { --rail-x: 19.5px; }
+:root[data-style="terminal"] .revs::before { left: calc(var(--rail-x) - 0.5px); border-left-width: 1px; }
+:root[data-style="terminal"] .rev::before { top: calc(var(--rev-row-h) / 2 + 0.5px); border-radius: 0; }
+/* Its small size is the base size, and monospace is wide: the kind takes
+   the labels' size, so "force-pushed, rebased" fits. */
+:root[data-style="terminal"] .rev-line .kind { font-size: var(--fs-xs); }
+:root[data-style="terminal"] .revs.members::before { left: 15px; }
+:root[data-style="terminal"] .revs.members .rev::before { left: 15.5px; top: 18.5px; }
 :root[data-style="terminal"] .rev.is-to .rev-card { box-shadow: none; }
-:root[data-style="terminal"] :is(.commits .dot, .label-dot, .theme-icon, .st) { border-radius: 0; }
+:root[data-style="terminal"] .tree li.viewed .tick::after { top: 1.5px; }
+:root[data-style="terminal"] .sliders::before,
+:root[data-style="terminal"] .sliders::after { border-radius: 0; }
+:root[data-style="terminal"] :is(.commits .dot, .label-dot, .theme-icon, .st, .yours-dot, .view > summary .dot, .tree-progress .meter) { border-radius: 0; }
 :root[data-style="terminal"] :is(.stack-chip, .pr-tag, .rd-member h3, .state)::before { border-radius: 0; }
 /* Labels and table headers in small, spaced-out capitals. */
-:root[data-style="terminal"] :is(table.prs thead th, .sidebar h2, .nav h2, .sec-name, .stack-label, .closed h2, .gen-divider, .theme-picker label, .filelist :is(.gen-group, .owner-group) > details > summary, .state) {
+:root[data-style="terminal"] :is(table.prs thead th, .sidebar h2, .nav h2, .sec-name, .stack-label, .closed h2, .gen-divider, .theme-picker label,
+  .tree :is(.gen-group, .owner-group) > details > summary, .side-tabs .ctl, .hist th, .pop-head b, .state) {
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -1879,6 +2067,11 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
   --col-size-w: 120px;
   --col-effort-w: 112px;
   --col-when-w: 64px;
+  --side-w: 300px;
+  --rev-row-h: 28px;
+  --tree-row-h: 28px;
+  --pop-w: 400px;
+  --compare-w: min(860px, 100vw - 32px);
   --shadow-card: none;
   --shadow-pop: inset 0 0 24px color-mix(in srgb, var(--accent) 10%, transparent);
   /* How deep the cuts are: panels, controls, tags. */
@@ -1931,9 +2124,7 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
    past the right and bottom edges: Firefox snaps an edge that ends on a
    half pixel outward and would clip its border away. Inline code that
    wraps keeps its square corners: a clip would take its second line. */
-:root[data-style="cyber"] .filelist,
 :root[data-style="cyber"] .file,
-:root[data-style="cyber"] .commit-head,
 :root[data-style="cyber"] .rd-entry,
 :root[data-style="cyber"] .rev-card,
 :root[data-style="cyber"] .picker-panel,
@@ -1949,7 +2140,6 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 :root[data-style="cyber"] .track-form input,
 :root[data-style="cyber"] .filter-text,
 :root[data-style="cyber"] .comment-text,
-:root[data-style="cyber"] .bar select,
 :root[data-style="cyber"] .theme-picker select,
 :root[data-style="cyber"] .tag,
 :root[data-style="cyber"] .label,
@@ -1964,9 +2154,7 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 }
 
 /* Panels: the corner pieces sit over the border, where the cut is. */
-:root[data-style="cyber"] .filelist,
 :root[data-style="cyber"] .file,
-:root[data-style="cyber"] .commit-head,
 :root[data-style="cyber"] .rd-entry,
 :root[data-style="cyber"] .rev-card,
 :root[data-style="cyber"] .picker-panel,
@@ -1982,9 +2170,10 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 /* The dialogs stay where they float. */
 :root[data-style="cyber"] dialog.composer,
 :root[data-style="cyber"] dialog.review-box { --c: var(--cut); --edge: var(--hud); border-color: var(--line); }
-:root[data-style="cyber"] .filelist::before,
+/* The bar's are fixed to the window; their corner pieces reach a pixel
+   out, which would scroll them sideways. */
+:root[data-style="cyber"] .picker-panel.fixed { position: fixed; overflow-x: hidden; }
 :root[data-style="cyber"] .file::before,
-:root[data-style="cyber"] .commit-head::before,
 :root[data-style="cyber"] .rd-entry::before,
 :root[data-style="cyber"] .rev-card::before,
 :root[data-style="cyber"] .picker-panel::before,
@@ -2004,9 +2193,7 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
   background: linear-gradient(135deg, var(--edge) calc(50% + 1px), transparent 0);
   pointer-events: none;
 }
-:root[data-style="cyber"] .filelist::after,
 :root[data-style="cyber"] .file::after,
-:root[data-style="cyber"] .commit-head::after,
 :root[data-style="cyber"] .rd-entry::after,
 :root[data-style="cyber"] .rev-card::after,
 :root[data-style="cyber"] .picker-panel::after,
@@ -2027,7 +2214,6 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
   pointer-events: none;
 }
 /* Opaque, so the grid stays behind them. */
-:root[data-style="cyber"] .filelist,
 :root[data-style="cyber"] .rd-entry { background-color: var(--bg); }
 
 /* Controls and tags: the cut is a gradient in each corner of the
@@ -2038,7 +2224,6 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 :root[data-style="cyber"] .track-form input,
 :root[data-style="cyber"] .filter-text,
 :root[data-style="cyber"] .comment-text,
-:root[data-style="cyber"] .bar select,
 :root[data-style="cyber"] .theme-picker select,
 :root[data-style="cyber"] .tag,
 :root[data-style="cyber"] .label,
@@ -2061,7 +2246,6 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 :root[data-style="cyber"] .track-form input,
 :root[data-style="cyber"] .filter-text,
 :root[data-style="cyber"] .comment-text,
-:root[data-style="cyber"] .bar select,
 :root[data-style="cyber"] .theme-picker select { --edge: var(--line); border-color: var(--line); }
 :root[data-style="cyber"] .tag,
 :root[data-style="cyber"] .label,
@@ -2079,7 +2263,6 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 :root[data-style="cyber"] .track-form input:focus,
 :root[data-style="cyber"] .filter-text:focus,
 :root[data-style="cyber"] .comment-text:focus,
-:root[data-style="cyber"] .bar select:focus-visible,
 :root[data-style="cyber"] .theme-picker select:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 :root[data-style="cyber"] .track-form input:focus,
 :root[data-style="cyber"] .filter-text:focus,
@@ -2125,7 +2308,10 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 :root[data-style="cyber"] table.prs thead th,
 :root[data-style="cyber"] .gen-divider,
 :root[data-style="cyber"] .theme-picker label,
-:root[data-style="cyber"] .filelist :is(.gen-group, .owner-group) > details > summary,
+:root[data-style="cyber"] .tree :is(.gen-group, .owner-group) > details > summary,
+:root[data-style="cyber"] .side-tabs .ctl,
+:root[data-style="cyber"] .tab,
+:root[data-style="cyber"] .hist th,
 :root[data-style="cyber"] .rev-links,
 :root[data-style="cyber"] .kind {
   font-size: var(--fs-xs);
@@ -2208,8 +2394,9 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 
 /* Tags, labels and chips: small capitals in mono, with a cut. */
 :root[data-style="cyber"] .tag { padding: 0 6px; letter-spacing: 0.06em; text-transform: uppercase; }
-/* The reading time and the diff a mark holds in are written as the page writes them: "~45 min", "r17→r18". */
-:root[data-style="cyber"] :is(.tag.effort .t, label.viewed .scope) { letter-spacing: 0; text-transform: none; }
+/* The reading time, the diff a mark holds in and the revisions compared are
+   written as the page writes them: "~45 min", "r17→r18", "r18". */
+:root[data-style="cyber"] :is(.tag.effort .t, label.viewed .scope, .compare > summary b) { letter-spacing: 0; text-transform: none; }
 :root[data-style="cyber"] .tag.effort { min-width: 30px; }
 :root[data-style="cyber"] .label { padding: 0 8px; font-size: var(--fs-xs); }
 /* The quiet label of a row is a dot and a name: no edge to cut. */
@@ -2261,8 +2448,8 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 /* Numbers read like a display: tabular, glowing a little. */
 :root[data-style="cyber"] table.prs .c-size .add,
 :root[data-style="cyber"] table.prs .c-size .del,
-:root[data-style="cyber"] .filelist > summary .add,
-:root[data-style="cyber"] .filelist > summary .del,
+:root[data-style="cyber"] .tree-head .add,
+:root[data-style="cyber"] .tree-head .del,
 :root[data-style="cyber"] .rev-meta .add,
 :root[data-style="cyber"] .rev-meta .del { text-shadow: var(--glow-text); }
 /* As in terminal, the estimate since your review is in the title only. */
@@ -2286,7 +2473,7 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 :root[data-style="cyber"] .pr-header::after {
   content: "";
   position: absolute;
-  left: 16px;
+  left: 24px;
   bottom: -1px;
   width: 72px;
   height: 2px;
@@ -2295,26 +2482,35 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
   pointer-events: none;
 }
 :root[data-style="cyber"] .pr-title h1 { font-size: var(--fs-2xl); font-weight: 600; letter-spacing: 0.02em; line-height: 1.2; }
-:root[data-style="cyber"] .pr-title h1 .muted { font: 500 var(--fs-xl) var(--mono); letter-spacing: 0; }
-:root[data-style="cyber"] .sidebar { border-right-color: var(--line); }
-:root[data-style="cyber"] .sidebar h2 { margin: 4px 4px 12px; }
+:root[data-style="cyber"] .pr-title h1 .num { font: 500 var(--fs-xl) var(--mono); letter-spacing: 0; }
+:root[data-style="cyber"] .sidebar,
+:root[data-style="cyber"] .side-tabs { border-color: var(--line); }
 /* The diff bar holds a lot, the stack's most: monospace is wide, so its
    controls sit closer, their capitals unspaced, and its title is condensed. */
 :root[data-style="cyber"] .bar { gap: 4px; }
 :root[data-style="cyber"] .bar,
 :root[data-style="cyber"] .sidebar,
-:root[data-style="cyber"] .filelist ul,
-:root[data-style="cyber"] .picker-list { scrollbar-width: thin; }
+:root[data-style="cyber"] .picker-list,
+:root[data-style="cyber"] .picker-panel.fixed { scrollbar-width: thin; }
 :root[data-style="cyber"] .bar .btn { padding: 0 7px; letter-spacing: 0; }
-:root[data-style="cyber"] .bar label { font-size: var(--fs-xs); text-transform: uppercase; }
-:root[data-style="cyber"] .bar select { font-size: var(--fs-xs); }
 :root[data-style="cyber"] .bar-title { font: 600 var(--fs-lg) var(--display); font-stretch: condensed; letter-spacing: 0.04em; }
 
-/* The timeline: a thin rail, diamonds on it, and the revision shown glowing. */
-:root[data-style="cyber"] .revs::before { left: 16px; border-left: 1px solid var(--line); }
-:root[data-style="cyber"] .rev::before { left: 16.5px; top: 20.5px; width: 11px; height: 11px; border-radius: 0; transform: rotate(45deg); }
+/* The revisions: a thin rail, diamonds on it, centred on a revision's line
+   and on a member's first line, and the range compared glowing. A diamond
+   is wider than a dot: the rail moves left, clear of the numbers. The kind
+   keeps its capitals unspaced, so "force-pushed, rebased" fits. */
+:root[data-style="cyber"] .revs { --rail-x: 16px; }
+:root[data-style="cyber"] .rev-line .kind { letter-spacing: 0; }
+:root[data-style="cyber"] .revs::before { left: calc(var(--rail-x) - 0.5px); border-left: 1px solid var(--line); }
+:root[data-style="cyber"] .rev::before { width: 11px; height: 11px; border-radius: 0; transform: rotate(45deg); }
 :root[data-style="cyber"] .rev.kind-force-push::before { width: 9px; height: 9px; }
-:root[data-style="cyber"] .rev.in-range::after { left: 16px; border-left-width: 1px; box-shadow: 0 0 6px var(--glow); }
+:root[data-style="cyber"] .revs.members::before { left: 16px; }
+:root[data-style="cyber"] .revs.members .rev::before { left: 16.5px; top: 20.5px; }
+:root[data-style="cyber"] .rev:is(.in-range, .is-to) > .rev-line,
+:root[data-style="cyber"] .revs li.day.in-range { background-color: var(--lit-bg); }
+:root[data-style="cyber"] .rev.is-to > .rev-line { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), inset 0 0 18px var(--glow); }
+/* The glow must not hide the focus bar. */
+:root[data-style="cyber"] .rev.is-to > .rev-line:has(> .rev-main:focus-visible) { box-shadow: inset 2px 0 0 var(--accent), inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), inset 0 0 18px var(--glow); }
 :root[data-style="cyber"] .rev-card { --edge: var(--line); }
 :root[data-style="cyber"] .rev.is-from .rev-card { --edge: var(--accent); }
 :root[data-style="cyber"] .rev.is-to .rev-card { --edge: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), inset 0 0 18px var(--glow); }
@@ -2323,28 +2519,32 @@ dialog.review-box::backdrop { background: rgb(0 0 0 / 0.45); }
 :root[data-style="cyber"] .rev.is-to .rev-n { text-shadow: var(--glow-text); }
 
 /* Panels: edges tinted, heads marked on the left. */
-:root[data-style="cyber"] .filelist,
 :root[data-style="cyber"] .file,
-:root[data-style="cyber"] .commit-head,
 :root[data-style="cyber"] .rd-entry,
-:root[data-style="cyber"] .file-head,
-:root[data-style="cyber"] .filelist > summary { border-color: var(--line); }
+:root[data-style="cyber"] .file-head { border-color: var(--line); }
 :root[data-style="cyber"] .file.generated { border-color: var(--border); }
-:root[data-style="cyber"] .file-head,
-:root[data-style="cyber"] .commit-head { box-shadow: inset 2px 0 0 var(--accent); }
+:root[data-style="cyber"] .file-head { box-shadow: inset 2px 0 0 var(--accent); }
 :root[data-style="cyber"] .file.generated .file-head { box-shadow: inset 2px 0 0 var(--border); }
-/* Every header has the bar, so the keys' cursor gets an edge too, and the
-   sidebar with the focus lights its title over the muted labels. */
+/* Every header has the bar, so the keys' cursor gets an edge too. */
 :root[data-style="cyber"] section.file:focus-visible > .file-head,
 :root[data-style="cyber"] .rd-entry:focus-visible > .rd-head { box-shadow: inset 4px 0 0 var(--accent), inset 0 0 0 1px var(--accent); }
-:root[data-style="cyber"] .sidebar:has(:focus-visible) > h2 { color: var(--accent); }
 :root[data-style="cyber"] .commit-head h2 { font-size: var(--fs-xl); font-weight: 600; letter-spacing: 0.02em; }
 :root[data-style="cyber"] .warn { --edge: var(--warn-fg); box-shadow: inset 2px 0 0 var(--warn-fg); }
 :root[data-style="cyber"] .error-box { --edge: var(--del-fg); }
 :root[data-style="cyber"] .gen-divider::after { border-top-color: var(--line); }
-/* The file pointed at and the commit shown are lit on their left edge. */
-:root[data-style="cyber"] .filelist li a:hover,
+/* The file pointed at and the commit shown are lit on their left edge;
+   the tabs of the left column, underlined, keep their corners. */
+:root[data-style="cyber"] .tree li a:hover,
 :root[data-style="cyber"] .commits a.current { box-shadow: inset 2px 0 0 var(--accent); }
+:root[data-style="cyber"] .side-tabs .ctl { --c1: 0px; --c2: 0px; border-color: transparent; background-image: none; clip-path: none; }
+:root[data-style="cyber"] .side-tabs .ctl[aria-selected="true"],
+:root[data-style="cyber"] .tab.on { text-shadow: var(--glow-text); }
+:root[data-style="cyber"] .compare > summary b { text-shadow: var(--glow-text); }
+:root[data-style="cyber"] .ctl.preset { --c: var(--cut-ctl); border-color: var(--line); }
+:root[data-style="cyber"] .ctl.preset.on { --edge: var(--accent); border-color: var(--accent); background-color: var(--lit-bg); }
+:root[data-style="cyber"] .hist th { color: var(--accent); }
+/* The meter's track stays apart from the edges, which glow like a fill. */
+:root[data-style="cyber"] .tree-progress .meter { background: var(--border-muted); }
 :root[data-style="cyber"] .picker-panel { border-color: var(--accent); }
 
 /* Review: the composer edged in the accent, the comment areas, threads and

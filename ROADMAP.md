@@ -194,12 +194,14 @@ A big diff is drawn 400 lines at a time and the lines far from the screen are dr
 #### Proposal
 
 - A search box (`/`, and `Ctrl+F` while a diff is shown) that searches on the server across the patches of the diff on screen, returns the hits as file and line, and jumps from one to the next (`Enter` / `Shift+Enter`), opening and drawing the file. Shows "3 of 17".
-- A path filter in the file list: a substring or a glob, `!` to leave out (`!*_test.go`), applied to the list and the diff.
+- A path filter. The *Files* tab of the left column already has one that keeps the files whose path holds a text, in the tree and not in the diff; this one adds globs and `!` to leave out (`!*_test.go`), and applies to the diff too.
+
+The search across the patches is still to do.
 
 #### Done when
 
 - [ ] Searching finds text in closed files and in lines not drawn yet, and jumps to it.
-- [ ] The path filter hides the files it leaves out, from the list and the diff.
+- [ ] The path filter hides the files it leaves out, from the tree and the diff.
 - [ ] The browser's own find is still reachable (e.g. a second `Ctrl+F`).
 
 ### 7 Expand the context around hunks

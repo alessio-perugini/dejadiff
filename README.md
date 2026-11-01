@@ -124,7 +124,7 @@ builder that keeps multi-platform images.
   filters* shows every open pull request, most recently updated first,
   reload included, as its address says (`all=1`).
 - **Revisions**: every head the branch pointed to, from GitHub's
-  force-push events plus the current head. Each one is marked *initial*,
+  force-push events plus the current head. Each one is marked *first push*,
   *pushed* (fast-forward) or *force-pushed*, with who and when, and a *rebased*
   tag when its merge base moved. The two revisions being compared are marked
   *from* and *to*, joined on the timeline.
@@ -175,12 +175,13 @@ builder that keeps multi-platform images.
   the mark, one that changes it, a rebase that brings it changes from the
   base too, clears it. Any other diff, a commit or a range from another
   revision, may show only part of the file's changes: there the box reads
-  *Viewed here*, with a dashed border, and the mark holds only in a diff
-  between the same two versions of the file. The file list counts the files
-  viewed. The diff of a stack shows each pull request whole: a file is
-  viewed when a member shown has it marked at the blob it has on top of the
-  stack, and ticking it marks it on the members whose own changes touch it.
-  A mark made in one diff does not undo one made at another blob in another.
+  *Viewed · r2→r5* (*Viewed · this commit* in a commit), and the mark holds
+  only in a diff between the same two versions of the file. The file list
+  counts the files viewed. The diff of a stack shows each pull request
+  whole: a file is viewed when a member shown has it marked at the blob it
+  has on top of the stack, and ticking it marks it on the members whose own
+  changes touch it. A mark made in one diff does not undo one made at
+  another blob in another.
 - **Viewed on GitHub**: the marks of the whole file at the blob it has in
   the pull request's diff on GitHub, from the merge base to the latest push,
   are GitHub's own *Viewed*. Opening a pull request, and its Sync, read
@@ -238,7 +239,8 @@ builder that keeps multi-platform images.
   removed line. Generated files, pure renames and
   the lines of deleted files are left out. The list shows it for the latest
   revision and, once you marked one reviewed, for what changed since; the
-  compare view for the diff it shows. Hover a chip for what it counted.
+  compare view for the diff it shows. A chip reads the level and about how
+  long the reading takes, as *M · ~45 min*; hover it for what it counted.
   A pull request synced before dejadiff estimated effort gets its estimate
   the next time the list shows it; one estimated before dejadiff counted
   moved lines keeps its estimate until the next push, or the Sync button.
@@ -260,19 +262,20 @@ builder that keeps multi-platform images.
   are you, or a team you are in, through a team under it too; on a pull
   request of yours, or a stack of yours, it reads *Owned by you*. Then a
   group for each other set of owners, then the files no rule gives an
-  owner. Each file wears its owners, yours lit; resting the pointer on one
-  shows the rules of CODEOWNERS that decide the file. dejadiff asks GitHub
-  who the token is and its teams in the repository's organization, which
-  takes the `read:org` scope that `gh auth login` grants; without it only
-  the files you own yourself count, and the file list says so. An owner
-  named by an email address is never taken for you. A diff waits a second
-  at most for GitHub's answer, and is drawn again when it comes. *Group by
-  owner* leaves the files in place, the ones you own tagged *yours*; with
-  *Group generated* the generated files come last of their group. The
-  whole stack takes the owners of its bottom's base branch for every
-  member. After a rebase GitHub may also ask the owners of files that came
-  in from the base branch, which are not the pull request's: dejadiff
-  leaves them out.
+  owner. Each file wears its owners, yours lit, a team without its
+  organization (`lupa` for `@fiskaly/lupa`); resting the pointer on one
+  shows its full name and the rules of CODEOWNERS that decide the file.
+  dejadiff asks GitHub who the token is and its teams in the repository's
+  organization, which takes the `read:org` scope that `gh auth login`
+  grants; without it only the files you own yourself count, and the file
+  list says so. An owner named by an email address is never taken for you. A
+  diff waits a second at most for GitHub's answer, and is drawn again when
+  it comes. *Group by owner* leaves the files in place, the ones you own
+  tagged *yours*; with *Group generated* the generated files come last of
+  their group. The whole stack takes the owners of its bottom's base branch
+  for every member. After a rebase GitHub may also ask the owners of files
+  that came in from the base branch, which are not the pull request's:
+  dejadiff leaves them out.
 - **Massive diffs**: a diff arrives as its list of files with their line
   counts; a file's patch is fetched when the file is open and near the
   screen, the files on screen first, batched with its neighbours (with an
@@ -325,6 +328,9 @@ builder that keeps multi-platform images.
 The keys work as vim's normal mode whenever the focus is not in a text box
 or a list box; `Esc` leaves one and keeps its text. A count before a key
 repeats it, as `5j`, and the keys typed half way show at the bottom right.
+The keys of the page show at the bottom of the window, where the command
+line and messages also show; a window 720 pixels wide or narrower leaves
+them out.
 
 - **Moving**: `j`/`k` go to the next or previous item: a pull request of the
   list, a file of the diff, a commit of the Commits tab, a link of the

@@ -73,10 +73,12 @@ func TestOpenPRsPage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The saved filters count what they keep whatever the request filters;
-	// one whose query does not parse counts nothing.
+	// The saved filters count what they keep whatever the request filters,
+	// with the request's login, which makes your own drafts mine; one whose
+	// query does not parse counts nothing.
 	saved := []SavedFilter{
-		{Name: "alice's drafts", Query: "author=alice&draft=draft"}, {Name: "changed", Query: "status=changed"}, {Name: "broken", Query: "label=%zz"},
+		{Name: "alice's drafts", Query: "author=alice&draft=draft"}, {Name: "changed", Query: "status=changed"}, {Name: "drafts", Query: "status=draft"},
+		{Name: "broken", Query: "label=%zz"},
 	}
 	if err := store.SaveFilters(RepoRef{Owner: "o", Repo: "r"}, saved); err != nil {
 		t.Fatal(err)
@@ -86,6 +88,7 @@ func TestOpenPRsPage(t *testing.T) {
 	// By status, the fixture has #3 changed since the review, #9 and #12
 	// updated since seen, #6 seen, the drafts and the 20 others not opened.
 	base := map[string]int{"changed": 1, "updated": 2, "unopened": 20, "seen": 1, "mine": 0, "draft": 6}
+	savedBase := map[string]int{"alice's drafts": 3, "changed": 1, "drafts": 6, "broken": 0}
 	tests := []struct {
 		name            string
 		path            string
@@ -96,6 +99,7 @@ func TestOpenPRsPage(t *testing.T) {
 		wantRows        int
 		wantUnestimated int
 		wantCounts      map[string]int // compared when set
+		wantSaved       map[string]int // savedBase when nil
 	}{
 		{name: "counts of every status", path: "o/r/open", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25, wantCounts: base},
 		{name: "one status", path: "o/r/open?status=updated", wantPage: 1, wantPages: 1, wantTotal: 2, wantFirst: 12, wantRows: 2, wantCounts: base},
@@ -107,6 +111,7 @@ func TestOpenPRsPage(t *testing.T) {
 		{
 			name: "your own, drafts included", path: "o/r/open?me=alice&status=mine", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 30, wantRows: 15,
 			wantCounts: map[string]int{"changed": 1, "updated": 1, "unopened": 10, "seen": 0, "mine": 15, "draft": 3},
+			wantSaved:  map[string]int{"alice's drafts": 3, "changed": 1, "drafts": 3, "broken": 0},
 		},
 		{name: "an unknown status keeps nothing", path: "o/r/open?status=bogus", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantCounts: base},
 		{name: "none keeps nothing and counts all", path: "o/r/open?status=none", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantCounts: base},
@@ -179,8 +184,12 @@ func TestOpenPRsPage(t *testing.T) {
 			if tt.wantCounts != nil && !maps.Equal(got.Counts, tt.wantCounts) {
 				t.Errorf("counts %v, want %v", got.Counts, tt.wantCounts)
 			}
-			if want := map[string]int{"alice's drafts": 3, "changed": 1, "broken": 0}; !maps.Equal(got.SavedCounts, want) {
-				t.Errorf("saved counts %v, want %v", got.SavedCounts, want)
+			wantSaved := tt.wantSaved
+			if wantSaved == nil {
+				wantSaved = savedBase
+			}
+			if !maps.Equal(got.SavedCounts, wantSaved) {
+				t.Errorf("saved counts %v, want %v", got.SavedCounts, wantSaved)
 			}
 			if len(got.Closed) != 1 || got.Closed[0].Number != 999 {
 				t.Errorf("closed = %+v, want only #999", got.Closed)

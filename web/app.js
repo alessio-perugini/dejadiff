@@ -626,7 +626,8 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   // refreshing shows while a list drawn before GitHub answered waits for it.
   const refreshing = el('span', { class: 'syncing', hidden: true }, ' · refreshing');
   const headPager = el('nav', { class: 'pager-compact', 'aria-label': 'Pages' });
-  const bar = el('div', { class: 'filters' });
+  // The filters show once there is a list to filter.
+  const bar = el('div', { class: 'filters', hidden: true });
   const body = el('div', { class: 'inbox-body' }, el('div', { class: 'loading' }, 'Loading the open pull requests'));
   // The ⋯ menu closes before it asks, as Escape closes it.
   const actions = menu({
@@ -1286,6 +1287,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   // opened yet, and only a view that lists Up to date shows it there; any
   // other one it took off the page left by a filter.
   const render = (page, refreshed = true) => {
+    bar.hidden = false;
     renderFilters(page.data);
     renderHead(page.data);
     renderSaved();
@@ -1364,9 +1366,11 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
         body.prepend(errorBox(`Could not refresh the list from GitHub: ${err.message}`));
         return;
       }
-      // Without GitHub the tracked pull requests are still on disk.
+      // Without GitHub the tracked pull requests are still on disk. The page
+      // is named after the repository until a list names it.
       const tracked = await api('/prs').catch(() => []);
       if (live()) {
+        heading.textContent ||= key;
         body.replaceChildren(...[errorBox(err.message),
           closedTable(tracked.filter((p) => p.owner === owner && p.repo === repo), 'Tracked pull requests', false)].filter(Boolean));
       }

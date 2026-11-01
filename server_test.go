@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -612,6 +613,64 @@ func TestMarkReviewed(t *testing.T) {
 			}
 			if got, _ := store.Get(ref.Key()); got.Reviewed != tt.wantReviewed || got.SinceReview != tt.wantSince {
 				t.Errorf("reviewed %q since %+v, want %q since %+v", got.Reviewed, got.SinceReview, tt.wantReviewed, tt.wantSince)
+			}
+		})
+	}
+}
+
+func TestPushStats(t *testing.T) {
+	g := newTestRepo(t)
+	base := g.commit(map[string]string{"f": "a\n"})
+	r1 := g.commit(map[string]string{"f": "a\nb\n"})
+	r2 := g.commit(map[string]string{"g": "x\ny\n"})
+	// The base branch moves on three times, the last time over a line the
+	// branch changes too, and the branch is rebased onto each.
+	g.checkout(base)
+	up1 := g.commit(map[string]string{"h": "up\n"})
+	up2 := g.commit(map[string]string{"h": "up\nmore\n"})
+	up3 := g.commit(map[string]string{"f": "a\nc\n"})
+	g.checkout(up1)
+	r3 := g.commit(map[string]string{"f": "a\nb\n", "g": "x\ny\n"})
+	g.checkout(up2)
+	r4 := g.commit(map[string]string{"f": "a\nb\n", "g": "x\ny\nz\n"})
+	g.checkout(up3)
+	r5 := g.commit(map[string]string{"f": "a\nc\nb\n", "g": "x\ny\nz\n"})
+	r7 := g.commit(map[string]string{"g": "x\ny\nz\nw\n"})
+	const gone = "1111111111111111111111111111111111111111"
+	revs := []Revision{
+		{N: 1, SHA: r1, Base: base}, {N: 2, SHA: r2, Base: base}, {N: 3, SHA: r3, Base: up1}, {N: 4, SHA: r4, Base: up2},
+		{N: 5, SHA: r5, Base: up3}, {N: 6, SHA: gone, Missing: true}, {N: 7, SHA: r7, Base: up3},
+	}
+	tests := []struct {
+		name string
+		revs []Revision
+		want pushStat // of the last of revs
+	}{
+		{name: "the first revision against its merge base", revs: revs[:1], want: pushStat{N: 1, Stat: Stat{Files: 1, Additions: 1}}},
+		{name: "a push on the same base", revs: revs[:2], want: pushStat{N: 2, From: 1, Stat: Stat{Files: 1, Additions: 2}}},
+		{name: "a rebase alone changes no file", revs: revs[:3], want: pushStat{N: 3, From: 2, Rebased: true}},
+		{name: "a rebase with a change", revs: revs[:4], want: pushStat{N: 4, From: 3, Rebased: true, Stat: Stat{Files: 1, Additions: 1}}},
+		{
+			// Resolving it took out git's three conflict markers.
+			name: "a replay with a conflict", revs: revs[:5],
+			want: pushStat{N: 5, From: 4, Rebased: true, Conflicts: 1, Stat: Stat{Files: 1, Deletions: 3}},
+		},
+		{name: "a revision GitHub dropped is not compared", revs: revs[:6], want: pushStat{N: 6, Missing: true}},
+		{name: "the next revision pairs with the one before the dropped one", revs: revs, want: pushStat{N: 7, From: 5, Stat: Stat{Files: 1, Additions: 1}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stats, err := pushStats(context.Background(), g.repo, tt.revs, DiffOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(stats) != len(tt.revs) {
+				t.Fatalf("%d stats for %d revisions", len(stats), len(tt.revs))
+			}
+			got := stats[len(stats)-1]
+			got.Effort = Effort{}
+			if got != tt.want {
+				t.Errorf("got  %+v\nwant %+v", got, tt.want)
 			}
 		})
 	}

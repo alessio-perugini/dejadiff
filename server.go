@@ -69,6 +69,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/review/submit", s.submitReview)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/stack", s.stack)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/diff", s.diff)
+	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/pushes", s.pushes)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/files", s.fileDiffs)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/lines", s.fileLines)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/rangediff", s.rangeDiff)
@@ -1191,6 +1192,71 @@ func compare(ctx context.Context, repo *Repo, from *Revision, to Revision, o Dif
 	}
 	resp.Files, resp.Effort = files, EstimateEffort(files)
 	return resp, nil
+}
+
+// pushStat is what one push changed: its revision against the previous
+// revision GitHub still has, the first one against its merge base.
+type pushStat struct {
+	N         int  `json:"n"`
+	From      int  `json:"from"` // 0: against the merge base
+	Missing   bool `json:"missing,omitempty"`
+	Rebased   bool `json:"rebased,omitempty"`
+	Conflicts int  `json:"conflicts,omitempty"`
+	Stat
+	Effort Effort `json:"effort,omitzero"`
+}
+
+// pushStats compares each revision with the one before it, as the list of
+// revisions pairs them, so a rebase alone shows no file. A revision GitHub
+// no longer has is not compared, and the next one pairs with the one before
+// it.
+func pushStats(ctx context.Context, repo *Repo, revs []Revision, o DiffOptions) ([]pushStat, error) {
+	stats := make([]pushStat, 0, len(revs))
+	var prev *Revision
+	for i, r := range revs {
+		if r.Missing {
+			stats = append(stats, pushStat{N: r.N, Missing: true})
+			continue
+		}
+		s := pushStat{N: r.N}
+		if prev != nil {
+			s.From = prev.N
+		}
+		d, err := compare(ctx, repo, prev, r, o)
+		if err != nil {
+			return nil, fmt.Errorf("r%d: %w", r.N, err)
+		}
+		s.Rebased, s.Conflicts, s.Stat, s.Effort = d.Rebased, len(d.Conflicts), statOf(d.Files), d.Effort
+		stats = append(stats, s)
+		prev = &revs[i]
+	}
+	return stats, nil
+}
+
+// pushes says what each push of the pull request changed, oldest first, for
+// the Compare menu and the Revisions tab. It computes them on every ask and
+// keeps nothing: the page asks once for each view it shows.
+func (s *Server) pushes(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	opts, err := diffOptions(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	repo, err := s.tracker.Repo(r.Context(), pr.PRRef)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	stats, err := pushStats(r.Context(), repo, pr.Revisions, opts)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, stats)
 }
 
 func (s *Server) rangeDiff(w http.ResponseWriter, r *http.Request) {

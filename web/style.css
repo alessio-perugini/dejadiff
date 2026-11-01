@@ -811,8 +811,9 @@ body:has(main .track-form) .topbar .track-form { display: none; }
 /* The bar: the Compare control, the tabs, then View and the button that
    marks reviewed, in one row. A window too narrow for one row, as beside
    the left column at 901 to 1000 pixels or on a phone, wraps it rather than
-   hide its end: the rows after the first keep to the right, Mark last, and
-   what sticks under the bar follows its height (--bar-stick). */
+   hide its end: what comes first keeps to the left, the end (.bar-end)
+   to the right, Mark last, and what sticks under the bar follows its
+   height (--bar-stick). */
 .bar {
   position: sticky;
   top: var(--topbar-h);
@@ -820,19 +821,23 @@ body:has(main .track-form) .topbar .track-form { display: none; }
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
   gap: 4px 8px;
   min-height: var(--bar-h);
   padding: 4px 16px 4px 24px;
   background: var(--bg);
   border-bottom: 1px solid var(--hairline);
 }
-.bar > :not(.spacer) { flex: none; }
+.bar > * { flex: none; }
+/* The end goes on the row of what comes before it while it fits whole, and
+   else on a row of its own, which it wraps too on a phone. */
+.bar > .bar-end { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: inherit; min-width: 0; margin-left: auto; }
 .bar-title { font-size: var(--fs-md); font-weight: 600; white-space: nowrap; }
 /* The stack's span gives way, alone on its row, rather than run out. */
 .bar > .bar-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* Tabs are underlined, the one shown in the text colour, at the bar's foot. */
-.tabs { display: flex; align-self: stretch; margin-block: -4px; }
+/* Tabs are underlined, the one shown in the text colour, at the bar's foot.
+   On a row of their own, when the bar wraps, they are as tall as one of
+   buttons. */
+.tabs { display: flex; align-self: stretch; min-height: calc(var(--ctl-md) + 8px); margin-block: -4px; }
 .tab { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--muted); font: 500 var(--fs-md) var(--sans); white-space: nowrap; }
 .tab:hover { color: var(--fg); text-decoration: none; }
 .tab.on { color: var(--fg); box-shadow: inset 0 -2px 0 var(--fg); }

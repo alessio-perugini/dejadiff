@@ -2524,6 +2524,11 @@ function newCommits(from, to) {
   return (to?.commits || []).filter((c) => !before.has(c.sha));
 }
 
+// barEnd holds the end of the bar, View and the buttons after it, which
+// keep to the right as one when the bar wraps, while what comes before them
+// keeps to the left.
+const barEnd = (...items) => el('div', { class: 'bar-end' }, ...items);
+
 // drawBar draws the bar of what the page shows: two revisions compared, a
 // commit, the whole stack, or nothing left to show. Each but the stack's
 // has Submit review: the diff of a stack takes no comments.
@@ -2536,7 +2541,7 @@ function drawBar(page) {
     return;
   }
   if (sel.empty) {
-    page.bar.replaceChildren(el('span', { class: 'spacer' }), view, reviewButton(page));
+    page.bar.replaceChildren(barEnd(view, reviewButton(page)));
     return;
   }
   if (sel.commit) {
@@ -2550,7 +2555,7 @@ function drawBar(page) {
       el('a', { class: 'btn', href: prHash(pr, rev ? { to: rev.n } : {}), 'data-key': 'revisions', title: 'Back to the revisions (-)' }, '← Revisions'),
       el('span', { class: 'bar-title' }, rev ? `r${rev.n} · commit ${i + 1} of ${commits.length}` : 'Commit'),
       el('div', { class: 'seg' }, nav(i - 1, '‹ Prev'), nav(i + 1, 'Next ›')),
-      el('span', { class: 'spacer' }), view, reviewButton(page));
+      barEnd(view, reviewButton(page)));
     return;
   }
   const to = revByN(pr, sel.to);
@@ -2579,7 +2584,7 @@ function drawBar(page) {
     title: reviewed ? 'Click to clear the mark' : 'From now on, dejadiff opens the changes since this revision (:w)',
     onclick: () => markReviewed(page, reviewed ? '' : to.sha),
   }, reviewed ? `✓ r${to.n} reviewed` : `Mark r${to.n} reviewed`);
-  page.bar.replaceChildren(compareMenu(page), tabs, el('span', { class: 'spacer' }), view, reviewButton(page), mark);
+  page.bar.replaceChildren(compareMenu(page), tabs, barEnd(view, reviewButton(page), mark));
 }
 
 // reviewButton is the bar's Submit review, which opens the review dialog,
@@ -3467,7 +3472,7 @@ function renderStackBar(page, view) {
   const { pr, sel } = page;
   const { range, to } = sel.stack;
   if (!to || sel.empty) {
-    page.bar.replaceChildren(el('span', { class: 'spacer' }), view);
+    page.bar.replaceChildren(barEnd(view));
     return;
   }
   const href = (patch) => stackHash(pr, range[0].number, range[range.length - 1].number,
@@ -3508,7 +3513,7 @@ function renderStackBar(page, view) {
     onclick: () => markStackReviewed(page, range, reviewed ? null : to),
   }, page.markingStack ? 'Marking…' : reviewed ? '✓ Stack reviewed' : 'Mark stack reviewed');
   page.bar.replaceChildren(el('span', { class: 'bar-title', title: 'The pull requests shown' }, stackSpan(range)),
-    since, tabs, el('span', { class: 'spacer' }), view, mark);
+    since, tabs, barEnd(view, mark));
 }
 
 // markStackReviewed marks the members shown reviewed at the revisions to

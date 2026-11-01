@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -72,8 +73,22 @@ func TestOpenPRsPage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The saved filters count what they keep whatever the request filters,
+	// with the request's login, which makes your own drafts mine; one whose
+	// query does not parse counts nothing.
+	saved := []SavedFilter{
+		{Name: "alice's drafts", Query: "author=alice&draft=draft"}, {Name: "changed", Query: "status=changed"}, {Name: "drafts", Query: "status=draft"},
+		{Name: "broken", Query: "label=%zz"},
+	}
+	if err := store.SaveFilters(RepoRef{Owner: "o", Repo: "r"}, saved); err != nil {
+		t.Fatal(err)
+	}
 	handler := NewServer(&Tracker{gh: g, store: store}, store).Handler()
 
+	// By status, the fixture has #3 changed since the review, #9 and #12
+	// updated since seen, #6 seen, the drafts and the 20 others not opened.
+	base := map[string]int{"changed": 1, "updated": 2, "unopened": 20, "seen": 1, "mine": 0, "draft": 6}
+	savedBase := map[string]int{"alice's drafts": 3, "changed": 1, "drafts": 6, "broken": 0}
 	tests := []struct {
 		name            string
 		path            string
@@ -83,7 +98,32 @@ func TestOpenPRsPage(t *testing.T) {
 		wantFirst       int
 		wantRows        int
 		wantUnestimated int
+		wantCounts      map[string]int // compared when set
+		wantSaved       map[string]int // savedBase when nil
 	}{
+		{name: "counts of every status", path: "o/r/open", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25, wantCounts: base},
+		{name: "one status", path: "o/r/open?status=updated", wantPage: 1, wantPages: 1, wantTotal: 2, wantFirst: 12, wantRows: 2, wantCounts: base},
+		{name: "not opened yet", path: "o/r/open?status=unopened", wantPage: 1, wantPages: 1, wantTotal: 20, wantFirst: 29, wantRows: 20},
+		{name: "drafts of others", path: "o/r/open?status=draft", wantPage: 1, wantPages: 1, wantTotal: 6, wantFirst: 30, wantRows: 6},
+		{name: "grouped by status", path: "o/r/open?group=status", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 3, wantRows: 25},
+		{name: "grouped, the listing order holds within each status", path: "o/r/open?group=status&page=2", wantPage: 2, wantPages: 2, wantTotal: 30, wantFirst: 25, wantRows: 5},
+		{name: "grouped and sorted, the sort holds within each status", path: "o/r/open?group=status&sort=created-asc&page=2", wantPage: 2, wantPages: 2, wantTotal: 30, wantFirst: 10, wantRows: 5},
+		{
+			name: "your own, drafts included", path: "o/r/open?me=alice&status=mine", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 30, wantRows: 15,
+			wantCounts: map[string]int{"changed": 1, "updated": 1, "unopened": 10, "seen": 0, "mine": 15, "draft": 3},
+			wantSaved:  map[string]int{"alice's drafts": 3, "changed": 1, "drafts": 3, "broken": 0},
+		},
+		{name: "an unknown status keeps nothing", path: "o/r/open?status=bogus", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantCounts: base},
+		{name: "none keeps nothing and counts all", path: "o/r/open?status=none", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantCounts: base},
+		{
+			name: "counts honour the other filters", path: "o/r/open?author=alice", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 30, wantRows: 15,
+			wantCounts: map[string]int{"changed": 0, "updated": 1, "unopened": 10, "seen": 1, "mine": 0, "draft": 3},
+		},
+		{
+			name: "counts leave out the unestimated", path: "o/r/open?effort=XS", wantPage: 1, wantPages: 1, wantTotal: 2, wantFirst: 12, wantRows: 2, wantUnestimated: 26,
+			wantCounts: map[string]int{"changed": 0, "updated": 2, "unopened": 0, "seen": 0, "mine": 0, "draft": 0},
+		},
+		{name: "only the statuses asked for wait", path: "o/r/open?effort=XS&status=changed", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantUnestimated: 0},
 		{name: "first page", path: "o/r/open?page=1", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25},
 		{name: "second page", path: "o/r/open?page=2", wantPage: 2, wantPages: 2, wantTotal: 30, wantFirst: 5, wantRows: 5},
 		{name: "page past the end", path: "o/r/open?page=9", wantPage: 2, wantPages: 2, wantTotal: 30, wantFirst: 5, wantRows: 5},
@@ -141,12 +181,62 @@ func TestOpenPRsPage(t *testing.T) {
 					got.Page, got.Pages, got.Total, got.Open, len(got.PRs), first, len(got.Unestimated),
 					tt.wantPage, tt.wantPages, tt.wantTotal, tt.wantRows, tt.wantFirst, tt.wantUnestimated)
 			}
+			if tt.wantCounts != nil && !maps.Equal(got.Counts, tt.wantCounts) {
+				t.Errorf("counts %v, want %v", got.Counts, tt.wantCounts)
+			}
+			wantSaved := tt.wantSaved
+			if wantSaved == nil {
+				wantSaved = savedBase
+			}
+			if !maps.Equal(got.SavedCounts, wantSaved) {
+				t.Errorf("saved counts %v, want %v", got.SavedCounts, wantSaved)
+			}
 			if len(got.Closed) != 1 || got.Closed[0].Number != 999 {
 				t.Errorf("closed = %+v, want only #999", got.Closed)
 			}
 			labels := fmt.Sprint(got.Labels)
 			if labels != "[{{bug :bug: d73a4a} 15} {{sign-it 0e8a16} 10}]" || fmt.Sprint(got.Authors) != "[alice bob]" {
 				t.Errorf("labels %s, authors %v", labels, got.Authors)
+			}
+		})
+	}
+}
+
+func TestPRStatus(t *testing.T) {
+	sum := func(author string, draft bool) PRSummary {
+		return PRSummary{Author: author, Draft: draft, HeadOID: "h2", ForcePushes: 1}
+	}
+	tests := []struct {
+		name    string
+		sum     PRSummary
+		tracked *PR
+		me      string
+		want    string
+	}{
+		{name: "not tracked", sum: sum("bob", false), me: "alice", want: "unopened"},
+		{name: "tracked, never opened nor reviewed", sum: sum("bob", false), tracked: &PR{}, me: "alice", want: "unopened"},
+		{name: "reviewed at the head, never opened", sum: sum("bob", false), tracked: &PR{Reviewed: "h2"}, me: "alice", want: "seen"},
+		{name: "reviewed at an older head", sum: sum("bob", false), tracked: &PR{Reviewed: "h1"}, me: "alice", want: "changed"},
+		{name: "seen at an older head", sum: sum("bob", false), tracked: &PR{Seen: Seen{Head: "h1", ForcePushes: 1}}, me: "alice", want: "updated"},
+		{
+			name: "seen at the head with another force-push count", sum: sum("bob", false),
+			tracked: &PR{Seen: Seen{Head: "h2", ForcePushes: 0}}, me: "alice", want: "updated",
+		},
+		{name: "seen at the head", sum: sum("bob", false), tracked: &PR{Seen: Seen{Head: "h2", ForcePushes: 1}}, me: "alice", want: "seen"},
+		{
+			name: "changed beats updated", sum: sum("bob", false),
+			tracked: &PR{Reviewed: "h1", Seen: Seen{Head: "h1", ForcePushes: 1}}, me: "alice", want: "changed",
+		},
+		{name: "your own draft is yours", sum: sum("alice", true), me: "alice", want: "mine"},
+		{name: "someone else's draft", sum: sum("bob", true), me: "alice", want: "draft"},
+		{name: "someone else's reviewed draft with pushes since", sum: sum("bob", true), tracked: &PR{Reviewed: "h1"}, me: "alice", want: "draft"},
+		{name: "the login in another case", sum: sum("Alice", false), tracked: &PR{Reviewed: "h1"}, me: "aLICE", want: "mine"},
+		{name: "no login", sum: sum("alice", false), tracked: &PR{Reviewed: "h1"}, want: "changed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := prStatus(tt.sum, tt.tracked, tt.me); got != tt.want {
+				t.Errorf("got  %+v\nwant %+v", got, tt.want)
 			}
 		})
 	}
@@ -360,11 +450,12 @@ func TestOpenPRsOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	// #1 was last pushed at 10:05, then GitHub dropped a revision before
-	// dejadiff saw it; #2 at 10:02; #3 got merged; x/y#4 is of another repository.
+	// dejadiff saw it, and was reviewed before; #2 at 10:02, and was opened
+	// since; #3 got merged; x/y#4 is of another repository.
 	tracked := []PR{
-		{PRRef: PRRef{Owner: "o", Repo: "r", Number: 1}, State: "OPEN", ForcePushes: 1,
+		{PRRef: PRRef{Owner: "o", Repo: "r", Number: 1}, State: "OPEN", ForcePushes: 1, Reviewed: "h1a",
 			Revisions: []Revision{{SHA: "h1a", At: at(5)}, {SHA: "h1b", Missing: true}}},
-		{PRRef: PRRef{Owner: "o", Repo: "r", Number: 2}, State: "OPEN", Revisions: []Revision{{SHA: "h2", At: at(2)}}},
+		{PRRef: PRRef{Owner: "o", Repo: "r", Number: 2}, State: "OPEN", Seen: Seen{Head: "h2"}, Revisions: []Revision{{SHA: "h2", At: at(2)}}},
 		{PRRef: PRRef{Owner: "o", Repo: "r", Number: 3}, State: "MERGED", Revisions: []Revision{{SHA: "h3", At: at(3)}}},
 		{PRRef: PRRef{Owner: "x", Repo: "y", Number: 4}, State: "OPEN", Revisions: []Revision{{SHA: "h4", At: at(4)}}},
 	}
@@ -381,13 +472,13 @@ func TestOpenPRsOffline(t *testing.T) {
 		repo       string
 		listing    *openList
 		wantStatus int
-		want       string // number@head:forcePushes:updated of each row
+		want       string // number@head:forcePushes:updated:status of each row
 		wantClosed []int
 	}{
-		{name: "latest listing, however old", repo: "o/r", listing: &old, wantStatus: http.StatusOK, want: "5@h5:0:0 1@h1b:0:0", wantClosed: []int{3, 2}},
+		{name: "latest listing, however old", repo: "o/r", listing: &old, wantStatus: http.StatusOK, want: "5@h5:0:0:unopened 1@h1b:0:0:changed", wantClosed: []int{3, 2}},
 		{name: "latest listing with nothing open", repo: "o/r", listing: &openList{at: time.Now().Add(-time.Hour)}, wantStatus: http.StatusOK, wantClosed: []int{3, 2, 1}},
-		{name: "before the first listing, the tracked ones last synced open", repo: "o/r", wantStatus: http.StatusOK, want: "1@h1b:1:5 2@h2:0:2", wantClosed: []int{3}},
-		{name: "sync before the first listing", repo: "o/r", listing: &openList{expired: time.Now()}, wantStatus: http.StatusOK, want: "1@h1b:1:5 2@h2:0:2", wantClosed: []int{3}},
+		{name: "before the first listing, the tracked ones last synced open", repo: "o/r", wantStatus: http.StatusOK, want: "1@h1b:1:5:changed 2@h2:0:2:seen", wantClosed: []int{3}},
+		{name: "sync before the first listing", repo: "o/r", listing: &openList{expired: time.Now()}, wantStatus: http.StatusOK, want: "1@h1b:1:5:changed 2@h2:0:2:seen", wantClosed: []int{3}},
 		{name: "nothing known", repo: "o/none", wantStatus: http.StatusNoContent},
 	}
 	for _, tt := range tests {
@@ -413,7 +504,7 @@ func TestOpenPRsOffline(t *testing.T) {
 			}
 			var rows []string
 			for _, p := range got.PRs {
-				rows = append(rows, fmt.Sprintf("%d@%s:%d:%d", p.Number, p.HeadOID, p.ForcePushes, p.UpdatedAt.Minute()))
+				rows = append(rows, fmt.Sprintf("%d@%s:%d:%d:%s", p.Number, p.HeadOID, p.ForcePushes, p.UpdatedAt.Minute(), p.Status))
 			}
 			var closed []int
 			for _, p := range got.Closed {
@@ -531,6 +622,72 @@ func TestMarkReviewed(t *testing.T) {
 			}
 			if got, _ := store.Get(ref.Key()); got.Reviewed != tt.wantReviewed || got.SinceReview != tt.wantSince {
 				t.Errorf("reviewed %q since %+v, want %q since %+v", got.Reviewed, got.SinceReview, tt.wantReviewed, tt.wantSince)
+			}
+		})
+	}
+}
+
+func TestPushStats(t *testing.T) {
+	g := newTestRepo(t)
+	base := g.commit(map[string]string{"f": "a\n"})
+	r1 := g.commit(map[string]string{"f": "a\nb\n"})
+	r2 := g.commit(map[string]string{"g": "x\ny\n"})
+	// The base branch moves on three times, the last time over a line the
+	// branch changes too, and the branch is rebased onto each.
+	g.checkout(base)
+	up1 := g.commit(map[string]string{"h": "up\n"})
+	up2 := g.commit(map[string]string{"h": "up\nmore\n"})
+	up3 := g.commit(map[string]string{"f": "a\nc\n"})
+	g.checkout(up1)
+	r3 := g.commit(map[string]string{"f": "a\nb\n", "g": "x\ny\n"})
+	g.checkout(up2)
+	r4 := g.commit(map[string]string{"f": "a\nb\n", "g": "x\ny\nz\n"})
+	g.checkout(up3)
+	r5 := g.commit(map[string]string{"f": "a\nc\nb\n", "g": "x\ny\nz\n"})
+	r7 := g.commit(map[string]string{"g": "x\ny\nz\nw\n"})
+	r9 := g.commit(map[string]string{"g": "x\ny\nz\nw\nv\n"})
+	const gone = "1111111111111111111111111111111111111111"
+	revs := []Revision{
+		{N: 1, SHA: r1, Base: base}, {N: 2, SHA: r2, Base: base}, {N: 3, SHA: r3, Base: up1}, {N: 4, SHA: r4, Base: up2},
+		{N: 5, SHA: r5, Base: up3}, {N: 6, SHA: gone, Missing: true}, {N: 7, SHA: r7, Base: up3},
+		{N: 8, SHA: gone, Base: up3}, {N: 9, SHA: r9, Base: up3},
+	}
+	tests := []struct {
+		name    string
+		revs    []Revision
+		want    pushStat // of the last of revs
+		wantErr bool     // whether it says why it could not be compared
+	}{
+		{name: "the first revision against its merge base", revs: revs[:1], want: pushStat{N: 1, Stat: Stat{Files: 1, Additions: 1}}},
+		{name: "a push on the same base", revs: revs[:2], want: pushStat{N: 2, From: 1, Stat: Stat{Files: 1, Additions: 2}}},
+		{name: "a rebase alone changes no file", revs: revs[:3], want: pushStat{N: 3, From: 2, Rebased: true}},
+		{name: "a rebase with a change", revs: revs[:4], want: pushStat{N: 4, From: 3, Rebased: true, Stat: Stat{Files: 1, Additions: 1}}},
+		{
+			// Resolving it took out git's three conflict markers.
+			name: "a replay with a conflict", revs: revs[:5],
+			want: pushStat{N: 5, From: 4, Rebased: true, Conflicts: 1, Stat: Stat{Files: 1, Deletions: 3}},
+		},
+		{name: "a revision GitHub dropped is not compared", revs: revs[:6], want: pushStat{N: 6, Missing: true}},
+		{name: "the next revision pairs with the one before the dropped one", revs: revs[:7], want: pushStat{N: 7, From: 5, Stat: Stat{Files: 1, Additions: 1}}},
+		{name: "a revision the mirror lacks says why", revs: revs[:8], want: pushStat{N: 8, From: 7}, wantErr: true},
+		{name: "the next revision pairs with the one before the one the mirror lacks", revs: revs, want: pushStat{N: 9, From: 7, Stat: Stat{Files: 1, Additions: 1}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stats, err := pushStats(context.Background(), g.repo, tt.revs, DiffOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(stats) != len(tt.revs) {
+				t.Fatalf("%d stats for %d revisions", len(stats), len(tt.revs))
+			}
+			got := stats[len(stats)-1]
+			if (got.Error != "") != tt.wantErr {
+				t.Errorf("error %q, want one: %v", got.Error, tt.wantErr)
+			}
+			got.Effort, got.Error = Effort{}, ""
+			if got != tt.want {
+				t.Errorf("got  %+v\nwant %+v", got, tt.want)
 			}
 		})
 	}

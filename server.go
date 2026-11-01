@@ -69,6 +69,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/review/submit", s.submitReview)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/stack", s.stack)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/diff", s.diff)
+	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/pushes", s.pushes)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/files", s.fileDiffs)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/lines", s.fileLines)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/rangediff", s.rangeDiff)
@@ -133,6 +134,9 @@ type openRow struct {
 	Tracked *PR `json:"tracked,omitempty"`
 	// StackedOn is the open pull request whose branch this one is based on.
 	StackedOn int `json:"stackedOn,omitempty"`
+	// Status is the section of the inbox the pull request is in, as
+	// prStatus tells it.
+	Status string `json:"status"`
 }
 
 type openPage struct {
@@ -143,6 +147,13 @@ type openPage struct {
 	Total int       `json:"total"`
 	Open  int       `json:"open"`
 	PRs   []openRow `json:"prs"`
+	// Counts are the open pull requests of each status, every one of
+	// statusOrder, that pass every condition of the filter but the status:
+	// the sections of the inbox add up to the pull requests it keeps.
+	Counts map[string]int `json:"counts"`
+	// SavedCounts are the open pull requests each saved filter keeps, by its
+	// name, counted the same way with the request's login.
+	SavedCounts map[string]int `json:"savedCounts"`
 	// Closed holds the tracked pull requests that are no longer open.
 	Closed []PR `json:"closed"`
 	// Labels and Authors of the open pull requests, to filter on.
@@ -164,12 +175,17 @@ type labelCount struct {
 // prFilter narrows the open pull request list, like GitHub's filters: every
 // condition must hold. A pull request needs every label kept and none left
 // out, an author among those kept, when any, and none of those left out;
-// with efforts, its review effort must be one of them.
+// with efforts, its review effort must be one of them; with statuses, its
+// status must be one of them. me is the GitHub login of the viewer, which
+// tells their own pull requests, and grouped puts the rows in the order of
+// their statuses.
 type prFilter struct {
 	text, draft                              string
 	labels, notLabels, authors, notAuthors   []string
-	efforts                                  []string
+	efforts, statuses                        []string
 	sinceReview, forced, updated, unreviewed bool
+	me                                       string
+	grouped                                  bool
 }
 
 func filterFrom(q url.Values) prFilter {
@@ -181,11 +197,43 @@ func filterFrom(q url.Values) prFilter {
 		authors:     q["author"],
 		notAuthors:  q["notauthor"],
 		efforts:     q["effort"],
+		statuses:    q["status"],
 		sinceReview: q.Get("sincereview") == "1",
 		forced:      q.Get("forced") == "1",
 		updated:     q.Get("updated") == "1",
 		unreviewed:  q.Get("unreviewed") == "1",
+		me:          q.Get("me"),
+		grouped:     q.Get("group") == "status",
 	}
+}
+
+// statusOrder lists the review statuses of the inbox in the order its
+// sections come: what needs you first.
+var statusOrder = []string{"changed", "updated", "unopened", "seen", "mine", "draft"}
+
+// prStatus is the inbox section of an open pull request as listed, with
+// what dejadiff tracked of it, for the GitHub login me ("" when unknown). The
+// first rule that holds decides, so each pull request has one status.
+func prStatus(sum PRSummary, t *PR, me string) string {
+	switch {
+	case me != "" && strings.EqualFold(sum.Author, me):
+		return "mine"
+	case sum.Draft:
+		return "draft"
+	case t != nil && t.Reviewed != "" && t.Reviewed != sum.HeadOID:
+		return "changed"
+	case t != nil && t.updatedSinceSeen(sum.HeadOID, sum.ForcePushes):
+		return "updated"
+	case t == nil || (t.Seen.Head == "" && t.Reviewed == ""):
+		return "unopened"
+	}
+	return "seen"
+}
+
+// keeps tells whether the filter keeps the pull requests of a status: any
+// when it names none. A status it does not know keeps nothing.
+func (f prFilter) keeps(status string) bool {
+	return len(f.statuses) == 0 || slices.Contains(f.statuses, status)
 }
 
 // match tells whether a pull request passes the filter. waiting is set on one
@@ -311,7 +359,9 @@ func (s *Server) listOpen(w http.ResponseWriter, r *http.Request, owner, repo st
 
 // openPRs lists one page of the open pull requests of a repository that pass
 // the filter, as GitHub has them now (or as dejadiff knows them, with
-// ?offline=1), with what dejadiff tracked of each. It does not sync anything.
+// ?offline=1), with what dejadiff tracked of each and its status, and counts
+// those of each status and those each saved filter keeps. It does not sync
+// anything.
 func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 	repo, ok := repoFromPath(w, r)
 	if !ok {
@@ -325,7 +375,21 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 	filter := filterFrom(q)
 	resp := openPage{
 		RepoRef: repo, Open: len(open), PRs: []openRow{}, Closed: []PR{},
+		Counts: map[string]int{}, SavedCounts: map[string]int{},
 		Labels: []labelCount{}, Authors: []string{}, Unestimated: []int{},
+	}
+	for _, status := range statusOrder {
+		resp.Counts[status] = 0
+	}
+	// A saved filter counts with the login of the request, which it does not
+	// keep. One whose query does not parse counts nothing.
+	var savedNames []string
+	var savedFilters []prFilter
+	for _, sf := range s.store.SavedFilters(repo) {
+		resp.SavedCounts[sf.Name] = 0
+		if sq, err := url.ParseQuery(sf.Query); err == nil {
+			savedNames, savedFilters = append(savedNames, sf.Name), append(savedFilters, filterFrom(sq))
+		}
 	}
 	isOpen := map[int]bool{}
 	labels := map[string]*labelCount{}
@@ -349,7 +413,22 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 		if pr, ok := s.store.Get(PRRef{Owner: repo.Owner, Repo: repo.Repo, Number: sum.Number}.Key()); ok {
 			row.Tracked = &pr
 		}
-		switch ok, waiting := filter.match(sum, row.Tracked); {
+		row.Status = prStatus(sum, row.Tracked, filter.me)
+		// The counts leave out the pull requests waiting for an effort
+		// estimate, as the rows do, until a sync sizes them.
+		ok, waiting := filter.match(sum, row.Tracked)
+		if ok {
+			resp.Counts[row.Status]++
+		}
+		for i, sf := range savedFilters {
+			if hit, _ := sf.match(sum, row.Tracked); hit && sf.keeps(row.Status) {
+				resp.SavedCounts[savedNames[i]]++
+			}
+		}
+		if !filter.keeps(row.Status) {
+			continue
+		}
+		switch {
 		case ok:
 			rows = append(rows, row)
 		case waiting:
@@ -357,6 +436,12 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resp.Unestimated = append(resp.Unestimated, sortRows(rows, q.Get("sort"), filter.sinceReview)...)
+	// Grouped, the rows come by status, in the sort's order within each.
+	if filter.grouped {
+		slices.SortStableFunc(rows, func(a, b openRow) int {
+			return cmp.Compare(slices.Index(statusOrder, a.Status), slices.Index(statusOrder, b.Status))
+		})
+	}
 	resp.Total = len(rows)
 	resp.Pages = max(1, (len(rows)+PageSize-1)/PageSize)
 	resp.Page, _ = strconv.Atoi(q.Get("page"))
@@ -1107,6 +1192,80 @@ func compare(ctx context.Context, repo *Repo, from *Revision, to Revision, o Dif
 	}
 	resp.Files, resp.Effort = files, EstimateEffort(files)
 	return resp, nil
+}
+
+// pushStat is what one push changed: its revision against the previous
+// revision GitHub still has, the first one against its merge base.
+type pushStat struct {
+	N         int  `json:"n"`
+	From      int  `json:"from"` // 0: against the merge base
+	Missing   bool `json:"missing,omitempty"`
+	Rebased   bool `json:"rebased,omitempty"`
+	Conflicts int  `json:"conflicts,omitempty"`
+	Stat
+	Effort Effort `json:"effort,omitzero"`
+	Error  string `json:"error,omitempty"` // why the pair could not be compared
+}
+
+// pushStats compares each revision with the one before it, as the list of
+// revisions pairs them, so a rebase alone shows no file. A revision GitHub
+// no longer has is not compared, and the next one pairs with the one before
+// it. One that cannot be compared says why, and the next one pairs with the
+// one before it too: the other pushes still show what they changed.
+func pushStats(ctx context.Context, repo *Repo, revs []Revision, o DiffOptions) ([]pushStat, error) {
+	stats := make([]pushStat, 0, len(revs))
+	var prev *Revision
+	for i, r := range revs {
+		if r.Missing {
+			stats = append(stats, pushStat{N: r.N, Missing: true})
+			continue
+		}
+		s := pushStat{N: r.N}
+		if prev != nil {
+			s.From = prev.N
+		}
+		d, err := compare(ctx, repo, prev, r, o)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, fmt.Errorf("r%d: %w", r.N, err)
+			}
+			// The mirror lacks a commit of the pair, as after a revision
+			// GitHub dropped.
+			s.Error = err.Error()
+			stats = append(stats, s)
+			continue
+		}
+		s.Rebased, s.Conflicts, s.Stat, s.Effort = d.Rebased, len(d.Conflicts), statOf(d.Files), d.Effort
+		stats = append(stats, s)
+		prev = &revs[i]
+	}
+	return stats, nil
+}
+
+// pushes says what each push of the pull request changed, oldest first, for
+// the Compare menu and the Revisions tab. It computes them on every ask and
+// keeps nothing: the page asks once for each view it shows.
+func (s *Server) pushes(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	opts, err := diffOptions(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	repo, err := s.tracker.Repo(r.Context(), pr.PRRef)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	stats, err := pushStats(r.Context(), repo, pr.Revisions, opts)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, stats)
 }
 
 func (s *Server) rangeDiff(w http.ResponseWriter, r *http.Request) {

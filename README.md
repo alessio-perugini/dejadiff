@@ -62,10 +62,29 @@ builder that keeps multi-platform images.
 ## What you get
 
 - **Open pull requests** of every watched repository (one with tracked pull
-  requests), 25 per page, most recently updated first unless sorted
-  otherwise. Page 1 is synced
-  right away when dejadiff starts and on every poll; another page is synced
-  when you open it, and after that the poller keeps its pull requests
+  requests), as an inbox: in sections by review status, what needs you
+  first. *Changed since your review* has the ones pushed to after the
+  revision you marked reviewed, *Updated since you looked* the ones pushed
+  to since you last opened them, *Not opened yet* the ones you have not
+  opened here and *Up to date* the rest, nothing pushed since you last
+  opened or reviewed them. *Your pull requests*, the ones you opened, and
+  *Drafts*, the drafts of others, come last whatever their state. Each pull
+  request is in one section, the first of that order that holds, your own
+  and the drafts first; a sync never moves one to another, opening it or
+  marking it reviewed can. dejadiff tells your own by the login of its
+  token: without GitHub it cannot, and they fall where the others would.
+  The nav on the left lists the sections, and a click on one shows it
+  alone. Its counts keep to every other filter, so they add up to the
+  pull requests the list shows. *Up to date*, your pull requests and the
+  drafts start folded, a header alone where their rows would be. A click on a
+  folded header opens it, a click on the arrow of an open one folds it, `za`
+  does either, and the browser remembers. *Group by status* off shows them
+  all in one list by the sort, each row still marked with its status. 25 per
+  page, across the sections that are open, most recently updated first unless
+  sorted otherwise; a sort orders the rows within each section. The poller
+  syncs the 25 most recently updated pull requests right away when dejadiff
+  starts and on every poll; the page you open is synced when you open it,
+  whatever the grouping, and after that the poller keeps its pull requests
   current. A sync only asks GitHub for the pull requests that are new or got
   pushed to, all of a page in one query and one fetch. The list itself is
   shared by the poller and the pages: asked for again within 15 seconds it
@@ -78,51 +97,62 @@ builder that keeps multi-platform images.
   list, and a pull request its stack, as dejadiff last listed them; right
   after it starts, the list shows the pull requests it tracks as they were
   last synced, without their stacks. Without GitHub they stay, with the
-  error.
-  "Stop watching" forgets the tracked pull requests of a repository; its
-  mirror and saved filters stay. Each row shows the size of the latest
-  revision, with its generated files counted apart, its revisions and force
-  pushes, the last push, and how many revisions came after the one you
-  marked reviewed. Filter by text, authors, labels, drafts, force pushes,
-  pushes since you looked or since your review, and review effort. Authors
-  and labels are picked from searchable lists: a tick keeps the pull
-  requests with one, *not* leaves them out, like your own, a bot's or the
-  *wip* ones; a pull request needs every label ticked and one of the authors
-  ticked. The effort buttons, XS to XL, keep the levels picked: of the
-  latest revision, as the list shows it, or with *Since my review* of what
-  is left for you, that is what changed since the revision you marked
-  reviewed, all of it where you marked none, and nothing where you marked
-  the head. Pull requests dejadiff has no estimate for yet, not tracked or
-  synced before it estimated effort, wait out of a list filtered by effort
-  while the page syncs them, 100 at a time, and lists them again; the count
-  says how many still wait, and which failed. Clicking a label on a row
-  filters by it too. Labels are tinted with their GitHub colour, and their
-  `:emoji:` codes show as emoji. Sort by the last update, the least recent
-  first too; by number, which follows creation, newest or oldest first; or
-  by review effort, the least or the most first: the level the list shows,
-  then the minutes, of the latest revision or, with *Since my review*, of
-  what is left for you. Pull requests without a level come last either way:
-  the ones with nothing left for you, and the ones dejadiff has no estimate
-  for yet, which the page syncs as it does for the effort filter, and puts
-  in their place. A row pushed to since its last sync is placed by the
-  estimate it had until the page syncs it, then takes its new place.
-- **Saved filters**: *Save filters…* opens a box next to the filters to name
-  them, with the sort, and keeps them for that repository, on the server,
-  so every browser, `localhost` and `127.0.0.1` alike, sees them; a name in
-  use replaces that one's filters, as the button says. They line up in a sidebar on the left
-  of the list, above it in a narrow window, under *All open pull requests*:
-  a click applies one, each is a link to open in another tab, and the one
-  the list shows is lit. Next to each, ☆ makes it the default, ✎ renames it
-  in place and × deletes it once you confirm, in place too. The button at
-  the top of the sidebar folds it to a thin strip, or to its title above the
-  list, and opens it again; the browser remembers. Change the filters of the
-  one you applied and *Update* puts the change in it. The default applies
-  when you open the repository: from its tab, the box in the top bar or a
-  GitHub URL. The link back from a pull request returns to the list as you
-  left it, when that was the last list you looked at, and opens the
-  repository otherwise. A link that carries filters keeps them, and *Clear
-  filters* shows every open pull request, most recently updated first,
-  reload included, as its address says (`all=1`).
+  error. The tracked pull requests that are no longer open fold away under
+  the list, in *Closed, still tracked*, which the nav's entry of that name
+  opens. *Stop watching*, in the ⋯ menu at the head of the list, forgets
+  the tracked pull requests of a repository; its mirror and saved views
+  stay. Each row shows the title, its number, the pull request it is
+  stacked on and its labels; what was pushed since your review or since
+  you looked, else its revisions and force pushes; the size of the latest
+  revision without its generated files, which its title counts apart; its
+  review effort; its author; and when it was last updated, with the last
+  push and the last sync on hover. A click anywhere on a row opens it.
+  Filter by text, by authors and labels, by review effort (*Effort*), and
+  by drafts, force pushes and pushes since you looked or since your review
+  (*More*). Authors and labels are picked from searchable lists: a tick
+  keeps the pull requests with one, *not* leaves them out, like your own, a
+  bot's or the *wip* ones; a pull request needs every label ticked and one
+  of the authors ticked. The levels of *Effort*, XS to XL, keep the ones
+  picked: of the latest revision, as the list shows it, or with *Size what
+  is left since your review* of what is left for you, that is what changed
+  since the revision you marked reviewed, all of it where you marked none,
+  and nothing where you marked the head. Pull requests dejadiff has no
+  estimate for yet, not tracked or synced before it estimated effort, wait
+  out of a list filtered by effort while the page syncs them, 100 at a
+  time, and lists them again; the count says how many still wait, and which
+  failed, and the counts of the sections leave them out until they are
+  sized. Clicking a label on a row filters by it too. Labels show as a dot
+  in their GitHub colour and their name, whose `:emoji:` codes show as
+  emoji; the chips of the filters keep the tint. Sort by the last update,
+  the least recent first too; by number, which follows creation, newest or
+  oldest first; or by review effort, the least or the most first: the level
+  the list shows, then the minutes, of the latest revision or, with *Size
+  what is left since your review*, of what is left for you. Pull requests
+  without a level come last either way: the ones with nothing left for
+  you, and the ones dejadiff has no estimate for yet, which the page syncs
+  as it does for the effort filter, and puts in their place. A row pushed
+  to since its last sync is placed by the estimate it had until the page
+  syncs it, then takes its new place.
+- **Saved views**: *Save view…* opens a box next to the filters to name
+  them, with the sort and the sections picked, and keeps them for that
+  repository, on the server, so every browser, `localhost` and `127.0.0.1`
+  alike, sees them; a name in use replaces that one's filters, as the
+  button says. They line up in the nav on the left of the list, above it
+  in a narrow window, under *Saved views*, each with how many pull
+  requests it keeps: a click applies one, each is a link to open in
+  another tab, and the one the list shows is lit and names the list. Next
+  to each, ☆ makes it the default, ✎ renames it in place and × deletes it
+  once you confirm, in place too. The button at the top of the nav folds
+  it to a thin strip, or to its title above the list, and opens it again;
+  the browser remembers. Change the filters of the one you applied and
+  *Update* puts the change in it. The default applies when you open the
+  repository: from the nav, the box in the top bar or a GitHub URL. The
+  link back from a pull request returns to the list as you left it, when
+  that was the last list you looked at, and opens the repository
+  otherwise. A link that carries filters keeps them, and *Clear filters*
+  shows every open pull request, most recently updated first, reload
+  included, as its address says (`all=1`). The nav also lists the watched
+  repositories, the one shown with its count of open pull requests.
 - **Revisions**: every head the branch pointed to, from GitHub's
   force-push events plus the current head. Each one is marked *first push*,
   *pushed* (fast-forward) or *force-pushed*, with who and when, and a *rebased*
@@ -158,14 +188,18 @@ builder that keeps multi-platform images.
 - **Commit-by-commit diffs** of any revision, with prev/next navigation.
   Commits that are new or rewritten since the previous revision are marked.
 - **Updated since you looked**: opening a pull request remembers the head
-  its branch had, force pushes included. The pull request list highlights
-  the ones pushed to since you last opened them and mutes the ones nothing
-  was pushed to since; the *Updated since I looked* filter keeps only the
-  highlighted ones, and *New since my review* the ones pushed to since the
-  revision you marked as reviewed.
+  its branch had, force pushes included. The list puts the ones pushed to
+  since you last opened them in *Updated since you looked*, with the
+  revisions that came since, and the ones nothing was pushed to since in
+  *Up to date*, in the muted text of what you have read. *Pushed since you
+  looked* and *Pushed since your review*, in *More*, keep the pull requests
+  pushed to since you last opened them, or since the revision you marked
+  reviewed, in any section: unlike the sections, they keep drafts and your
+  own pull requests too.
 - **Mark reviewed**: next time, the pull request opens on the changes since
-  the revision you marked. The pull request list flags the ones with newer
-  pushes and counts them.
+  the revision you marked. The list puts the ones with newer pushes in
+  *Changed since your review*, with the revisions that came since and
+  about how long they take to review.
 - **Viewed**: ticking *Viewed* on a file keeps, with the pull request, the
   blob the file has on the right side of the diff. In a diff that shows the
   whole of the file's changes, as GitHub's does, that is from the base or
@@ -333,45 +367,52 @@ line and messages also show; a window 720 pixels wide or narrower leaves
 them out.
 
 - **Moving**: `j`/`k` go to the next or previous item: a pull request of the
-  list, a file of the diff, a commit of the Commits tab, a link of the
-  sidebar or of the file list. `gg` and `G` go to the first and the last,
-  `12G` to the twelfth, and `Ctrl-d`/`Ctrl-u` half a screen. In a diff the
-  current file is the one under the bars, as it always was, or the one the
-  keys put the focus on; `Enter` opens or closes it.
-- **Panes**: `h` goes to the sidebar, on what the page shows: the revision
-  on the right, the commit, the stack shown, the saved filter lit. `l` goes
-  back to the list or the diff. `Enter` opens the link with the focus, and
-  the focus stays on it, so `j Enter j Enter` steps through the revisions.
+  list or the header of a folded section, a file of the diff, a commit of
+  the Commits tab, a link of the sidebar, the nav or the file list. `gg`
+  and `G` go to the first and the last, `12G` to the twelfth, and
+  `Ctrl-d`/`Ctrl-u` half a screen. In a diff the current file is the one
+  under the bars, as it always was, or the one the keys put the focus on;
+  `Enter` opens or closes it.
+- **Panes**: `h` goes to the left column, on what the page shows: the
+  revision on the right, the commit, the stack shown; on the list the view
+  lit in the nav, else *All open*. `l` goes back to the list or the diff.
+  `Enter` opens the link with the focus, and the focus stays on it, so
+  `j Enter j Enter` steps through the revisions.
 - **Folds**: `za` opens or closes the file, the commits of a revision in the
-  sidebar, or the saved filters sidebar; `zo` and `zc` open and close it,
-  `zR` and `zM` all the files, or the commits of every revision.
+  sidebar, the section of the list the cursor is in, or the nav when the
+  cursor is in it; `zo` and `zc` open and close it, `zR` and `zM` all the
+  files, all the sections, or the commits of every revision. A list that
+  shows one section, or is not grouped by status, says so.
 - **Reviewing**: `]c`/`[c` go to the next or previous hunk, through the open
   files; with difftastic or delta, which draw no hunks, from file to file.
   `v` ticks Viewed. `]r`/`[r`, or `J`/`K`, step through the pushes, showing
   what each one changed; in a commit, through the commits of its revision.
-  `gt`/`gT` switch Files and Commits, or the repository on a list, and `gs`
-  this pull request and the whole stack. `-` goes up, as in vim-vinegar:
-  from a commit to its revisions, from a pull request to the list, where
-  the focus is on its row. `Ctrl-o`/`Ctrl-i` go back and forward.
+  `gt`/`gT` switch Files and Commits, or on a list the repository, in the
+  order of the nav, and `gs` this pull request and the whole stack. `-`
+  goes up, as in vim-vinegar: from a commit to its revisions, from a pull
+  request to the list, where the focus is on its row. `Ctrl-o`/`Ctrl-i` go
+  back and forward.
 - **Searching**: `/` focuses the filter box of the list, and `Enter` there
   goes to the first pull request. On a pull request it finds a file by its
   path, or a commit by its subject, as you type (lower case matches either
   case), and `n`/`N` find the next and the previous. `]]`/`[[` turn the
   pages of the list.
 - **Commands**, after `:`: `:w` marks the revision on the right, or the
-  stack, reviewed; on the list `:w name` saves the filters (`:w! name`
-  replaces them) and `:w` alone updates the ones picked. `:wq` (or `:x`)
-  marks and goes up, `:q` goes up. `:e owner/repo#123` opens a pull request
-  or a repository, `:e` alone syncs this one, `:e!` rebuilds every
-  revision. `:12` goes to item 12. `:set split`, `nosplit`, `ws`
+  stack, reviewed; on the list `:w name` saves the filters as a view
+  (`:w! name` replaces it) and `:w` alone updates the view picked. `:wq`
+  (or `:x`) marks and goes up, `:q` goes up. `:e owner/repo#123` opens a
+  pull request or a repository, `:e` alone syncs this one, `:e!` rebuilds
+  every revision. `:12` goes to item 12. `:set split`, `nosplit`, `ws`
   (`iwhite`), `nows`, `engine=delta`, `theme=dark`, `difftheme=dracula`,
   `style=terminal` change the options, `:set` alone lists them, and
   `:colo dracula` sets the diff theme.
 - **Everything else**: `Tab` reaches every control, `Space` and `Enter` use
   it. In an author or label picker, `↓` or `Enter` goes from its box to the
   entries, `j`/`k` move among them and `/` goes back to the box; a picker
-  closes when the focus leaves it. In the box of a review comment,
-  `Ctrl-Enter` (`Cmd-Enter` on a Mac) saves the draft.
+  closes when the focus leaves it. In the *Effort*, *More*, *Sort* and ⋯
+  menus `j`/`k` move and `Enter` or `Space` ticks; `Esc` closes them. In the
+  box of a review comment, `Ctrl-Enter` (`Cmd-Enter` on a Mac) saves the
+  draft.
 
 The keys take `Ctrl-d`, `Ctrl-u`, `Ctrl-o` and `Ctrl-i` from the browser,
 never in a text box. Extensions such as Vimium and Tridactyl take the keys
@@ -394,6 +435,6 @@ all of them in one fetch, and computes only the new revisions. The Sync
 button of a pull request computes all its revisions again.
 
 Tracked pull requests live in `<data>/state.json`, with the review you are
-writing on each, saved filters in `<data>/filters.json`. Stop watching and
+writing on each, saved views in `<data>/filters.json`. Stop watching and
 Remove forget the drafts of a review not posted yet. The server only answers
 on localhost, because it acts with your GitHub token.

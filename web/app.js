@@ -34,6 +34,11 @@ const prefs = {
   genInPlace: local.get('dejadiff:generated-in-place', false),
   ownersInPlace: local.get('dejadiff:owners-in-place', false),
   savedHidden: local.get('dejadiff:saved-hidden', false),
+  // The list: one list by the sort rather than sections by status, the
+  // sections folded, and the closed pull requests shown.
+  flat: local.get('dejadiff:flat', false),
+  folded: local.get('dejadiff:folded', ['seen', 'mine', 'draft']),
+  closedOpen: local.get('dejadiff:closed-open', false),
 };
 
 // ENGINES are the diff engines; the external ones render each file on the
@@ -291,11 +296,92 @@ const SORTS = [['', 'Recently updated'], ['updated-asc', 'Least recently updated
 const SORT_KEYS = new Set(SORTS.map(([key]) => key));
 const effortSort = (f) => f.sort.startsWith('effort');
 
+// STATUSES are the sections of the list, in their order, what needs you
+// first: each open pull request's status, which the server tells (prStatus
+// in server.go), with the section's name and why a pull request is in it.
+const STATUSES = [
+  ['changed', 'Changed since your review', 'pushed after the revision you marked reviewed'],
+  ['updated', 'Updated since you looked', 'pushed since you last opened them'],
+  ['unopened', 'Not opened yet', 'you have not opened these here'],
+  ['seen', 'Up to date', 'nothing pushed since you last opened or reviewed them'],
+  ['mine', 'Your pull requests', 'opened by you'],
+  ['draft', 'Drafts', 'drafts by others, whatever their state'],
+];
+const STATUS_KEYS = STATUSES.map(([key]) => key);
+const STATUS_NAME = Object.fromEntries(STATUSES.map(([key, name]) => [key, name]));
+const STATUS_WHY = Object.fromEntries(STATUSES.map(([key, , why]) => [key, why]));
+// UNREAD are the statuses whose rows wait for you, in the text colour.
+const UNREAD = new Set(['changed', 'updated', 'unopened']);
+const PAGE_SIZE = 25; // rows of a page of the list, the server's PageSize
+
+const statusWhy = (s, me) => (s === 'mine' && me ? `opened by you, @${me}` : STATUS_WHY[s]);
+
+// statusEmpty is what the list says when the section of status s, shown
+// alone, has no pull request.
+const statusEmpty = (s) => ({
+  mine: 'None of the open pull requests is yours.',
+  draft: 'No pull request by someone else is a draft.',
+})[s] || `No pull request is ${STATUS_NAME[s].toLowerCase()}.`;
+
+// statusGlyph is the mark of a status, a shape of its own, in the accent for
+// the ones that wait for you.
+const statusGlyph = (s, title) => el('span', { class: `st st-${s}`, role: 'img', 'aria-label': STATUS_NAME[s], title });
+
+// statusChip is a status the list is filtered by; a click stops filtering by it.
+const statusChip = (s, onclick) => el('button', {
+  class: 'chip status-chip', type: 'button', 'data-key': `chip:${s}`, title: `Stop filtering by ${STATUS_NAME[s]}`, onclick,
+}, statusGlyph(s), STATUS_NAME[s], el('span', { class: 'x', 'aria-hidden': 'true' }, '×'));
+
+// shownStatuses are the sections the list shows: the statuses picked, else
+// all of them, in section order.
+const shownStatuses = (f) => (f.statuses.length ? f.statuses : STATUS_KEYS);
+
+// foldedStatuses are the sections shown that are folded: grouped by status
+// only, and never a section shown alone.
+function foldedStatuses(f) {
+  const shown = shownStatuses(f);
+  if (prefs.flat || shown.length < 2) return new Set();
+  const folded = new Set(Array.isArray(prefs.folded) ? prefs.folded : []);
+  return new Set(shown.filter((s) => folded.has(s)));
+}
+
+// sectionPage is the page of the list that has the header of the section of
+// status s, with the sections folded as they are now: the counts tell where
+// each one starts.
+function sectionPage(f, counts, s) {
+  const folded = foldedStatuses(f);
+  let start = 0;
+  let rows = 0;
+  for (const x of shownStatuses(f)) {
+    if (x === s) start = rows;
+    if (!folded.has(x)) rows += counts[x] || 0;
+  }
+  return Math.max(1, Math.min(Math.floor(start / PAGE_SIZE) + 1, Math.ceil(rows / PAGE_SIZE)));
+}
+
+// apiQuery is the query the page asks the server for a page of the list
+// with: the filters, the login that tells your own pull requests and,
+// grouped by status, the sections not folded. With every section folded it
+// asks for status "none", which keeps no pull request, for the counts.
+function apiQuery(f, pageNo, me) {
+  const qs = filterParams(f, pageNo);
+  if (me) qs.set('me', me);
+  if (prefs.flat) return qs;
+  qs.set('group', 'status');
+  const folded = foldedStatuses(f);
+  if (!folded.size) return qs;
+  const open = shownStatuses(f).filter((s) => !folded.has(s));
+  qs.delete('status');
+  for (const s of open.length ? open : ['none']) qs.append('status', s);
+  return qs;
+}
+
 // The filters keep pull requests with every label of labels and none of
-// notLabels, by one of authors, when any, and none of notAuthors, and with
+// notLabels, by one of authors, when any, and none of notAuthors, with
 // effort, at one of those review effort levels: of the latest revision, or
 // with sinceReview of what changed since the one marked reviewed, which the
-// effort sorts go by too. sort is one of SORTS.
+// effort sorts go by too, and with statuses, of one of those. sort is one of
+// SORTS.
 function filtersFrom(q) {
   return {
     q: q.get('q') || '',
@@ -309,12 +395,13 @@ function filtersFrom(q) {
     forced: q.get('forced') === '1',
     updated: q.get('updated') === '1',
     unreviewed: q.get('unreviewed') === '1',
+    statuses: STATUS_KEYS.filter((s) => q.getAll('status').includes(s)),
     sort: SORT_KEYS.has(q.get('sort')) ? q.get('sort') : '',
   };
 }
 
 // filterParams writes the filters in one order, lists sorted, so the same
-// filters always make the same query: saved filters are told apart by it.
+// filters always make the same query: saved views are told apart by it.
 function filterParams(f, pageNo) {
   const qs = new URLSearchParams();
   const each = (key, values) => {
@@ -332,11 +419,12 @@ function filterParams(f, pageNo) {
   if (f.forced) qs.set('forced', '1');
   if (f.updated) qs.set('updated', '1');
   if (f.unreviewed) qs.set('unreviewed', '1');
+  for (const s of STATUS_KEYS) if (f.statuses.includes(s)) qs.append('status', s);
   if (f.sort) qs.set('sort', f.sort);
   return qs;
 }
 
-// A sort goes in the address and in saved filters like a filter, and Clear
+// A sort goes in the address and in saved views like a filter, and Clear
 // filters drops it, as on GitHub; narrowing tells whether anything but the
 // sort leaves pull requests out.
 const filterKey = (f) => filterParams(f, 1).toString();
@@ -346,7 +434,7 @@ const filtering = (f) => filterKey(f) !== '';
 
 // repoHash is the address of a page of the list. It always has a query,
 // all=1 when nothing filters, since a bare address opens the repository on
-// its default saved filter.
+// its default saved view.
 function repoHash(owner, repo, f, pageNo) {
   return `#/r/${owner}/${repo}?${filterParams(f, pageNo).toString() || 'all=1'}`;
 }
@@ -359,24 +447,23 @@ const labelName = (name) => name.replace(/\s*:([\w+-]+):/g, (_, code) => (emoji[
 const labelText = (name) => el('span', { class: 'label-name', 'data-name': name }, labelName(name));
 const labelColor = (label) => `--label: #${/^[0-9a-f]{6}$/i.test(label.color) ? label.color : '8c959f'}`;
 
-// labelChip shows a label tinted with its GitHub colour, after prefix.
-function labelChip(label, { onclick, title, remove = false, prefix } = {}) {
+// labelChip shows a label tinted with its GitHub colour, after prefix; the
+// quiet one, on the rows, a dot of its colour and its name.
+function labelChip(label, { onclick, title, remove = false, prefix, quiet = false, tabindex } = {}) {
   return el(onclick ? 'button' : 'span', {
-    class: 'label',
+    class: quiet ? 'label quiet' : 'label',
     type: onclick ? 'button' : null,
     title: title || label.name,
     style: labelColor(label),
+    tabindex,
     onclick,
-  }, prefix && el('span', { class: 'prefix' }, prefix), labelText(label.name), remove && el('span', { class: 'x', 'aria-hidden': 'true' }, '×'));
+  }, quiet && el('span', { class: 'label-dot' }), prefix && el('span', { class: 'prefix' }, prefix), labelText(label.name),
+  remove && el('span', { class: 'x', 'aria-hidden': 'true' }, '×'));
 }
 
-// labelChips shows the first max labels and how many more there are.
-function labelChips(labels, max, onLabel) {
-  if (!labels?.length) return null;
-  const rest = labels.slice(max);
-  return el('span', { class: 'labels' },
-    labels.slice(0, max).map((l) => labelChip(l, { onclick: onLabel && (() => onLabel(l.name)), title: onLabel && `Filter by ${l.name}` })),
-    rest.length > 0 && el('span', { class: 'label more', title: rest.map((l) => labelName(l.name)).join('\n') }, `+${rest.length}`));
+// labelChips shows the labels of a pull request.
+function labelChips(labels) {
+  return labels?.length ? el('span', { class: 'labels' }, labels.map((l) => labelChip(l))) : null;
 }
 
 // picker picks labels or authors to filter on from a searchable list: a
@@ -387,7 +474,7 @@ function labelChips(labels, max, onLabel) {
 function picker({ title, noun, item, notTitle, onPick }) {
   const query = el('input', { type: 'search', class: 'filter-text', placeholder: `Filter ${noun}s`, 'aria-label': `Filter ${noun}s` });
   const list = el('ul', { class: 'picker-list' });
-  const summary = el('summary', { class: 'btn', 'data-key': `${noun}s` });
+  const summary = el('summary', { class: 'btn ctl', 'data-key': `${noun}s` });
   const picker = el('details', { class: 'picker' }, summary, el('div', { class: 'picker-panel' }, query, list));
   let items = [];
   let kept = [];
@@ -465,12 +552,64 @@ document.addEventListener('focusout', (e) => {
   if (picker && e.relatedTarget && !picker.contains(e.relatedTarget)) picker.open = false;
 });
 
+// menu is a drop-down of controls with a button that opens it: a
+// details.picker, so a click outside it, Tab out of it and Escape close it,
+// Escape and close() with the focus back on its button. j and k, or the
+// arrows, move among its controls, and Enter ticks the one with the focus.
+// A menu whose controls change what it shows is built once and kept open
+// while they apply, with an update method that shows the state in place.
+function menu({ cls, key, title, label, summary, panel }) {
+  const button = el('summary', { class: 'btn ctl', 'data-key': key, title, 'aria-label': label }, summary);
+  const box = el('details', { class: `picker ${cls}` }, button, el('div', { class: 'picker-panel panel' }, panel));
+  const controls = () => [...box.querySelectorAll('.picker-panel :is(input, button)')].filter((c) => !c.disabled);
+  box.close = () => {
+    box.open = false;
+    button.focus();
+  };
+  // Opening it puts the focus on what is picked, or its first control.
+  box.addEventListener('toggle', () => box.open && (box.querySelector('.picker-panel input:checked') || controls()[0])?.focus());
+  box.addEventListener('keydown', (e) => {
+    if (escaped(e)) {
+      box.close();
+      return;
+    }
+    if (e.target === button) return;
+    const all = controls();
+    const i = all.indexOf(e.target);
+    const go = (to) => {
+      e.preventDefault();
+      to?.focus();
+    };
+    if (e.key === 'j' || e.key === 'ArrowDown') go(all[i + 1]);
+    else if (e.key === 'k' || e.key === 'ArrowUp') go(all[Math.max(i - 1, 0)]);
+    else if (e.key === 'Enter' && e.target.matches('input')) {
+      e.preventDefault();
+      e.target.click();
+    }
+  });
+  return box;
+}
+
+// menuCheck is a row of a menu: a tick box or, with a name, a radio button,
+// and its text.
+function menuCheck({ key, text, title, name, onchange }) {
+  const input = el('input', { type: name ? 'radio' : 'checkbox', name, 'data-key': key, onchange: (e) => onchange(e.target.checked) });
+  return [el('label', { class: 'menu-item', title }, input, el('span', {}, text)), input];
+}
+
+// countSummary is the text of a menu's button and, when any, how many of its
+// filters are set.
+const countSummary = (text, n) => [text, n > 0 && el('span', { class: 'count' }, n)].filter(Boolean);
+
 // showRepo lists a page of the open pull requests of a repository that pass
-// the filters: at once from memory when it was shown before, else as the
-// server knows it without GitHub, then as GitHub has it now, and last it
-// syncs the pull requests of the page that changed. Changing a filter reloads
-// the list in place. A bare address, with no filters nor page, opens on the
-// repository's default saved filter. The saved filters line up in a sidebar.
+// the filters, as an inbox: in sections by review status, what needs you
+// first, or as one list by the sort. It draws at once from memory when it
+// was shown before, else as the server knows it without GitHub, then as
+// GitHub has it now, and last it syncs the pull requests of the page that
+// changed. Changing a filter reloads the list in place. A bare address, with
+// no filters nor page, opens on the repository's default saved view. The nav
+// on the left counts the sections and the saved views, and lists the
+// repositories.
 async function showRepo(owner, repo, filters, pageNo, bare) {
   current = null;
   const v = (view = {});
@@ -478,32 +617,44 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   let f = filters;
   crumb.replaceChildren(el('span', {}, key));
   document.title = `${key} · dejadiff`;
-  const tabs = el('nav', { class: 'repo-tabs' });
-  const bar = el('div', { class: 'filters' });
-  const count = el('span', { class: 'muted' });
+  const heading = el('h1', {});
+  const count = el('span', {});
   // refreshing shows while a list drawn before GitHub answered waits for it.
-  const refreshing = el('span', { class: 'muted small syncing', hidden: true }, 'refreshing');
-  const body = el('div', {}, el('div', { class: 'loading' }, 'Loading the open pull requests'));
-  const unwatch = el('button', {
-    class: 'btn small quiet',
-    title: 'Forget the tracked pull requests of this repository; its local mirror and saved filters stay on disk',
-    onclick: async () => {
-      if (!confirm(`Stop watching ${key}? dejadiff forgets its tracked pull requests, review marks and review comments not posted yet; its saved filters stay.`)) return;
-      try {
-        await api(`/repos/${owner}/${repo}`, { method: 'DELETE' });
-        lastRepoPage = null;
-        for (const k of repoPages.keys()) if (k.startsWith(`${key}?`)) repoPages.delete(k);
-        location.hash = '#/';
-      } catch (err) {
-        alert(err.message);
-      }
-    },
-  }, 'Stop watching');
-  // sideToggle, at the top of the sidebar, folds it to a strip and opens it
+  const refreshing = el('span', { class: 'syncing', hidden: true }, ' · refreshing');
+  const headPager = el('nav', { class: 'pager-compact', 'aria-label': 'Pages' });
+  const bar = el('div', { class: 'filters' });
+  const body = el('div', { class: 'inbox-body' }, el('div', { class: 'loading' }, 'Loading the open pull requests'));
+  // The ⋯ menu closes before it asks, as Escape closes it.
+  const actions = menu({
+    cls: 'overflow',
+    key: 'actions',
+    title: 'More actions',
+    label: 'More actions',
+    summary: el('span', { class: 'dots', 'aria-hidden': 'true' }, '⋯'),
+    panel: el('button', {
+      class: 'menu-item',
+      type: 'button',
+      'data-key': 'unwatch',
+      title: 'Forget the tracked pull requests of this repository; its local mirror and saved views stay on disk',
+      onclick: async () => {
+        actions.close();
+        if (!confirm(`Stop watching ${key}? dejadiff forgets its tracked pull requests, review marks and review comments not posted yet; its saved views stay.`)) return;
+        try {
+          await api(`/repos/${owner}/${repo}`, { method: 'DELETE' });
+          lastRepoPage = null;
+          for (const k of repoPages.keys()) if (k.startsWith(`${key}?`)) repoPages.delete(k);
+          location.hash = '#/';
+        } catch (err) {
+          alert(err.message);
+        }
+      },
+    }, `Stop watching ${key}…`),
+  });
+  // sideToggle, at the top of the nav, folds it to a strip and opens it
   // again; the browser remembers. renderSaved draws the rest, sideBody.
   const sideToggle = el('button', {
     class: 'btn small quiet side-toggle',
-    'aria-label': 'Saved filters',
+    'aria-label': 'Views',
     onclick: () => {
       prefs.savedHidden = !prefs.savedHidden;
       local.set('dejadiff:saved-hidden', prefs.savedHidden);
@@ -511,21 +662,46 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     },
   }, el('span', { class: 'side-icon', 'aria-hidden': 'true' }));
   const sideBody = el('div', { class: 'side-body' });
-  const side = el('aside', { class: 'sidebar saved-filters' }, sideToggle, el('h2', {}, 'Saved filters'), sideBody);
+  // Its title shows only folded above the list, in a narrow window.
+  const side = el('aside', { class: 'sidebar saved-filters nav' }, sideToggle, el('h2', { class: 'nav-title' }, 'Views'), sideBody);
   const showSide = () => {
     side.classList.toggle('folded', prefs.savedHidden);
     sideToggle.setAttribute('aria-expanded', String(!prefs.savedHidden));
-    sideToggle.title = prefs.savedHidden ? 'Show the saved filters' : 'Hide the saved filters';
+    sideToggle.title = prefs.savedHidden ? 'Show the views (za)' : 'Hide the views (za)';
   };
   showSide();
-  app.replaceChildren(el('div', { class: 'layout' }, side, el('div', { class: 'main' }, el('section', { class: 'home' },
-    el('div', { class: 'home-head' }, el('h1', {}, key), count, refreshing, el('span', { class: 'spacer' }), unwatch),
-    tabs, bar, body))));
-  api('/repos').then((repos) => view === v && renderRepoTabs(tabs, repos, owner, repo)).catch(() => {});
+  app.replaceChildren(el('div', { class: 'layout' }, side, el('div', { class: 'main' }, el('section', { class: 'home inbox' },
+    el('div', { class: 'inbox-head' },
+      heading, el('span', { class: 'inbox-sub' }, count, refreshing), el('span', { class: 'spacer' }), headPager, actions),
+    bar, body))));
+  // repos are the watched repositories, which the nav lists.
+  let repos = [];
+  api('/repos').then((list) => {
+    repos = list;
+    if (view === v && loaded) renderSaved();
+  }).catch(() => {});
 
-  // saved are the saved filters of the repository, and picked the name of
-  // the one the list last showed, to update it with the filters changed since.
-  let saved = await api(`/repos/${owner}/${repo}/filters`).catch(() => []);
+  // Who you are on GitHub tells your own pull requests apart. The list waits
+  // a second at most for it, and only while no login is known for the
+  // repository; one that comes later lists the page again, once. loaded
+  // says the page has drawn, so the nav and the list can be drawn again.
+  v.me = logins.get(key) || '';
+  v.meError = '';
+  let loaded = false;
+  const viewer = viewerOf(owner, repo).then((me) => {
+    if (view !== v || v.me) return;
+    if (me.login) v.me = me.login;
+    else v.meError = me.error || 'GitHub did not say';
+    if (!loaded) return;
+    if (v.me) load(false);
+    else renderSaved();
+  });
+  // saved are the saved views of the repository, and picked the name of the
+  // one the list last showed, to update it with the filters changed since.
+  let [saved] = await Promise.all([
+    api(`/repos/${owner}/${repo}/filters`).catch(() => []),
+    v.me || Promise.race([viewer, new Promise((done) => setTimeout(done, 1000))]),
+  ]);
   let picked = null;
   if (view !== v) return;
   const byDefault = bare && saved.find((s) => s.default);
@@ -533,10 +709,16 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     f = filtersFrom(new URLSearchParams(byDefault.query));
     history.replaceState(null, '', repoHash(owner, repo, f, pageNo));
   }
+  // litView is the saved view the list shows, if any: it is lit in the nav,
+  // and the list is named after it.
+  const litView = () => saved.find((s) => savedKey(s) === filterKey(f));
 
   // The search box lives across reloads, so typing in it keeps its focus.
   let typing;
-  const search = el('input', { type: 'search', class: 'filter-text list-search', placeholder: 'Filter by title, #number, author or branch', value: f.q });
+  const search = el('input', {
+    type: 'search', class: 'filter-text list-search', placeholder: 'Filter by title, #number, author or branch',
+    'aria-label': 'Filter the pull requests', value: f.q,
+  });
   // Enter goes from the box to the first pull request the list shows, once
   // it shows the ones that match; typing again stays in the box.
   let firstRow = false;
@@ -582,50 +764,133 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   const pickAuthor = pick('authors', 'notAuthors');
   const toggleLabel = (name) => pickLabel(name, f.labels.includes(name) ? '' : 'keep');
   const labels = picker({
-    title: 'Labels',
+    title: 'Label',
     noun: 'label',
     item: (l) => [el('span', { class: 'label-dot', style: labelColor(l) }), labelText(l.name), el('span', { class: 'count' }, l.count)],
     notTitle: (name) => `Leave out the pull requests labelled ${labelName(name)}`,
     onPick: pickLabel,
   });
   const authors = picker({
-    title: 'Authors',
+    title: 'Author',
     noun: 'author',
     item: (a) => labelText(a.name),
     notTitle: (name) => `Leave out the pull requests by ${name}`,
     onPick: pickAuthor,
   });
 
-  // editSaved changes the saved filters as the server has them now, so that
+  // The effort, more and sort menus stay open while their controls apply
+  // the filters, and show them with update.
+  const levels = EFFORT_LEVELS.map((l) => menuCheck({
+    key: `effort:${l}`,
+    text: `${l} · ${EFFORT_SHORT[l]}`,
+    title: `Review effort ${l}: ${EFFORT_MEANING[l]}`,
+    onchange: (on) => apply({ ...f, effort: on ? [...f.effort, l] : f.effort.filter((e) => e !== l) }),
+  }));
+  const [sinceRow, since] = menuCheck({
+    key: 'effort:since',
+    text: 'Size what is left since your review',
+    onchange: (sinceReview) => apply({ ...f, sinceReview }),
+  });
+  const effort = menu({
+    cls: 'effort',
+    key: 'effort',
+    title: 'Filter by review effort',
+    panel: [el('div', { class: 'menu-head' }, 'Review effort'), levels.map(([row]) => row), el('hr'), sinceRow],
+  });
+  effort.update = () => {
+    for (const [i, [, box]] of levels.entries()) box.checked = f.effort.includes(EFFORT_LEVELS[i]);
+    // Without a level or an effort sort there is nothing to size, and the
+    // address drops it.
+    const sizing = f.effort.length > 0 || effortSort(f);
+    since.disabled = !sizing;
+    since.checked = sizing && f.sinceReview;
+    sinceRow.classList.toggle('disabled', !sizing);
+    sinceRow.title = sizing
+      ? 'Size what is left to review: what changed since the revision you marked reviewed, all of it where you marked none, nothing where you marked the head'
+      : 'Pick an effort level or sort by effort first';
+    effort.querySelector('summary').replaceChildren(...countSummary('Effort', f.effort.length));
+  };
+  const drafts = [['', 'Drafts and ready', 'all'], ['ready', 'Ready for review', 'ready'], ['draft', 'Drafts only', 'draft']].map(([value, text, k]) => menuCheck({
+    key: `more:draft:${k}`, text, name: 'inbox-draft', onchange: () => apply({ ...f, draft: value }),
+  }));
+  const toggles = [
+    ['forced', 'Force-pushed', 'Keeps the pull requests that were force-pushed'],
+    ['updated', 'Pushed since you looked', 'Keeps the pull requests pushed to since you last opened them, in any section, drafts and yours included'],
+    ['unreviewed', 'Pushed since your review',
+      'Keeps the pull requests pushed to after the revision you marked reviewed, in any section, drafts and yours included'],
+  ].map(([name, text, title]) => [name, menuCheck({ key: `more:${name}`, text, title, onchange: (on) => apply({ ...f, [name]: on }) })]);
+  const more = menu({
+    cls: 'more',
+    key: 'more',
+    title: 'Filter by draft and by pushes',
+    panel: [el('div', { class: 'menu-head' }, 'Drafts'), drafts.map(([row]) => row), el('hr'),
+      el('div', { class: 'menu-head' }, 'In any section'), toggles.map(([, [row]]) => row)],
+  });
+  more.update = () => {
+    for (const [i, value] of ['', 'ready', 'draft'].entries()) drafts[i][1].checked = f.draft === value;
+    for (const [name, [, box]] of toggles) box.checked = f[name];
+    more.querySelector('summary').replaceChildren(...countSummary('More', (f.draft ? 1 : 0) + toggles.filter(([name]) => f[name]).length));
+  };
+  const sorts = SORTS.map(([value, text]) => menuCheck({ key: `sort:${value || 'updated'}`, text, name: 'inbox-sort', onchange: () => apply({ ...f, sort: value }) }));
+  const sort = menu({ cls: 'sort', key: 'sort', title: 'Sort the pull requests', panel: sorts.map(([row]) => row) });
+  sort.update = () => {
+    for (const [i, [value]] of SORTS.entries()) sorts[i][1].checked = f.sort === value;
+    sort.querySelector('summary').replaceChildren(SORTS.find(([value]) => value === f.sort)[1]);
+  };
+  // Grouped, the list comes in sections by review status; off, it is one
+  // list by the sort. The browser remembers.
+  const group = el('button', {
+    class: 'btn toggle',
+    type: 'button',
+    'data-key': 'group',
+    title: 'Show the pull requests in sections by review status; off, one list by the sort',
+    onclick: () => {
+      prefs.flat = !prefs.flat;
+      local.set('dejadiff:flat', prefs.flat);
+      pageNo = 1;
+      history.replaceState(null, '', repoHash(owner, repo, f, pageNo));
+      load(false);
+    },
+  }, 'Group by status');
+  // The toolbar stays as it is across reloads, so a menu open stays open;
+  // the chips under it are drawn again.
+  const chips = el('div', { class: 'filter-row active-filters', hidden: true });
+  bar.replaceChildren(el('div', { class: 'filter-row toolbar' },
+    el('span', { class: 'search-box' }, search, el('kbd', { class: 'search-key', 'aria-hidden': 'true' }, '/')),
+    authors, labels, effort, more, el('span', { class: 'spacer' }), group, sort), chips);
+
+  // editSaved changes the saved views as the server has them now, so that
   // what another page saved meanwhile stays, and tells whether it stored the
-  // change. One that fails says why, in the sidebar and next to the filters.
+  // change. One that fails says why, in the nav and next to the filters.
+  // The list is asked for again, for the views' counts.
   let saveError = '';
   const editSaved = async (change) => {
     try {
       const next = change(await api(`/repos/${owner}/${repo}/filters`));
       saved = await api(`/repos/${owner}/${repo}/filters`, { method: 'PUT', body: next });
       saveError = '';
+      if (view === v) load(false);
       return true;
     } catch (err) {
-      saveError = `Could not change the saved filters: ${err.message}`;
+      saveError = `Could not change the saved views: ${err.message}`;
       return false;
     }
   };
-  // redraw shows the saved filters as they are now, in the sidebar and next
-  // to the filters.
+  // redraw shows the saved views as they are now, in the nav and next to
+  // the filters.
   const redraw = () => {
     renderSaved();
     if (v.page) renderFilters(v.page.data);
     showName();
   };
 
-  // naming shows, in place of Save filters…, the box that names the filters
-  // to save. It lives across reloads of the list, like the search box. A name
-  // in use replaces that saved filter's filters, as its button says.
+  // naming shows, in place of Save view…, the box that names the view to
+  // save. It lives across reloads of the list, like the search box. A name
+  // in use replaces that view's filters, as its button says.
   let naming = false;
   const nameInput = el('input', {
     type: 'text', class: 'filter-text', required: true, maxlength: 100,
-    placeholder: 'Name these filters', 'aria-label': 'Name of the saved filter',
+    placeholder: 'Name this view', 'aria-label': 'Name of the view',
   });
   const nameButton = el('button', { class: 'btn primary', type: 'submit' }, 'Save');
   const named = (name) => saved.find((s) => s.name.toLowerCase() === name.trim().toLowerCase());
@@ -639,7 +904,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   const showName = () => {
     const same = named(nameInput.value);
     nameButton.textContent = same ? 'Replace' : 'Save';
-    nameButton.title = same ? `Replace the filters of “${same.name}” with these` : `Keep these filters for ${key}`;
+    nameButton.title = same ? `Replace the filters of “${same.name}” with these` : `Keep these filters as a view of ${key}`;
   };
   nameInput.addEventListener('input', () => {
     nameInput.setCustomValidity('');
@@ -653,16 +918,16 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     redraw();
     nameInput.focus();
   };
-  // stopNaming closes the name box and gives the focus back to Save filters….
+  // stopNaming closes the name box and gives the focus back to Save view….
   const stopNaming = () => {
     naming = false;
     saveError = '';
     redraw();
-    bar.querySelector('.save-filters')?.focus();
+    chips.querySelector('.save-filters')?.focus();
   };
   const saveAs = async (name) => {
     if (!name) {
-      nameInput.setCustomValidity('Give these filters a name');
+      nameInput.setCustomValidity('Give this view a name');
       nameInput.reportValidity();
       return;
     }
@@ -674,7 +939,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     if (view !== v) return;
     if (stored) naming = false;
     redraw();
-    if (stored && !prefs.savedHidden) side.querySelector('a[aria-current]')?.focus();
+    if (stored && !prefs.savedHidden) side.querySelector('.nav-views a[aria-current]')?.focus();
   };
   const update = async (name) => {
     const query = filterKey(f);
@@ -685,16 +950,16 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     await editSaved((list) => list.map((s) => ({ ...s, default: on && s.name === name })));
     if (view === v) redraw();
   };
-  // write is :w. With a name it saves the filters under it, and replaces the
-  // ones of that name only with bang; without one it updates the saved filter
-  // picked last, as Update does, or opens the box that names them. It returns
-  // what to say once it is done.
+  // write is :w. With a name it saves the filters as a view of that name,
+  // and replaces the view of that name only with bang; without one it
+  // updates the view picked last, as Update does, or opens the box that
+  // names it. It returns what to say once it is done.
   v.write = async (name, bang) => {
     if (!filtering(f)) return ['No filters to save', true];
-    const lit = saved.find((s) => savedKey(s) === filterKey(f));
+    const lit = litView();
     if (name) {
       const same = named(name);
-      if (same && same !== lit && !bang) return [`Filters named “${same.name}” exist: add ! to replace them`, true];
+      if (same && same !== lit && !bang) return [`A view named “${same.name}” exists: add ! to replace it`, true];
       await saveAs(name);
       return saveError ? [saveError, true] : [`Saved as “${name}”`];
     }
@@ -708,8 +973,8 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     return [''];
   };
 
-  // editing is the saved filter the sidebar renames or asks to delete, in
-  // place of its entry: { name, how: 'rename' | 'delete' }.
+  // editing is the saved view the nav renames or asks to delete, in place
+  // of its entry: { name, how: 'rename' | 'delete' }.
   let editing = null;
   const renameInput = el('input', { type: 'text', class: 'filter-text', required: true, maxlength: 100, 'aria-label': 'New name', 'data-act': 'name' });
   renameInput.addEventListener('input', () => renameInput.setCustomValidity(''));
@@ -732,7 +997,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     }
   };
   // stopEditing puts the entry back in place of its rename box or question.
-  // The rest of the sidebar stays as it is, so a click that ended the rename
+  // The rest of the nav stays as it is, so a click that ended the rename
   // lands where it was aimed; refocus gives the focus back to the entry.
   const stopEditing = (refocus) => {
     const row = side.querySelector('.editing, .deleting');
@@ -755,7 +1020,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     }
     const taken = saved.find((s) => s.name !== name && s.name.toLowerCase() === to.toLowerCase());
     if (taken) {
-      renameInput.setCustomValidity(`${key} has a saved filter named “${taken.name}” already`);
+      renameInput.setCustomValidity(`${key} has a view named “${taken.name}” already`);
       renameInput.reportValidity();
       return;
     }
@@ -774,32 +1039,33 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     if (view !== v) return;
     if (stored) editing = null;
     redraw();
-    // The focus goes to the entry that took its place, or the one above.
-    const links = side.querySelectorAll('.saved-list a');
-    if (stored) (links[at + 1] || links[links.length - 1]).focus();
+    // The focus goes to the view that took its place, or the one above, or
+    // the inbox when none is left.
+    const links = side.querySelectorAll('.nav-views a');
+    if (stored) (links[at] || links[links.length - 1] || side.querySelector('.saved-list a'))?.focus();
   };
 
-  const savedTitle = (s) => [...new URLSearchParams(s.query)].map(([k, val]) => `${k}=${val}`)
-    .concat(s.default ? [`${key} opens with it`] : []).join('\n');
-  // savedLink opens filters: it is a link, so it opens in a new tab as any
+  // navLink opens filters: it is a link, so it opens in a new tab as any
   // link does, and a plain click applies the filters in place.
-  const savedLink = (name, query, title, on) => el('a', {
-    href: repoHash(owner, repo, filtersFrom(new URLSearchParams(query)), 1),
-    title,
-    'aria-current': on ? 'true' : null,
-    'data-act': 'open',
+  const navLink = (next, attrs, ...children) => el('a', {
+    href: repoHash(owner, repo, next, 1),
+    ...attrs,
     onclick: (e) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       e.preventDefault();
-      apply(filtersFrom(new URLSearchParams(query)));
+      apply(next);
     },
-  }, el('span', { class: 'name' }, name));
+  }, ...children);
+  const countOf = (n) => n != null && el('span', { class: 'count' }, num(n));
+  const savedTitle = (s) => [...new URLSearchParams(s.query)].map(([k, val]) => `${k}=${val}`)
+    .concat(s.default ? [`${key} opens with it`] : []).join('\n');
   const icon = (text, title, act, onclick, cls = '') => el('button', {
     class: `icon-btn ${cls}`, type: 'button', title, 'aria-label': title, 'data-act': act, onclick,
   }, text);
-  // savedEntry is a saved filter in the sidebar, lit when the list shows it,
-  // with buttons that make it the default, rename it and delete it; or, while
-  // it is renamed or deleted, the box for its new name or the question.
+  // savedEntry is a saved view in the nav, lit when the list shows it, with
+  // its count and buttons that make it the default, rename it and delete
+  // it; or, while it is renamed or deleted, the box for its new name or the
+  // question.
   const savedEntry = (s) => {
     if (editing?.name === s.name && editing.how === 'rename') {
       return el('form', {
@@ -825,49 +1091,89 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     }
     const on = savedKey(s) === filterKey(f);
     return el('div', { class: `saved-item${on ? ' on' : ''}`, 'data-name': s.name },
-      savedLink(s.name, s.query, savedTitle(s), on),
+      navLink(filtersFrom(new URLSearchParams(s.query)), { title: savedTitle(s), 'aria-current': on ? 'page' : null, 'data-act': 'open' },
+        el('span', { class: 'name' }, s.name), countOf(v.page?.data.savedCounts?.[s.name])),
       icon(s.default ? '★' : '☆', s.default ? `Default: ${key} opens with it. Click to open it on every open pull request`
         : `Make it the default: ${key} opens with it`, 'default', () => setDefault(s.name, !s.default), s.default ? 'on' : ''),
       icon('✎', `Rename “${s.name}”`, 'rename', () => startEditing(s.name, 'rename')),
       icon('×', `Delete “${s.name}”`, 'delete', () => startEditing(s.name, 'delete'), 'danger'));
   };
-  // renderSaved draws the sidebar under its title: every open pull request
-  // first, then the saved filters. Drawing it again drops the focus, so it
-  // goes back to the same control of the same entry.
+  // inboxEntry is All open, or the section of a status, with its count: a
+  // link to the filters set now with those statuses only. It is lit when the
+  // list shows those statuses and no saved view.
+  const inboxEntry = (s, lit) => {
+    const statuses = s ? [s] : [];
+    const on = !lit && f.statuses.join() === statuses.join();
+    const counts = v.page?.data.counts;
+    const unknown = s === 'mine' && !v.me;
+    return el('div', { class: `saved-item${on ? ' on' : ''}` },
+      navLink({ ...f, statuses }, {
+        'data-key': `inbox:${s || 'all'}`,
+        'aria-current': on ? 'page' : null,
+        title: s ? `${STATUS_NAME[s]}: ${statusWhy(s, v.me)}` : `Every open pull request of ${key} the other filters keep`,
+      }, s && statusGlyph(s), el('span', { class: 'name' }, s ? STATUS_NAME[s] : 'All open'),
+      unknown ? el('span', { class: 'count', title: `Who you are on GitHub is not known: ${v.meError || 'GitHub has not said yet'}` }, '—')
+        : countOf(counts && (s ? counts[s] : STATUS_KEYS.reduce((n, x) => n + counts[x], 0)))));
+  };
+  // renderSaved draws the nav: the inbox, All open and each section with its
+  // count; the saved views; the repositories; and the closed pull requests
+  // still tracked. One view is lit at most: the saved view the list shows,
+  // else the inbox entry of its statuses. Drawing it again drops the focus,
+  // so it goes back to the same control of the same entry.
   const renderSaved = () => {
     const at = side.contains(document.activeElement) && document.activeElement;
-    const was = at && [at.closest('[data-name]')?.dataset.name, at.dataset.act];
+    const was = at && [at.closest('[data-name]')?.dataset.name, at.dataset.act, at.dataset.key];
     const range = at === renameInput && [renameInput.selectionStart, renameInput.selectionEnd];
+    const data = v.page?.data;
+    const lit = litView();
+    const here = (r) => r.owner === owner && r.repo === repo;
     sideBody.replaceChildren(...[
-      el('nav', { class: 'saved-list', 'aria-label': 'Saved filters' },
-        el('div', { class: `saved-item${filtering(f) ? '' : ' on'}`, 'data-name': '' },
-          savedLink('All open pull requests', '', `Every open pull request of ${key}`, !filtering(f))),
-        saved.map(savedEntry)),
-      saved.length === 0 && el('p', { class: 'muted small' }, 'None yet: set some filters, then Save filters… keeps them here.'),
-      saveError && el('p', { class: 'error small', role: 'alert' }, saveError),
+      el('nav', { class: 'saved-list nav-inbox', 'aria-label': 'Inbox' },
+        el('h2', {}, 'Inbox'), inboxEntry('', lit), STATUS_KEYS.map((s) => inboxEntry(s, lit))),
+      el('nav', { class: 'saved-list nav-views', 'aria-label': 'Saved views' },
+        el('h2', {}, 'Saved views'),
+        saved.map(savedEntry),
+        narrowing(f) && !lit && el('div', { class: 'saved-item' },
+          el('button', { class: 'nav-act', type: 'button', 'data-key': 'nav:save', title: `Name these filters and keep them as a view of ${key}`, onclick: startNaming },
+            '+ Save view…')),
+        saved.length === 0 && el('p', { class: 'muted small' }, 'None yet: set some filters, then Save view… keeps them here.'),
+        saveError && el('p', { class: 'error small', role: 'alert' }, saveError)),
+      el('nav', { class: 'saved-list nav-repos', 'aria-label': 'Repositories' },
+        el('h2', {}, 'Repositories'),
+        (repos.some(here) ? repos : [...repos, { owner, repo }]).map((r) => el('div', { class: `saved-item${here(r) ? ' on' : ''}` },
+          el('a', { href: `#/r/${r.owner}/${r.repo}`, 'data-key': `repo:${r.owner}/${r.repo}`, 'aria-current': here(r) ? 'true' : null },
+            el('span', { class: 'name' }, `${r.owner}/${r.repo}`), here(r) && countOf(data?.open)))),
+        el('div', { class: 'saved-item' },
+          el('button', {
+            class: 'nav-act', type: 'button', 'data-key': 'nav:open', title: 'Open a repository or a pull request from the box in the top bar (:e)',
+            onclick: () => document.querySelector('.topbar .track-form input')?.focus(),
+          }, '+ Open another repository'))),
+      data?.closed.length > 0 && el('div', { class: 'saved-list nav-closed' }, el('div', { class: 'saved-item' },
+        el('button', { class: 'nav-act', type: 'button', 'data-key': 'nav:closed', title: 'The pull requests dejadiff tracks that are no longer open', onclick: showClosed },
+          el('span', { class: 'name' }, 'Closed, still tracked'), countOf(data.closed.length)))),
     ].filter(Boolean));
-    if (!was || was[0] === undefined) return;
-    const back = side.querySelector(`[data-name="${CSS.escape(was[0])}"] [data-act="${was[1]}"]`);
-    back?.focus();
+    if (!was) return;
+    const back = was[0] !== undefined ? side.querySelector(`[data-name="${CSS.escape(was[0])}"] [data-act="${was[1]}"]`)
+      : was[2] && side.querySelector(`[data-key="${CSS.escape(was[2])}"]`);
+    back?.focus({ preventScroll: true });
     if (back && range) renameInput.setSelectionRange(...range);
   };
+  // showClosed opens the closed pull requests under the list and goes there.
+  const showClosed = () => {
+    const closed = body.querySelector('section.closed details');
+    if (!closed) return;
+    closed.open = true;
+    closed.scrollIntoView({ block: 'start' });
+    closed.querySelector('summary').focus({ preventScroll: true });
+  };
 
-  // renderFilters draws the filters, the focus staying on the control it was on.
-  const renderFilters = (data) => keepFocus(bar, () => drawFilters(data));
-  const drawFilters = (data) => {
-    const select = (value, options, title, onchange) => el('select', { title, 'data-key': title, onchange: (e) => onchange(e.target.value) },
-      options.map(([val, text]) => el('option', { value: val, selected: val === value }, text)));
-    const toggle = (on, text, title, onchange) => el('button', {
-      class: `btn toggle${on ? ' on' : ''}`,
-      'aria-pressed': String(on),
-      'data-key': text,
-      title,
-      onclick: () => onchange(!on),
-    }, text);
-    const known = new Map(data.labels.map((l) => [l.name, l]));
-    // The saved filter the list shows is lit; after a change to the filters
+  // renderFilters shows the filters set now: in the toolbar, which stays
+  // as it is, and in the chips under it, which are drawn again with the
+  // focus on the control it was on.
+  const renderFilters = (data) => {
+    // The saved view the list shows is lit; after a change to the filters
     // of the one picked last, Update puts the change in it.
-    const lit = saved.find((s) => savedKey(s) === filterKey(f));
+    const lit = litView();
     if (lit) picked = lit.name;
     else if (!filtering(f)) picked = null;
     // Filters saved already need no name.
@@ -876,101 +1182,176 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     if (document.activeElement !== search) search.value = f.q;
     labels.update(data.labels, f.labels, f.notLabels);
     authors.update(data.authors.map((name) => ({ name })), f.authors, f.notAuthors);
-    count.replaceChildren(...[
-      narrowing(f) ? `${data.total} of ${plural(data.open, 'open pull request')}` : plural(data.open, 'open pull request'),
-      data.unestimated.length > 0 && el('span', {
-        title: [f.effort.length > 0
-          ? 'dejadiff has no review effort estimate for them yet: the page syncs them, then lists the ones that match'
-          : 'dejadiff has no review effort estimate for them yet: they come last while the page syncs them, then take their place',
-        ...Object.entries(data.failed).map(([n, msg]) => `#${n}: ${msg}`)].join('\n'),
-      }, ` · ${data.unestimated.length} not estimated yet`,
-      Object.keys(data.failed).length > 0 && el('span', { class: 'error' }, `, ${Object.keys(data.failed).length} failed to sync`)),
-    ].filter(Boolean));
+    effort.update();
+    more.update();
+    sort.update();
+    group.classList.toggle('on', !prefs.flat);
+    group.setAttribute('aria-pressed', String(!prefs.flat));
+    keepFocus(chips, () => drawChips(data, lit, base));
+  };
+  const drawChips = (data, lit, base) => {
+    const known = new Map(data.labels.map((l) => [l.name, l]));
     // Moving a text box in the DOM drops its focus: give it back.
-    const focused = bar.contains(document.activeElement) && ['search', 'text'].includes(document.activeElement.type) && document.activeElement;
+    const focused = chips.contains(document.activeElement) && document.activeElement.type === 'text' && document.activeElement;
     const range = focused && [focused.selectionStart, focused.selectionEnd];
-    bar.replaceChildren(...[
-      // The pickers come first, so their panels open over the page.
-      el('div', { class: 'filter-row' },
-        authors,
-        labels,
-        select(f.draft, [['', 'Drafts and ready'], ['ready', 'Ready for review'], ['draft', 'Drafts']], 'Draft', (draft) => apply({ ...f, draft })),
-        select(f.sort, SORTS, 'Sort', (sort) => apply({ ...f, sort })),
-        search),
-      el('div', { class: 'filter-row' },
-        el('span', { class: 'muted small' }, 'Effort'),
-        el('span', { class: 'seg', role: 'group', 'aria-label': 'Review effort' },
-          EFFORT_LEVELS.map((l) => toggle(f.effort.includes(l), l, `Keep the pull requests of review effort ${l}, ${EFFORT_MEANING[l]}`,
-            (on) => apply({ ...f, effort: on ? [...f.effort, l] : f.effort.filter((e) => e !== l) })))),
-        (f.effort.length > 0 || effortSort(f)) && toggle(f.sinceReview, 'Since my review',
-          'Size what is left to review: what changed since the revision you marked reviewed, all of it where you marked none, nothing where you marked the head',
-          (sinceReview) => apply({ ...f, sinceReview })),
-        toggle(f.forced, 'Force-pushed', 'Only pull requests that were force-pushed', (forced) => apply({ ...f, forced })),
-        toggle(f.updated, 'Updated since I looked', 'Pushed since you last opened it', (updated) => apply({ ...f, updated })),
-        toggle(f.unreviewed, 'New since my review', 'Pushed after the revision you marked as reviewed', (unreviewed) => apply({ ...f, unreviewed }))),
-      filtering(f) && el('div', { class: 'filter-row active-filters' },
-        f.labels.map((name) => labelChip(known.get(name) || { name }, { onclick: () => pickLabel(name, ''), title: `Stop filtering by ${name}`, remove: true })),
-        f.notLabels.map((name) => labelChip(known.get(name) || { name },
-          { prefix: 'not', onclick: () => pickLabel(name, ''), title: `Stop leaving out ${name}`, remove: true })),
-        f.authors.map((name) => labelChip({ name }, { prefix: 'by', onclick: () => pickAuthor(name, ''), title: `Stop filtering by ${name}`, remove: true })),
-        f.notAuthors.map((name) => labelChip({ name },
-          { prefix: 'not by', onclick: () => pickAuthor(name, ''), title: `Stop leaving out ${name}`, remove: true })),
-        !lit && !naming && el('button', { class: 'linkish save-filters', title: `Name these filters and keep them for ${key}`, onclick: startNaming },
-          'Save filters…'),
-        !lit && naming && nameForm,
-        base && el('button', { class: 'linkish', 'data-key': 'update', title: `Save the filters set now in “${base.name}”`, onclick: () => update(base.name) },
-          `Update “${base.name}”`),
-        (naming || base) && saveError && el('span', { class: 'error', role: 'alert' }, saveError),
-        el('button', { class: 'linkish', 'data-key': 'clear', onclick: () => apply(filtersFrom(new URLSearchParams())) }, 'Clear filters')),
-    ].filter(Boolean));
+    chips.hidden = !filtering(f);
+    chips.replaceChildren(...[
+      f.statuses.map((s) => statusChip(s, () => apply({ ...f, statuses: f.statuses.filter((x) => x !== s) }))),
+      f.labels.map((name) => labelChip(known.get(name) || { name }, { onclick: () => pickLabel(name, ''), title: `Stop filtering by ${name}`, remove: true })),
+      f.notLabels.map((name) => labelChip(known.get(name) || { name },
+        { prefix: 'not', onclick: () => pickLabel(name, ''), title: `Stop leaving out ${name}`, remove: true })),
+      f.authors.map((name) => labelChip({ name }, { prefix: 'by', onclick: () => pickAuthor(name, ''), title: `Stop filtering by ${name}`, remove: true })),
+      f.notAuthors.map((name) => labelChip({ name },
+        { prefix: 'not by', onclick: () => pickAuthor(name, ''), title: `Stop leaving out ${name}`, remove: true })),
+      !lit && !naming && el('button', { class: 'linkish save-filters', 'data-key': 'save', title: `Name these filters and keep them as a view of ${key}`, onclick: startNaming },
+        'Save view…'),
+      !lit && naming && nameForm,
+      base && el('button', { class: 'linkish', 'data-key': 'update', title: `Save the filters set now in “${base.name}”`, onclick: () => update(base.name) },
+        `Update “${base.name}”`),
+      (naming || base) && saveError && el('span', { class: 'error', role: 'alert' }, saveError),
+      el('button', { class: 'linkish', 'data-key': 'clear', onclick: () => apply(filtersFrom(new URLSearchParams())) }, 'Clear filters'),
+    ].flat().filter(Boolean));
     if (focused) {
       focused.focus();
       focused.setSelectionRange(...range);
     }
   };
+  // renderHead names the list after the view it shows, and says how many
+  // pull requests it holds of how many open, how many of them the folded
+  // sections hold and how many wait for an effort estimate.
+  const renderHead = (data) => {
+    const lit = litView();
+    heading.textContent = lit ? lit.name : f.statuses.length > 1 ? 'Filtered' : STATUS_NAME[f.statuses[0]] || 'All open';
+    const total = (statuses) => statuses.reduce((n, s) => n + (data.counts?.[s] || 0), 0);
+    const inFolded = total([...foldedStatuses(f)]);
+    count.replaceChildren(...[
+      narrowing(f) ? `${num(total(shownStatuses(f)))} of ${num(data.open)} open` : `${num(data.open)} open`,
+      inFolded > 0 && ` · ${num(inFolded)} in folded sections`,
+      data.unestimated.length > 0 && el('span', {
+        title: [f.effort.length > 0
+          ? 'dejadiff has no review effort estimate for them yet: the page syncs them, then lists the ones that match'
+          : 'dejadiff has no review effort estimate for them yet: they come last while the page syncs them, then take their place',
+        ...Object.entries(data.failed).map(([n, msg]) => `#${n}: ${msg}`)].join('\n'),
+      }, ` · ${num(data.unestimated.length)} not estimated yet`,
+      Object.keys(data.failed).length > 0 && el('span', { class: 'error' }, `, ${Object.keys(data.failed).length} failed to sync`)),
+    ].filter(Boolean));
+    headPager.replaceChildren(...pagerCompact(owner, repo, data, f));
+  };
+
+  // fold folds or unfolds the sections of statuses, and goes to the page
+  // that has the header of the first, the focus on its fold button: the
+  // pages change with the sections.
+  let focusKey = null;
+  const fold = (statuses, folded) => {
+    const set = new Set(Array.isArray(prefs.folded) ? prefs.folded : []);
+    for (const s of statuses) {
+      if (folded) set.add(s);
+      else set.delete(s);
+    }
+    prefs.folded = STATUS_KEYS.filter((s) => set.has(s));
+    local.set('dejadiff:folded', prefs.folded);
+    const counts = v.page?.data.counts || {};
+    const first = statuses.find((s) => counts[s] > 0) || statuses[0];
+    pageNo = sectionPage(f, counts, first);
+    focusKey = `sec:${first}`;
+    history.replaceState(null, '', repoHash(owner, repo, f, pageNo));
+    load(false);
+  };
+  // foldable tells whether the list has sections to fold, and says why not.
+  const foldable = () => {
+    if (prefs.flat) say('Sections show with Group by status');
+    else if (shownStatuses(f).length < 2) say('Only one section is shown');
+    else return true;
+    return false;
+  };
+  // v.fold is za, zo and zc on the section of status, and v.foldAll zR and zM.
+  v.fold = (status, how) => {
+    if (!foldable() || !status) return;
+    const folded = foldedStatuses(f).has(status);
+    if (how === 'a' || (how === 'o') === folded) fold([status], !folded);
+  };
+  v.foldAll = (open) => {
+    if (foldable()) fold(shownStatuses(f), !open);
+  };
+
   // render draws a page of the list. The focus stays on the row it was on;
-  // coming back from a pull request it goes to that one's row.
+  // coming back from a pull request it goes to that one's row. When that row
+  // left the page, opened and so now up to date, or moved by a sync, the
+  // focus goes to the row now in its place, and the line says so. Opening a
+  // pull request moves it to Up to date only when it was updated or not
+  // opened yet, and only a view that lists Up to date shows it there; any
+  // other one it took off the page left by a filter.
   const render = (page, refreshed = true) => {
     renderFilters(page.data);
+    renderHead(page.data);
+    renderSaved();
     refreshing.hidden = refreshed;
     body.classList.remove('stale');
-    keepFocus(body, () => body.replaceChildren(...[pager(owner, repo, page.data, f), repoTable(owner, repo, page.rows, toggleLabel),
-      pager(owner, repo, page.data, f), closedTable(page.data.closed, 'Tracked, no longer open')].filter(Boolean)));
+    const at = document.activeElement;
+    const held = body.contains(at) && at.matches('a.pr-title:focus-visible') && at.getAttribute('href');
+    keepFocus(body, () => body.replaceChildren(...[
+      inboxTable(owner, repo, page, f, { me: v.me, meError: v.meError, onLabel: toggleLabel, onFold: (s) => v.fold(s, 'a'), onClear: () => apply(filtersFrom(new URLSearchParams())) }),
+      pager(owner, repo, page.data, f),
+      closedTable(page.data.closed, 'Closed, still tracked', true)].filter(Boolean)));
+    // A section folded or unfolded takes the focus to its fold button.
+    const folding = focusKey && body.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
     const back = backTo && body.querySelector(`a.pr-title[href="${CSS.escape(backTo)}"]`);
+    if (backTo) v.cameFrom = backTo;
+    const gone = !folding && (backTo && !back ? backTo === lastRow && backTo : held && !body.contains(document.activeElement) && held);
     backTo = null;
-    if (back) back.focus({ preventScroll: true });
+    if (folding) {
+      focusKey = null;
+      focusItem(folding);
+    } else if (back) {
+      back.focus({ preventScroll: true });
+    } else if (gone) {
+      // Read before the focus moves: the row it lands on becomes the last.
+      const opened = gone === v.cameFrom && ['updated', 'unopened'].includes(lastRowStatus)
+        && shownStatuses(f).includes('seen') && !f.updated;
+      const rows = [...body.querySelectorAll('table.inbox a.pr-title')];
+      rows[Math.min(lastRowIndex, rows.length - 1)]?.focus({ preventScroll: true });
+      const n = gone.split('/').pop();
+      say(opened ? `#${n} is now in Up to date` : `#${n} left this page`);
+    }
     // A list drawn before GitHub answered may lack the matches yet.
     if (firstRow && (toFirstRow() || refreshed)) firstRow = false;
   };
 
   let seq = 0;
   const load = async (restoreScroll) => {
+    loaded = true;
     const mine = ++seq;
     const live = () => view === v && mine === seq;
-    const pageKey = `${key}?${filterParams(f, pageNo)}`;
+    // The query has what the page shows, the login and the sections, so a
+    // page kept for one view is never drawn for another.
+    const query = apiQuery(f, pageNo, v.me);
+    const pageKey = `${key}?${query}`;
     lastRepoPage = repoHash(owner, repo, f, pageNo);
     v.page = repoPages.get(pageKey);
     if (!v.page) {
       body.classList.add('stale');
       // GitHub can take seconds: draw at once what the server knows without
       // it. Which rows need a sync waits for GitHub's answer.
-      const qs = filterParams(f, pageNo);
+      const qs = new URLSearchParams(query);
       qs.set('offline', '1');
       const known = await api(`/repos/${owner}/${repo}/open?${qs}`).catch(() => null);
       if (!live()) return;
       if (known) {
         known.failed = {};
-        v.page = { data: known, rows: new Map(known.prs.map((p) => [p.number, { sum: p, tracked: p.tracked || null, status: null }])) };
+        v.page = { data: known, rows: new Map(known.prs.map((p) => [p.number, { sum: p, tracked: p.tracked || null, sync: null }])) };
       }
     }
     if (v.page) {
       render(v.page, false);
-      if (restoreScroll) window.scrollTo(0, v.page.scroll || 0);
+      if (restoreScroll) {
+        window.scrollTo(0, v.page.scroll || 0);
+        if (body.contains(document.activeElement)) (document.activeElement.closest('tr') || document.activeElement).scrollIntoView({ block: 'nearest' });
+      }
     }
 
     let data;
     try {
-      data = await api(`/repos/${owner}/${repo}/open?${filterParams(f, pageNo)}`);
+      data = await api(`/repos/${owner}/${repo}/open?${query}`);
     } catch (err) {
       if (!live()) return;
       body.classList.remove('stale');
@@ -983,7 +1364,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       const tracked = await api('/prs').catch(() => []);
       if (live()) {
         body.replaceChildren(...[errorBox(err.message),
-          closedTable(tracked.filter((p) => p.owner === owner && p.repo === repo), 'Tracked pull requests')].filter(Boolean));
+          closedTable(tracked.filter((p) => p.owner === owner && p.repo === repo), 'Tracked pull requests', false)].filter(Boolean));
       }
       return;
     }
@@ -991,7 +1372,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     data.failed = {}; // the sync errors of the unestimated pull requests, by number
     const page = {
       data,
-      rows: new Map(data.prs.map((p) => [p.number, { sum: p, tracked: p.tracked || null, status: needsSync(p) ? 'syncing' : null }])),
+      rows: new Map(data.prs.map((p) => [p.number, { sum: p, tracked: p.tracked || null, sync: needsSync(p) ? 'syncing' : null }])),
       scroll: window.scrollY,
     };
     v.page = page;
@@ -1004,7 +1385,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       ...data.prs.filter(needsSync).map((p) => p.number),
       ...data.closed.filter((p) => p.state === 'OPEN').map((p) => p.number),
       ...data.unestimated,
-    ])].slice(0, 4 * 25);
+    ])].slice(0, 4 * PAGE_SIZE);
     if (!numbers.length) return;
     const sent = new Set(numbers);
     const waiting = new Set(data.unestimated);
@@ -1017,20 +1398,20 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
         // it had: one the sync moved takes its place on the next listing.
         const moved = effortSort(f) && Boolean(row?.tracked) && headOf(row.tracked) !== headOf(pr);
         relist ||= waiting.has(pr.number) || moved;
-        if (row) Object.assign(row, { tracked: pr, status: null });
+        if (row) Object.assign(row, { tracked: pr, sync: null });
         const i = data.closed.findIndex((c) => c.number === pr.number);
         if (i >= 0) data.closed[i] = pr;
       }
       for (const [n, msg] of Object.entries(res.errors)) {
         const row = page.rows.get(Number(n));
-        if (row) row.status = { error: msg };
+        if (row) row.sync = { error: msg };
         else if (waiting.has(Number(n))) data.failed[n] = msg;
       }
     } catch (err) {
-      for (const [n, row] of page.rows) if (sent.has(n)) row.status = { error: err.message };
+      for (const [n, row] of page.rows) if (sent.has(n)) row.sync = { error: err.message };
       for (const n of waiting) if (sent.has(n)) data.failed[n] = err.message;
     }
-    for (const row of page.rows.values()) if (row.status === 'syncing') row.status = null;
+    for (const row of page.rows.values()) if (row.sync === 'syncing') row.sync = null;
     if (!live()) return;
     render(page);
     // A sync stores a pull request only with its estimate: list the page
@@ -1047,13 +1428,6 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
 // has no review effort estimate yet.
 const needsSync = (p) => !p.tracked || Boolean(p.tracked.syncError) || headOf(p.tracked) !== p.headOid
   || p.tracked.forcePushes !== p.forcePushes || !estimated(p.tracked);
-
-function renderRepoTabs(nav, repos, owner, repo) {
-  const here = (r) => r.owner === owner && r.repo === repo;
-  const all = repos.some(here) ? repos : [...repos, { owner, repo }];
-  nav.replaceChildren(...(all.length < 2 ? [] : all.map((r) =>
-    el('a', { class: `btn small${here(r) ? ' on' : ''}`, href: `#/r/${r.owner}/${r.repo}` }, `${r.owner}/${r.repo}`))));
-}
 
 // seenState tells how a pull request stands since the user last opened it:
 // 'updated' when its branch got pushed to since, 'seen' when it did not and
@@ -1087,6 +1461,8 @@ const EFFORT_MEANING = {
   XL: 'more than half a day: review it in parts, or ask to split it',
 };
 const EFFORT_LEVELS = Object.keys(EFFORT_MEANING); // XS to XL
+// EFFORT_SHORT is what a level means in a few words, in the effort menu.
+const EFFORT_SHORT = { XS: 'a quick look', S: 'one short sitting', M: 'one full sitting', L: 'up to half a day', XL: 'more than half a day' };
 const NO_ESTIMATE = 'No review effort estimate yet: dejadiff synced this revision before it estimated effort, '
   + 'and estimates it on its next sync.';
 
@@ -1095,23 +1471,6 @@ const NO_ESTIMATE = 'No review effort estimate yet: dejadiff synced this revisio
 function estimated(pr) {
   const r = (pr.revisions || []).findLast((r) => !r.missing);
   return !r || Boolean(r.effort);
-}
-
-// sizeCell is the size of a revision without its generated files, which the
-// line under it counts apart; all of it while the revision has no estimate.
-function sizeCell(r, sub) {
-  const e = r.effort;
-  if (!e) {
-    return [el('span', { class: 'add' }, `+${num(r.additions)}`), ' ', el('span', { class: 'del' }, `−${num(r.deletions)}`),
-      sub(plural(r.files, 'file'))];
-  }
-  const generated = e.generated || 0;
-  const title = `All told +${num(r.additions)} −${num(r.deletions)} in ${plural(r.files, 'file')}`
-    + (generated > 0 ? `, ${plural(generated, 'generated file')} with ${lines(e.generatedLines)} among them` : '');
-  return el('span', { title },
-    el('span', { class: 'add' }, `+${num(e.additions)}`), ' ', el('span', { class: 'del' }, `−${num(e.deletions + (e.deletedLines || 0))}`),
-    sub(plural(r.files - generated, 'file')),
-    generated > 0 && sub(`${lines(e.generatedLines)} generated`));
 }
 
 const lines = (n) => `${num(n)} ${n === 1 ? 'line' : 'lines'}`;
@@ -1135,15 +1494,15 @@ function effortTime(minutes) {
   return `~${Math.round(minutes / 30) / 2} h`;
 }
 
-// effortChip shows the review effort of what, like "r5 against its base":
-// its level and, when there is anything to read, about how long it takes.
-function effortChip(e, what) {
+// effortTitle says what a review effort of what, like "r5 against its
+// base", means, and what it counted.
+function effortTitle(e, what) {
   const left = [
     e.generated > 0 && `${plural(e.generated, 'generated, vendored or lock file')} (${lines(e.generatedLines)})`,
     e.renames > 0 && plural(e.renames, 'pure rename'),
     e.deletedLines > 0 && `${lines(e.deletedLines)} of deleted files`,
   ].filter(Boolean);
-  const title = [
+  return [
     `Review effort ${e.level}: ${EFFORT_MEANING[e.level]}`,
     e.minutes > 0 ? `About ${readingTime(e.minutes)} to review ${what}` : `Nothing to read line by line in ${what}`,
     `Counted ${lines(e.additions)} added and ${num(e.deletions)} removed in ${plural(e.files, 'file')}: `
@@ -1151,77 +1510,258 @@ function effortChip(e, what) {
     e.moved > 0 && `${lines(e.moved)} moved within the diff count once, as removed lines`,
     left.length > 0 && `Left out ${left.join(', ')}`,
   ].filter(Boolean).join('\n');
-  return el('span', { class: 'tag effort', title }, el('b', {}, e.level), e.minutes > 0 && el('span', { class: 't' }, ` · ${effortTime(e.minutes)}`));
 }
 
-function repoTable(owner, repo, rows, onLabel) {
-  if (!rows.size) return el('div', { class: 'empty' }, `No open pull requests in ${owner}/${repo} match.`);
-  const trs = [...rows.values()].map(({ sum, tracked, status }) => {
-    const revs = tracked?.revisions || [];
-    const latest = revs[revs.length - 1];
-    const sized = revs.findLast((r) => !r.missing);
-    const forced = revs.filter((r) => r.kind === 'force-push').length;
-    const reviewedAt = tracked?.reviewed ? revs.findLastIndex((r) => r.sha === tracked.reviewed) : -1;
-    const unreviewed = latest && tracked.reviewed && latest.sha !== tracked.reviewed;
-    const fresh = reviewedAt >= 0 ? revs.length - 1 - reviewedAt : 0;
-    // The estimate since the review holds for the review and the head it was made with.
-    const since = unreviewed && reviewedAt >= 0 && tracked.sinceReview?.from === tracked.reviewed
-      && tracked.sinceReview.to === latest.sha && tracked.sinceReview;
-    const syncing = status === 'syncing';
-    const failed = status?.error || tracked?.syncError;
-    const sub = (...children) => el('span', { class: 'sub' }, children);
-    const seen = seenState(tracked, sum.headOid, sum.forcePushes);
-    return el('tr', { class: `seen-${seen}` },
-      el('td', { class: 'pr-cell' },
-        el('div', { class: 'pr-line' },
-          sum.draft && el('span', { class: 'tag draft' }, 'Draft'),
-          el('a', { class: 'pr-title', href: prHash({ owner, repo, number: sum.number }), title: seenTitle(tracked, seen), 'data-key': `#${sum.number}` },
-            sum.title),
-          seenTag(tracked, seen),
-          labelChips(sum.labels, 3, onLabel)),
-        sub(`#${sum.number} · ${sum.author || 'ghost'} · updated `, el('span', { title: when(sum.updatedAt) }, ago(sum.updatedAt)),
-          sum.stackedOn > 0 && [' · on ', el('a', {
-            href: prHash({ owner, repo, number: sum.stackedOn }),
-            title: `Stacked: based on the branch of #${sum.stackedOn}`,
-          }, `#${sum.stackedOn}`)],
-          syncing && el('span', { class: 'syncing' }, ' · syncing'),
-          !syncing && failed && [' · ', el('span', { class: 'error', title: failed }, 'sync failed')])),
-      el('td', { class: 'num' }, sized ? sizeCell(sized, sub) : el('span', { class: 'muted' }, '—')),
-      el('td', { class: 'num' }, sized?.effort
-        ? effortChip(sized.effort, `r${sized.n} against its base`)
-        : el('span', { class: 'muted', title: sized ? NO_ESTIMATE : null }, '—'),
-      since && sub(effortChip(since, `what changed since your review, r${revs[reviewedAt].n} → r${latest.n}`), ' since review')),
-      el('td', { class: 'num' }, tracked
-        ? [plural(revs.length, 'revision'), forced > 0 && sub(el('span', { class: 'forced' }, plural(forced, 'force push', 'force pushes')))]
-        : el('span', { class: 'muted' }, '—')),
-      el('td', { class: 'num', title: latest ? `Pushed ${when(latest.at)}\nSynced ${when(tracked.syncedAt)}` : '' },
-        latest ? ago(latest.at) : '',
-        unreviewed && sub(el('span', { class: 'tag new', title: 'Pushed after the revision you marked as reviewed' },
-          fresh > 0 ? `${fresh} new since review` : 'new since review'))));
-  });
-  return el('table', { class: 'prs' },
-    el('thead', {}, el('tr', {}, ['Pull request', 'Size', 'Effort', 'Revisions', 'Last push'].map((h) => el('th', {}, h)))),
-    el('tbody', {}, trs));
+// effortChip shows the review effort of what: its level and, when there is
+// anything to read, about how long it takes. The list's column draws it as
+// text, without the tag (cls), its title led by lead.
+function effortChip(e, what, { cls = 'tag effort', lead = '' } = {}) {
+  return el('span', { class: cls, title: lead + effortTitle(e, what) },
+    el('b', {}, e.level), e.minutes > 0 && el('span', { class: 't' }, ` · ${effortTime(e.minutes)}`));
 }
 
+// sinceHolds tells whether a tracked pull request's estimate since the
+// review holds: for the review and the head it was made with.
+const sinceHolds = (pr) => Boolean(pr.reviewed) && pr.sinceReview?.from === pr.reviewed && pr.sinceReview.to === headOf(pr);
+
+// TITLE_PREFIX is the ticket a title starts with, as "META-6065(sign-it):",
+// which the list writes apart.
+const TITLE_PREFIX = /^([A-Z][A-Z0-9]+-\d+(?:\([^)]{1,40}\))?:)\s*/;
+
+// titleParts splits the ticket prefix off a title.
+function titleParts(title) {
+  const m = TITLE_PREFIX.exec(title);
+  return m ? [el('span', { class: 'pre' }, m[1]), ' ', title.slice(m[0].length)] : [title];
+}
+
+// shortAge is how long ago iso was, in the fewest letters: "now", "5m",
+// "3h", "2d", "3w", "4mo", "1y".
+function shortAge(iso) {
+  const t = Date.parse(iso);
+  if (!(t > 0)) return '';
+  const s = (Date.now() - t) / 1000;
+  const units = [[31536000, 'y'], [2592000, 'mo'], [604800, 'w'], [86400, 'd'], [3600, 'h'], [60, 'm']];
+  for (const [secs, unit] of units) {
+    if (s >= secs * 0.95) return `${Math.round(s / secs)}${unit}`;
+  }
+  return 'now';
+}
+
+// rowSignal is what the revisions of a row say: what was pushed since your
+// review or since you looked, else how many revisions and force pushes it
+// has; or that it is not tracked, syncing or failed to sync.
+function rowSignal(sum, tracked, sync) {
+  if (sync === 'syncing') return el('span', { class: 'muted syncing' }, 'syncing');
+  const failed = sync?.error || tracked?.syncError;
+  if (failed) return el('span', { class: 'error', title: failed }, 'sync failed');
+  if (!tracked) return el('span', { class: 'muted', title: 'Not tracked yet: open it to record its pushes' }, '—');
+  const revs = tracked.revisions || [];
+  const latest = revs.at(-1);
+  // A range ends at the latest revision dejadiff has: it says nothing of a
+  // push it has not synced yet.
+  const range = (from) => (from && latest && from !== latest ? `r${from.n} → r${latest.n} ` : 'pushed ');
+  if (tracked.reviewed && tracked.reviewed !== sum.headOid) {
+    const since = sinceHolds(tracked) && tracked.sinceReview;
+    // The title carries the estimate too, for the styles that leave the
+    // column no room to show it.
+    const title = ['Pushed after the revision you marked reviewed',
+      since && `Left since your review: ${effortTitle(since, 'what changed since your review')}`].filter(Boolean).join('\n');
+    return el('span', { class: 'signal', title },
+      `${range(revs.findLast((r) => r.sha === tracked.reviewed))}since your review`,
+      since && el('span', { class: 'since' }, ` · ${since.level} ${effortTime(since.minutes)}`));
+  }
+  if (sum.status === 'updated') {
+    return el('span', { class: 'signal', title: seenTitle(tracked, 'updated') },
+      `${range(revs.findLast((r) => r.sha === tracked.seen?.head))}since you looked`);
+  }
+  const forced = revs.filter((r) => r.kind === 'force-push').length;
+  return el('span', { class: 'muted', title: `${plural(revs.length, 'revision')}, ${plural(forced, 'force push', 'force pushes')}` },
+    el('span', { class: 'rev-count' }, `r${latest?.n ?? 0}`), forced > 0 && ` ↻ ${num(forced)}`);
+}
+
+// sizeText is the size of a revision without its generated files, which its
+// title counts apart; all of it while the revision has no estimate.
+function sizeText(r) {
+  const e = r.effort;
+  const all = `All told +${num(r.additions)} −${num(r.deletions)} in ${plural(r.files, 'file')}`;
+  const [add, del] = e ? [e.additions, e.deletions + (e.deletedLines || 0)] : [r.additions, r.deletions];
+  const generated = e?.generated || 0;
+  return el('span', { title: all + (generated > 0 ? `, ${plural(generated, 'generated file')} with ${lines(e.generatedLines)} among them` : '') },
+    el('span', { class: 'add' }, `+${num(add)}`), ' ', el('span', { class: 'del' }, `−${num(del)}`));
+}
+
+// effortCell is the review effort of a row: of its latest revision or, with
+// sinceOn, of what is left since your review.
+function effortCell(sum, tracked, sinceOn) {
+  if (sinceOn && tracked?.reviewed) {
+    if (tracked.reviewed === sum.headOid) return el('span', { class: 'muted', title: 'Nothing left since your review' }, '—');
+    if (sinceHolds(tracked)) return effortChip(tracked.sinceReview, 'what changed since your review', { cls: 'effort', lead: 'Left since your review: ' });
+  }
+  const sized = (tracked?.revisions || []).findLast((r) => !r.missing);
+  if (!sized?.effort?.level) return el('span', { class: 'muted', title: sized ? NO_ESTIMATE : null }, '—');
+  return effortChip(sized.effort, `r${sized.n} against its base`, { cls: 'effort' });
+}
+
+// inboxRow is a row of the list. Its section stays the one the server
+// said; a pull request opened since only looks read, until the list moves it.
+function inboxRow(owner, repo, { sum, tracked, sync, seenNow }, { sinceOn, onLabel }) {
+  const href = prHash({ owner, repo, number: sum.number });
+  const glyph = seenNow ? 'seen' : sum.status;
+  const sized = (tracked?.revisions || []).findLast((r) => !r.missing);
+  const latest = tracked?.revisions?.at(-1);
+  const statusLine = tracked?.reviewed && tracked.reviewed !== sum.headOid ? 'Pushed after the revision you marked reviewed'
+    : seenTitle(tracked, seenState(tracked, sum.headOid, sum.forcePushes));
+  return el('tr', {
+    class: `row st-${sum.status}${UNREAD.has(glyph) ? ' unread' : ''}`,
+    // A click on the row opens it, unless it lands on a control or selects text.
+    onclick: (e) => {
+      if (e.target.closest('a, button') || String(getSelection())) return;
+      location.hash = href;
+    },
+  },
+  el('td', { class: 'c-st' }, statusGlyph(glyph, `${STATUS_NAME[glyph]}: ${statusWhy(glyph)}`)),
+  el('td', { class: 'c-title' }, el('div', { class: 't' },
+    sum.draft && (prefs.flat || sum.status === 'mine') && el('span', { class: 'tag draft' }, 'Draft'),
+    el('a', { class: 'pr-title', href, title: `${sum.title}\n${statusLine}`, 'data-key': `#${sum.number}` }, titleParts(sum.title)),
+    // The number, the pull request below and the labels give way to the
+    // title, and are clipped whole. They are no stops for Tab: a clipped one
+    // would take the focus out of sight, and Label ▾ and the stack strip
+    // reach them.
+    el('span', { class: 'extras' },
+      el('span', { class: 'n' }, `#${sum.number}`),
+      sum.stackedOn > 0 && el('a', {
+        class: 'on',
+        href: prHash({ owner, repo, number: sum.stackedOn }),
+        title: `Stacked: based on the branch of #${sum.stackedOn}`,
+        tabindex: '-1',
+      }, `on #${sum.stackedOn}`),
+      (sum.labels || []).map((l) => labelChip(l, { quiet: true, onclick: () => onLabel(l.name), title: `Filter by ${labelName(l.name)}`, tabindex: '-1' }))))),
+  el('td', { class: 'c-rev' }, rowSignal(sum, tracked, sync)),
+  el('td', { class: 'c-size' }, sized ? sizeText(sized) : el('span', { class: 'muted' }, '—')),
+  el('td', { class: 'c-effort' }, effortCell(sum, tracked, sinceOn)),
+  el('td', { class: 'c-author', title: `Opened by ${sum.author || 'ghost'}` }, sum.author || 'ghost'),
+  el('td', {
+    class: 'c-when',
+    title: [`Updated ${when(sum.updatedAt)}`, latest?.at && `last push ${when(latest.at)}`, tracked?.syncedAt && `synced ${when(tracked.syncedAt)}`]
+      .filter(Boolean).join(' · '),
+  }, shortAge(sum.updatedAt)));
+}
+
+const INBOX_COLUMNS = [['c-st', ''], ['c-title', 'Pull request'], ['c-rev', 'Revisions'], ['c-size', 'Size'], ['c-effort', 'Effort'],
+  ['c-author', 'Author'], ['c-when', 'Updated']];
+
+// inboxTable lays out a page of the list. Grouped by status, with two
+// sections shown or more, each section comes under its header, in section
+// order, and a folded one is its header alone, where its rows would be: the
+// counts tell where each section starts among the pages. Else the rows come
+// in the sort's order, without headers. Every row keeps its glyph.
+function inboxTable(owner, repo, page, f, { me, meError, onLabel, onFold, onClear }) {
+  const { data } = page;
+  const rows = [...page.rows.values()];
+  const counts = data.counts || {};
+  const shown = shownStatuses(f);
+  const folded = foldedStatuses(f);
+  const sections = !prefs.flat && shown.length > 1;
+  const foldedLeft = sections && shown.some((s) => folded.has(s) && counts[s] > 0);
+  if (!rows.length && !foldedLeft) {
+    const empty = (...text) => el('div', { class: 'empty' }, text);
+    if (data.open === 0) return empty(`No open pull requests in ${owner}/${repo}.`);
+    if (f.statuses.join() === 'mine' && !me) {
+      return empty(`Who you are on GitHub is not known, so dejadiff cannot tell your pull requests: ${meError || 'GitHub has not said yet'}`);
+    }
+    if (f.statuses.length === 1 && !narrowing({ ...f, statuses: [] })) return empty(statusEmpty(f.statuses[0]));
+    return empty('No open pull request matches these filters. ', el('button', { class: 'btn small', type: 'button', 'data-key': 'empty-clear', onclick: onClear }, 'Clear filters'));
+  }
+  const sinceOn = f.sinceReview && (f.effort.length > 0 || effortSort(f));
+  const tbodies = [];
+  let into = null;
+  // head starts the section of a status: open, with its rows to come, or
+  // folded, a header alone that unfolds it on a click.
+  const head = (s, open, continued) => {
+    const fold = el('button', {
+      class: 'sec-fold ctl',
+      type: 'button',
+      'data-key': `sec:${s}`,
+      'aria-expanded': String(open),
+      'aria-label': `${open ? 'Fold' : 'Unfold'} ${STATUS_NAME[s]}`,
+      title: 'Fold or unfold this section (za)',
+      onclick: (e) => {
+        e.stopPropagation();
+        onFold(s);
+      },
+    }, el('span', { class: 'chevron', 'aria-hidden': 'true' }));
+    into = el('tbody', { class: `sec${open ? '' : ' folded'}`, 'data-status': s },
+      el('tr', { class: `sec-head${open ? '' : ' folded'}`, onclick: open ? null : () => onFold(s) },
+        el('th', { colspan: INBOX_COLUMNS.length, scope: 'rowgroup' }, el('div', { class: 'sec-line' },
+          fold, statusGlyph(s), el('span', { class: 'sec-name' }, STATUS_NAME[s]), el('span', { class: 'sec-count' }, num(counts[s] || 0)),
+          el('span', { class: 'sec-why' }, statusWhy(s, me)), continued && el('span', { class: 'sec-cont' }, '(continued)')))));
+    tbodies.push(into);
+  };
+  const start = {};
+  let offset = 0;
+  for (const s of shown) {
+    start[s] = offset;
+    if (!folded.has(s)) offset += counts[s] || 0;
+  }
+  // foldedAt draws the headers of the folded sections that start at index i
+  // of the whole list.
+  const foldedAt = (i) => {
+    for (const s of shown) if (folded.has(s) && counts[s] > 0 && start[s] === i) head(s, false);
+  };
+  const first = (data.page - 1) * PAGE_SIZE;
+  if (!sections) {
+    into = el('tbody', {});
+    tbodies.push(into);
+  }
+  for (const [k, row] of rows.entries()) {
+    const s = row.sum.status;
+    if (sections) {
+      foldedAt(first + k);
+      if (first + k === start[s] || into?.dataset.status !== s) head(s, true, first + k > start[s]);
+    }
+    into.append(inboxRow(owner, repo, row, { sinceOn, onLabel }));
+  }
+  if (sections && data.page === data.pages) foldedAt(first + rows.length);
+  return el('table', { class: 'prs inbox' },
+    el('thead', {}, el('tr', {}, INBOX_COLUMNS.map(([c, h]) => el('th', { class: c, scope: 'col', 'aria-label': h ? null : 'Status' }, h)))),
+    tbodies);
+}
+
+// pager links the pages of the list; ]] and [[ follow the links rel names.
 function pager(owner, repo, data, f) {
   if (data.pages <= 1) return null;
-  // ]] and [[ follow the links rel names.
   const link = (p, label, rel) => (p < 1 || p > data.pages || p === data.page
-    ? el('span', { class: `btn small${p === data.page && !label ? ' on' : ' disabled'}` }, label || String(p))
-    : el('a', { class: 'btn small', href: repoHash(owner, repo, f, p), rel }, label || String(p)));
+    ? el('span', { class: `btn small ctl${p === data.page && !label ? ' on' : ' disabled'}` }, label || String(p))
+    : el('a', { class: 'btn small ctl', href: repoHash(owner, repo, f, p), rel }, label || String(p)));
   const pages = Array.from({ length: data.pages }, (_, i) => link(i + 1));
-  return el('nav', { class: 'pager' },
+  return el('nav', { class: 'pager', 'aria-label': 'Pages' },
     el('span', { class: 'muted small' }, `page ${data.page} of ${data.pages}`),
     el('span', { class: 'spacer' }),
     link(data.page - 1, '‹ Prev', 'prev'), pages, link(data.page + 1, 'Next ›', 'next'));
 }
 
-function closedTable(closed, title) {
+// pagerCompact says which rows of how many the page shows, with the pages
+// before and after it, at the head of the list.
+function pagerCompact(owner, repo, data, f) {
+  if (!data.prs.length) return [];
+  const from = (data.page - 1) * PAGE_SIZE + 1;
+  const link = (p, text, rel, title) => (p < 1 || p > data.pages
+    ? el('span', { class: 'btn small ctl disabled', 'aria-hidden': 'true' }, text)
+    : el('a', { class: 'btn small ctl', href: repoHash(owner, repo, f, p), rel, title, 'aria-label': title }, text));
+  return [el('span', { class: 'muted small' }, `${num(from)}–${num(from + data.prs.length - 1)} of ${num(data.total)}`),
+    data.pages > 1 && [link(data.page - 1, '‹', 'prev', 'Previous page ([[)'), link(data.page + 1, '›', 'next', 'Next page (]])')]].flat().filter(Boolean);
+}
+
+// closedTable lists tracked pull requests that are no longer open, each
+// with a button that stops tracking it. Under the list they fold away, as
+// the browser remembers; alone, without a list, they show under title.
+function closedTable(closed, title, folds) {
   if (!closed.length) return null;
   const rows = closed.map((pr) => {
     const remove = el('button', {
-      class: 'btn small',
+      class: 'btn small ctl',
+      type: 'button',
+      title: `Stop tracking #${pr.number}`,
       onclick: async () => {
         if (!confirm(`Stop tracking ${pr.owner}/${pr.repo}#${pr.number}? dejadiff forgets its review marks and review comments not posted yet.`)) return;
         try {
@@ -1232,19 +1772,25 @@ function closedTable(closed, title) {
         }
       },
     }, 'Remove');
-    const seen = seenState(pr, headOf(pr), pr.forcePushes);
-    return el('tr', { class: `seen-${seen}` },
-      el('td', { class: 'pr-cell' },
-        el('div', { class: 'pr-line' },
-          el('span', { class: `state small state-${stateOf(pr)}` }, stateOf(pr)),
-          el('a', { class: 'pr-title', href: prHash(pr), title: seenTitle(pr, seen), 'data-key': `#${pr.number}` }, pr.title || '(untitled)'),
-          seenTag(pr, seen)),
-        el('span', { class: 'sub' }, `#${pr.number} · ${pr.author || 'ghost'}`)),
-      el('td', { class: 'num' }, plural((pr.revisions || []).length, 'revision')),
-      el('td', { class: 'num' }, remove));
+    return el('tr', { class: 'row' },
+      el('td', { class: 'c-state' }, el('span', { class: `state small state-${stateOf(pr)}` }, stateOf(pr))),
+      el('td', { class: 'c-title' }, el('div', { class: 't' },
+        el('a', { class: 'pr-title', href: prHash(pr), title: pr.title, 'data-key': `#${pr.number}` }, titleParts(pr.title || '(untitled)')),
+        el('span', { class: 'extras' }, `#${pr.number} · ${pr.author || 'ghost'}`))),
+      el('td', { class: 'c-rev' }, plural((pr.revisions || []).length, 'revision')),
+      el('td', { class: 'c-act' }, remove));
   });
-  return el('div', { class: 'closed' }, el('h2', {}, title),
-    el('table', { class: 'prs' }, el('tbody', {}, rows)));
+  const table = el('table', { class: 'prs closed-prs' }, el('tbody', {}, rows));
+  if (!folds) return el('section', { class: 'closed' }, el('h2', {}, title), table);
+  const box = el('details', {
+    open: prefs.closedOpen,
+    ontoggle: () => {
+      prefs.closedOpen = box.open;
+      local.set('dejadiff:closed-open', box.open);
+    },
+  }, el('summary', { 'data-key': 'closed' }, el('span', { class: 'sec-fold ctl' }, el('span', { class: 'chevron', 'aria-hidden': 'true' })),
+    el('span', { class: 'sec-name' }, title), el('span', { class: 'sec-count' }, num(closed.length))), table);
+  return el('section', { class: 'closed' }, box);
 }
 
 // ---------- pull request page ----------
@@ -1295,8 +1841,9 @@ async function openPR(owner, repo, number) {
 }
 
 // markSeen records the head the page shows as seen, in the repository pages
-// kept in memory too, so going back to the list shows it at once. It returns
-// the pull request so marked, or nothing when that failed.
+// kept in memory too, so going back to the list shows it at once: a row
+// waiting for you looks read there, in its section until the list moves it.
+// It returns the pull request so marked, or nothing when that failed.
 async function markSeen(pr) {
   const head = headOf(pr);
   if (!head) return null;
@@ -1310,6 +1857,7 @@ async function markSeen(pr) {
     if (!k.startsWith(`${marked.owner}/${marked.repo}?`)) continue;
     const row = page.rows.get(marked.number);
     if (row) row.tracked = marked;
+    if (['updated', 'unopened'].includes(row?.sum.status)) row.seenNow = true;
     const i = page.data.closed.findIndex((c) => c.number === marked.number);
     if (i >= 0) page.data.closed[i] = marked;
   }
@@ -1349,7 +1897,7 @@ function renderHeader(page) {
         el('a', { class: 'btn small', href: pr.url, target: '_blank', rel: 'noopener' }, 'Open on GitHub ↗'))),
     el('div', { class: 'pr-sub muted' },
       el('span', {}, el('b', {}, pr.author || 'ghost'), ' wants to merge ', el('code', {}, pr.headRef), ' into ', el('code', {}, pr.baseRef)),
-      labelChips(pr.labels, Infinity)),
+      labelChips(pr.labels)),
     pr.syncError && el('div', { class: 'warn' }, `Last sync failed: ${pr.syncError}`),
     page.viewedErrors?.size > 0 && el('div', { class: 'warn' }, `Could not read Viewed from GitHub: ${
       [...page.viewedErrors].map(([n, msg]) => (n === pr.number ? msg : `#${n}: ${msg}`)).join('; ')}`),
@@ -2465,6 +3013,9 @@ function stackRangeDiffView(page, d) {
 // you are in, to tell the files you own, yourself or through a team.
 
 const viewers = new Map(); // owner/repo: a promise of who you are there
+// logins keeps your login of every answer that has it, without your teams
+// too: the list needs only the login, and waits for it while it has none.
+const logins = new Map(); // owner/repo: your login there
 
 // viewerOf asks who you are on GitHub and which teams you are in. It never
 // fails: an answer it could not have, or without your teams, says why, and
@@ -2473,6 +3024,7 @@ function viewerOf(owner, repo) {
   const key = `${owner}/${repo}`;
   if (!viewers.has(key)) {
     viewers.set(key, api(`/repos/${owner}/${repo}/viewer`).then((me) => {
+      if (me.login) logins.set(key, me.login);
       if (me.teamsError) viewers.delete(key);
       return me;
     }, (err) => {
@@ -4209,20 +4761,20 @@ function rdLine(line) {
 // KEYS are the commands: their keys, where they work, what they do, and
 // what runs them, given the count typed before and whether there was one.
 const KEYS = [
-  ['j', 'all', 'Next item: pull request, file, commit, link of the sidebar', (n) => step(n)],
+  ['j', 'all', 'Next item: pull request, file, commit, link of the left column', (n) => step(n)],
   ['k', 'all', 'Previous item', (n) => step(-n)],
   ['gg', 'all', 'First item, or item n; the top of a pull request', (n, counted) => goTo(counted ? n : 1, !counted)],
   ['G', 'all', 'Last item, or item n', (n, counted) => goTo(counted ? n : Infinity)],
   ['C-d', 'all', 'Half a screen down', () => half(1)],
   ['C-u', 'all', 'Half a screen up', () => half(-1)],
-  ['h', 'all', 'To the sidebar: the revisions, the stack, the saved filters', toSide],
+  ['h', 'all', 'To the left column: the views, the revisions, the stack', toSide],
   ['l', 'all', 'Back to the main pane', toMain],
-  ['za', 'all', 'Open or close the file, the commits of a revision, the saved filters', () => fold('a')],
+  ['za', 'all', 'Open or close the file, the commits of a revision, a section of the list, the left column of the list', () => fold('a')],
   ['zo', 'all', 'Open it', () => fold('o')],
   ['zc', 'all', 'Close it', () => fold('c')],
-  ['zR', 'all', 'Open every file, or the commits of every revision', () => foldAll(true)],
+  ['zR', 'all', 'Open every file, every section, or the commits of every revision', () => foldAll(true)],
   ['zM', 'all', 'Close them all', () => foldAll(false)],
-  ['gt', 'all', 'Next tab: Files and Commits, or the next repository; n gt the nth', (n, counted) => tab(counted ? n : 0, 1)],
+  ['gt', 'all', 'Next tab: Files and Commits; on the list the next repository; n gt the nth', (n, counted) => tab(counted ? n : 0, 1)],
   ['gT', 'all', 'Previous tab', (n) => tab(0, -n)],
   ['/', 'all', 'Search: filter the list, or find a file of the diff by its path', search],
   [':', 'all', 'Command line', () => ask(':', { done: command })],
@@ -4242,7 +4794,7 @@ const KEYS = [
   ['-', 'pr', 'Up: from a commit to its revisions, from a pull request to the list', up],
 ];
 const COMMANDS = [
-  [':w', 'Mark the revision on the right reviewed, or the stack shown; on the list, save the filters: :w name, :w! name to replace'],
+  [':w', 'Mark the revision on the right reviewed, or the stack shown; on the list, save the view: :w name, :w! name to replace'],
   [':wq', 'Mark it reviewed and go up; also :x'],
   [':q', 'Go up, as -'],
   [':e owner/repo#123', 'Open a pull request or a repository; :e alone syncs this one, :e! rebuilds every revision'],
@@ -4263,6 +4815,8 @@ const PREFIXES = new Set(['g', 'z', '[', ']']);
 let count = ''; // the count typed so far
 let prefix = ''; // the first key of a two-key command
 let lastRow = null; // the address of the row of the list the focus was on last
+let lastRowIndex = 0; // and its place among the rows, where the focus goes when the row left
+let lastRowStatus = ''; // and its section, which tells where opening it moves it
 let lastSearch = '';
 
 // showcmd shows the keys typed half way, as vim's showcmd.
@@ -4368,15 +4922,18 @@ const onScreen = (x) => {
 };
 
 // pane is the list the cursor moves in, with its items: the sidebar or the
-// open file list the keyboard put the focus in, or the rows of the list. On
-// a pull request page it is null otherwise, for the files or commits under
-// the bars.
+// open file list the keyboard put the focus in, or the rows of the list and
+// its folded sections, the closed pull requests while they show. On a pull
+// request page it is null otherwise, for the files or commits under the bars.
+// A closed details still lays out what it hides, so its rows are left out by
+// it, not by shown.
 function pane() {
   const box = keyFocus()?.closest('.sidebar, .filelist');
   if (box?.matches('.sidebar')) return { box, items: sideItems(box) };
-  const links = box ? [...box.querySelectorAll('li a')].filter((a) => shown(a) && !a.closest('details:not([open])')) : [];
+  const visible = (a) => shown(a) && !a.closest('details:not([open])');
+  const links = box ? [...box.querySelectorAll('li a')].filter(visible) : [];
   if (links.length) return { box, items: links };
-  return onPR() ? null : { box: app, items: [...app.querySelectorAll('table.prs a.pr-title')] };
+  return onPR() ? null : { box: app, items: [...app.querySelectorAll('table.prs a.pr-title, table.prs tr.sec-head.folded .sec-fold')].filter(visible) };
 }
 
 // sideItems are the links a sidebar lists, or its fold button while folded.
@@ -4498,12 +5055,12 @@ function half(dir) {
 }
 
 // toSide puts the focus in the sidebar, on what the page shows: the commit,
-// the revision on the right or the top of the stack shown, the saved filter
-// lit.
+// the revision on the right or the top of the stack shown, the view lit,
+// else All open; never the repository.
 function toSide() {
   const side = app.querySelector('.layout > .sidebar');
   if (!side || side.contains(document.activeElement)) return;
-  const lit = side.querySelector('.commits a.current, .is-to a.rev-main, .saved-item.on > a');
+  const lit = side.querySelector('.commits a.current, .is-to a.rev-main, nav:not(.nav-repos) .saved-item.on > a');
   const item = lit && shown(lit) ? lit : sideItems(side)[0];
   if (item) focusItem(item);
 }
@@ -4524,8 +5081,9 @@ function toMain() {
   else document.activeElement?.blur();
 }
 
-// fold opens (o), closes (c) or toggles (a) what the cursor is in: the saved
-// filters sidebar, the commits of a revision of the timeline, or the file.
+// fold opens (o), closes (c) or toggles (a) what the cursor is in: the nav
+// of the list, a section of the list, the commits of a revision of the
+// timeline, or the file.
 function fold(how) {
   const change = (open) => how === 'a' || (how === 'o') !== open;
   const side = keyFocus()?.closest('.sidebar');
@@ -4533,8 +5091,12 @@ function fold(how) {
     const toggle = side.querySelector('.side-toggle');
     if (!change(!side.classList.contains('folded'))) return;
     toggle.click();
-    const lit = side.querySelector('.saved-item.on > a');
+    const lit = side.querySelector('nav:not(.nav-repos) .saved-item.on > a');
     focusItem(lit && shown(lit) ? lit : toggle);
+    return;
+  }
+  if (!onPR()) {
+    view?.fold?.(document.activeElement.closest('table.prs tbody.sec')?.dataset.status, how);
     return;
   }
   if (side) {
@@ -4559,11 +5121,16 @@ function currentFile() {
 }
 
 // foldAll opens or closes everything of its kind: the files, keeping the one
-// read in place, the commits of every revision, or the saved filters.
+// read in place, the commits of every revision, the sections of the list, or
+// its nav.
 function foldAll(open) {
   const side = keyFocus()?.closest('.sidebar');
   if (side?.matches('.saved-filters')) {
     fold(open ? 'o' : 'c');
+    return;
+  }
+  if (!onPR()) {
+    view?.foldAll?.(open);
     return;
   }
   const page = current;
@@ -4680,15 +5247,15 @@ function push(n) {
 }
 
 // tab goes to the next tab, or the one before, or tab nth: Files and Commits
-// on a pull request, the repositories on a list. One that does not apply
-// says why.
+// on a pull request, the repositories of the nav on a list. One that does
+// not apply says why.
 function tab(nth, dir) {
-  const tabs = [...app.querySelectorAll('.bar .tabs a, .repo-tabs a')];
+  const tabs = [...app.querySelectorAll(onPR() ? '.bar .tabs a' : '.nav-repos a[href^="#/r/"]')];
   if (tabs.length < 2) {
     say(onPR() ? 'No tabs here' : 'Only one repository is watched', true);
     return;
   }
-  const on = Math.max(0, tabs.findIndex((t) => t.classList.contains('on')));
+  const on = Math.max(0, tabs.findIndex((t) => t.matches('.on, [aria-current]')));
   const to = tabs[nth ? Math.min(nth, tabs.length) - 1 : (((on + dir) % tabs.length) + tabs.length) % tabs.length];
   if (to.hasAttribute('href')) to.click();
   else say(to.title, true);
@@ -4703,7 +5270,7 @@ function stackView() {
 
 // pageTo follows the pager to the next page or the one before.
 function pageTo(rel) {
-  const a = app.querySelector(`.pager a[rel="${rel}"]`);
+  const a = app.querySelector(`.inbox a[rel="${rel}"]`);
   if (a) a.click();
   else say(rel === 'next' ? 'This is the last page' : 'This is the first page', true);
 }
@@ -5034,7 +5601,7 @@ function say(text, error = false) {
 // which hintMode tells: the few a review goes by, and ? for the rest.
 const HINTS = {
   home: [[':e', 'open a repository or pull request'], ['?', 'all keys']],
-  list: [['j k', 'move'], ['Enter', 'open'], ['/', 'filter'], [']] [[', 'pages'], ['h', 'sidebar'], ['?', 'all keys']],
+  list: [['j k', 'move'], ['Enter', 'open'], ['za', 'fold section'], ['/', 'filter'], [']] [[', 'pages'], ['h', 'views'], ['?', 'all keys']],
   pr: [['J K', 'pushes'], [']c [c', 'hunks'], ['v', 'viewed'], ['h', 'sidebar'], [':w', 'mark reviewed'], ['?', 'all keys']],
   commit: [['J K', 'commits'], ['-', 'revisions'], [']c [c', 'hunks'], ['v', 'viewed'], ['?', 'all keys']],
   stack: [['gs', 'this pull request'], [']c [c', 'hunks'], ['v', 'viewed'], [':w', 'mark stack reviewed'], ['?', 'all keys']],
@@ -5051,11 +5618,16 @@ function showHints() {
   hints.replaceChildren(...HINTS[hintMode()].map(([keys, what]) => el('span', {}, keys.split(' ').map((k) => el('kbd', {}, k)), what)));
 }
 
-// The focus tells which row of the list toMain goes back to; resting on a
-// link, as the pointer does, starts computing the view it leads to.
+// The focus tells which row of the list toMain goes back to, and where the
+// focus goes when that row leaves the list; resting on a link, as the
+// pointer does, starts computing the view it leads to.
 let focusTimer = 0;
 document.addEventListener('focusin', (e) => {
-  if (e.target.matches?.('table.prs a.pr-title')) lastRow = e.target.getAttribute('href');
+  if (e.target.matches?.('table.prs a.pr-title')) {
+    lastRow = e.target.getAttribute('href');
+    lastRowIndex = Math.max(0, [...app.querySelectorAll('table.inbox a.pr-title')].indexOf(e.target));
+    lastRowStatus = e.target.closest('tr')?.className.match(/\bst-(\w+)/)?.[1] || '';
+  }
   clearTimeout(focusTimer);
   const a = e.target.closest?.('a[href^="#/pr/"]');
   if (a) focusTimer = setTimeout(() => document.activeElement === a && prefetch(a), 300);

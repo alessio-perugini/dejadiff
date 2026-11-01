@@ -578,7 +578,9 @@ body:has(main .track-form) .topbar .track-form { display: none; }
   background: var(--warn-bg);
   color: var(--warn-fg);
 }
-.error-box { margin: 16px; border-color: var(--del-fg); background: var(--del-bg); color: var(--del-fg); white-space: pre-wrap; font-family: var(--mono); font-size: var(--fs-sm); }
+.error-box { border-color: var(--del-fg); background: var(--del-bg); color: var(--del-fg); white-space: pre-wrap; font-family: var(--mono); font-size: var(--fs-sm); }
+/* Alone on the page, the box keeps off the window's edge. */
+#app > .error-box { margin: 16px; }
 .warn ul { margin: 6px 0 0; padding-left: 20px; font-family: var(--mono); font-size: var(--fs-sm); }
 
 /* ---------- home ---------- */
@@ -1344,7 +1346,7 @@ table.closed-prs .c-act { width: 96px; text-align: right; }
    menu opening over them hides nothing of: the menus show their own state. */
 .filters { display: flex; flex-direction: column; gap: 8px; padding-bottom: 14px; }
 .filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.filter-row[hidden] { display: none; }
+.filter-row[hidden], .filters[hidden] { display: none; }
 .toolbar { gap: 6px; }
 .toolbar .btn { padding: 0 8px; }
 /* The search box takes the free room first, up to its widest; only what
@@ -1930,7 +1932,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="compact"] .label { padding: 0 6px; line-height: 16px; }
 :root[data-style="compact"] .side { line-height: 14px; }
 :root[data-style="compact"] :is(.error-box, .warn) { margin: 8px 0; padding: 6px 10px; }
-:root[data-style="compact"] .error-box { margin: 12px; }
+:root[data-style="compact"] #app > .error-box { margin: 12px; }
 :root[data-style="compact"] .warn ul { margin-top: 4px; padding-left: 18px; }
 :root[data-style="compact"] :is(.loading, .empty) { padding: 24px; }
 

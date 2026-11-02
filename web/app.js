@@ -25,6 +25,7 @@ const local = {
 };
 
 const prefs = {
+  notify: local.get('dejadiff:notify', false),
   split: local.get('dejadiff:split', false),
   ws: local.get('dejadiff:ws', false),
   engine: local.get('dejadiff:engine', 'builtin'),
@@ -277,7 +278,7 @@ async function showHome() {
   }
   const v = (view = {});
   crumb.textContent = '';
-  document.title = 'dejadiff';
+  setPageTitle('dejadiff');
   let repos = [];
   try {
     repos = await api('/repos');
@@ -770,7 +771,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   const key = `${owner}/${repo}`;
   let f = filters;
   crumb.replaceChildren(el('span', {}, key));
-  document.title = `${key} · dejadiff`;
+  setPageTitle(`${key} · dejadiff`);
   const heading = el('h1', {});
   const count = el('span', {});
   // refreshing shows while a list drawn before GitHub answered waits for it.
@@ -1976,7 +1977,7 @@ async function openPR(owner, repo, number) {
   const listHash = lastRepoPage?.startsWith(`#/r/${owner}/${repo}?`) ? lastRepoPage : `#/r/${owner}/${repo}`;
   crumb.replaceChildren(el('a', { href: listHash, title: 'Back to the open pull requests (-)' }, `${owner}/${repo}`),
     el('span', { class: 'sep', 'aria-hidden': 'true' }, ' / '), el('span', {}, `#${number}`));
-  document.title = key;
+  setPageTitle(key);
   app.replaceChildren(el('div', { class: 'loading' }, 'Loading'));
   try {
     page.pr = await api(`/prs/${owner}/${repo}/${number}`);
@@ -2020,6 +2021,7 @@ async function markSeen(pr) {
   } catch {
     return null; // the list keeps flagging it until the next time
   }
+  pollUpdates(); // the tab's count drops now, not at the next poll
   for (const [k, page] of repoPages) {
     if (!k.startsWith(`${marked.owner}/${marked.repo}?`)) continue;
     const row = page.rows.get(marked.number);
@@ -2081,7 +2083,7 @@ function renderHeader(page) {
   const state = stateOf(pr);
   const revs = pr.revisions || [];
   const forced = revs.filter((r) => r.kind === 'force-push').length;
-  document.title = `${pr.title} · ${page.key}`;
+  setPageTitle(`${pr.title} · ${page.key}`);
   // Sync with GitHub closes the menu before it syncs, so the header shows
   // the sync; the header redraws with the focus kept on the menu's button.
   const actions = menu({
@@ -3066,6 +3068,17 @@ function setStyle(style) {
   if (current?.sel) load(current, true);
 }
 
+// notifyToggle is the opt-in to desktop notifications of pushes, off until
+// it is turned on here.
+function notifyToggle() {
+  const box = el('input', { type: 'checkbox', 'data-pref': 'notify', disabled: !('Notification' in window) || null });
+  box.checked = prefs.notify;
+  box.addEventListener('change', async () => {
+    box.checked = await setNotify(box.checked);
+  });
+  return el('label', { title: 'Desktop notifications when a pull request gets pushed to, while this page is open' }, box, ' Notify on pushes');
+}
+
 // themePicker sits in the top bar: the theme of the page and, apart, the
 // diff's, and the style.
 function themePicker() {
@@ -3077,6 +3090,7 @@ function themePicker() {
     select('Theme', THEMES, 'theme', (theme) => setTheme(theme, prefs.diffTheme)),
     select('Diff theme', DIFF_THEMES, 'diffTheme', (diff) => setTheme(prefs.theme, diff)),
     select('Style', STYLES, 'style', setStyle),
+    notifyToggle(),
     el('p', { class: 'picker-foot' }, 'Remembered in this browser. Also :set\u00a0theme=, difftheme=, style=.')));
   picker.addEventListener('keydown', (e) => {
     if (!escaped(e)) return;
@@ -3831,6 +3845,79 @@ const viewers = new Map(); // owner/repo: a promise of who you are there
 // logins keeps your login of every answer that has it, without your teams
 // too: the list needs only the login, and waits for it while it has none.
 const logins = new Map(); // owner/repo: your login there
+
+// The tab shows how many pull requests got pushed to since you last opened
+// them, in its title and favicon. The page asks the server every minute, which
+// costs GitHub nothing: the server counts what its poller stored. Desktop
+// notifications are opt-in and only fire while the page is open.
+const UPDATES_EVERY = 60_000;
+const favicon = document.querySelector('link[rel="icon"]');
+const faviconBase = favicon.href;
+let pageTitle = 'dejadiff';
+let updates = 0; // pull requests pushed to since you last opened them
+let lastUpdates = null; // the count of the poll before, null until the first answer
+
+// setPageTitle names the page; the count goes in front of its name.
+function setPageTitle(text) {
+  pageTitle = text;
+  showUpdates();
+}
+
+function showUpdates() {
+  document.title = updates ? `(${updates}) ${pageTitle}` : pageTitle;
+  drawFavicon(updates);
+}
+
+// drawFavicon puts the count on the icon, the blue one of the page, or the
+// icon back when nothing waits.
+function drawFavicon(count) {
+  if (!count) {
+    favicon.href = faviconBase;
+    return;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = 32;
+  canvas.height = 32;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#005ec6';
+  ctx.fillRect(0, 0, 32, 32);
+  ctx.fillStyle = '#d1242f';
+  ctx.beginPath();
+  ctx.arc(22, 22, 11, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 15px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(count > 9 ? '9+' : String(count), 22, 23);
+  favicon.href = canvas.toDataURL('image/png');
+}
+
+async function pollUpdates() {
+  const me = [...logins.values()][0] || '';
+  let count;
+  try {
+    ({ count } = await api(`/updates?me=${encodeURIComponent(me)}`));
+  } catch {
+    return; // the server is down or busy: the title keeps its count
+  }
+  if (lastUpdates !== null && count > lastUpdates && prefs.notify && 'Notification' in window && Notification.permission === 'granted') {
+    new Notification('dejadiff', { body: `${plural(count, 'pull request')} pushed to since you last opened ${count === 1 ? 'it' : 'them'}`, tag: 'dejadiff-updates' });
+  }
+  lastUpdates = count;
+  updates = count;
+  showUpdates();
+}
+
+// setNotify turns desktop notifications on or off, asking the browser for
+// permission the first time it is turned on. It returns what is in effect.
+async function setNotify(on) {
+  if (!('Notification' in window)) return false;
+  if (on && Notification.permission === 'default') await Notification.requestPermission().catch(() => {});
+  prefs.notify = on && Notification.permission === 'granted';
+  local.set('dejadiff:notify', prefs.notify);
+  return prefs.notify;
+}
 
 // viewerOf asks who you are on GitHub and which teams you are in. It never
 // fails: an answer it could not have, or without your teams, says why, and
@@ -6734,6 +6821,8 @@ document.body.append(cmdline, showcmd);
 readSizes();
 document.querySelector('.topbar').append(themePicker());
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTheme(prefs.theme, prefs.diffTheme));
+pollUpdates();
+setInterval(pollUpdates, UPDATES_EVERY);
 api('/emojis').then((found) => {
   emoji = found;
   for (const name of document.querySelectorAll('.label-name')) name.textContent = labelName(name.dataset.name);

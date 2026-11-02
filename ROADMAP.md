@@ -32,7 +32,7 @@ Sizes: S a few hours, M a day or two, L about a week.
 | [#8](https://github.com/alessio-perugini/dejadiff/issues/8) | [Write review comments and submit a review from dejadiff](#8-write-review-comments-and-submit-a-review-from-dejadiff) | later | L | done |
 | [#9](https://github.com/alessio-perugini/dejadiff/issues/9) | [One review inbox across all watched repositories](#9-one-review-inbox-across-all-watched-repositories) | later | M | open |
 | [#10](https://github.com/alessio-perugini/dejadiff/issues/10) | [Show what came in from the base when a revision is rebased](#10-show-what-came-in-from-the-base-when-a-revision-is-rebased) | later | S | open |
-| [#11](https://github.com/alessio-perugini/dejadiff/issues/11) | [Notify on pushes and review requests](#11-notify-on-pushes-and-review-requests) | later | S | open |
+| [#11](https://github.com/alessio-perugini/dejadiff/issues/11) | [Notify on pushes and review requests](#11-notify-on-pushes-and-review-requests) | later | S | done |
 | [#12](https://github.com/alessio-perugini/dejadiff/issues/12) | [Dim moved code](#12-dim-moved-code) | later | M | done |
 | [#13](https://github.com/alessio-perugini/dejadiff/issues/13) | [Distribute dejadiff as a binary](#13-distribute-dejadiff-as-a-binary) | later | S | open |
 | [#14](https://github.com/alessio-perugini/dejadiff/issues/14) | [Summarize an interdiff with AI](#14-summarize-an-interdiff-with-ai) | bet | M | open |
@@ -316,8 +316,8 @@ No background service beyond the page.
 
 #### Done when
 
-- [ ] The tab title and favicon show the count and clear it as I open the pull requests.
-- [ ] Desktop notifications are off until I turn them on.
+- [x] The tab title and favicon show the count and clear it as I open the pull requests.
+- [x] Desktop notifications are off until I turn them on.
 
 ### 12 Dim moved code
 

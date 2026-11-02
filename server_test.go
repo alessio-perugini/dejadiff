@@ -918,3 +918,42 @@ func TestGitHubURLRedirects(t *testing.T) {
 		})
 	}
 }
+
+func TestCountPushed(t *testing.T) {
+	pr := func(author string, mutate func(*PR)) PR {
+		p := PR{PRRef: PRRef{Owner: "o", Repo: "r", Number: 1}, State: "OPEN", Author: author, Revisions: []Revision{{N: 1, SHA: "a"}, {N: 2, SHA: "b"}}, ForcePushes: 1}
+		mutate(&p)
+		return p
+	}
+	tests := []struct {
+		name string
+		prs  []PR
+		me   string
+		want int
+	}{
+		{name: "never opened", prs: []PR{pr("bob", func(*PR) {})}, me: "alice", want: 0},
+		{name: "opened at the head", prs: []PR{pr("bob", func(p *PR) { p.Seen = Seen{Head: "b", ForcePushes: 1} })}, me: "alice", want: 0},
+		{name: "pushed since opened", prs: []PR{pr("bob", func(p *PR) { p.Seen = Seen{Head: "a", ForcePushes: 1} })}, me: "alice", want: 1},
+		{name: "force pushed since opened", prs: []PR{pr("bob", func(p *PR) { p.Seen = Seen{Head: "b", ForcePushes: 0} })}, me: "alice", want: 1},
+		{name: "pushed since opened but closed", prs: []PR{pr("bob", func(p *PR) { p.Seen = Seen{Head: "a", ForcePushes: 1}; p.State = "MERGED" })}, me: "alice", want: 0},
+		{name: "pushed since opened as a draft", prs: []PR{pr("bob", func(p *PR) { p.Seen = Seen{Head: "a", ForcePushes: 1}; p.Draft = true })}, me: "alice", want: 0},
+		{name: "your own pull request", prs: []PR{pr("Alice", func(p *PR) { p.Seen = Seen{Head: "a", ForcePushes: 1} })}, me: "alice", want: 0},
+		{name: "no login leaves your own in", prs: []PR{pr("alice", func(p *PR) { p.Seen = Seen{Head: "a", ForcePushes: 1} })}, want: 1},
+		{
+			name: "several pull requests",
+			prs: []PR{
+				pr("bob", func(p *PR) { p.Seen = Seen{Head: "a", ForcePushes: 1} }),
+				pr("carol", func(p *PR) { p.Seen = Seen{Head: "b", ForcePushes: 1} }),
+				pr("dan", func(p *PR) { p.Seen = Seen{Head: "a", ForcePushes: 1} }),
+			},
+			me: "alice", want: 2,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := countPushed(tt.prs, tt.me); got != tt.want {
+				t.Errorf("countPushed = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}

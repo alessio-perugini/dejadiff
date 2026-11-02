@@ -297,6 +297,42 @@ func TestUpdatedPullRequests(t *testing.T) {
 	}
 }
 
+func TestChecks(t *testing.T) {
+	tests := []struct {
+		name, rollup, want string
+	}{
+		{name: "passing", rollup: `{"state":"SUCCESS"}`, want: "SUCCESS"},
+		{name: "failing", rollup: `{"state":"FAILURE"}`, want: "FAILURE"},
+		{name: "no checks", rollup: `null`, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			commits := fmt.Sprintf(`{"nodes":[{"commit":{"statusCheckRollup":%s}}]}`, tt.rollup)
+			g := fakeGitHub(t, func(query string, _ map[string]any) string {
+				if strings.Contains(query, "pullRequests(") {
+					node := fmt.Sprintf(`{"number":1,"title":"t","updatedAt":"2026-10-01T00:00:00Z","headRefOid":"h","commits":%s,"timelineItems":{"filteredCount":0}}`, commits)
+					return fmt.Sprintf(`{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[%s]}}}}`, node)
+				}
+				return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"number":1,"title":"t","headRefOid":"h","commits":%s,"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}`, commits)
+			})
+			prs, err := g.OpenPullRequests(context.Background(), "o", "r")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(prs) != 1 || prs[0].CI != tt.want {
+				t.Errorf("listing: got %+v, want CI %q", prs, tt.want)
+			}
+			info, err := g.PullRequest(context.Background(), PRRef{Owner: "o", Repo: "r", Number: 1}, time.Time{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.CI != tt.want {
+				t.Errorf("pull request: got CI %q, want %q", info.CI, tt.want)
+			}
+		})
+	}
+}
+
 func TestViewer(t *testing.T) {
 	team := func(slug string, above ...string) string {
 		var nodes []string

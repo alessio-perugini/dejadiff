@@ -63,6 +63,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/viewed", s.markViewed)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/viewed/sync", s.syncViewed)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/threads", s.reviewThreads)
+	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/checks", s.checks)
+	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/checks/{id}/steps", s.checkSteps)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/drafts", s.saveDraft)
 	mux.HandleFunc("DELETE /api/prs/{owner}/{repo}/{number}/drafts/{id}", s.deleteDraft)
 	mux.HandleFunc("PUT /api/prs/{owner}/{repo}/{number}/review", s.saveReview)
@@ -758,6 +760,48 @@ func githubStatus(err error) int {
 
 // reviewThreads lists the review threads of the pull request, as GitHub has
 // them now.
+func (s *Server) checks(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	checks, err := s.tracker.gh.Checks(r.Context(), pr.PRRef)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]Check{"checks": checks})
+}
+
+// checkSteps lists the steps of one of the Actions checks of a pull request,
+// which must be one of its checks now.
+func (s *Server) checkSteps(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	job, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("%q is not a check", r.PathValue("id")))
+		return
+	}
+	checks, err := s.tracker.gh.Checks(r.Context(), pr.PRRef)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	if !slices.ContainsFunc(checks, func(c Check) bool { return c.ID == job }) {
+		writeError(w, http.StatusNotFound, fmt.Errorf("check %d is not one of the checks of %s", job, pr.Key()))
+		return
+	}
+	steps, err := s.tracker.gh.Steps(r.Context(), pr.PRRef, job)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]Step{"steps": steps})
+}
+
 func (s *Server) reviewThreads(w http.ResponseWriter, r *http.Request) {
 	pr, ok := s.lookup(w, r)
 	if !ok {

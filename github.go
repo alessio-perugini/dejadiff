@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"slices"
@@ -18,6 +19,7 @@ import (
 
 const (
 	graphqlURL = "https://api.github.com/graphql"
+	restURL    = "https://api.github.com"
 	// batchSize bounds how many pull requests one query loads.
 	batchSize = 50
 	// timelineLimit guards against a GitHub limit: a query gets at most 310
@@ -34,13 +36,14 @@ const (
 
 // GitHub is a minimal GraphQL client for the pull request data dejadiff needs.
 type GitHub struct {
-	token    string
-	endpoint string
-	client   *http.Client
+	token        string
+	endpoint     string
+	restEndpoint string
+	client       *http.Client
 }
 
 func NewGitHub(token string) *GitHub {
-	return &GitHub{token: token, endpoint: graphqlURL, client: &http.Client{Timeout: 30 * time.Second}}
+	return &GitHub{token: token, endpoint: graphqlURL, restEndpoint: restURL, client: &http.Client{Timeout: 30 * time.Second}}
 }
 
 // ForcePush is a head_ref_force_pushed or base_ref_force_pushed event of the
@@ -66,6 +69,7 @@ type PRInfo struct {
 	Title, URL, State, Author string
 	Draft                     bool
 	Labels                    []Label
+	CI                        string
 	BaseRef, BaseOID          string
 	HeadRef, HeadOID          string
 	ForcePushes               []ForcePush
@@ -99,6 +103,9 @@ type PRSummary struct {
 	HeadRef   string    `json:"headRef"`
 	HeadOID   string    `json:"headOid"`
 	Labels    []Label   `json:"labels"`
+	// CI is the state of the checks of the head: SUCCESS, FAILURE, ERROR,
+	// PENDING or EXPECTED, empty when the head has none.
+	CI string `json:"ci,omitempty"`
 	// ForcePushes counts the head force pushes, so a branch force-pushed back
 	// to the same commit still shows as changed.
 	ForcePushes int `json:"forcePushes"`
@@ -116,6 +123,7 @@ fragment PR on PullRequest {
   number title url state isDraft
   author { login }
   labels(first: 50) { nodes { name color } }
+  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   baseRefName baseRefOid headRefName headRefOid
 }
 fragment Events on PullRequestTimelineItemsConnection {
@@ -154,6 +162,7 @@ const summaryFragment = `
 fragment Summary on PullRequest {
   number title url state isDraft updatedAt author { login } baseRefName headRefName headRefOid isCrossRepository
   labels(first: 50) { nodes { name color } }
+  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { filteredCount }
 }`
 
@@ -220,6 +229,23 @@ type gqlOID struct{ OID string }
 
 type gqlLabels struct{ Nodes []Label }
 
+// gqlCommits is the last commit of a pull request, which carries its checks.
+type gqlCommits struct {
+	Nodes []struct {
+		Commit struct {
+			StatusCheckRollup *struct{ State string }
+		}
+	}
+}
+
+// checks is the state of the checks of the last commit, empty when it has none.
+func (c gqlCommits) checks() string {
+	if len(c.Nodes) == 0 || c.Nodes[0].Commit.StatusCheckRollup == nil {
+		return ""
+	}
+	return c.Nodes[0].Commit.StatusCheckRollup.State
+}
+
 type gqlPageInfo struct {
 	HasNextPage bool
 	EndCursor   string
@@ -231,6 +257,7 @@ type prNode struct {
 	IsDraft                 bool
 	Author                  *gqlLogin
 	Labels                  gqlLabels
+	Commits                 gqlCommits
 	BaseRefName, BaseRefOid string
 	HeadRefName, HeadRefOid string
 	TimelineItems           struct {
@@ -249,7 +276,7 @@ type prNode struct {
 // timeline events.
 func (info *PRInfo) merge(n *prNode) {
 	info.Number, info.Title, info.URL, info.State, info.Draft = n.Number, n.Title, n.URL, n.State, n.IsDraft
-	info.Author, info.Labels = login(n.Author), n.Labels.Nodes
+	info.Author, info.Labels, info.CI = login(n.Author), n.Labels.Nodes, n.Commits.checks()
 	info.BaseRef, info.BaseOID = n.BaseRefName, n.BaseRefOid
 	info.HeadRef, info.HeadOID = n.HeadRefName, n.HeadRefOid
 	for _, e := range n.TimelineItems.Nodes {
@@ -431,6 +458,7 @@ func (g *GitHub) listPullRequests(ctx context.Context, query, owner, repo string
 						UpdatedAt                time.Time
 						Author                   *gqlLogin
 						Labels                   gqlLabels
+						Commits                  gqlCommits
 						BaseRefName, HeadRefName string
 						HeadRefOid               string
 						IsCrossRepository        bool
@@ -465,7 +493,7 @@ func (g *GitHub) listPullRequests(ctx context.Context, query, owner, repo string
 			page = append(page, PRSummary{
 				Number: n.Number, Title: n.Title, URL: n.URL, State: n.State, Draft: n.IsDraft,
 				Author: login(n.Author), UpdatedAt: n.UpdatedAt, BaseRef: n.BaseRefName, HeadRef: n.HeadRefName, HeadOID: n.HeadRefOid,
-				Labels: n.Labels.Nodes, ForcePushes: n.TimelineItems.FilteredCount,
+				Labels: n.Labels.Nodes, CI: n.Commits.checks(), ForcePushes: n.TimelineItems.FilteredCount,
 				CrossRepo: n.IsCrossRepository, DefaultHead: !n.IsCrossRepository && n.HeadRefName == trunk,
 			})
 			// A pull request opened or updated while paging can shift a page and show up twice.
@@ -1004,6 +1032,33 @@ func (g *GitHub) graphql(ctx context.Context, query string, vars map[string]any,
 }
 
 // githubToken takes the token from GH_TOKEN or GITHUB_TOKEN, else from the gh CLI.
+// rest answers a GET of the REST API at the path made of elems into out.
+func (g *GitHub) rest(ctx context.Context, out any, elems ...string) error {
+	u, err := url.JoinPath(g.restEndpoint, elems...)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil) //nolint:gosec // G704: the host is GitHub's API; the path is built from validated names and numbers
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "bearer "+g.token)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	resp, err := g.client.Do(req) //nolint:gosec // G704: see the request above
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return &statusError{code: resp.StatusCode, msg: fmt.Sprintf("github: %s: %s", resp.Status, bytes.TrimSpace(msg))}
+	}
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		return fmt.Errorf("github: decode response: %w", err)
+	}
+	return nil
+}
+
 func githubToken(ctx context.Context) (string, error) {
 	for _, key := range []string{"GH_TOKEN", "GITHUB_TOKEN"} {
 		if v := os.Getenv(key); v != "" {

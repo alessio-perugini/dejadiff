@@ -256,6 +256,13 @@ builder that keeps multi-platform images.
   sync. The pull requests of a stack are read when the diff of the stack
   shows them. Marks at older blobs, and the ones that hold for one diff
   only, stay in dejadiff: GitHub has no diff to keep them in.
+- **CI status**: a chip on each row of the list and in the header of the pull
+  request says whether the checks of its head pass (*checks passing*), fail
+  (*checks failing*) or still run (*checks pending*). No chip means the head
+  has no checks. The state comes with the list and each sync, so it is as
+  fresh as the row it sits on. Click the chip in the header to list the
+  checks under it, failing ones first, each linked on GitHub; an Actions job
+  folds its steps open with *Steps*. *Refresh* asks GitHub again.
 - **Review threads**: the review threads of the pull request, read from
   GitHub when you open it and at each sync that brings a push, are listed
   at the top of their file, in every diff that shows the file: on which

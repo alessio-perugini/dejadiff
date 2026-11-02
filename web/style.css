@@ -528,6 +528,27 @@ body:has(main .track-form) .topbar .track-form { display: none; }
 .tag.new, .tag.updated { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 .tag.draft { background: var(--bg-subtle); }
 .tag.conflict { color: var(--warn-fg); background: var(--warn-bg); border-color: var(--warn-border); }
+.tag.checks-pass { color: var(--add-fg); border-color: var(--add-fg); }
+.tag.checks-fail { color: var(--del-fg); border-color: var(--del-fg); }
+.tag.checks-wait { color: var(--warn-fg); background: var(--warn-bg); border-color: var(--warn-border); }
+button.tag { font: inherit; cursor: pointer; }
+
+/* The checks of the head, under the header: each with its result, and the
+   steps of an Actions job folded under it. */
+section.checks { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; }
+.checks-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+ul.checks-list, ol.steps { list-style: none; margin: 6px 0 0; padding: 0; }
+.check, .step { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; padding: 3px 0; }
+.check-glyph { flex: none; width: 1em; text-align: center; font-weight: 600; }
+.check-name { min-width: 0; overflow-wrap: anywhere; }
+.check-name a { color: inherit; }
+.check-detail { margin-left: auto; white-space: nowrap; }
+.check .btn { flex: none; }
+ol.steps { flex-basis: 100%; margin: 2px 0 6px 24px; padding-left: 10px; border-left: 1px solid var(--border); }
+.steps-note { margin: 4px 0 4px 24px; }
+.check.checks-pass .check-glyph, .step.checks-pass .check-glyph { color: var(--add-fg); }
+.check.checks-fail .check-glyph, .step.checks-fail .check-glyph { color: var(--del-fg); }
+.check.checks-wait .check-glyph, .step.checks-wait .check-glyph { color: var(--warn-fg); }
 
 /* Review effort: the level and the reading time, "M · ~45 min", neutral,
    since a big pull request is no alarm. No tint of its own: on tinted rows

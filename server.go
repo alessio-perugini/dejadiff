@@ -53,6 +53,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/repos/{owner}/{repo}", s.unwatchRepo)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/stack/diff", s.stackDiff)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/stack/rangediff", s.stackRangeDiff)
+	mux.HandleFunc("GET /api/updates", s.pushCount)
 	mux.HandleFunc("GET /api/prs", s.listPRs)
 	mux.HandleFunc("POST /api/prs", s.addPR)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}", s.getPR)
@@ -129,6 +130,29 @@ func (s *Server) listPRs(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) listRepos(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.store.Repos())
+}
+
+// pushCount is how many tracked pull requests got pushed to since the user
+// last opened them, for the open page to show in its tab. It reads what the
+// poller stored, so it costs GitHub nothing.
+func (s *Server) pushCount(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]int{"count": countPushed(s.store.List(), r.URL.Query().Get("me"))})
+}
+
+// countPushed counts the open pull requests that got pushed to since they were
+// last opened, leaving out drafts and those of me, the login ("" when unknown).
+func countPushed(prs []PR, me string) int {
+	n := 0
+	for _, pr := range prs {
+		sum := pr.summary()
+		if pr.State != "OPEN" || sum.Draft || (me != "" && strings.EqualFold(sum.Author, me)) {
+			continue
+		}
+		if pr.updatedSinceSeen(sum.HeadOID, sum.ForcePushes) {
+			n++
+		}
+	}
+	return n
 }
 
 type openRow struct {

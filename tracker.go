@@ -652,7 +652,11 @@ func (t *Tracker) rebuild(ctx context.Context, owner, repo string, stale []PRInf
 	for i, info := range stale {
 		j := job{info: info, seeds: headSequence(info.ForcePushes, info.HeadOID)}
 		tips := baseTips(info.BasePushes)
-		if old, ok := t.store.Get(PRRef{Owner: owner, Repo: repo, Number: info.Number}.Key()); ok && !force {
+		old, ok := t.store.Get(PRRef{Owner: owner, Repo: repo, Number: info.Number}.Key())
+		if ok {
+			j.seeds = withSynced(j.seeds, old.Revisions)
+		}
+		if ok && !force {
 			j.known = reusable(old.Revisions, j.seeds)
 			// A base tip seen before is pinned already, or gone from GitHub.
 			seen := baseTips(old.BasePushes)
@@ -1121,6 +1125,37 @@ func headSequence(pushes []ForcePush, head string) []revSeed {
 	}
 	add(head, nil)
 	return seq
+}
+
+// withSynced puts back among the heads of seeds the ones earlier syncs saw
+// that GitHub's force pushes do not tell, in their place: a head pushed on
+// normally since is no force push's Before, and the revision the user
+// looked at or reviewed there would go. A revision of a force push GitHub
+// no longer lists stays gone.
+func withSynced(seeds []revSeed, old []Revision) []revSeed {
+	out := make([]revSeed, 0, len(seeds)+len(old))
+	add := func(s revSeed) {
+		if len(out) == 0 || out[len(out)-1].SHA != s.SHA {
+			out = append(out, s)
+		}
+	}
+	next := 0 // the first seed not in out yet
+	for _, r := range old {
+		if k := slices.IndexFunc(seeds[next:], func(s revSeed) bool { return s.SHA == r.SHA }); k >= 0 {
+			for _, s := range seeds[next : next+k+1] {
+				add(s)
+			}
+			next += k + 1
+			continue
+		}
+		if r.Actor == "" {
+			add(revSeed{SHA: r.SHA})
+		}
+	}
+	for _, s := range seeds[next:] {
+		add(s)
+	}
+	return out
 }
 
 // reusable returns the revisions built before that still describe the first

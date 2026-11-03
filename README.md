@@ -154,7 +154,9 @@ builder that keeps multi-platform images.
   included, as its address says (`all=1`). The nav also lists the watched
   repositories, the one shown with its count of open pull requests.
 - **Revisions**: every head the branch pointed to, from GitHub's
-  force-push events plus the current head. The left column of a pull
+  force-push events, every head a sync of dejadiff found, and the current
+  head. GitHub keeps no record of a normal push, so pushes between two
+  syncs come as one revision. The left column of a pull
   request has two tabs, *Files* and *Revisions*, and the browser remembers
   the one picked. *Revisions* lists them oldest first under the day of
   their push, one line each: the revision, *first push*, *pushed*

@@ -240,3 +240,138 @@ func patchLines(t *testing.T, repo *Repo, from, to string, f FileChange, ws bool
 	}
 	return lines
 }
+
+func TestPairMoved(t *testing.T) {
+	steps := func(prefix string, from, to int) string {
+		var b strings.Builder
+		for i := from; i < to; i++ {
+			fmt.Fprintf(&b, "\t%s%d := work(\"step number %d\")\n", prefix, i, i)
+		}
+		return b.String()
+	}
+	file := func(pkg, body string) string { return "package " + pkg + "\n\nfunc run() {\n" + body + "}\n" }
+	tests := []struct {
+		name       string
+		base, head map[string]string
+		unpaired   bool
+		// want are the files of the diff, as "status old new +add -del", and
+		// the moves left, as "path side line,lines other-path".
+		want, moves []string
+	}{
+		{
+			name: "moved and grown past half is one renamed file",
+			base: map[string]string{"old/a.go": file("old", steps("s", 0, 10))},
+			head: map[string]string{"old/a.go": "", "new/a.go": file("new", steps("s", 0, 10)+steps("t", 0, 30))},
+			want: []string{"R old/a.go new/a.go +31 -1"},
+		},
+		{
+			name:     "unpaired, as GitHub lists them in the diff from the base",
+			base:     map[string]string{"old/a.go": file("old", steps("s", 0, 10))},
+			head:     map[string]string{"old/a.go": "", "new/a.go": file("new", steps("s", 0, 10)+steps("t", 0, 30))},
+			unpaired: true,
+			want:     []string{"A new/a.go new/a.go +44 -0", "D old/a.go old/a.go +0 -14"},
+			moves:    []string{"new/a.go +3,11 old/a.go", "old/a.go -3,11 new/a.go"},
+		},
+		{
+			name: "moved and shrunk past half is one renamed file",
+			base: map[string]string{"old/a.go": file("old", steps("s", 0, 10)+steps("t", 0, 30))},
+			head: map[string]string{"old/a.go": "", "new/a.go": file("new", steps("s", 0, 10))},
+			want: []string{"R old/a.go new/a.go +1 -31"},
+		},
+		{
+			name:  "split in two, git pairs the bigger part and the other keeps its move",
+			base:  map[string]string{"a.go": file("x", steps("s", 0, 12)+steps("t", 0, 6))},
+			head:  map[string]string{"a.go": "", "b.go": file("x", steps("s", 0, 12)), "c.go": file("x", steps("t", 0, 6)+steps("u", 0, 30))},
+			want:  []string{"A c.go c.go +40 -0", "R a.go b.go +0 -6"},
+			moves: []string{"b.go -16,6 c.go", "c.go +4,6 b.go"},
+		},
+		{
+			name:  "split in two, the part that took most of it pairs and the other keeps its move",
+			base:  map[string]string{"a.go": file("x", steps("s", 0, 16)+steps("t", 0, 8))},
+			head:  map[string]string{"a.go": "", "b.go": file("y", steps("s", 0, 16)+steps("u", 0, 30)), "c.go": file("z", steps("t", 0, 8)+steps("v", 0, 30))},
+			want:  []string{"A c.go c.go +42 -0", "R a.go b.go +31 -9"},
+			moves: []string{"b.go -20,8 c.go", "c.go +4,8 b.go"},
+		},
+		{
+			name:  "merged into one, the others keep their moves into the pair",
+			base:  map[string]string{"a.go": file("x", steps("s", 0, 20)), "b.go": file("x", steps("t", 0, 10)), "c.go": file("x", steps("u", 0, 10))},
+			head:  map[string]string{"a.go": "", "b.go": "", "c.go": "", "all.go": file("y", steps("s", 0, 20)+steps("t", 0, 10)+steps("u", 0, 10))},
+			want:  []string{"D b.go b.go +0 -14", "D c.go c.go +0 -14", "R a.go all.go +21 -1"},
+			moves: []string{"all.go +24,10 b.go", "all.go +34,10 c.go", "b.go -4,10 all.go", "c.go -4,10 all.go"},
+		},
+		{
+			name:  "a small file folded into a big new one stays apart",
+			base:  map[string]string{"a/errors.go": file("x", steps("s", 0, 3))},
+			head:  map[string]string{"a/errors.go": "", "b/service.go": file("x", steps("s", 0, 3)+steps("t", 0, 300))},
+			want:  []string{"A b/service.go b/service.go +307 -0", "D a/errors.go a/errors.go +0 -7"},
+			moves: []string{"a/errors.go -1,6 b/service.go", "b/service.go +1,6 a/errors.go"},
+		},
+		{
+			name: "a third moved, the rest rewritten, is one renamed file",
+			base: map[string]string{"old/a.go": file("x", steps("s", 0, 12)+steps("t", 0, 14))},
+			head: map[string]string{"old/a.go": "", "new/a.go": file("x", steps("s", 0, 12)+steps("v", 0, 14))},
+			want: []string{"R old/a.go new/a.go +14 -14"},
+		},
+		{
+			name:  "a block moved to a new file stays a deletion and an addition",
+			base:  map[string]string{"a.go": file("x", steps("s", 0, 4)+steps("t", 0, 20))},
+			head:  map[string]string{"a.go": "", "b.go": file("y", steps("s", 0, 4)+steps("u", 0, 20))},
+			want:  []string{"A b.go b.go +28 -0", "D a.go a.go +0 -28"},
+			moves: []string{"a.go -3,5 b.go", "b.go +3,5 a.go"},
+		},
+		{
+			name: "a rename git finds stays as it is",
+			base: map[string]string{"a.go": file("x", steps("s", 0, 10))},
+			head: map[string]string{"a.go": "", "b.go": file("x", steps("s", 0, 10)+steps("t", 0, 2))},
+			want: []string{"R a.go b.go +2 -0"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newTestRepo(t)
+			base := g.commit(tt.base)
+			head := g.commit(tt.head)
+			files, err := g.repo.ChangesMarked(context.Background(), base, head, DiffOptions{Unpaired: tt.unpaired})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got, moves []string
+			for _, f := range files {
+				got = append(got, fmt.Sprintf("%s %s %s +%d -%d", f.Status, f.Old, f.New, f.Additions, f.Deletions))
+				for _, m := range f.Moved {
+					moves = append(moves, fmt.Sprintf("%s %s%d,%d %s", f.New, m.Side, m.Line, m.Lines, files[m.File].New))
+				}
+				// The page loads the patch of a pair as the rename, with its counts.
+				if f.Status == "R" {
+					req := fileDiffsRequest{From: base, To: head}
+					req.Files = append(req.Files, struct {
+						Old string `json:"old"`
+						New string `json:"new"`
+					}{f.Old, f.New})
+					text, err := patches(context.Background(), g.repo, req)
+					if err != nil {
+						t.Fatal(err)
+					}
+					var add, del int
+					for l := range strings.SplitSeq(sectionsByPaths(text)[[2]string{f.Old, f.New}], "\n") {
+						switch {
+						case strings.HasPrefix(l, "+++"), strings.HasPrefix(l, "---"):
+						case strings.HasPrefix(l, "+"):
+							add++
+						case strings.HasPrefix(l, "-"):
+							del++
+						}
+					}
+					if add != f.Additions || del != f.Deletions {
+						t.Errorf("patch of %s has +%d -%d, the list +%d -%d", f.New, add, del, f.Additions, f.Deletions)
+					}
+				}
+			}
+			slices.Sort(got)
+			slices.Sort(moves)
+			if !slices.Equal(got, tt.want) || !slices.Equal(moves, tt.moves) {
+				t.Errorf("files\n got  %q\n want %q\nmoves\n got  %q\n want %q", got, tt.want, moves, tt.moves)
+			}
+		})
+	}
+}

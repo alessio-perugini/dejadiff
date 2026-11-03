@@ -782,7 +782,7 @@ func githubStatus(err error) int {
 	return http.StatusBadGateway
 }
 
-// reviewThreads lists the review threads of the pull request, as GitHub has
+// checks lists the checks of the head of the pull request, as GitHub has
 // them now.
 func (s *Server) checks(w http.ResponseWriter, r *http.Request) {
 	pr, ok := s.lookup(w, r)
@@ -826,6 +826,8 @@ func (s *Server) checkSteps(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string][]Step{"steps": steps})
 }
 
+// reviewThreads lists the review threads of the pull request, as GitHub has
+// them now.
 func (s *Server) reviewThreads(w http.ResponseWriter, r *http.Request) {
 	pr, ok := s.lookup(w, r)
 	if !ok {

@@ -1246,6 +1246,7 @@ func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
 // them. A from revision on another base is replayed onto to's base first.
 func compare(ctx context.Context, repo *Repo, from *Revision, to Revision, o DiffOptions) (diffResponse, error) {
 	resp := diffResponse{From: to.Base, To: to.SHA, Conflicts: []string{}}
+	o.Unpaired = from == nil
 	if from != nil {
 		tree, conflicts, err := repo.RebaseTree(ctx, from.Base, to.Base, from.SHA)
 		if err != nil {
@@ -1632,6 +1633,19 @@ func patches(ctx context.Context, repo *Repo, req fileDiffsRequest) (string, err
 		}
 		run.opts.Context, run.opts.IgnoreSpace = 3, req.IgnoreSpace
 		out, err := repo.DiffPaths(ctx, req.From, req.To, run.paths, run.opts)
+		if err != nil {
+			return "", err
+		}
+		text.WriteString(out)
+	}
+	// A pair git finds no rename in is one pairMoved made: it takes one at
+	// any likeness, a pair at a time, so as to pair nothing else.
+	got := sectionsByPaths(text.String())
+	for i := 0; i < len(renamed); i += 2 {
+		if _, ok := got[[2]string{renamed[i], renamed[i+1]}]; ok {
+			continue
+		}
+		out, err := repo.DiffPaths(ctx, req.From, req.To, renamed[i:i+2], DiffOptions{Context: 3, IgnoreSpace: req.IgnoreSpace, AnyRename: true})
 		if err != nil {
 			return "", err
 		}

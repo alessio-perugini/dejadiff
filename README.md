@@ -382,6 +382,15 @@ builder that keeps multi-platform images.
   it, so a shorter copy shows as new code. Generated files take no part,
   and a diff of more than 100,000 changed lines, theirs included, is not
   searched.
+- **Moved files**: a deleted file and an added one where a third or more
+  of the smaller one, and a fifth of the bigger, moved to or from the other
+  show as one renamed file, `old → new`, with only what changed in it. Git,
+  and GitHub, pair a rename only when half of the bigger file is the same,
+  so a file that moved and grew or shrank, such as a test moved with its
+  package and extended, would show as a deletion and an addition with
+  every kept line marked moved. The diff of a revision from its base keeps
+  them apart, as GitHub lists them, so that review threads, line comments
+  and *Viewed* go by GitHub's paths there.
 - **Diff engines**: in the *View* menu of the bar, pick the built-in view,
   [difftastic](https://difftastic.wilfred.me.uk/) (`difft`, syntax-aware) or
   [delta](https://dandavison.github.io/delta/) (`delta`, syntax

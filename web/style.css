@@ -1288,6 +1288,9 @@ table.prs td.c-title .tag + a.pr-title { min-width: 0; }
 table.prs a.pr-title { display: block; flex: 0 1 auto; min-width: min(24ch, 100%); overflow: hidden; color: var(--muted); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 table.prs a.pr-title:hover { text-decoration: none; color: var(--fg); }
 table.prs .pr-title .pre { color: var(--muted); font-weight: 400; }
+/* A row shows the ticket of its prefix, not its scope, which the labels
+   say mostly: the scope leaves the row, not its accessible name. */
+table.prs .pr-title .pre .scope { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 table.prs tr.unread a.pr-title { color: var(--fg); font-weight: 600; }
 table.prs .extras {
   display: flex;

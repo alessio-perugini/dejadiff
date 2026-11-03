@@ -73,6 +73,21 @@ type DiffOptions struct {
 	// PathsOnly stops at the given paths: a path that is a directory on one
 	// side does not pull in the files under it.
 	PathsOnly bool
+	// AnyRename pairs a deleted and an added file as a rename however little
+	// of them is the same, for the pairs pairMoved makes.
+	AnyRename bool
+	// Unpaired keeps the files pairMoved would pair apart, as GitHub lists
+	// them: in a revision's diff from its base, which is the one GitHub has,
+	// review threads, line comments and Viewed go by GitHub's paths.
+	Unpaired bool
+}
+
+// renameFlag is how git diff finds renames by o: half the same, or any.
+func renameFlag(o DiffOptions) string {
+	if o.AnyRename {
+		return "--find-renames=1%"
+	}
+	return "--find-renames"
 }
 
 // GitError carries git's stderr so failures are readable in the UI.
@@ -437,7 +452,7 @@ func (r *Repo) Paths(ctx context.Context, from, to string) ([]string, error) {
 // changesArgs is the git diff that lists the files between two revisions,
 // in raw format and the given other formats.
 func changesArgs(o DiffOptions, formats ...string) []string {
-	args := append([]string{"diff", "--no-ext-diff", "--find-renames", "--no-abbrev", "-z", "--raw"}, formats...)
+	args := append([]string{"diff", "--no-ext-diff", renameFlag(o), "--no-abbrev", "-z", "--raw"}, formats...)
 	if o.IgnoreSpace {
 		args = append(args, "--ignore-all-space")
 	}
@@ -504,7 +519,7 @@ func (r *Repo) DiffPaths(ctx context.Context, from, to string, paths []string, o
 	if o.NoRenames {
 		args = append(args, "--no-renames")
 	} else {
-		args = append(args, "--find-renames")
+		args = append(args, renameFlag(o))
 	}
 	if o.IgnoreSpace {
 		args = append(args, "--ignore-all-space")

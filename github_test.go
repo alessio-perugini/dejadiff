@@ -518,7 +518,11 @@ func TestReviewThreads(t *testing.T) {
 	comment := func(id, author, state string) string {
 		by := "null"
 		if author != "" {
-			by = `{"login":"` + author + `"}`
+			typename := "User"
+			if strings.HasSuffix(author, "-bot") {
+				typename = "Bot"
+			}
+			by = `{"login":"` + author + `","__typename":"` + typename + `"}`
 		}
 		return fmt.Sprintf(`{"id":%q,"author":%s,"body":"text of %s","createdAt":"2026-10-30T09:00:00Z","state":%q,"url":"https://github.com/o/r/pull/1#%s"}`,
 			id, by, id, state, id)
@@ -529,7 +533,8 @@ func TestReviewThreads(t *testing.T) {
 	}
 	at := time.Date(2026, 10, 30, 9, 0, 0, 0, time.UTC)
 	want := func(id, author string, pending bool) ThreadComment {
-		return ThreadComment{ID: id, Author: author, Body: "text of " + id, At: at, Pending: pending, URL: "https://github.com/o/r/pull/1#" + id}
+		return ThreadComment{ID: id, Author: author, Bot: strings.HasSuffix(author, "-bot"), Body: "text of " + id, At: at, Pending: pending,
+			URL: "https://github.com/o/r/pull/1#" + id}
 	}
 	tests := []struct {
 		name       string
@@ -538,16 +543,16 @@ func TestReviewThreads(t *testing.T) {
 		wantStatus int
 	}{
 		{
-			name: "threads over two pages, with a deleted account's comment and a pending one",
+			name: "threads over two pages, with a deleted account's comment, a bot's and a pending one",
 			pages: map[string]string{
 				"": page("c1", true, `{"id":"T1","path":"a.go","line":12,"originalLine":10,"diffSide":"RIGHT","subjectType":"LINE","viewerCanReply":true,`+
 					`"comments":{"totalCount":2,"nodes":[`+comment("C1", "alice", "SUBMITTED")+`,`+comment("C2", "", "PENDING")+`]}}`),
 				"c1": page("", false, `{"id":"T2","path":"b.go","line":1,"originalLine":1,"diffSide":"RIGHT","isResolved":true,"isOutdated":true,"subjectType":"FILE",`+
-					`"comments":{"totalCount":101,"nodes":[`+comment("C3", "bob", "SUBMITTED")+`]}}`),
+					`"comments":{"totalCount":102,"nodes":[`+comment("C3", "bob", "SUBMITTED")+`,`+comment("C4", "copilot-bot", "SUBMITTED")+`]}}`),
 			},
 			want: []Thread{
 				{ID: "T1", Path: "a.go", Line: 12, OrigLine: 10, Side: "RIGHT", CanReply: true, Comments: []ThreadComment{want("C1", "alice", false), want("C2", "", true)}},
-				{ID: "T2", Path: "b.go", Side: "RIGHT", File: true, Resolved: true, Outdated: true, Comments: []ThreadComment{want("C3", "bob", false)}, More: 100},
+				{ID: "T2", Path: "b.go", Side: "RIGHT", File: true, Resolved: true, Outdated: true, Comments: []ThreadComment{want("C3", "bob", false), want("C4", "copilot-bot", false)}, More: 100},
 			},
 			wantStatus: http.StatusOK,
 		},

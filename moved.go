@@ -246,3 +246,114 @@ func longEnough(lines []movedLine) bool {
 	}
 	return n >= minMovedLines && chars >= minMovedAlnum
 }
+
+// A file that moved is a deleted file and an added one where a third of the
+// smaller one at least moved to, or from, the other: moves are found in
+// runs, which a short or edited line breaks, so they count less than the
+// lines kept. Git takes a pair for a rename only when half of the bigger
+// one is the same, so a file that moved and grew or shrank, as a test moved
+// with its package and extended, shows as a deletion and an addition, every
+// line it kept marked moved. pairMoved lists such a pair as the rename it
+// is, with what changed in it, and patches diffs it so (AnyRename).
+const (
+	minMovedShare  = 1.0 / 3
+	minPairedShare = 1.0 / 5
+)
+
+// pairMoved pairs, in the files of a diff from from to to, the deleted and
+// added files where a third of the smaller one, and a fifth of the bigger,
+// moved to or from the other, the pairs with the most lines moved first. A
+// pair takes the counts and blobs of the rename, the added file's
+// Generated, and the moves of both halves to or from other files, the
+// deleted one's on its left side and the added one's on its right: what
+// moved between them is now its unchanged lines. Every move points at the
+// file where its other end is now.
+func (r *Repo) pairMoved(ctx context.Context, from, to string, o DiffOptions, files []FileChange) ([]FileChange, error) {
+	type pair struct{ del, add, n int }
+	var pairs []pair
+	for d, f := range files {
+		if f.Status != "D" {
+			continue
+		}
+		into := map[int]int{}
+		for _, m := range f.Moved {
+			if m.Side == "-" && files[m.File].Status == "A" {
+				into[m.File] += m.Lines
+			}
+		}
+		for a, n := range into {
+			// A small file folded into a big new one is no rename of it:
+			// the moved lines must be a share of the bigger one too.
+			small, big := min(f.Deletions, files[a].Additions), max(f.Deletions, files[a].Additions)
+			if float64(n) >= minMovedShare*float64(small) && float64(n) >= minPairedShare*float64(big) {
+				pairs = append(pairs, pair{d, a, n})
+			}
+		}
+	}
+	if len(pairs) == 0 {
+		return files, nil
+	}
+	slices.SortFunc(pairs, func(x, y pair) int { return cmp.Or(y.n-x.n, x.del-y.del, x.add-y.add) })
+	paired := map[int]bool{}
+	half := map[int]int{}           // the other half of each paired file
+	renames := map[int]FileChange{} // by the index of the added file
+	for _, p := range pairs {
+		if paired[p.del] || paired[p.add] {
+			continue
+		}
+		f, ok, err := r.renamed(ctx, from, to, o, files[p.del].Old, files[p.add].New)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		f.Generated = files[p.add].Generated
+		f.Moved = append(slices.Clone(files[p.del].Moved), files[p.add].Moved...)
+		paired[p.del], paired[p.add] = true, true
+		half[p.del], half[p.add] = p.add, p.del
+		renames[p.add] = f
+	}
+	out := make([]FileChange, 0, len(files))
+	at := make([]int, len(files))
+	var dropped []int // the deleted halves, which take their pair's place
+	for i, f := range files {
+		if paired[i] && f.Status == "D" {
+			dropped = append(dropped, i)
+			continue
+		}
+		if g, ok := renames[i]; ok {
+			// Moves within the pair are gone; each half's own index is the
+			// pair's from now on.
+			g.Moved = slices.DeleteFunc(g.Moved, func(m Move) bool { return paired[m.File] && (m.File == i || half[m.File] == i) })
+			f = g
+		}
+		at[i] = len(out)
+		out = append(out, f)
+	}
+	for _, d := range dropped {
+		at[d] = at[half[d]]
+	}
+	for i := range out {
+		for k := range out[i].Moved {
+			out[i].Moved[k].File = at[out[i].Moved[k].File]
+		}
+	}
+	return out, nil
+}
+
+// renamed reads the file deleted at old and the one added at new as one
+// renamed file, with its counts; ok is false when git does not pair them.
+func (r *Repo) renamed(ctx context.Context, from, to string, o DiffOptions, old, new string) (f FileChange, ok bool, err error) {
+	args := append(changesArgs(DiffOptions{IgnoreSpace: o.IgnoreSpace, AnyRename: true}, "--numstat"), from, to, "--")
+	args = append(args, literalPathspecs([]string{gitPath(old), gitPath(new)})...)
+	out, err := r.run(ctx, []string{"GIT_LITERAL_PATHSPECS=0"}, nil, args...)
+	if err != nil {
+		return f, false, err
+	}
+	changes, err := parseChanges(string(out))
+	if err != nil || len(changes) != 1 || changes[0].Status != "R" {
+		return f, false, err
+	}
+	return changes[0], true, nil
+}

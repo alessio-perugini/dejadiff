@@ -5474,7 +5474,7 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
     try {
       got = await fetchLines(start, count);
     } catch (err) {
-      row.firstElementChild.innerHTML = `<div class="file-note error">Could not load these lines: ${esc(err.message)}</div>`;
+      row.lastElementChild.innerHTML = `<div class="file-note error">Could not load these lines: ${esc(err.message)}</div>`;
       return;
     }
     got.lines.forEach((s, k) => model.texts.set(start + k, { s, i: model.lines.push(` ${s}`) - 1 }));
@@ -5795,21 +5795,25 @@ function revealedRows(model, from, to, delta) {
   return prefs.split ? splitRows({ ctx }, draftsUnder(model)) : unifiedRows({ ctx }, draftsUnder(model));
 }
 
-// expanderRow is the row that shows more of a gap: a step from the hunk above
-// it or below it, and the rest of it at once.
+// expanderRow is the row that shows more of a gap, as GitHub's: in the
+// gutter, arrows that show a step of it from the hunk above or below it, or
+// the rest at once, each named in its title; then how many lines it hides,
+// when that is known.
 function expanderRow(key, gap, rest) {
-  const button = (act, label) => `<button type="button" class="expand-btn" data-act="${act}">${label}</button>`;
-  const lines = (n) => `${n} more ${n === 1 ? 'line' : 'lines'}`;
+  const lines = (n) => `${num(n)} more ${n === 1 ? 'line' : 'lines'}`;
+  const button = (act, glyph, label) => `<button type="button" class="expand-btn" data-act="${act}" title="${label}" aria-label="${label}">${glyph}</button>`;
   const step = Math.min(EXPAND_STEP, rest);
   let buttons;
   if (gap.above && gap.below && rest <= EXPAND_STEP) {
-    buttons = button('all', `Show ${lines(rest)}`);
+    buttons = button('all', '↕', `Show ${lines(rest)}`);
   } else {
-    buttons = (gap.above ? button('down', `↓ Show ${lines(step)}`) : '')
-      + (gap.below ? button('up', `↑ Show ${lines(step)}`) : '')
-      + (rest > EXPAND_STEP ? button('all', 'Show all') : '');
+    buttons = (gap.above ? button('down', '↓', `Show ${lines(step)}, down from the hunk above`) : '')
+      + (gap.below ? button('up', '↑', `Show ${lines(step)}, up from the hunk below`) : '')
+      + (rest > EXPAND_STEP ? button('all', '↕', rest === Infinity ? 'Show the rest of the file' : `Show all ${num(rest)} lines`) : '');
   }
-  return `<tr class="expander" data-gap="${key}"><td class="code" colspan="${prefs.split ? 4 : 3}">${buttons}</td></tr>`;
+  const hidden = rest === Infinity ? '' : `${num(rest)} hidden ${rest === 1 ? 'line' : 'lines'}`;
+  return `<tr class="expander" data-gap="${key}"><td class="ln expand-gutter" colspan="${prefs.split ? 1 : 2}">${buttons}</td>`
+    + `<td class="code" colspan="${prefs.split ? 3 : 1}">${hidden}</td></tr>`;
 }
 
 // lineHTML escapes a line, coloured by its syntax tokens and with the changed

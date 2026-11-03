@@ -477,28 +477,38 @@ const CHECKS = {
   EXPECTED: ['checks pending', 'wait', 'A check of its head has not reported yet'],
 };
 
-// checksTag is the chip of the checks of a pull request, nothing when it has none.
-function checksTag(ci) {
-  const check = CHECKS[ci];
-  return check && el('span', { class: `tag checks-${check[1]}`, title: check[2] }, check[0]);
-}
-
 // GLYPHS mark a check or a step by its result.
 const GLYPHS = { pass: '✓', fail: '✗', wait: '●', skip: '–' };
 const RESULT_WORDS = { fail: 'failing', wait: 'pending', pass: 'passing', skip: 'skipped' };
 
-// checksToggle is the chip of the checks in the header: it opens and folds the
-// list of them under the header.
+// ciIcon is the mark of the checks of a pull request on its row: the glyph
+// of their state in its colour, named in words to a screen reader and in
+// the title. With no checks it is an empty slot of the same width, so the
+// titles of the rows start in line.
+function ciIcon(ci) {
+  const check = CHECKS[ci];
+  return check ? el('span', { class: `ci checks-${check[1]}`, role: 'img', 'aria-label': check[0], title: check[2] }, GLYPHS[check[1]])
+    : el('span', { class: 'ci', 'aria-hidden': 'true' });
+}
+
+// checksToggle is the mark of the checks in the header, a button that opens
+// and folds the list of them under the header. Once the list is read it
+// counts the failing checks, or the pending ones, beside the glyph.
 function checksToggle(page) {
   const check = CHECKS[page.pr.ci];
-  return check && el('button', {
+  if (!check) return null;
+  const list = page.checks?.list;
+  const n = list && ['fail', 'wait'].includes(check[1]) ? list.filter((c) => c.result === check[1]).length : 0;
+  return el('button', {
     type: 'button',
-    class: `tag checks-${check[1]} toggle`,
+    class: `ci-toggle checks-${check[1]}`,
     'data-key': 'checks',
     'aria-expanded': String(Boolean(page.checksOpen)),
-    title: check[2],
+    'aria-label': list ? `${check[0]}: ${checksSummary(list)}` : check[0],
+    title: `${list ? checksSummary(list) : check[2]}; click to ${page.checksOpen ? 'fold' : 'list'} the checks`,
     onclick: () => toggleChecks(page),
-  }, check[0], ' ', page.checksOpen ? '▴' : '▾');
+  }, el('span', { class: 'ci', 'aria-hidden': 'true' }, GLYPHS[check[1]]), n > 0 && el('span', { class: 'n' }, num(n)),
+  el('span', { class: 'chevron', 'aria-hidden': 'true' }));
 }
 
 // toggleChecks opens or folds the checks under the header, asking GitHub for
@@ -532,7 +542,7 @@ function checksPanel(page) {
   const c = page.checks;
   const head = el('div', { class: 'checks-head' },
     el('span', {}, c?.list ? checksSummary(c.list) : 'Checks'),
-    el('button', { type: 'button', class: 'btn small ctl', 'data-key': 'checks-refresh', onclick: () => loadChecks(page) }, 'Refresh'));
+    el('button', { type: 'button', class: 'btn small ctl', 'data-key': 'checks-refresh', title: 'Read the checks again from GitHub', onclick: () => loadChecks(page) }, '↻ Refresh'));
   let body;
   if (!c) body = el('p', { class: 'muted' }, 'Loading checks…');
   else if (c.error) body = el('div', { class: 'warn' }, `Could not read the checks from GitHub: ${c.error}`);
@@ -550,15 +560,21 @@ function checksSummary(list) {
     .join(' · ');
 }
 
+// PLAIN_DETAILS are what a check or step came to when its glyph says it
+// already: only the others, as cancelled or timed out, are written out.
+const PLAIN_DETAILS = new Set(['success', 'failure', 'skipped']);
+const checkDetail = (x) => !PLAIN_DETAILS.has(x.detail) && el('span', { class: 'check-detail muted' }, x.detail);
+
 // checkRow is one check: its result, its name, linked on GitHub, and what it
-// came to. An Actions job has a button that folds its steps under it.
+// came to when the glyph does not say it. An Actions job that did not pass
+// has a button that folds its steps under it.
 function checkRow(page, check) {
   const open = Boolean(page.stepsOpen?.has(check.id));
   return el('li', { class: `check checks-${check.result}` },
-    el('span', { class: 'check-glyph', 'aria-hidden': 'true' }, GLYPHS[check.result]),
+    el('span', { class: 'check-glyph', role: 'img', 'aria-label': RESULT_WORDS[check.result], title: RESULT_WORDS[check.result] }, GLYPHS[check.result]),
     el('span', { class: 'check-name' }, check.url ? el('a', { href: check.url, target: '_blank', rel: 'noopener' }, check.name) : check.name),
-    el('span', { class: 'check-detail muted' }, check.detail),
-    check.id ? el('button', {
+    checkDetail(check),
+    check.id && (open || check.result === 'fail' || check.result === 'wait') ? el('button', {
       type: 'button',
       class: 'btn small ctl',
       'data-key': `steps-${check.id}`,
@@ -574,9 +590,9 @@ function stepsList(s) {
   if (s.error) return el('p', { class: 'warn steps-note' }, `Could not read the steps: ${s.error}`);
   if (s.list.length === 0) return el('p', { class: 'muted steps-note' }, 'The job has no steps.');
   return el('ol', { class: 'steps' }, s.list.map((st) => el('li', { class: `step checks-${st.result}` },
-    el('span', { class: 'check-glyph', 'aria-hidden': 'true' }, GLYPHS[st.result]),
+    el('span', { class: 'check-glyph', role: 'img', 'aria-label': RESULT_WORDS[st.result], title: RESULT_WORDS[st.result] }, GLYPHS[st.result]),
     el('span', { class: 'check-name' }, st.name),
-    el('span', { class: 'check-detail muted' }, st.detail))));
+    checkDetail(st))));
 }
 
 // toggleSteps folds the steps of an Actions job, asking GitHub for them the
@@ -1786,7 +1802,7 @@ function inboxRow(owner, repo, { sum, tracked, sync, seenNow }, { sinceOn, onLab
   el('td', { class: 'c-st' }, statusGlyph(glyph, `${STATUS_NAME[glyph]}: ${statusWhy(glyph)}`, true)),
   el('td', { class: 'c-title' }, el('div', { class: 't' },
     sum.draft && (prefs.flat || sum.status === 'mine') && el('span', { class: 'tag draft' }, 'Draft'),
-    checksTag(sum.ci),
+    ciIcon(sum.ci),
     el('a', { class: 'pr-title', href, title: `${sum.title}\n${statusLine}`, 'data-key': `#${sum.number}` }, titleParts(sum.title)),
     // The number, the pull request below and the labels give way to the
     // title, and are clipped whole. They are no stops for Tab: a clipped one
@@ -2109,13 +2125,13 @@ function renderHeader(page) {
   keepFocus(page.header, () => page.header.replaceChildren(el('header', { class: 'pr-header' },
     el('div', { class: 'pr-title' },
       el('span', { class: `state state-${state}` }, state),
+      checksToggle(page),
       el('h1', { title: pr.title }, titleParts(pr.title), el('span', { class: 'num' }, ` #${pr.number}`)),
       el('a', { class: 'btn small ctl', href: pr.url, target: '_blank', rel: 'noopener' }, 'Open on GitHub ↗'),
       actions),
     el('div', { class: 'pr-sub' }, el('div', {},
       el('span', {}, el('b', {}, pr.author || 'ghost'), ' wants to merge ', el('code', {}, pr.headRef), ' into ', el('code', {}, pr.baseRef)),
       el('span', {}, `${plural(revs.length, 'revision')}, ${plural(forced, 'force push', 'force pushes')}`),
-      pr.ci && el('span', {}, checksToggle(page)),
       pr.labels?.length > 0 && el('span', { class: 'labels' }, pr.labels.map((l) => labelChip(l, { quiet: true }))),
       syncing && el('span', { class: 'syncing' }, 'syncing'))),
     page.checksOpen && checksPanel(page),
@@ -2155,6 +2171,12 @@ async function syncNow(page, force) {
       page.bodiesSize = 0;
     }
     const moved = headOf(pr) !== headOf(page.pr) || pr.forcePushes !== page.pr.forcePushes;
+    // The checks listed are of the head they were read for, in the state
+    // it had: a new head or state reads them again, if they are open.
+    if (page.checks !== undefined && (headOf(pr) !== headOf(page.pr) || pr.ci !== page.pr.ci)) {
+      page.checks = undefined;
+      if (page.checksOpen) loadChecks(page);
+    }
     page.pr = pr;
     redrawReview(page);
     if (moved && current === page) markSeen(pr);

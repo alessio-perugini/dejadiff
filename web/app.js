@@ -2387,7 +2387,7 @@ function renderSideTabs(page) {
     onclick: (e) => pickSideTab(page, id, e.currentTarget.matches(':focus-visible')),
   }, label, n != null && el('span', { class: 'n' }, num(n)));
   keepFocus(page.sideTabs, () => page.sideTabs.replaceChildren(
-    tab('files', 'Files', page.fileCount, noFiles ? 'The Commits tab pairs commits: switch to Files to list the files' : 'The files of the diff (gt)', noFiles),
+    tab('files', 'Files', page.fileCount, noFiles ? 'The Commits tab pairs commits: switch to Changes to list the files' : 'The files of the diff (gt)', noFiles),
     sel.stack ? tab('revs', 'Stack', stack?.members.length, 'The pull requests of the stack (gt)')
       : tab('revs', 'Revisions', (pr.revisions || []).length, 'Every push of the pull request (gt)')));
   showSideTab(page, shown);
@@ -2761,7 +2761,7 @@ function drawBar(page) {
       'aria-current': sel.tab === 'files' ? 'page' : null,
       title: 'The files changed (gt)',
       'data-key': 'files',
-    }, 'Files', page.fileCount != null && el('span', { class: 'n' }, num(page.fileCount))),
+    }, 'Changes', page.fileCount != null && el('span', { class: 'n' }, num(page.fileCount))),
     el('a', {
       class: `tab${sel.tab === 'commits' ? ' on' : ''}${from ? '' : ' disabled'}`,
       href: from ? prHash(pr, { from: sel.from, to: sel.to, tab: 'commits' }) : null,
@@ -2806,7 +2806,7 @@ function showDraftCount(page) {
   button.setAttribute('aria-label', n ? `Submit review, ${plural(n, 'draft')}` : 'Submit review');
 }
 
-// showFileCount puts how many files the diff has on the Files tabs, the
+// showFileCount puts how many files the diff has on the Changes and Files tabs, the
 // bar's and the left column's, once the diff is loaded; null takes it off.
 function showFileCount(page, n) {
   page.fileCount = n;
@@ -3217,7 +3217,7 @@ function engineOptions(page) {
 }
 
 // load shows the diff of the selection, and its files in the left column.
-// The Files tabs count them once it is loaded.
+// The Changes and Files tabs count them once it is loaded.
 async function load(page, rerender = false) {
   const { sel } = page;
   // A diff still on its way must not replace these.
@@ -3733,7 +3733,7 @@ function renderStackBar(page, view) {
       'aria-current': sel.tab === 'files' ? 'page' : null,
       title: 'The files changed (gt)',
       'data-key': 'files',
-    }, 'Files', page.fileCount != null && el('span', { class: 'n' }, num(page.fileCount))),
+    }, 'Changes', page.fileCount != null && el('span', { class: 'n' }, num(page.fileCount))),
     el('a', {
       class: `tab${sel.tab === 'commits' ? ' on' : ''}${sel.since === 'review' ? '' : ' disabled'}`,
       href: sel.since === 'review' ? href({ tab: 'commits' }) : null,
@@ -6022,7 +6022,7 @@ const KEYS = [
   ['zc', 'all', 'Close it', () => fold('c')],
   ['zR', 'all', 'Open every file, every section, or the commits of every revision', () => foldAll(true)],
   ['zM', 'all', 'Close them all', () => foldAll(false)],
-  ['gt', 'all', 'Next tab: Files and Commits; in the left column Files and Revisions; on the list the next repository; n gt the nth',
+  ['gt', 'all', 'Next tab: Changes and Commits; in the left column Files and Revisions; on the list the next repository; n gt the nth',
     (n, counted) => tab(counted ? n : 0, 1)],
   ['gT', 'all', 'Previous tab', (n) => tab(0, -n)],
   ['/', 'all', 'Search: filter the list, find a file of the diff by its path, or filter the file tree', search],

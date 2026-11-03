@@ -257,6 +257,73 @@ func TestTimelineSince(t *testing.T) {
 	}
 }
 
+func TestWithSynced(t *testing.T) {
+	push := func(before, after string) *ForcePush { return &ForcePush{Before: before, After: after, Actor: "alice"} }
+	type seed struct {
+		SHA    string
+		Forced bool
+	}
+	tests := []struct {
+		name  string
+		seeds []revSeed
+		old   []Revision
+		want  []seed
+	}{
+		{
+			name:  "first sync",
+			seeds: []revSeed{{SHA: "a"}},
+			want:  []seed{{"a", false}},
+		},
+		{
+			name:  "a head pushed on normally stays a revision",
+			seeds: []revSeed{{SHA: "b"}},
+			old:   []Revision{{SHA: "a", Kind: KindInitial}},
+			want:  []seed{{"a", false}, {"b", false}},
+		},
+		{
+			name:  "every head synced stays, before the force pushes that came after",
+			seeds: []revSeed{{SHA: "c"}, {SHA: "d", Push: push("c", "d")}},
+			old:   []Revision{{SHA: "a", Kind: KindInitial}, {SHA: "b", Kind: KindPush}},
+			want:  []seed{{"a", false}, {"b", false}, {"c", false}, {"d", true}},
+		},
+		{
+			name:  "a head synced between force pushes keeps its place",
+			seeds: []revSeed{{SHA: "a"}, {SHA: "b", Push: push("a", "b")}, {SHA: "d", Push: push("b", "d")}},
+			old:   []Revision{{SHA: "a"}, {SHA: "b", Kind: KindForcePush, Actor: "alice"}, {SHA: "c", Kind: KindPush}},
+			want:  []seed{{"a", false}, {"b", true}, {"c", false}, {"d", true}},
+		},
+		{
+			name:  "a head GitHub also tells is not doubled",
+			seeds: []revSeed{{SHA: "a"}, {SHA: "b", Push: push("a", "b")}},
+			old:   []Revision{{SHA: "a"}, {SHA: "b", Kind: KindForcePush, Actor: "alice"}},
+			want:  []seed{{"a", false}, {"b", true}},
+		},
+		{
+			name:  "a force push GitHub no longer lists stays gone",
+			seeds: []revSeed{{SHA: "a"}, {SHA: "c"}},
+			old:   []Revision{{SHA: "a"}, {SHA: "b", Kind: KindForcePush, Actor: "alice"}},
+			want:  []seed{{"a", false}, {"c", false}},
+		},
+		{
+			name:  "a force push back to an earlier head",
+			seeds: []revSeed{{SHA: "a"}, {SHA: "b", Push: push("a", "b")}, {SHA: "a", Push: push("b", "a")}},
+			old:   []Revision{{SHA: "a"}, {SHA: "b", Kind: KindForcePush, Actor: "alice"}, {SHA: "a", Kind: KindForcePush, Actor: "alice"}},
+			want:  []seed{{"a", false}, {"b", true}, {"a", true}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []seed
+			for _, s := range withSynced(tt.seeds, tt.old) {
+				got = append(got, seed{s.SHA, s.Push != nil})
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestReusable(t *testing.T) {
 	t1 := time.Date(2026, 10, 20, 10, 0, 0, 0, time.UTC)
 	t2 := t1.Add(time.Hour)
@@ -320,6 +387,9 @@ func TestSyncInfosRebuild(t *testing.T) {
 	r1 := src.commit(map[string]string{"f": "r1\n"})
 	src.checkout(base)
 	r2 := src.commit(map[string]string{"f": "r2\n"})
+	// r1, pushed on normally.
+	src.checkout(r1)
+	ff := src.commit(map[string]string{"f": "r1\nmore\n"})
 	const gone = "1111111111111111111111111111111111111111"
 	at := time.Date(2026, 10, 20, 10, 0, 0, 0, time.UTC)
 	ref := PRRef{Owner: "o", Repo: "r", Number: 7}
@@ -353,6 +423,22 @@ func TestSyncInfosRebuild(t *testing.T) {
 			want: []summary{
 				{r1, KindInitial, false, Stat{Files: 1, Additions: 1, Deletions: 1}},
 				{r2, KindForcePush, false, Stat{Files: 1, Additions: 1, Deletions: 1}},
+			},
+		},
+		{
+			name:   "a head synced before stays a revision after a normal push",
+			stored: &PR{PRRef: ref, State: "OPEN", Revisions: []Revision{kept}, Reviewed: r1},
+			head:   ff,
+			want:   []summary{{r1, KindInitial, false, Stat{Files: 99}}, {ff, KindPush, false, Stat{Files: 1, Additions: 2, Deletions: 1}}},
+		},
+		{
+			name:   "a forced sync keeps the heads synced before too",
+			stored: &PR{PRRef: ref, State: "OPEN", Revisions: []Revision{kept}, Reviewed: r1},
+			head:   ff,
+			force:  true,
+			want: []summary{
+				{r1, KindInitial, false, Stat{Files: 1, Additions: 1, Deletions: 1}},
+				{ff, KindPush, false, Stat{Files: 1, Additions: 2, Deletions: 1}},
 			},
 		},
 		{

@@ -42,7 +42,14 @@ const prefs = {
   closedOpen: local.get('dejadiff:closed-open', false),
   // The tab the left column of a pull request shows: its files or its revisions.
   sideTab: local.get('dejadiff:side-tab', 'files'),
+  // The review threads the files show: the open ones, all or none, and
+  // those only apps wrote, as Copilot's reviewer, or not.
+  threads: local.get('dejadiff:threads', 'open'),
+  bots: local.get('dejadiff:bots', true),
 };
+
+// THREAD_MODES are which review threads the files show (prefs.threads).
+const THREAD_MODES = [['open', 'Open'], ['all', 'All'], ['none', 'None']];
 
 // ENGINES are the diff engines; the external ones render each file on the
 // server. engines says which ones are installed.
@@ -2803,16 +2810,20 @@ function viewMenu(page) {
   const layout = seg([['unified', 'Unified', () => setSplit(page, false)], ['split', 'Split', () => setSplit(page, true)]]);
   const ws = el('input', { type: 'checkbox', 'data-key': 'ws', onchange: (e) => setWs(page, e.target.checked) });
   const engine = seg(ENGINES.map(([name, text]) => [`engine:${name}`, text, () => setEngine(page, name)]));
+  const threads = seg(THREAD_MODES.map(([mode, text]) => [`threads:${mode}`, text, () => setThreads(page, mode)]));
+  const bots = el('input', { type: 'checkbox', 'data-key': 'bots', onchange: (e) => setBots(page, e.target.checked) });
   const row = (tag, label, sub, control) => el(tag, { class: 'view-row' },
     el('span', { class: 'view-label' }, label, sub && el('span', { class: 'sub' }, sub)), control);
   const dot = el('span', { class: 'dot', title: 'Something differs from the default' });
   const box = fixedPanel(barMenu(page, menu({
     cls: 'view',
     key: 'view',
-    title: 'Layout, whitespace and diff engine',
+    title: 'Layout, whitespace, review threads and diff engine',
     summary: [el('span', { class: 'sliders', 'aria-hidden': 'true' }), 'View', dot],
     panel: [row('div', 'Layout', null, layout),
       row('label', 'Hide whitespace changes', 'also :set ws', ws),
+      row('div', 'Review threads', 'resolved ones fold; also :set threads=all', threads),
+      row('label', 'Show threads by bots', 'as Copilot’s reviewer; also :set nobots', bots),
       row('div', 'Diff engine', 'difftastic and delta render on the server', engine),
       el('p', { class: 'picker-foot' }, 'Remembered in this browser.')],
   })), 'right');
@@ -2823,6 +2834,13 @@ function viewMenu(page) {
       b.setAttribute('aria-pressed', String(on));
     }
     ws.checked = prefs.ws;
+    for (const b of threads.children) {
+      const on = b.dataset.key === `threads:${prefs.threads}`;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    bots.checked = prefs.bots;
+    bots.disabled = prefs.threads === 'none';
     for (const [i, [name]] of ENGINES.entries()) {
       const b = engine.children[i];
       b.classList.toggle('on', prefs.engine === name);
@@ -2831,14 +2849,14 @@ function viewMenu(page) {
       if (engines[name]) b.removeAttribute('title');
       else b.title = `${ENGINE_COMMANDS[name]} is not installed`;
     }
-    dot.hidden = !prefs.split && !prefs.ws && prefs.engine === 'builtin';
+    dot.hidden = !prefs.split && !prefs.ws && prefs.engine === 'builtin' && prefs.threads === 'open' && prefs.bots;
   };
   box.update();
   page.viewMenu = box;
   return box;
 }
 
-// updateView shows the layout, whitespace and engine in use in the View
+// updateView shows the layout, whitespace, threads and engine in use in the View
 // menu, open or not: drawing the bar again would close it.
 const updateView = (page) => page?.viewMenu?.update();
 
@@ -3053,6 +3071,27 @@ function setWs(page, ws) {
   load(page);
   // What each push changed is counted without whitespace too.
   showPushes(page);
+}
+
+// setThreads picks which review threads the files show, and setBots whether
+// those only apps wrote are among them. The files draw their threads again
+// in place, their diffs untouched.
+function setThreads(page, mode) {
+  prefs.threads = mode;
+  local.set('dejadiff:threads', mode);
+  showThreads(page);
+}
+
+function setBots(page, on) {
+  prefs.bots = on;
+  local.set('dejadiff:bots', on);
+  showThreads(page);
+}
+
+function showThreads(page) {
+  if (!page?.sel) return;
+  updateView(page);
+  drawReview(page, new Set());
 }
 
 // diffTheme is the diff theme in use: the one picked, or the page's.
@@ -4226,28 +4265,64 @@ function draftWhere(page, d) {
   return d.line ? `line ${d.line}${d.side === 'LEFT' ? ', left side' : ''}` : 'the file';
 }
 
+// botThread tells whether only apps wrote a review thread, as Copilot's
+// reviewer does.
+const botThread = (t) => t.comments.length > 0 && t.comments.every((c) => c.bot);
+
+// threadHidden tells why the View menu's review threads leave a thread out
+// of its file, 'resolved', 'bot' or 'all', or '' when they show it.
+function threadHidden(t) {
+  if (prefs.threads === 'none') return 'all';
+  if (prefs.threads === 'open' && t.resolved) return 'resolved';
+  return !prefs.bots && botThread(t) ? 'bot' : '';
+}
+
+// hiddenText names the threads the View menu leaves out of a file, and why:
+// 3 resolved threads, or 5 review threads (4 resolved, 1 by bots).
+function hiddenText(threads) {
+  const n = (why) => threads.filter((t) => threadHidden(t) === why).length;
+  const [resolved, bots] = [n('resolved'), n('bot')];
+  if (resolved === threads.length) return plural(resolved, 'resolved thread');
+  if (bots === threads.length) return `${plural(bots, 'thread')} by bots`;
+  const why = [resolved && `${num(resolved)} resolved`, bots && `${num(bots)} by bots`].filter(Boolean);
+  return `${plural(threads.length, 'review thread')}${why.length ? ` (${why.join(', ')})` : ''}`;
+}
+
 // threadBox shows a review thread of GitHub: where it is, its comments, your
 // replies not posted yet, and Reply, unless the thread is in a review still
-// pending on GitHub, which takes no reply from here. Bodies are text, never
-// HTML.
-function threadBox(t, replies) {
+// pending on GitHub, which takes no reply from here. A resolved one folds
+// to its head line and the first words of its first comment, unless it holds
+// a reply of yours. Bodies are text, never HTML.
+function threadBox(page, t, replies) {
   const pending = t.comments.some((c) => c.pending);
-  return el('div', { class: `thread${t.resolved ? ' resolved' : ''}` },
-    el('div', { class: 'thread-head' }, el('span', {}, `On ${threadWhere(t)}`),
-      t.resolved && el('span', { class: 'tag' }, 'resolved'),
-      t.outdated && el('span', { class: 'tag', title: 'The code it is on changed since: it shows the line it was on' }, 'outdated')),
-    t.comments.map((c) => el('div', { class: 'tc' },
-      el('div', { class: 'tc-head' },
-        el('b', {}, c.author || 'ghost'),
-        el('span', { title: when(c.at) }, ago(c.at)),
-        c.pending && el('span', { class: 'tag pending', title: 'In your review pending on GitHub, which only you see until you submit it there' }, 'pending on GitHub'),
-        el('span', { class: 'spacer' }),
-        c.url && el('a', { class: 'gh', href: c.url, target: '_blank', rel: 'noopener', title: 'This comment on GitHub' }, 'GitHub ↗')),
-      el('div', { class: 'tc-body' }, c.body))),
-    t.more > 0 && el('div', { class: 'tc muted small' }, `${plural(t.more, 'more comment')} on GitHub`),
-    replies.map((d) => draftBox(d, 'Your reply')),
-    t.canReply && !pending && el('div', { class: 'thread-foot' },
-      el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'reply', 'data-thread': t.id, 'data-key': `reply:${t.id}` }, 'Reply')));
+  const first = t.comments[0];
+  const where = [el('span', { class: 'where' }, `On ${threadWhere(t)}`),
+    t.resolved && el('span', { class: 'tag' }, 'resolved'),
+    t.outdated && el('span', { class: 'tag', title: 'The code it is on changed since: it shows the line it was on' }, 'outdated')];
+  const actions = [t.canReply && !pending && el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'reply', 'data-thread': t.id, 'data-key': `reply:${t.id}` }, 'Reply'),
+    first?.url && el('a', { class: 'gh', href: first.url, target: '_blank', rel: 'noopener', title: 'This thread on GitHub' }, 'GitHub ↗')];
+  const body = [t.comments.map((c) => el('div', { class: 'tc' },
+    el('div', { class: 'tc-head' },
+      el('b', {}, c.author || 'ghost'),
+      c.bot && el('span', { class: 'tag', title: 'An app wrote it' }, 'bot'),
+      el('span', { title: when(c.at) }, ago(c.at)),
+      c.pending && el('span', { class: 'tag pending', title: 'In your review pending on GitHub, which only you see until you submit it there' }, 'pending on GitHub')),
+    el('div', { class: 'tc-body' }, c.body))),
+  t.more > 0 && el('div', { class: 'tc muted small' }, `${plural(t.more, 'more comment')} on GitHub`),
+  replies.map((d) => draftBox(d, 'Your reply'))];
+  if (!t.resolved) return el('div', { class: 'thread' }, el('div', { class: 'thread-head' }, where, el('span', { class: 'spacer' }), actions), body);
+  // The summary holds no control, and names the thread by where it is; the
+  // first words show on it to the eye. Its buttons go at the foot. A thread
+  // opened stays open as the file draws its threads again.
+  page.threadsOpen ||= new Set();
+  return el('details', {
+    class: 'thread resolved',
+    open: replies.length > 0 || page.threadsOpen.has(t.id),
+    ontoggle: (e) => (e.target.open ? page.threadsOpen.add(t.id) : page.threadsOpen.delete(t.id)),
+  }, el('summary', { class: 'thread-head', title: 'Open or fold the resolved thread', 'data-key': `thread:${t.id}` },
+    el('span', { class: 'chevron', 'aria-hidden': 'true' }), where,
+    first && el('span', { class: 'excerpt', 'aria-hidden': 'true' }, el('b', {}, first.author || 'ghost'), ` ${first.body.slice(0, 300)}`)),
+  body, actions.some(Boolean) && el('div', { class: 'thread-foot' }, actions));
 }
 
 // draftBox shows a draft, read only, what saying what it comments on, with
@@ -5114,6 +5189,14 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
       onclick: (e) => {
         const button = e.target.closest('button[data-act]');
         if (!button) return;
+        // A button in the head of a folded thread leaves it folded.
+        e.preventDefault();
+        if (button.dataset.act === 'threads') {
+          const shown = (comments.page.threadsShown ||= new Set());
+          if (!shown.delete(f.new)) shown.add(f.new);
+          drawComments();
+          return;
+        }
         const t = button.dataset.thread && threadsOf(comments.page).find((x) => x.id === button.dataset.thread);
         if (t) openComposer(comments.page, { thread: t, path: t.path });
         else draftAct(comments.page, button.closest('[data-draft]')?.dataset.draft, button.dataset.act);
@@ -5123,16 +5206,32 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     drawComments();
   };
   // drawComments lists, between the header and the body, the review threads
-  // on the file, each with your replies to it, then every draft of yours for
-  // it, one line each: the diff may not draw the lines they are on.
+  // on the file the View menu shows, and any with a reply of yours, each
+  // with your replies to it; a line counts the others, with a button that
+  // shows them in this file, or hides them again. Then come your other
+  // drafts for it, one line each: the diff may not draw the lines they are on.
   const drawComments = () => {
     if (comments.stack) return;
     const { page } = comments;
     const at = (t) => (t.file ? 0 : t.line || t.originalLine);
     const threads = threadsOf(page).filter((t) => t.path === f.new).sort((a, b) => at(a) - at(b));
     const drafts = draftsOf(page.pr).filter((d) => d.path === f.new);
-    keepFocus(notes, () => notes.replaceChildren(...threads.map((t) => threadBox(t, drafts.filter((d) => d.thread === t.id))),
-      ...(drafts.length ? [el('ul', { class: 'draft-list' }, drafts.map((d) => draftItem(page, d)))] : [])), section);
+    const replies = (t) => drafts.filter((d) => d.thread === t.id);
+    const all = Boolean(page.threadsShown?.has(f.new));
+    const hidden = threads.filter((t) => threadHidden(t) && !replies(t).length);
+    const shown = all ? threads : threads.filter((t) => !hidden.includes(t));
+    const ids = new Set(threads.map((t) => t.id));
+    const others = drafts.filter((d) => !ids.has(d.thread));
+    keepFocus(notes, () => notes.replaceChildren(...shown.map((t) => threadBox(page, t, replies(t))),
+      ...(hidden.length ? [el('button', {
+        class: 'linkish threads-more',
+        type: 'button',
+        'data-act': 'threads',
+        'data-key': `threads:${f.new}`,
+        'aria-expanded': String(all),
+        title: `${all ? 'Hide them again' : 'Show them in this file'}: the View menu picks the review threads the files show`,
+      }, all ? `Hide ${hiddenText(hidden)}` : `${hiddenText(hidden)} hidden · Show`)] : []),
+      ...(others.length ? [el('ul', { class: 'draft-list' }, others.map((d) => draftItem(page, d)))] : [])), section);
   };
   // showNotes counts the review comments again on the file's row of the
   // tree, once the tree has built it, in place: the tree keeps its focus,
@@ -5943,7 +6042,7 @@ const COMMANDS = [
   [':q', 'Go up, as -'],
   [':e owner/repo#123', 'Open a pull request or a repository; :e alone syncs this one, :e! rebuilds every revision'],
   [':12', 'Item 12'],
-  [':set', 'split, nosplit, ws, nows (hide whitespace), engine=delta, theme=dark, difftheme=dracula, style=terminal; alone, list them'],
+  [':set', 'split, nosplit, ws, nows (hide whitespace), threads=all|open|none, nobots, engine=delta, theme=dark, difftheme=dracula, style=terminal; alone, list them'],
   [':colo dracula', 'The diff theme'],
   [':h', 'These keys'],
 ];
@@ -6642,6 +6741,8 @@ async function write(page) {
 const OPTIONS = {
   split: { get: () => prefs.split, set: (on) => setSplit(current, on) },
   ws: { get: () => prefs.ws, set: (on) => setWs(current, on) },
+  threads: { list: THREAD_MODES, get: () => prefs.threads, set: (v) => setThreads(current, v) },
+  bots: { get: () => prefs.bots, set: (on) => setBots(current, on) },
   engine: {
     list: ENGINES,
     get: () => prefs.engine,

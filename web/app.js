@@ -24,6 +24,11 @@ const local = {
   },
 };
 
+// narrowNav matches the windows where the nav stands above the list, not
+// beside it: there it starts folded, and keeps its fold apart.
+const narrowNav = matchMedia('(max-width: 900px)');
+const navKey = () => (narrowNav.matches ? 'dejadiff:saved-hidden-narrow' : 'dejadiff:saved-hidden');
+
 const prefs = {
   notify: local.get('dejadiff:notify', false),
   split: local.get('dejadiff:split', false),
@@ -34,7 +39,7 @@ const prefs = {
   style: local.get('dejadiff:style', 'classic'),
   genInPlace: local.get('dejadiff:generated-in-place', false),
   ownersInPlace: local.get('dejadiff:owners-in-place', false),
-  savedHidden: local.get('dejadiff:saved-hidden', false),
+  savedHidden: local.get(navKey(), narrowNav.matches),
   // The list: one list by the sort rather than sections by status, the
   // sections folded, and the closed pull requests shown.
   flat: local.get('dejadiff:flat', false),
@@ -42,7 +47,20 @@ const prefs = {
   closedOpen: local.get('dejadiff:closed-open', false),
   // The tab the left column of a pull request shows: its files or its revisions.
   sideTab: local.get('dejadiff:side-tab', 'files'),
+  // The review threads the files show: the open ones, all or none, and
+  // those only apps wrote, as Copilot's reviewer, or not.
+  threads: local.get('dejadiff:threads', 'open'),
+  bots: local.get('dejadiff:bots', true),
 };
+
+// A window that crosses the width takes the nav's fold of its side.
+narrowNav.addEventListener('change', () => {
+  prefs.savedHidden = local.get(navKey(), narrowNav.matches);
+  document.querySelector('aside.saved-filters')?.show?.();
+});
+
+// THREAD_MODES are which review threads the files show (prefs.threads).
+const THREAD_MODES = [['open', 'Open'], ['all', 'All'], ['none', 'None']];
 
 // ENGINES are the diff engines; the external ones render each file on the
 // server. engines says which ones are installed.
@@ -477,28 +495,38 @@ const CHECKS = {
   EXPECTED: ['checks pending', 'wait', 'A check of its head has not reported yet'],
 };
 
-// checksTag is the chip of the checks of a pull request, nothing when it has none.
-function checksTag(ci) {
-  const check = CHECKS[ci];
-  return check && el('span', { class: `tag checks-${check[1]}`, title: check[2] }, check[0]);
-}
-
 // GLYPHS mark a check or a step by its result.
 const GLYPHS = { pass: '✓', fail: '✗', wait: '●', skip: '–' };
 const RESULT_WORDS = { fail: 'failing', wait: 'pending', pass: 'passing', skip: 'skipped' };
 
-// checksToggle is the chip of the checks in the header: it opens and folds the
-// list of them under the header.
+// ciIcon is the mark of the checks of a pull request on its row: the glyph
+// of their state in its colour, named in words to a screen reader and in
+// the title. With no checks it is an empty slot of the same width, so the
+// titles of the rows start in line.
+function ciIcon(ci) {
+  const check = CHECKS[ci];
+  return check ? el('span', { class: `ci checks-${check[1]}`, role: 'img', 'aria-label': check[0], title: check[2] }, GLYPHS[check[1]])
+    : el('span', { class: 'ci', 'aria-hidden': 'true' });
+}
+
+// checksToggle is the mark of the checks in the header, a button that opens
+// and folds the list of them under the header. Once the list is read it
+// counts the failing checks, or the pending ones, beside the glyph.
 function checksToggle(page) {
   const check = CHECKS[page.pr.ci];
-  return check && el('button', {
+  if (!check) return null;
+  const list = page.checks?.list;
+  const n = list && ['fail', 'wait'].includes(check[1]) ? list.filter((c) => c.result === check[1]).length : 0;
+  return el('button', {
     type: 'button',
-    class: `tag checks-${check[1]} toggle`,
+    class: `ci-toggle checks-${check[1]}`,
     'data-key': 'checks',
     'aria-expanded': String(Boolean(page.checksOpen)),
-    title: check[2],
+    'aria-label': list ? `${check[0]}: ${checksSummary(list)}` : check[0],
+    title: `${list ? checksSummary(list) : check[2]}; click to ${page.checksOpen ? 'fold' : 'list'} the checks`,
     onclick: () => toggleChecks(page),
-  }, check[0], ' ', page.checksOpen ? '▴' : '▾');
+  }, el('span', { class: 'ci', 'aria-hidden': 'true' }, GLYPHS[check[1]]), n > 0 && el('span', { class: 'n' }, num(n)),
+  el('span', { class: 'chevron', 'aria-hidden': 'true' }));
 }
 
 // toggleChecks opens or folds the checks under the header, asking GitHub for
@@ -532,7 +560,7 @@ function checksPanel(page) {
   const c = page.checks;
   const head = el('div', { class: 'checks-head' },
     el('span', {}, c?.list ? checksSummary(c.list) : 'Checks'),
-    el('button', { type: 'button', class: 'btn small ctl', 'data-key': 'checks-refresh', onclick: () => loadChecks(page) }, 'Refresh'));
+    el('button', { type: 'button', class: 'btn small ctl', 'data-key': 'checks-refresh', title: 'Read the checks again from GitHub', onclick: () => loadChecks(page) }, '↻ Refresh'));
   let body;
   if (!c) body = el('p', { class: 'muted' }, 'Loading checks…');
   else if (c.error) body = el('div', { class: 'warn' }, `Could not read the checks from GitHub: ${c.error}`);
@@ -550,15 +578,21 @@ function checksSummary(list) {
     .join(' · ');
 }
 
+// PLAIN_DETAILS are what a check or step came to when its glyph says it
+// already: only the others, as cancelled or timed out, are written out.
+const PLAIN_DETAILS = new Set(['success', 'failure', 'skipped']);
+const checkDetail = (x) => !PLAIN_DETAILS.has(x.detail) && el('span', { class: 'check-detail muted' }, x.detail);
+
 // checkRow is one check: its result, its name, linked on GitHub, and what it
-// came to. An Actions job has a button that folds its steps under it.
+// came to when the glyph does not say it. An Actions job that did not pass
+// has a button that folds its steps under it.
 function checkRow(page, check) {
   const open = Boolean(page.stepsOpen?.has(check.id));
   return el('li', { class: `check checks-${check.result}` },
-    el('span', { class: 'check-glyph', 'aria-hidden': 'true' }, GLYPHS[check.result]),
+    el('span', { class: 'check-glyph', role: 'img', 'aria-label': RESULT_WORDS[check.result], title: RESULT_WORDS[check.result] }, GLYPHS[check.result]),
     el('span', { class: 'check-name' }, check.url ? el('a', { href: check.url, target: '_blank', rel: 'noopener' }, check.name) : check.name),
-    el('span', { class: 'check-detail muted' }, check.detail),
-    check.id ? el('button', {
+    checkDetail(check),
+    check.id && (open || check.result === 'fail' || check.result === 'wait') ? el('button', {
       type: 'button',
       class: 'btn small ctl',
       'data-key': `steps-${check.id}`,
@@ -574,9 +608,9 @@ function stepsList(s) {
   if (s.error) return el('p', { class: 'warn steps-note' }, `Could not read the steps: ${s.error}`);
   if (s.list.length === 0) return el('p', { class: 'muted steps-note' }, 'The job has no steps.');
   return el('ol', { class: 'steps' }, s.list.map((st) => el('li', { class: `step checks-${st.result}` },
-    el('span', { class: 'check-glyph', 'aria-hidden': 'true' }, GLYPHS[st.result]),
+    el('span', { class: 'check-glyph', role: 'img', 'aria-label': RESULT_WORDS[st.result], title: RESULT_WORDS[st.result] }, GLYPHS[st.result]),
     el('span', { class: 'check-name' }, st.name),
-    el('span', { class: 'check-detail muted' }, st.detail))));
+    checkDetail(st))));
 }
 
 // toggleSteps folds the steps of an Actions job, asking GitHub for them the
@@ -813,18 +847,18 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     'aria-label': 'Views',
     onclick: () => {
       prefs.savedHidden = !prefs.savedHidden;
-      local.set('dejadiff:saved-hidden', prefs.savedHidden);
+      local.set(navKey(), prefs.savedHidden);
       showSide();
     },
   }, el('span', { class: 'side-icon', 'aria-hidden': 'true' }));
   const sideBody = el('div', { class: 'side-body' });
-  // Its title shows only folded above the list, in a narrow window.
-  const side = el('aside', { class: 'sidebar saved-filters nav' }, sideToggle, el('h2', { class: 'nav-title' }, 'Views'), sideBody);
+  const side = el('aside', { class: 'sidebar saved-filters nav' }, sideToggle, sideBody);
   const showSide = () => {
     side.classList.toggle('folded', prefs.savedHidden);
     sideToggle.setAttribute('aria-expanded', String(!prefs.savedHidden));
     sideToggle.title = prefs.savedHidden ? 'Show the views (za)' : 'Hide the views (za)';
   };
+  side.show = showSide;
   showSide();
   app.replaceChildren(el('div', { class: 'layout' }, side, el('div', { class: 'main' }, el('section', { class: 'home inbox' },
     el('div', { class: 'inbox-head' },
@@ -1690,12 +1724,13 @@ const sinceHolds = (pr) => Boolean(pr.reviewed) && pr.sinceReview?.from === pr.r
 
 // TITLE_PREFIX is the ticket a title starts with, as "PROJ-6065(api):",
 // which the list writes apart.
-const TITLE_PREFIX = /^([A-Z][A-Z0-9]+-\d+(?:\([^)]{1,40}\))?:)\s*/;
+const TITLE_PREFIX = /^([A-Z][A-Z0-9]+-\d+)(\([^)]{1,40}\))?:\s*/;
 
-// titleParts splits the ticket prefix off a title.
+// titleParts splits the ticket prefix off a title, its scope apart: the
+// list's rows show the ticket alone.
 function titleParts(title) {
   const m = TITLE_PREFIX.exec(title);
-  return m ? [el('span', { class: 'pre' }, m[1]), ' ', title.slice(m[0].length)] : [title];
+  return m ? [el('span', { class: 'pre' }, m[1], m[2] && el('span', { class: 'scope' }, m[2]), ':'), ' ', title.slice(m[0].length)] : [title];
 }
 
 // shortAge is how long ago iso was, in the fewest letters: "now", "5m",
@@ -1723,7 +1758,10 @@ function rowSignal(sum, tracked, sync) {
   const latest = revs.at(-1);
   // A range ends at the latest revision dejadiff has: it says nothing of a
   // push it has not synced yet.
-  const range = (from) => (from && latest && from !== latest ? `r${from.n} → r${latest.n} ` : 'pushed ');
+  // Under the section by status that names what the range is since, the
+  // range goes alone.
+  const range = (from, since, status) => [from && latest && from !== latest ? `r${from.n} → r${latest.n}` : 'pushed',
+    (prefs.flat || sum.status !== status) && since].filter(Boolean).join(' ');
   if (tracked.reviewed && tracked.reviewed !== sum.headOid) {
     const since = sinceHolds(tracked) && tracked.sinceReview;
     // The title carries the estimate too, for the styles that leave the
@@ -1731,12 +1769,12 @@ function rowSignal(sum, tracked, sync) {
     const title = ['Pushed after the revision you marked reviewed',
       since && `Left since your review: ${effortTitle(since, 'what changed since your review')}`].filter(Boolean).join('\n');
     return el('span', { class: 'signal', title },
-      `${range(revs.findLast((r) => r.sha === tracked.reviewed))}since your review`,
+      range(revs.findLast((r) => r.sha === tracked.reviewed), 'since your review', 'changed'),
       since && el('span', { class: 'since' }, ` · ${effortBrief(since)}`));
   }
   if (sum.status === 'updated') {
     return el('span', { class: 'signal', title: seenTitle(tracked, 'updated') },
-      `${range(revs.findLast((r) => r.sha === tracked.seen?.head))}since you looked`);
+      range(revs.findLast((r) => r.sha === tracked.seen?.head), 'since you looked', 'updated'));
   }
   const forced = revs.filter((r) => r.kind === 'force-push').length;
   return el('span', { class: 'muted', title: `${plural(revs.length, 'revision')}, ${plural(forced, 'force push', 'force pushes')}` },
@@ -1786,7 +1824,7 @@ function inboxRow(owner, repo, { sum, tracked, sync, seenNow }, { sinceOn, onLab
   el('td', { class: 'c-st' }, statusGlyph(glyph, `${STATUS_NAME[glyph]}: ${statusWhy(glyph)}`, true)),
   el('td', { class: 'c-title' }, el('div', { class: 't' },
     sum.draft && (prefs.flat || sum.status === 'mine') && el('span', { class: 'tag draft' }, 'Draft'),
-    checksTag(sum.ci),
+    ciIcon(sum.ci),
     el('a', { class: 'pr-title', href, title: `${sum.title}\n${statusLine}`, 'data-key': `#${sum.number}` }, titleParts(sum.title)),
     // The number, the pull request below and the labels give way to the
     // title, and are clipped whole. They are no stops for Tab: a clipped one
@@ -2109,13 +2147,13 @@ function renderHeader(page) {
   keepFocus(page.header, () => page.header.replaceChildren(el('header', { class: 'pr-header' },
     el('div', { class: 'pr-title' },
       el('span', { class: `state state-${state}` }, state),
+      checksToggle(page),
       el('h1', { title: pr.title }, titleParts(pr.title), el('span', { class: 'num' }, ` #${pr.number}`)),
       el('a', { class: 'btn small ctl', href: pr.url, target: '_blank', rel: 'noopener' }, 'Open on GitHub ↗'),
       actions),
     el('div', { class: 'pr-sub' }, el('div', {},
       el('span', {}, el('b', {}, pr.author || 'ghost'), ' wants to merge ', el('code', {}, pr.headRef), ' into ', el('code', {}, pr.baseRef)),
       el('span', {}, `${plural(revs.length, 'revision')}, ${plural(forced, 'force push', 'force pushes')}`),
-      pr.ci && el('span', {}, checksToggle(page)),
       pr.labels?.length > 0 && el('span', { class: 'labels' }, pr.labels.map((l) => labelChip(l, { quiet: true }))),
       syncing && el('span', { class: 'syncing' }, 'syncing'))),
     page.checksOpen && checksPanel(page),
@@ -2155,6 +2193,12 @@ async function syncNow(page, force) {
       page.bodiesSize = 0;
     }
     const moved = headOf(pr) !== headOf(page.pr) || pr.forcePushes !== page.pr.forcePushes;
+    // The checks listed are of the head they were read for, in the state
+    // it had: a new head or state reads them again, if they are open.
+    if (page.checks !== undefined && (headOf(pr) !== headOf(page.pr) || pr.ci !== page.pr.ci)) {
+      page.checks = undefined;
+      if (page.checksOpen) loadChecks(page);
+    }
     page.pr = pr;
     redrawReview(page);
     if (moved && current === page) markSeen(pr);
@@ -2343,7 +2387,7 @@ function renderSideTabs(page) {
     onclick: (e) => pickSideTab(page, id, e.currentTarget.matches(':focus-visible')),
   }, label, n != null && el('span', { class: 'n' }, num(n)));
   keepFocus(page.sideTabs, () => page.sideTabs.replaceChildren(
-    tab('files', 'Files', page.fileCount, noFiles ? 'The Commits tab pairs commits: switch to Files to list the files' : 'The files of the diff (gt)', noFiles),
+    tab('files', 'Files', page.fileCount, noFiles ? 'The Commits tab pairs commits: switch to Changes to list the files' : 'The files of the diff (gt)', noFiles),
     sel.stack ? tab('revs', 'Stack', stack?.members.length, 'The pull requests of the stack (gt)')
       : tab('revs', 'Revisions', (pr.revisions || []).length, 'Every push of the pull request (gt)')));
   showSideTab(page, shown);
@@ -2717,7 +2761,7 @@ function drawBar(page) {
       'aria-current': sel.tab === 'files' ? 'page' : null,
       title: 'The files changed (gt)',
       'data-key': 'files',
-    }, 'Files', page.fileCount != null && el('span', { class: 'n' }, num(page.fileCount))),
+    }, 'Changes', page.fileCount != null && el('span', { class: 'n' }, num(page.fileCount))),
     el('a', {
       class: `tab${sel.tab === 'commits' ? ' on' : ''}${from ? '' : ' disabled'}`,
       href: from ? prHash(pr, { from: sel.from, to: sel.to, tab: 'commits' }) : null,
@@ -2762,7 +2806,7 @@ function showDraftCount(page) {
   button.setAttribute('aria-label', n ? `Submit review, ${plural(n, 'draft')}` : 'Submit review');
 }
 
-// showFileCount puts how many files the diff has on the Files tabs, the
+// showFileCount puts how many files the diff has on the Changes and Files tabs, the
 // bar's and the left column's, once the diff is loaded; null takes it off.
 function showFileCount(page, n) {
   page.fileCount = n;
@@ -2781,16 +2825,20 @@ function viewMenu(page) {
   const layout = seg([['unified', 'Unified', () => setSplit(page, false)], ['split', 'Split', () => setSplit(page, true)]]);
   const ws = el('input', { type: 'checkbox', 'data-key': 'ws', onchange: (e) => setWs(page, e.target.checked) });
   const engine = seg(ENGINES.map(([name, text]) => [`engine:${name}`, text, () => setEngine(page, name)]));
+  const threads = seg(THREAD_MODES.map(([mode, text]) => [`threads:${mode}`, text, () => setThreads(page, mode)]));
+  const bots = el('input', { type: 'checkbox', 'data-key': 'bots', onchange: (e) => setBots(page, e.target.checked) });
   const row = (tag, label, sub, control) => el(tag, { class: 'view-row' },
     el('span', { class: 'view-label' }, label, sub && el('span', { class: 'sub' }, sub)), control);
   const dot = el('span', { class: 'dot', title: 'Something differs from the default' });
   const box = fixedPanel(barMenu(page, menu({
     cls: 'view',
     key: 'view',
-    title: 'Layout, whitespace and diff engine',
+    title: 'Layout, whitespace, review threads and diff engine',
     summary: [el('span', { class: 'sliders', 'aria-hidden': 'true' }), 'View', dot],
     panel: [row('div', 'Layout', null, layout),
       row('label', 'Hide whitespace changes', 'also :set ws', ws),
+      row('div', 'Review threads', 'resolved ones fold; also :set threads=all', threads),
+      row('label', 'Show threads by bots', 'as Copilot’s reviewer; also :set nobots', bots),
       row('div', 'Diff engine', 'difftastic and delta render on the server', engine),
       el('p', { class: 'picker-foot' }, 'Remembered in this browser.')],
   })), 'right');
@@ -2801,6 +2849,13 @@ function viewMenu(page) {
       b.setAttribute('aria-pressed', String(on));
     }
     ws.checked = prefs.ws;
+    for (const b of threads.children) {
+      const on = b.dataset.key === `threads:${prefs.threads}`;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    bots.checked = prefs.bots;
+    bots.disabled = prefs.threads === 'none';
     for (const [i, [name]] of ENGINES.entries()) {
       const b = engine.children[i];
       b.classList.toggle('on', prefs.engine === name);
@@ -2809,14 +2864,14 @@ function viewMenu(page) {
       if (engines[name]) b.removeAttribute('title');
       else b.title = `${ENGINE_COMMANDS[name]} is not installed`;
     }
-    dot.hidden = !prefs.split && !prefs.ws && prefs.engine === 'builtin';
+    dot.hidden = !prefs.split && !prefs.ws && prefs.engine === 'builtin' && prefs.threads === 'open' && prefs.bots;
   };
   box.update();
   page.viewMenu = box;
   return box;
 }
 
-// updateView shows the layout, whitespace and engine in use in the View
+// updateView shows the layout, whitespace, threads and engine in use in the View
 // menu, open or not: drawing the bar again would close it.
 const updateView = (page) => page?.viewMenu?.update();
 
@@ -3033,6 +3088,27 @@ function setWs(page, ws) {
   showPushes(page);
 }
 
+// setThreads picks which review threads the files show, and setBots whether
+// those only apps wrote are among them. The files draw their threads again
+// in place, their diffs untouched.
+function setThreads(page, mode) {
+  prefs.threads = mode;
+  local.set('dejadiff:threads', mode);
+  showThreads(page);
+}
+
+function setBots(page, on) {
+  prefs.bots = on;
+  local.set('dejadiff:bots', on);
+  showThreads(page);
+}
+
+function showThreads(page) {
+  if (!page?.sel) return;
+  updateView(page);
+  drawReview(page, new Set());
+}
+
 // diffTheme is the diff theme in use: the one picked, or the page's.
 const diffTheme = () => (prefs.diffTheme === 'auto' ? document.documentElement.dataset.theme : prefs.diffTheme);
 
@@ -3141,7 +3217,7 @@ function engineOptions(page) {
 }
 
 // load shows the diff of the selection, and its files in the left column.
-// The Files tabs count them once it is loaded.
+// The Changes and Files tabs count them once it is loaded.
 async function load(page, rerender = false) {
   const { sel } = page;
   // A diff still on its way must not replace these.
@@ -3318,7 +3394,8 @@ function diffNote(page, from, to, d, takes) {
   // The name the Compare button gives the selection: with one revision, the
   // whole pull request is its latest push.
   const name = selectionName(presets(page), page.sel);
-  const review = !pr.reviewed ? 'Nothing marked reviewed yet.'
+  // Nothing marked reviewed goes unsaid: the bar's Mark button says it.
+  const review = !pr.reviewed ? ''
     : !marked ? 'The revision you marked reviewed is no longer on GitHub.'
       : marked.n === from?.n ? `You reviewed r${from.n}.` : `You marked r${marked.n} reviewed.`;
   const by = (commits) => commits.length > 0 && [' by ', authorsOf(commits)];
@@ -3328,7 +3405,7 @@ function diffNote(page, from, to, d, takes) {
   if (!from) {
     commits = to.commits || [];
     head = [el('b', {}, name || 'Whole pull request'), ' · ', code(`r${to.n}`), ` against ${pr.baseRef} at `, code(short(to.base)), ': '];
-    sentence = [fig(plural(commits.length, 'commit')), by(commits), time, '. ', review];
+    sentence = [fig(plural(commits.length, 'commit')), by(commits), time, '.', review && [' ', review]];
   } else {
     commits = newCommits(from, to);
     const pushes = available(pr).filter((r) => r.n > from.n && r.n <= to.n).length;
@@ -3336,15 +3413,16 @@ function diffNote(page, from, to, d, takes) {
     head = name ? [el('b', {}, name), ' · ', code(`r${from.n}`), ' → ', code(`r${to.n}`), ': '] : [el('b', {}, `r${from.n} → r${to.n}`), ': '];
     sentence = commits.length > 0
       ? [fig(num(commits.length)), ` new or rewritten ${commits.length === 1 ? 'commit' : 'commits'}`, pushes > 1 && [' across ', fig(num(pushes)), ' pushes'],
-        by(commits), ', ', base, time, '. ', review]
-      : ['no new commits, ', base, '. ', review];
+        by(commits), ', ', base, time, '.', review && [' ', review]]
+      : ['no new commits, ', base, '.', review && [' ', review]];
   }
+  // Every commit listed is new: the sentence says so, and no tag on each.
   const shown = commits.slice(0, 5);
   const lines = [
     el('div', { class: 'sum-line' }, el('p', {}, head, el('span', { class: 's' }, sentence), takes && [' ', takes]),
       from && el('a', { class: 'whole', href: prHash(pr, { from: 'base', to: to.n }), 'data-key': 'whole' }, 'Show the whole pull request')),
     shown.length > 0 && el('ul', { class: 'new-commits' }, shown.map((c) => el('li', {},
-      from && el('span', { class: 'new' }, 'NEW'), el('code', {}, short(c.sha)),
+      el('code', {}, short(c.sha)),
       el('a', { href: prHash(pr, { commit: c.sha, rev: to.n }), 'data-key': `new@${c.sha}`, title: c.subject }, c.subject),
       el('span', { class: 'by', title: when(c.date) }, ` — ${c.author} · ${ago(c.date)}`))),
     commits.length > shown.length && el('li', { class: 'more' }, from
@@ -3352,8 +3430,8 @@ function diffNote(page, from, to, d, takes) {
       : `+${num(commits.length - shown.length)} more in the Revisions tab`)),
   ];
   if (from && d.rebased) {
-    lines.push(el('p', { class: 'rebase' }, `The branch moved to a new base in between (${short(from.base)} → ${short(to.base)}): `,
-      `r${from.n} was replayed onto it first, so the changes that came from ${pr.baseRef} are left out.`));
+    lines.push(el('p', { class: 'rebase' }, `Rebased in between (${short(from.base)} → ${short(to.base)}): `,
+      `r${from.n} is replayed onto the new base first, so what came from ${pr.baseRef} is left out.`));
   }
   const conflicts = d.conflicts || [];
   if (conflicts.length) {
@@ -3655,7 +3733,7 @@ function renderStackBar(page, view) {
       'aria-current': sel.tab === 'files' ? 'page' : null,
       title: 'The files changed (gt)',
       'data-key': 'files',
-    }, 'Files', page.fileCount != null && el('span', { class: 'n' }, num(page.fileCount))),
+    }, 'Changes', page.fileCount != null && el('span', { class: 'n' }, num(page.fileCount))),
     el('a', {
       class: `tab${sel.tab === 'commits' ? ' on' : ''}${sel.since === 'review' ? '' : ' disabled'}`,
       href: sel.since === 'review' ? href({ tab: 'commits' }) : null,
@@ -4117,6 +4195,8 @@ function takesText(page, c, d) {
   const { pr, sel } = page;
   if (c.stack) return ['Review comments: open a pull request of the stack to comment on it.'];
   if (!c.head) return ['Comments wait for the latest push: sync it.'];
+  // Where lines take comments goes unsaid, in the title, while they do:
+  // a click on a line that takes none says why.
   const parts = [];
   if (!c.right) {
     const from = typeof sel.from === 'number' && sel.from < c.head.n ? sel.from : 'base';
@@ -4124,19 +4204,18 @@ function takesText(page, c, d) {
       '; here, comment on a file from its header.');
   } else if (!c.builtin) {
     parts.push('Line comments take the built-in view (View ▾); here, comment on a file from its header.');
-  } else if (c.left) {
-    parts.push('Comment on a line of either side: a changed one or one of the 3 around it.');
-  } else {
-    parts.push(`Comment on a line of the right side, ${c.rightName}: a changed one or one of the 3 around it; lines of the left side take none.`);
   }
   // The head against its base shows every file the pull request changes,
   // with its threads; a diff of it shows only the threads of its files.
+  // The open ones count: the resolved ones need no look.
   const files = new Set((d.files || []).map((f) => f.new));
-  const away = threadsOf(page).filter((t) => !files.has(t.path)).length;
+  const away = threadsOf(page).filter((t) => !t.resolved && !files.has(t.path)).length;
   if (away) {
-    parts.push(` ${plural(away, 'review thread')} ${away === 1 ? 'is' : 'are'} on files this diff doesn't show`);
-    if (c.left) parts.push('.');
-    else parts.push(': ', el('a', { href: prHash(pr, { from: 'base', to: c.head.n }) }, 'compare with the base'), ' to see them.');
+    const text = `${plural(away, 'open review thread')} on other files`;
+    // Flat: the note's replaceChildren writes an array out as text.
+    if (parts.length) parts.push(' ');
+    if (c.left) parts.push(`${text}.`);
+    else parts.push(el('a', { href: prHash(pr, { from: 'base', to: c.head.n }), 'data-key': 'takes:away' }, text), '.');
   }
   return parts;
 }
@@ -4204,28 +4283,64 @@ function draftWhere(page, d) {
   return d.line ? `line ${d.line}${d.side === 'LEFT' ? ', left side' : ''}` : 'the file';
 }
 
+// botThread tells whether only apps wrote a review thread, as Copilot's
+// reviewer does.
+const botThread = (t) => t.comments.length > 0 && t.comments.every((c) => c.bot);
+
+// threadHidden tells why the View menu's review threads leave a thread out
+// of its file, 'resolved', 'bot' or 'all', or '' when they show it.
+function threadHidden(t) {
+  if (prefs.threads === 'none') return 'all';
+  if (prefs.threads === 'open' && t.resolved) return 'resolved';
+  return !prefs.bots && botThread(t) ? 'bot' : '';
+}
+
+// hiddenText names the threads the View menu leaves out of a file, and why:
+// 3 resolved threads, or 5 review threads (4 resolved, 1 by bots).
+function hiddenText(threads) {
+  const n = (why) => threads.filter((t) => threadHidden(t) === why).length;
+  const [resolved, bots] = [n('resolved'), n('bot')];
+  if (resolved === threads.length) return plural(resolved, 'resolved thread');
+  if (bots === threads.length) return `${plural(bots, 'thread')} by bots`;
+  const why = [resolved && `${num(resolved)} resolved`, bots && `${num(bots)} by bots`].filter(Boolean);
+  return `${plural(threads.length, 'review thread')}${why.length ? ` (${why.join(', ')})` : ''}`;
+}
+
 // threadBox shows a review thread of GitHub: where it is, its comments, your
 // replies not posted yet, and Reply, unless the thread is in a review still
-// pending on GitHub, which takes no reply from here. Bodies are text, never
-// HTML.
-function threadBox(t, replies) {
+// pending on GitHub, which takes no reply from here. A resolved one folds
+// to its head line and the first words of its first comment, unless it holds
+// a reply of yours. Bodies are text, never HTML.
+function threadBox(page, t, replies) {
   const pending = t.comments.some((c) => c.pending);
-  return el('div', { class: `thread${t.resolved ? ' resolved' : ''}` },
-    el('div', { class: 'thread-head' }, el('span', {}, `On ${threadWhere(t)}`),
-      t.resolved && el('span', { class: 'tag' }, 'resolved'),
-      t.outdated && el('span', { class: 'tag', title: 'The code it is on changed since: it shows the line it was on' }, 'outdated')),
-    t.comments.map((c) => el('div', { class: 'tc' },
-      el('div', { class: 'tc-head' },
-        el('b', {}, c.author || 'ghost'),
-        el('span', { title: when(c.at) }, ago(c.at)),
-        c.pending && el('span', { class: 'tag pending', title: 'In your review pending on GitHub, which only you see until you submit it there' }, 'pending on GitHub'),
-        el('span', { class: 'spacer' }),
-        c.url && el('a', { class: 'gh', href: c.url, target: '_blank', rel: 'noopener', title: 'This comment on GitHub' }, 'GitHub ↗')),
-      el('div', { class: 'tc-body' }, c.body))),
-    t.more > 0 && el('div', { class: 'tc muted small' }, `${plural(t.more, 'more comment')} on GitHub`),
-    replies.map((d) => draftBox(d, 'Your reply')),
-    t.canReply && !pending && el('div', { class: 'thread-foot' },
-      el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'reply', 'data-thread': t.id, 'data-key': `reply:${t.id}` }, 'Reply')));
+  const first = t.comments[0];
+  const where = [el('span', { class: 'where' }, `On ${threadWhere(t)}`),
+    t.resolved && el('span', { class: 'tag' }, 'resolved'),
+    t.outdated && el('span', { class: 'tag', title: 'The code it is on changed since: it shows the line it was on' }, 'outdated')];
+  const actions = [t.canReply && !pending && el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'reply', 'data-thread': t.id, 'data-key': `reply:${t.id}` }, 'Reply'),
+    first?.url && el('a', { class: 'gh', href: first.url, target: '_blank', rel: 'noopener', title: 'This thread on GitHub' }, 'GitHub ↗')];
+  const body = [t.comments.map((c) => el('div', { class: 'tc' },
+    el('div', { class: 'tc-head' },
+      el('b', {}, c.author || 'ghost'),
+      c.bot && el('span', { class: 'tag', title: 'An app wrote it' }, 'bot'),
+      el('span', { title: when(c.at) }, ago(c.at)),
+      c.pending && el('span', { class: 'tag pending', title: 'In your review pending on GitHub, which only you see until you submit it there' }, 'pending on GitHub')),
+    el('div', { class: 'tc-body' }, c.body))),
+  t.more > 0 && el('div', { class: 'tc muted small' }, `${plural(t.more, 'more comment')} on GitHub`),
+  replies.map((d) => draftBox(d, 'Your reply'))];
+  if (!t.resolved) return el('div', { class: 'thread' }, el('div', { class: 'thread-head' }, where, el('span', { class: 'spacer' }), actions), body);
+  // The summary holds no control, and names the thread by where it is; the
+  // first words show on it to the eye. Its buttons go at the foot. A thread
+  // opened stays open as the file draws its threads again.
+  page.threadsOpen ||= new Set();
+  return el('details', {
+    class: 'thread resolved',
+    open: replies.length > 0 || page.threadsOpen.has(t.id),
+    ontoggle: (e) => (e.target.open ? page.threadsOpen.add(t.id) : page.threadsOpen.delete(t.id)),
+  }, el('summary', { class: 'thread-head', title: 'Open or fold the resolved thread', 'data-key': `thread:${t.id}` },
+    el('span', { class: 'chevron', 'aria-hidden': 'true' }), where,
+    first && el('span', { class: 'excerpt', 'aria-hidden': 'true' }, el('b', {}, first.author || 'ghost'), ` ${first.body.slice(0, 300)}`)),
+  body, actions.some(Boolean) && el('div', { class: 'thread-foot' }, actions));
 }
 
 // draftBox shows a draft, read only, what saying what it comments on, with
@@ -4674,6 +4789,11 @@ function lazyBox(near, height, draw) {
 // "src/app/main.go", "" at the top.
 const dirOf = (path) => path.slice(0, path.lastIndexOf('/') + 1);
 
+// byFolder orders files by their folder, then by name, byte by byte as git
+// orders paths.
+const byteOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const byFolder = (a, b) => byteOrder(dirOf(a.new), dirOf(b.new)) || byteOrder(a.new, b.new);
+
 // diffView shows a diff: its files, and their tree in the Files tab of the
 // left column. In the diff of a stack, prTag tags each file with the pull
 // requests that touch it, and replays are the files whose right side holds
@@ -4697,15 +4817,19 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   const loader = bodyLoader(page, d);
   const conflicted = new Set(conflicts);
   const replayed = new Set(replays);
-  const written = d.files.filter((f) => !f.generated);
-  const generated = d.files.filter((f) => f.generated);
+  // The files come folder by folder, each folder's own files before its
+  // subfolders, so that the tree heads each folder once; d.files keeps
+  // git's order, which the moves number the files by.
+  const sorted = [...d.files].sort(byFolder);
+  const written = sorted.filter((f) => !f.generated);
+  const generated = sorted.filter((f) => f.generated);
   // Grouped, the generated files come last, in the tree and in the diff: in
   // a group of their own, or last of their owners' group.
   const grouped = generated.length > 0 && !prefs.genInPlace;
   const owners = d.codeowners ? ownership(page, d) : null;
-  const groups = owners && !prefs.ownersInPlace ? ownerGroups(owners, d.files) : null;
+  const groups = owners && !prefs.ownersInPlace ? ownerGroups(owners, sorted) : null;
   for (const g of (grouped && groups) || []) g.files = [...g.files.filter((f) => !f.generated), ...g.files.filter((f) => f.generated)];
-  const files = groups ? groups.flatMap((g) => g.files) : grouped ? [...written, ...generated] : d.files;
+  const files = groups ? groups.flatMap((g) => g.files) : grouped ? [...written, ...generated] : sorted;
   // A move links its two ends: label names the other end of one, jump shows it.
   const sectionOf = new Map();
   const moves = {
@@ -4754,9 +4878,9 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   page.ownerListOpen ||= {};
   for (const g of groups || []) {
     g.ul = el('ul');
-    ul.append(g.yours && !g.files.length
-      ? el('li', { class: 'owner-none', title: groupNote(owners, g) }, `${groupTitle(owners, g)}: none of these files`)
-      : el('li', { class: `owner-group${g.yours ? ' yours' : ''}` }, el('details', {
+    // An empty group of yours draws no row: the head says none is yours.
+    if (g.yours && !g.files.length) continue;
+    ul.append(el('li', { class: `owner-group${g.yours ? ' yours' : ''}` }, el('details', {
         open: page.ownerListOpen[g.key] ?? true,
         ontoggle: (e) => {
           page.ownerListOpen[g.key] = e.target.open;
@@ -4764,6 +4888,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
       }, el('summary', { title: groupNote(owners, g) }, groupTitle(owners, g), el('span', { class: 'n' }, ` ${num(g.files.length)}`),
         el('span', { class: 'fstat' }, stat(g.files))), g.ul)));
   }
+  const noneYours = groups?.some((g) => g.yours && !g.files.length);
   const toggle = (key, on, label, title, onclick) => el('button', {
     class: `btn small toggle${on ? ' on' : ''}`,
     type: 'button',
@@ -4812,10 +4937,13 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   // The lines dimmed as moved, both ends of each move, as the files' headers
   // count them.
   const moved = d.files.reduce((n, f) => n + movedCount(f), 0);
-  page.tree.replaceChildren(
+  // The DOM's replaceChildren, unlike el, writes a false or undefined child
+  // out as text: the children that may be missing are filtered.
+  page.tree.replaceChildren(...[
     el('div', { class: 'tree-head' }, stat(written), el('span', { class: 'muted' }, ` · ${plural(written.length, 'file')}`),
-      generated.length > 0 && el('span', { class: 'muted' }, ` · ${num(generated.length)} generated `, stat(generated)),
-      yours.length > 0 && [' ', el('span', { class: 'tag owner yours', title: groupNote(owners, { yours: true }) }, `${num(yours.length)} yours`)]),
+      generated.length > 0 && el('span', { class: 'muted', title: 'Generated files stay closed until opened' }, ` · ${num(generated.length)} generated `, stat(generated)),
+      yours.length > 0 && [' ', el('span', { class: 'tag owner yours', title: groupNote(owners, { yours: true }) }, `${num(yours.length)} yours`)],
+      noneYours && el('span', { class: 'muted', title: groupNote(owners, { yours: true }) }, ' · none yours')),
     (groupToggle || ownerToggle) && el('div', { class: 'tree-tools' }, ownerToggle, groupToggle),
     filter,
     el('div', { class: 'tree-progress' }, viewedText, el('span', { class: 'meter', 'aria-hidden': 'true' }, meter)),
@@ -4824,8 +4952,8 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     el('p', { class: 'tree-none', hidden: true }, 'No file matches the filter.'),
     el('div', { class: 'tree-foot' },
       d.effort?.level && el('div', { title: effortTitle(d.effort, what) }, `Effort ${d.effort.level}`, d.effort.minutes > 0 && ` · ${effortTime(d.effort.minutes)}`),
-      moved > 0 && el('div', {}, `${num(moved)} moved ${moved === 1 ? 'line' : 'lines'} dimmed`),
-      el('div', {}, generated.length > 0 ? `${plural(generated.length, 'generated file')}, closed until opened` : 'No generated files')));
+      moved > 0 && el('div', {}, `${num(moved)} moved ${moved === 1 ? 'line' : 'lines'} dimmed`)),
+  ].filter(Boolean));
   // A long tree is built a slice per task, so the page shows at once. A
   // folder line heads the files of each folder, as they come in their list.
   const into = groups ? groups.flatMap((g) => g.files.map(() => g.ul)) : files.map((f, i) => (genGroup && i >= written.length ? genUl : ul));
@@ -5088,6 +5216,14 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
       onclick: (e) => {
         const button = e.target.closest('button[data-act]');
         if (!button) return;
+        // A button in the head of a folded thread leaves it folded.
+        e.preventDefault();
+        if (button.dataset.act === 'threads') {
+          const shown = (comments.page.threadsShown ||= new Set());
+          if (!shown.delete(f.new)) shown.add(f.new);
+          drawComments();
+          return;
+        }
         const t = button.dataset.thread && threadsOf(comments.page).find((x) => x.id === button.dataset.thread);
         if (t) openComposer(comments.page, { thread: t, path: t.path });
         else draftAct(comments.page, button.closest('[data-draft]')?.dataset.draft, button.dataset.act);
@@ -5097,16 +5233,32 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     drawComments();
   };
   // drawComments lists, between the header and the body, the review threads
-  // on the file, each with your replies to it, then every draft of yours for
-  // it, one line each: the diff may not draw the lines they are on.
+  // on the file the View menu shows, and any with a reply of yours, each
+  // with your replies to it; a line counts the others, with a button that
+  // shows them in this file, or hides them again. Then come your other
+  // drafts for it, one line each: the diff may not draw the lines they are on.
   const drawComments = () => {
     if (comments.stack) return;
     const { page } = comments;
     const at = (t) => (t.file ? 0 : t.line || t.originalLine);
     const threads = threadsOf(page).filter((t) => t.path === f.new).sort((a, b) => at(a) - at(b));
     const drafts = draftsOf(page.pr).filter((d) => d.path === f.new);
-    keepFocus(notes, () => notes.replaceChildren(...threads.map((t) => threadBox(t, drafts.filter((d) => d.thread === t.id))),
-      ...(drafts.length ? [el('ul', { class: 'draft-list' }, drafts.map((d) => draftItem(page, d)))] : [])), section);
+    const replies = (t) => drafts.filter((d) => d.thread === t.id);
+    const all = Boolean(page.threadsShown?.has(f.new));
+    const hidden = threads.filter((t) => threadHidden(t) && !replies(t).length);
+    const shown = all ? threads : threads.filter((t) => !hidden.includes(t));
+    const ids = new Set(threads.map((t) => t.id));
+    const others = drafts.filter((d) => !ids.has(d.thread));
+    keepFocus(notes, () => notes.replaceChildren(...shown.map((t) => threadBox(page, t, replies(t))),
+      ...(hidden.length ? [el('button', {
+        class: 'linkish threads-more',
+        type: 'button',
+        'data-act': 'threads',
+        'data-key': `threads:${f.new}`,
+        'aria-expanded': String(all),
+        title: `${all ? 'Hide them again' : 'Show them in this file'}: the View menu picks the review threads the files show`,
+      }, all ? `Hide ${hiddenText(hidden)}` : `${hiddenText(hidden)} hidden · Show`)] : []),
+      ...(others.length ? [el('ul', { class: 'draft-list' }, others.map((d) => draftItem(page, d)))] : [])), section);
   };
   // showNotes counts the review comments again on the file's row of the
   // tree, once the tree has built it, in place: the tree keeps its focus,
@@ -5322,7 +5474,7 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
     try {
       got = await fetchLines(start, count);
     } catch (err) {
-      row.firstElementChild.innerHTML = `<div class="file-note error">Could not load these lines: ${esc(err.message)}</div>`;
+      row.lastElementChild.innerHTML = `<div class="file-note error">Could not load these lines: ${esc(err.message)}</div>`;
       return;
     }
     got.lines.forEach((s, k) => model.texts.set(start + k, { s, i: model.lines.push(` ${s}`) - 1 }));
@@ -5643,21 +5795,25 @@ function revealedRows(model, from, to, delta) {
   return prefs.split ? splitRows({ ctx }, draftsUnder(model)) : unifiedRows({ ctx }, draftsUnder(model));
 }
 
-// expanderRow is the row that shows more of a gap: a step from the hunk above
-// it or below it, and the rest of it at once.
+// expanderRow is the row that shows more of a gap, as GitHub's: in the
+// gutter, arrows that show a step of it from the hunk above or below it, or
+// the rest at once, each named in its title; then how many lines it hides,
+// when that is known.
 function expanderRow(key, gap, rest) {
-  const button = (act, label) => `<button type="button" class="expand-btn" data-act="${act}">${label}</button>`;
-  const lines = (n) => `${n} more ${n === 1 ? 'line' : 'lines'}`;
+  const lines = (n) => `${num(n)} more ${n === 1 ? 'line' : 'lines'}`;
+  const button = (act, glyph, label) => `<button type="button" class="expand-btn" data-act="${act}" title="${label}" aria-label="${label}">${glyph}</button>`;
   const step = Math.min(EXPAND_STEP, rest);
   let buttons;
   if (gap.above && gap.below && rest <= EXPAND_STEP) {
-    buttons = button('all', `Show ${lines(rest)}`);
+    buttons = button('all', '↕', `Show ${lines(rest)}`);
   } else {
-    buttons = (gap.above ? button('down', `↓ Show ${lines(step)}`) : '')
-      + (gap.below ? button('up', `↑ Show ${lines(step)}`) : '')
-      + (rest > EXPAND_STEP ? button('all', 'Show all') : '');
+    buttons = (gap.above ? button('down', '↓', `Show ${lines(step)}, down from the hunk above`) : '')
+      + (gap.below ? button('up', '↑', `Show ${lines(step)}, up from the hunk below`) : '')
+      + (rest > EXPAND_STEP ? button('all', '↕', rest === Infinity ? 'Show the rest of the file' : `Show all ${num(rest)} lines`) : '');
   }
-  return `<tr class="expander" data-gap="${key}"><td class="code" colspan="${prefs.split ? 4 : 3}">${buttons}</td></tr>`;
+  const hidden = rest === Infinity ? '' : `${num(rest)} hidden ${rest === 1 ? 'line' : 'lines'}`;
+  return `<tr class="expander" data-gap="${key}"><td class="ln expand-gutter" colspan="${prefs.split ? 1 : 2}">${buttons}</td>`
+    + `<td class="code" colspan="${prefs.split ? 3 : 1}">${hidden}</td></tr>`;
 }
 
 // lineHTML escapes a line, coloured by its syntax tokens and with the changed
@@ -5879,7 +6035,7 @@ const KEYS = [
   ['zc', 'all', 'Close it', () => fold('c')],
   ['zR', 'all', 'Open every file, every section, or the commits of every revision', () => foldAll(true)],
   ['zM', 'all', 'Close them all', () => foldAll(false)],
-  ['gt', 'all', 'Next tab: Files and Commits; in the left column Files and Revisions; on the list the next repository; n gt the nth',
+  ['gt', 'all', 'Next tab: Changes and Commits; in the left column Files and Revisions; on the list the next repository; n gt the nth',
     (n, counted) => tab(counted ? n : 0, 1)],
   ['gT', 'all', 'Previous tab', (n) => tab(0, -n)],
   ['/', 'all', 'Search: filter the list, find a file of the diff by its path, or filter the file tree', search],
@@ -5917,7 +6073,7 @@ const COMMANDS = [
   [':q', 'Go up, as -'],
   [':e owner/repo#123', 'Open a pull request or a repository; :e alone syncs this one, :e! rebuilds every revision'],
   [':12', 'Item 12'],
-  [':set', 'split, nosplit, ws, nows (hide whitespace), engine=delta, theme=dark, difftheme=dracula, style=terminal; alone, list them'],
+  [':set', 'split, nosplit, ws, nows (hide whitespace), threads=all|open|none, nobots, engine=delta, theme=dark, difftheme=dracula, style=terminal; alone, list them'],
   [':colo dracula', 'The diff theme'],
   [':h', 'These keys'],
 ];
@@ -6616,6 +6772,8 @@ async function write(page) {
 const OPTIONS = {
   split: { get: () => prefs.split, set: (on) => setSplit(current, on) },
   ws: { get: () => prefs.ws, set: (on) => setWs(current, on) },
+  threads: { list: THREAD_MODES, get: () => prefs.threads, set: (v) => setThreads(current, v) },
+  bots: { get: () => prefs.bots, set: (on) => setBots(current, on) },
   engine: {
     list: ENGINES,
     get: () => prefs.engine,

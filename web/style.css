@@ -528,27 +528,37 @@ body:has(main .track-form) .topbar .track-form { display: none; }
 .tag.new, .tag.updated { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 .tag.draft { background: var(--bg-subtle); }
 .tag.conflict { color: var(--warn-fg); background: var(--warn-bg); border-color: var(--warn-border); }
-.tag.checks-pass { color: var(--add-fg); border-color: var(--add-fg); }
-.tag.checks-fail { color: var(--del-fg); border-color: var(--del-fg); }
-.tag.checks-wait { color: var(--warn-fg); background: var(--warn-bg); border-color: var(--warn-border); }
-button.tag { font: inherit; cursor: pointer; }
+/* The checks of a pull request are a glyph in the colour of their state:
+   on a row a slot of its own width, so titles start in line, and in the
+   header a button with the count of the failing or pending ones. */
+.ci { display: inline-block; flex: none; width: 14px; font-weight: 700; line-height: 1; text-align: center; }
+.checks-pass .ci, .ci.checks-pass { color: var(--add-fg); }
+.checks-fail .ci, .ci.checks-fail { color: var(--del-fg); }
+.checks-wait .ci, .ci.checks-wait { color: var(--warn-fg); }
+.ci-toggle { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 7px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--fg); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.ci-toggle:hover { background: var(--hover-bg); }
+.ci-toggle.checks-fail { border-color: var(--del-fg); }
+.ci-toggle .n { font-weight: 600; font-variant-numeric: tabular-nums; }
+.ci-toggle[aria-expanded="true"] .chevron { transform: rotate(180deg); }
 
 /* The checks of the head, under the header: each with its result, and the
    steps of an Actions job folded under it. */
-section.checks { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; }
+section.checks { max-height: 50vh; margin: 8px 0; padding: 8px 12px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
 .checks-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 ul.checks-list, ol.steps { list-style: none; margin: 6px 0 0; padding: 0; }
 .check, .step { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; padding: 3px 0; }
 .check-glyph { flex: none; width: 1em; text-align: center; font-weight: 600; }
-.check-name { min-width: 0; overflow-wrap: anywhere; }
+.check-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .check-name a { color: inherit; }
-.check-detail { margin-left: auto; white-space: nowrap; }
+.check-detail { white-space: nowrap; }
 .check .btn { flex: none; }
 ol.steps { flex-basis: 100%; margin: 2px 0 6px 24px; padding-left: 10px; border-left: 1px solid var(--border); }
 .steps-note { margin: 4px 0 4px 24px; }
-.check.checks-pass .check-glyph, .step.checks-pass .check-glyph { color: var(--add-fg); }
-.check.checks-fail .check-glyph, .step.checks-fail .check-glyph { color: var(--del-fg); }
-.check.checks-wait .check-glyph, .step.checks-wait .check-glyph { color: var(--warn-fg); }
+/* A check's glyph is its own, not that of the steps folded under it. */
+:is(.check, .step).checks-pass > .check-glyph { color: var(--add-fg); }
+:is(.check, .step).checks-fail > .check-glyph { color: var(--del-fg); }
+:is(.check, .step).checks-wait > .check-glyph { color: var(--warn-fg); }
+:is(.check, .step).checks-skip > .check-glyph { color: var(--muted); }
 
 /* Review effort: the level and the reading time, "M · ~45 min", neutral,
    since a big pull request is no alarm. No tint of its own: on tinted rows
@@ -731,7 +741,6 @@ ol.steps { flex-basis: 100%; margin: 2px 0 6px 24px; padding-left: 10px; border-
 .tree :is(.gen-group, .owner-group) > details > summary .n { font-weight: 400; }
 .tree :is(.gen-group, .owner-group) > details > summary .fstat { margin-left: auto; font-weight: 400; }
 .tree .owner-group.yours > details > summary { color: var(--accent); }
-.tree li.owner-none { padding: 8px 6px 2px 10px; color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
 .tree-none { margin: 8px 10px; color: var(--muted); font-size: var(--fs-sm); }
 .tree-foot { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--hairline); color: var(--muted); font-size: var(--fs-sm); line-height: 1.7; }
 .tree-foot [title] { cursor: help; }
@@ -968,7 +977,6 @@ label.view-row:hover { background: var(--hover-bg); }
 .summary .whole { flex: none; font-size: var(--fs-sm); }
 .new-commits { list-style: none; margin: 8px 0 0; padding: 0; font-size: var(--fs-sm); }
 .new-commits li { display: flex; align-items: baseline; gap: 8px; min-width: 0; line-height: 22px; white-space: nowrap; }
-.new-commits .new { flex: none; color: var(--accent); font-size: var(--fs-xs); font-weight: 600; }
 .new-commits code { flex: none; color: var(--muted); }
 .new-commits a { min-width: 0; overflow: hidden; color: var(--fg); text-overflow: ellipsis; }
 /* Who and when give way before the subject does. */
@@ -1062,9 +1070,15 @@ table.diff tr.hunk td { background: var(--bg-subtle); color: var(--muted); }
 table.diff tr.hunk td.code { padding-left: 10px; }
 table.diff tr.expander td { background: var(--bg-subtle); color: var(--muted); }
 table.diff tr.expander td.code { padding: 2px 10px; white-space: normal; }
-.expand-btn { margin-right: 14px; padding: 0; border: 0; background: none; font: inherit; color: var(--accent); cursor: pointer; }
-.expand-btn:hover { text-decoration: underline; }
-.expand-btn:disabled { color: var(--muted); cursor: default; text-decoration: none; }
+/* An expander is a row of arrows in the gutter, as GitHub's, and how many
+   lines the gap hides. */
+table.diff tr.expander td.expand-gutter { padding: 0; text-align: center; white-space: nowrap; }
+.expand-btn { width: 28px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--accent); font: 600 var(--fs-md) var(--sans); line-height: 22px; cursor: pointer; }
+.expand-btn:hover { background: var(--accent); color: var(--bg); }
+.expand-btn:disabled { color: var(--muted); background: none; cursor: default; }
+/* Split, the gutter is one number's width: the arrows stack, as GitHub's. */
+table.split tr.expander td.expand-gutter { white-space: normal; }
+table.split .expand-btn { display: block; width: 100%; height: 18px; line-height: 18px; }
 table.diff td.add { background: var(--add-bg); color: inherit; }
 table.diff td.ln.add { background: var(--add-ln); color: var(--fg); }
 table.diff td.del { background: var(--del-bg); color: inherit; }
@@ -1166,7 +1180,6 @@ table.diff td.code.moved [class^="t-"],
 .nav .side-body { display: flex; flex: 1; flex-direction: column; }
 .nav h2 { margin: 16px 8px 4px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0; text-transform: none; }
 .nav .nav-inbox h2 { margin-top: 12px; padding-right: 32px; }
-.nav h2.nav-title { display: none; }
 .nav:has(:focus-visible) h2 { color: var(--accent); }
 /* Folded, it is a strip with the button that opens it, in every style. */
 .layout > .sidebar.saved-filters.folded { flex-basis: 40px; }
@@ -1229,9 +1242,12 @@ table.diff td.code.moved [class^="t-"],
   .nav .nav-inbox h2 { margin-top: 16px; padding-right: 0; }
   /* The closed pull requests stay under the Inbox, clear of the button. */
   .nav-closed { grid-column: 1; margin-top: 0; }
-  /* Folded above the list, it keeps a title, and the button its place. */
-  .nav.folded h2.nav-title { display: block; margin-top: 12px; }
-  .saved-filters.folded .side-toggle { right: 6px; left: auto; transform: none; }
+  /* Folded above the list, it takes no height: its button sits before the
+     list's heading. */
+  .sidebar.saved-filters.folded { z-index: 2; height: 0; max-height: none; padding: 0; overflow: visible; border-bottom: 0; }
+  .saved-filters.folded .side-toggle { top: 20px; right: auto; left: 16px; transform: none; }
+  .layout:has(> .saved-filters.folded) .inbox-head { padding-left: 36px; }
+  :root[data-style="compact"] .saved-filters.folded .side-toggle { top: 14px; }
 }
 
 /* ---------- the inbox ----------
@@ -1280,6 +1296,9 @@ table.prs td.c-title .tag + a.pr-title { min-width: 0; }
 table.prs a.pr-title { display: block; flex: 0 1 auto; min-width: min(24ch, 100%); overflow: hidden; color: var(--muted); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 table.prs a.pr-title:hover { text-decoration: none; color: var(--fg); }
 table.prs .pr-title .pre { color: var(--muted); font-weight: 400; }
+/* A row shows the ticket of its prefix, not its scope, which the labels
+   say mostly: the scope leaves the row, not its accessible name. */
+table.prs .pr-title .pre .scope { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 table.prs tr.unread a.pr-title { color: var(--fg); font-weight: 600; }
 table.prs .extras {
   display: flex;
@@ -1531,7 +1550,7 @@ pre.ansi { margin: 0; padding: 8px 12px; overflow-x: auto; font: var(--code-fs)/
    tree drawn again elsewhere than where it was scrolled to. */
 section.file { content-visibility: auto; contain-intrinsic-size: auto 40px; }
 .tree li { content-visibility: auto; contain-intrinsic-size: auto var(--tree-row-h); }
-.tree li:is(.gen-group, .owner-group, .owner-none, .dir) { content-visibility: visible; }
+.tree li:is(.gen-group, .owner-group, .dir) { content-visibility: visible; }
 
 /* ---------- theme picker ---------- */
 
@@ -1753,23 +1772,36 @@ dialog.keys dd { margin: 0; }
 .takes-line { margin: 6px 0 0; color: var(--muted); font-size: var(--fs-md); }
 
 /* The threads and drafts at the top of a file: quiet cards on the page,
-   apart by hairlines. A resolved thread is dashed, its text muted. */
+   apart by hairlines. A resolved thread is dashed, its text muted, and
+   folds to its head, which then ends in the first words of its first
+   comment. The threads the View menu hides are counted on a line. */
 .file-comments { display: grid; gap: 8px; padding: 8px var(--row-px); border-bottom: 1px solid var(--hairline); background: var(--bg); font-size: var(--fs-md); }
 .file-comments:empty,
 .file.collapsed .file-comments { display: none; }
-.thread { border: 1px solid var(--hairline); border-radius: var(--radius-md); }
+.thread { min-width: 0; border: 1px solid var(--hairline); border-radius: var(--radius-md); }
 .thread.resolved { border-style: dashed; }
 .thread.resolved .tc-body { color: var(--muted); }
-.thread-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 10px; border-bottom: 1px solid var(--hairline); color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
+.thread-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 30px; padding: 2px 6px 2px 10px; border-bottom: 1px solid var(--hairline); color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
+.thread :is(.thread-head, .thread-foot) .gh { color: var(--muted); }
+.thread :is(.thread-head, .thread-foot) .gh:hover { color: var(--fg); }
+.thread-foot { display: flex; align-items: center; gap: 6px; padding: 0 10px 8px; font-size: var(--fs-sm); }
+summary.thread-head { flex-wrap: nowrap; cursor: pointer; list-style: none; }
+summary.thread-head::-webkit-details-marker { display: none; }
+summary.thread-head > :not(.excerpt) { flex: none; }
+details.thread:not([open]) > .thread-head { border-bottom: 0; }
+details.thread:not([open]) .chevron { transform: rotate(-90deg); }
+.thread-head .excerpt { display: none; }
+details.thread:not([open]) .thread-head .excerpt { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.thread-head .excerpt b { color: var(--fg); font-weight: 600; }
+.threads-more { justify-self: start; font-size: var(--fs-sm); }
 .tc { padding: 6px 10px; }
 .tc + .tc { border-top: 1px solid var(--hairline); }
 .tc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-sm); }
 .tc-head b { color: var(--fg); font-weight: 600; }
-.tc-head .gh { color: var(--muted); }
-.tc-head .gh:hover { color: var(--fg); }
 .tc-body, .draft-body { margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tc-body { color: var(--fg); }
-.thread-foot { padding: 0 10px 8px; }
+/* Under forced colours the chevrons keep their triangle. */
+@media (forced-colors: active) { .chevron { forced-color-adjust: none; border-top-color: CanvasText; } }
 .thread .comment-draft { margin: 0 10px 8px; }
 /* A draft needs you, to post it: the accent. A review pending on GitHub
    stops the post: a warning. */
@@ -2005,7 +2037,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="compact"] .tree { padding: 8px 8px 12px 10px; }
 :root[data-style="compact"] .tree li a { gap: 6px; padding: 0 6px 0 8px; }
 :root[data-style="compact"] .tree li.dir { padding: 4px 6px 1px 8px; }
-:root[data-style="compact"] .tree :is(.gen-group, .owner-group) > details > summary, :root[data-style="compact"] .tree li.owner-none { padding: 6px 6px 1px 8px; }
+:root[data-style="compact"] .tree :is(.gen-group, .owner-group) > details > summary { padding: 6px 6px 1px 8px; }
 :root[data-style="compact"] .timeline { padding: 6px 6px 16px; }
 :root[data-style="compact"] .revs li.day { padding-top: 6px; }
 :root[data-style="compact"] .revs.members .rev { margin-bottom: 6px; padding-left: 28px; }
@@ -2045,8 +2077,8 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="compact"] .file-comments { gap: 6px; padding: 6px var(--row-px); }
 :root[data-style="compact"] .thread-head { padding: 3px 8px; }
 :root[data-style="compact"] .tc { padding: 4px 8px; }
-:root[data-style="compact"] .thread-foot { padding: 0 8px 6px; }
 :root[data-style="compact"] .thread .comment-draft { margin: 0 8px 6px; }
+:root[data-style="compact"] .thread-foot { padding: 0 8px 6px; }
 :root[data-style="compact"] .comment-draft { padding: 4px 8px; }
 :root[data-style="compact"] table.diff tr.draft-row td { padding: 3px 8px; }
 :root[data-style="compact"] dialog.composer { --gutter: 16px; }
@@ -2158,7 +2190,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="terminal"] :is(.stack-chip, .pr-tag, .rd-member h3, .state)::before { border-radius: 0; }
 /* Labels and table headers in small, spaced-out capitals. */
 :root[data-style="terminal"] :is(table.prs thead th, .sidebar h2, .nav h2, .sec-name, .stack-label, dialog.keys h3, .closed h2, .gen-divider, .theme-picker label,
-  .tree :is(.gen-group, .owner-group) > details > summary, .side-tabs .ctl, .hist th, .pop-head b, .state, .thread-head, .review-text) {
+  .tree :is(.gen-group, .owner-group) > details > summary, .side-tabs .ctl, .hist th, .pop-head b, .state, .thread-head > .where, .review-text) {
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.08em;

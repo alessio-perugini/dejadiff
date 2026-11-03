@@ -154,7 +154,9 @@ builder that keeps multi-platform images.
   included, as its address says (`all=1`). The nav also lists the watched
   repositories, the one shown with its count of open pull requests.
 - **Revisions**: every head the branch pointed to, from GitHub's
-  force-push events plus the current head. The left column of a pull
+  force-push events, every head a sync of dejadiff found, and the current
+  head. GitHub keeps no record of a normal push, so pushes between two
+  syncs come as one revision. The left column of a pull
   request has two tabs, *Files* and *Revisions*, and the browser remembers
   the one picked. *Revisions* lists them oldest first under the day of
   their push, one line each: the revision, *first push*, *pushed*
@@ -188,7 +190,7 @@ builder that keeps multi-platform images.
   preset, how many commits are new or rewritten and by whom, whether the
   base moved, about how long the review takes and what you marked reviewed,
   and lists the new commits.
-- **Commits tab**: `git range-diff` between two revisions, which pairs the
+- **Commits tab**, beside *Changes*, the files of the diff: `git range-diff` between two revisions, which pairs the
   commits and shows how each patch changed; the tab says how many commits
   of the right side are new. Resting the pointer on the tab, or on a link
   to a view of the stack, starts computing it, so it is mostly there by
@@ -256,24 +258,32 @@ builder that keeps multi-platform images.
   sync. The pull requests of a stack are read when the diff of the stack
   shows them. Marks at older blobs, and the ones that hold for one diff
   only, stay in dejadiff: GitHub has no diff to keep them in.
-- **CI status**: a chip on each row of the list and in the header of the pull
-  request says whether the checks of its head pass (*checks passing*), fail
-  (*checks failing*) or still run (*checks pending*). No chip means the head
-  has no checks. The state comes with the list and each sync, so it is as
-  fresh as the row it sits on. Click the chip in the header to list the
-  checks under it, failing ones first, each linked on GitHub; an Actions job
-  folds its steps open with *Steps*. *Refresh* asks GitHub again.
+- **CI status**: a glyph before the title of each row of the list and next
+  to the state in the header of the pull request says whether the checks
+  of its head pass (✓), fail (✗) or still run (●); its tooltip says it in
+  words. No glyph means the head has no checks. The state comes with the
+  list and each sync, so it is as fresh as the row it sits on. Click the
+  glyph in the header to list the checks under it, failing ones first,
+  each linked on GitHub, and from then on it counts the failing or pending
+  ones; an Actions job that did not pass folds its steps open with
+  *Steps*. *Refresh* asks GitHub again.
 - **Review threads**: the review threads of the pull request, read from
   GitHub when you open it and at each sync that brings a push, are listed
   at the top of their file, in every diff that shows the file: on which
   line, or on the file, tagged *resolved*, *outdated* or *pending* (a
   review of yours not submitted on GitHub), each comment with its author,
-  its age and a link to it on GitHub. Their text shows as written, never as
-  HTML, so a script in a comment is only text. The sentence over the diff
-  counts the threads on files it does not show, with a link to the diff
-  from the base, which shows them all, and in the *Files* tab a file's row
-  counts its open threads. Placing threads under their lines is still to
-  come.
+  tagged *bot* when an app wrote it, and its age, and the thread with a
+  link to it on GitHub. Their text shows as written, never as HTML, so a
+  script in a comment is only text. *Review threads* in the *View* menu
+  picks which ones the files show: *Open* (the default), *All*, or *None*;
+  *Show threads by bots* leaves out, when off, the threads only apps
+  wrote, as Copilot's reviewer. A resolved thread folds to one line, its
+  first words, and opens on a click. A thread with a reply of yours always
+  shows. A file counts the threads it leaves out, with *Show* to show them
+  in that file. The sentence over the diff counts the open threads on files
+  it does not show, with a link to the diff from the base, which shows
+  them all, and in the *Files* tab a file's row counts its open threads.
+  Placing threads under their lines is still to come.
 - **Writing a review**: comment on a line, on a file, or answer a thread,
   and post it all to GitHub as one review. Clicking a line number opens a
   box at the foot of the diff, over the keys at the bottom of the window,
@@ -286,9 +296,10 @@ builder that keeps multi-platform images.
   tab. GitHub takes a line comment only on the pull request's diff at its
   latest push, on a changed line or one of the 3 around it, so lines take
   one only where the right side of the diff is the latest revision, and the
-  left side only in the diff from the base; the sentence over the diff ends
-  with what the view takes, and the box of any other line says why it takes
-  none and offers to comment on the file. With difftastic or delta, which
+  left side only in the diff from the base; the sentence over the diff says
+  so when the view takes no line comments, its tooltip has GitHub's whole
+  rule, and the box of any other line says why it takes none and offers to
+  comment on the file. With difftastic or delta, which
   draw no lines of their own, only files take comments. *Submit review*, in
   the bar with the number of your drafts, lists every draft, takes the
   review's own text and *Comment*, *Approve* or *Request changes*, and says
@@ -373,6 +384,15 @@ builder that keeps multi-platform images.
   it, so a shorter copy shows as new code. Generated files take no part,
   and a diff of more than 100,000 changed lines, theirs included, is not
   searched.
+- **Moved files**: a deleted file and an added one where a third or more
+  of the smaller one, and a fifth of the bigger, moved to or from the other
+  show as one renamed file, `old → new`, with only what changed in it. Git,
+  and GitHub, pair a rename only when half of the bigger file is the same,
+  so a file that moved and grew or shrank, such as a test moved with its
+  package and extended, would show as a deletion and an addition with
+  every kept line marked moved. The diff of a revision from its base keeps
+  them apart, as GitHub lists them, so that review threads, line comments
+  and *Viewed* go by GitHub's paths there.
 - **Diff engines**: in the *View* menu of the bar, pick the built-in view,
   [difftastic](https://difftastic.wilfred.me.uk/) (`difft`, syntax-aware) or
   [delta](https://dandavison.github.io/delta/) (`delta`, syntax
@@ -440,7 +460,7 @@ focus, its own keys; a window 720 pixels wide or narrower leaves them out.
   `c` opens the *Compare* menu: there `j`/`k` go down and up the column
   of the radio with the focus, `f` and `t` tick *From* and *To* on its
   row, `Space` ticks the radio with the focus, `Enter` compares, and `Esc`
-  or `c` closes it. `gt`/`gT` switch Files and Commits; with the cursor in
+  or `c` closes it. `gt`/`gT` switch Changes and Commits; with the cursor in
   the left column, its *Files* and *Revisions* tabs; on a list the
   repository, in the order of the nav. `gs`
   switches this pull request and the whole stack. `-` goes up, as in
@@ -463,8 +483,9 @@ focus, its own keys; a window 720 pixels wide or narrower leaves them out.
   (or `:x`) marks and goes up, `:q` goes up. `:e owner/repo#123` opens a
   pull request or a repository, `:e` alone syncs this one, `:e!` rebuilds
   every revision. `:12` goes to item 12. `:set split`, `nosplit`, `ws`
-  (`iwhite`), `nows`, `engine=delta`, `theme=dark`, `difftheme=dracula`,
-  `style=terminal` change the options, `:set` alone lists them, and
+  (`iwhite`), `nows`, `threads=all` (or `open`, `none`), `nobots`,
+  `engine=delta`, `theme=dark`, `difftheme=dracula`, `style=terminal`
+  change the options, `:set` alone lists them, and
   `:colo dracula` sets the diff theme.
 - **Everything else**: `Tab` reaches every control, `Space` and `Enter` use
   it. In an author or label picker, `↓` or `Enter` goes from its box to the

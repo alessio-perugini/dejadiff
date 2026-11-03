@@ -174,7 +174,10 @@ func (r *Repo) ChangesMarked(ctx context.Context, from, to string, o DiffOptions
 	if err := r.markMoved(ctx, from, to, o, files); err != nil {
 		return nil, err
 	}
-	return files, nil
+	if o.Unpaired {
+		return files, nil
+	}
+	return r.pairMoved(ctx, from, to, o, files)
 }
 
 // markGenerated sets Generated on the files of a diff that are generated. It

@@ -188,7 +188,7 @@ builder that keeps multi-platform images.
   preset, how many commits are new or rewritten and by whom, whether the
   base moved, about how long the review takes and what you marked reviewed,
   and lists the new commits.
-- **Commits tab**: `git range-diff` between two revisions, which pairs the
+- **Commits tab**, beside *Changes*, the files of the diff: `git range-diff` between two revisions, which pairs the
   commits and shows how each patch changed; the tab says how many commits
   of the right side are new. Resting the pointer on the tab, or on a link
   to a view of the stack, starts computing it, so it is mostly there by
@@ -458,7 +458,7 @@ focus, its own keys; a window 720 pixels wide or narrower leaves them out.
   `c` opens the *Compare* menu: there `j`/`k` go down and up the column
   of the radio with the focus, `f` and `t` tick *From* and *To* on its
   row, `Space` ticks the radio with the focus, `Enter` compares, and `Esc`
-  or `c` closes it. `gt`/`gT` switch Files and Commits; with the cursor in
+  or `c` closes it. `gt`/`gT` switch Changes and Commits; with the cursor in
   the left column, its *Files* and *Revisions* tabs; on a list the
   repository, in the order of the nav. `gs`
   switches this pull request and the whole stack. `-` goes up, as in

@@ -1713,12 +1713,13 @@ const sinceHolds = (pr) => Boolean(pr.reviewed) && pr.sinceReview?.from === pr.r
 
 // TITLE_PREFIX is the ticket a title starts with, as "META-6065(sign-it):",
 // which the list writes apart.
-const TITLE_PREFIX = /^([A-Z][A-Z0-9]+-\d+(?:\([^)]{1,40}\))?:)\s*/;
+const TITLE_PREFIX = /^([A-Z][A-Z0-9]+-\d+)(\([^)]{1,40}\))?:\s*/;
 
-// titleParts splits the ticket prefix off a title.
+// titleParts splits the ticket prefix off a title, its scope apart: the
+// list's rows show the ticket alone.
 function titleParts(title) {
   const m = TITLE_PREFIX.exec(title);
-  return m ? [el('span', { class: 'pre' }, m[1]), ' ', title.slice(m[0].length)] : [title];
+  return m ? [el('span', { class: 'pre' }, m[1], m[2] && el('span', { class: 'scope' }, m[2]), ':'), ' ', title.slice(m[0].length)] : [title];
 }
 
 // shortAge is how long ago iso was, in the fewest letters: "now", "5m",

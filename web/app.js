@@ -4789,6 +4789,11 @@ function lazyBox(near, height, draw) {
 // "src/app/main.go", "" at the top.
 const dirOf = (path) => path.slice(0, path.lastIndexOf('/') + 1);
 
+// byFolder orders files by their folder, then by name, byte by byte as git
+// orders paths.
+const byteOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const byFolder = (a, b) => byteOrder(dirOf(a.new), dirOf(b.new)) || byteOrder(a.new, b.new);
+
 // diffView shows a diff: its files, and their tree in the Files tab of the
 // left column. In the diff of a stack, prTag tags each file with the pull
 // requests that touch it, and replays are the files whose right side holds
@@ -4812,15 +4817,19 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   const loader = bodyLoader(page, d);
   const conflicted = new Set(conflicts);
   const replayed = new Set(replays);
-  const written = d.files.filter((f) => !f.generated);
-  const generated = d.files.filter((f) => f.generated);
+  // The files come folder by folder, each folder's own files before its
+  // subfolders, so that the tree heads each folder once; d.files keeps
+  // git's order, which the moves number the files by.
+  const sorted = [...d.files].sort(byFolder);
+  const written = sorted.filter((f) => !f.generated);
+  const generated = sorted.filter((f) => f.generated);
   // Grouped, the generated files come last, in the tree and in the diff: in
   // a group of their own, or last of their owners' group.
   const grouped = generated.length > 0 && !prefs.genInPlace;
   const owners = d.codeowners ? ownership(page, d) : null;
-  const groups = owners && !prefs.ownersInPlace ? ownerGroups(owners, d.files) : null;
+  const groups = owners && !prefs.ownersInPlace ? ownerGroups(owners, sorted) : null;
   for (const g of (grouped && groups) || []) g.files = [...g.files.filter((f) => !f.generated), ...g.files.filter((f) => f.generated)];
-  const files = groups ? groups.flatMap((g) => g.files) : grouped ? [...written, ...generated] : d.files;
+  const files = groups ? groups.flatMap((g) => g.files) : grouped ? [...written, ...generated] : sorted;
   // A move links its two ends: label names the other end of one, jump shows it.
   const sectionOf = new Map();
   const moves = {

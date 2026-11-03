@@ -294,9 +294,10 @@ builder that keeps multi-platform images.
   tab. GitHub takes a line comment only on the pull request's diff at its
   latest push, on a changed line or one of the 3 around it, so lines take
   one only where the right side of the diff is the latest revision, and the
-  left side only in the diff from the base; the sentence over the diff ends
-  with what the view takes, and the box of any other line says why it takes
-  none and offers to comment on the file. With difftastic or delta, which
+  left side only in the diff from the base; the sentence over the diff says
+  so when the view takes no line comments, its tooltip has GitHub's whole
+  rule, and the box of any other line says why it takes none and offers to
+  comment on the file. With difftastic or delta, which
   draw no lines of their own, only files take comments. *Submit review*, in
   the bar with the number of your drafts, lists every draft, takes the
   review's own text and *Comment*, *Approve* or *Request changes*, and says

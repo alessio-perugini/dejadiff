@@ -270,12 +270,18 @@ builder that keeps multi-platform images.
   at the top of their file, in every diff that shows the file: on which
   line, or on the file, tagged *resolved*, *outdated* or *pending* (a
   review of yours not submitted on GitHub), each comment with its author,
-  its age and a link to it on GitHub. Their text shows as written, never as
-  HTML, so a script in a comment is only text. The sentence over the diff
-  counts the threads on files it does not show, with a link to the diff
-  from the base, which shows them all, and in the *Files* tab a file's row
-  counts its open threads. Placing threads under their lines is still to
-  come.
+  tagged *bot* when an app wrote it, and its age, and the thread with a
+  link to it on GitHub. Their text shows as written, never as HTML, so a
+  script in a comment is only text. *Review threads* in the *View* menu
+  picks which ones the files show: *Open* (the default), *All*, or *None*;
+  *Show threads by bots* leaves out, when off, the threads only apps
+  wrote, as Copilot's reviewer. A resolved thread folds to one line, its
+  first words, and opens on a click. A thread with a reply of yours always
+  shows. A file counts the threads it leaves out, with *Show* to show them
+  in that file. The sentence over the diff counts the open threads on files
+  it does not show, with a link to the diff from the base, which shows
+  them all, and in the *Files* tab a file's row counts its open threads.
+  Placing threads under their lines is still to come.
 - **Writing a review**: comment on a line, on a file, or answer a thread,
   and post it all to GitHub as one review. Clicking a line number opens a
   box at the foot of the diff, over the keys at the bottom of the window,
@@ -465,8 +471,9 @@ focus, its own keys; a window 720 pixels wide or narrower leaves them out.
   (or `:x`) marks and goes up, `:q` goes up. `:e owner/repo#123` opens a
   pull request or a repository, `:e` alone syncs this one, `:e!` rebuilds
   every revision. `:12` goes to item 12. `:set split`, `nosplit`, `ws`
-  (`iwhite`), `nows`, `engine=delta`, `theme=dark`, `difftheme=dracula`,
-  `style=terminal` change the options, `:set` alone lists them, and
+  (`iwhite`), `nows`, `threads=all` (or `open`, `none`), `nobots`,
+  `engine=delta`, `theme=dark`, `difftheme=dracula`, `style=terminal`
+  change the options, `:set` alone lists them, and
   `:colo dracula` sets the diff theme.
 - **Everything else**: `Tab` reaches every control, `Space` and `Enter` use
   it. In an author or label picker, `↓` or `Enter` goes from its box to the

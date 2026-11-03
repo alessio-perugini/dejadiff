@@ -1762,23 +1762,36 @@ dialog.keys dd { margin: 0; }
 .takes-line { margin: 6px 0 0; color: var(--muted); font-size: var(--fs-md); }
 
 /* The threads and drafts at the top of a file: quiet cards on the page,
-   apart by hairlines. A resolved thread is dashed, its text muted. */
+   apart by hairlines. A resolved thread is dashed, its text muted, and
+   folds to its head, which then ends in the first words of its first
+   comment. The threads the View menu hides are counted on a line. */
 .file-comments { display: grid; gap: 8px; padding: 8px var(--row-px); border-bottom: 1px solid var(--hairline); background: var(--bg); font-size: var(--fs-md); }
 .file-comments:empty,
 .file.collapsed .file-comments { display: none; }
-.thread { border: 1px solid var(--hairline); border-radius: var(--radius-md); }
+.thread { min-width: 0; border: 1px solid var(--hairline); border-radius: var(--radius-md); }
 .thread.resolved { border-style: dashed; }
 .thread.resolved .tc-body { color: var(--muted); }
-.thread-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 10px; border-bottom: 1px solid var(--hairline); color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
+.thread-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 30px; padding: 2px 6px 2px 10px; border-bottom: 1px solid var(--hairline); color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
+.thread :is(.thread-head, .thread-foot) .gh { color: var(--muted); }
+.thread :is(.thread-head, .thread-foot) .gh:hover { color: var(--fg); }
+.thread-foot { display: flex; align-items: center; gap: 6px; padding: 0 10px 8px; font-size: var(--fs-sm); }
+summary.thread-head { flex-wrap: nowrap; cursor: pointer; list-style: none; }
+summary.thread-head::-webkit-details-marker { display: none; }
+summary.thread-head > :not(.excerpt) { flex: none; }
+details.thread:not([open]) > .thread-head { border-bottom: 0; }
+details.thread:not([open]) .chevron { transform: rotate(-90deg); }
+.thread-head .excerpt { display: none; }
+details.thread:not([open]) .thread-head .excerpt { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.thread-head .excerpt b { color: var(--fg); font-weight: 600; }
+.threads-more { justify-self: start; font-size: var(--fs-sm); }
 .tc { padding: 6px 10px; }
 .tc + .tc { border-top: 1px solid var(--hairline); }
 .tc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-sm); }
 .tc-head b { color: var(--fg); font-weight: 600; }
-.tc-head .gh { color: var(--muted); }
-.tc-head .gh:hover { color: var(--fg); }
 .tc-body, .draft-body { margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tc-body { color: var(--fg); }
-.thread-foot { padding: 0 10px 8px; }
+/* Under forced colours the chevrons keep their triangle. */
+@media (forced-colors: active) { .chevron { forced-color-adjust: none; border-top-color: CanvasText; } }
 .thread .comment-draft { margin: 0 10px 8px; }
 /* A draft needs you, to post it: the accent. A review pending on GitHub
    stops the post: a warning. */
@@ -2054,8 +2067,8 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="compact"] .file-comments { gap: 6px; padding: 6px var(--row-px); }
 :root[data-style="compact"] .thread-head { padding: 3px 8px; }
 :root[data-style="compact"] .tc { padding: 4px 8px; }
-:root[data-style="compact"] .thread-foot { padding: 0 8px 6px; }
 :root[data-style="compact"] .thread .comment-draft { margin: 0 8px 6px; }
+:root[data-style="compact"] .thread-foot { padding: 0 8px 6px; }
 :root[data-style="compact"] .comment-draft { padding: 4px 8px; }
 :root[data-style="compact"] table.diff tr.draft-row td { padding: 3px 8px; }
 :root[data-style="compact"] dialog.composer { --gutter: 16px; }
@@ -2167,7 +2180,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="terminal"] :is(.stack-chip, .pr-tag, .rd-member h3, .state)::before { border-radius: 0; }
 /* Labels and table headers in small, spaced-out capitals. */
 :root[data-style="terminal"] :is(table.prs thead th, .sidebar h2, .nav h2, .sec-name, .stack-label, dialog.keys h3, .closed h2, .gen-divider, .theme-picker label,
-  .tree :is(.gen-group, .owner-group) > details > summary, .side-tabs .ctl, .hist th, .pop-head b, .state, .thread-head, .review-text) {
+  .tree :is(.gen-group, .owner-group) > details > summary, .side-tabs .ctl, .hist th, .pop-head b, .state, .thread-head > .where, .review-text) {
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.08em;

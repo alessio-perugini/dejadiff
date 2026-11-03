@@ -4754,9 +4754,9 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   page.ownerListOpen ||= {};
   for (const g of groups || []) {
     g.ul = el('ul');
-    ul.append(g.yours && !g.files.length
-      ? el('li', { class: 'owner-none', title: groupNote(owners, g) }, `${groupTitle(owners, g)}: none of these files`)
-      : el('li', { class: `owner-group${g.yours ? ' yours' : ''}` }, el('details', {
+    // An empty group of yours draws no row: the head says none is yours.
+    if (g.yours && !g.files.length) continue;
+    ul.append(el('li', { class: `owner-group${g.yours ? ' yours' : ''}` }, el('details', {
         open: page.ownerListOpen[g.key] ?? true,
         ontoggle: (e) => {
           page.ownerListOpen[g.key] = e.target.open;
@@ -4764,6 +4764,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
       }, el('summary', { title: groupNote(owners, g) }, groupTitle(owners, g), el('span', { class: 'n' }, ` ${num(g.files.length)}`),
         el('span', { class: 'fstat' }, stat(g.files))), g.ul)));
   }
+  const noneYours = groups?.some((g) => g.yours && !g.files.length);
   const toggle = (key, on, label, title, onclick) => el('button', {
     class: `btn small toggle${on ? ' on' : ''}`,
     type: 'button',
@@ -4812,10 +4813,13 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   // The lines dimmed as moved, both ends of each move, as the files' headers
   // count them.
   const moved = d.files.reduce((n, f) => n + movedCount(f), 0);
-  page.tree.replaceChildren(
+  // The DOM's replaceChildren, unlike el, writes a false or undefined child
+  // out as text: the children that may be missing are filtered.
+  page.tree.replaceChildren(...[
     el('div', { class: 'tree-head' }, stat(written), el('span', { class: 'muted' }, ` · ${plural(written.length, 'file')}`),
-      generated.length > 0 && el('span', { class: 'muted' }, ` · ${num(generated.length)} generated `, stat(generated)),
-      yours.length > 0 && [' ', el('span', { class: 'tag owner yours', title: groupNote(owners, { yours: true }) }, `${num(yours.length)} yours`)]),
+      generated.length > 0 && el('span', { class: 'muted', title: 'Generated files stay closed until opened' }, ` · ${num(generated.length)} generated `, stat(generated)),
+      yours.length > 0 && [' ', el('span', { class: 'tag owner yours', title: groupNote(owners, { yours: true }) }, `${num(yours.length)} yours`)],
+      noneYours && el('span', { class: 'muted', title: groupNote(owners, { yours: true }) }, ' · none yours')),
     (groupToggle || ownerToggle) && el('div', { class: 'tree-tools' }, ownerToggle, groupToggle),
     filter,
     el('div', { class: 'tree-progress' }, viewedText, el('span', { class: 'meter', 'aria-hidden': 'true' }, meter)),
@@ -4824,8 +4828,8 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     el('p', { class: 'tree-none', hidden: true }, 'No file matches the filter.'),
     el('div', { class: 'tree-foot' },
       d.effort?.level && el('div', { title: effortTitle(d.effort, what) }, `Effort ${d.effort.level}`, d.effort.minutes > 0 && ` · ${effortTime(d.effort.minutes)}`),
-      moved > 0 && el('div', {}, `${num(moved)} moved ${moved === 1 ? 'line' : 'lines'} dimmed`),
-      el('div', {}, generated.length > 0 ? `${plural(generated.length, 'generated file')}, closed until opened` : 'No generated files')));
+      moved > 0 && el('div', {}, `${num(moved)} moved ${moved === 1 ? 'line' : 'lines'} dimmed`)),
+  ].filter(Boolean));
   // A long tree is built a slice per task, so the page shows at once. A
   // folder line heads the files of each folder, as they come in their list.
   const into = groups ? groups.flatMap((g) => g.files.map(() => g.ul)) : files.map((f, i) => (genGroup && i >= written.length ? genUl : ul));

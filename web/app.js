@@ -1746,7 +1746,10 @@ function rowSignal(sum, tracked, sync) {
   const latest = revs.at(-1);
   // A range ends at the latest revision dejadiff has: it says nothing of a
   // push it has not synced yet.
-  const range = (from) => (from && latest && from !== latest ? `r${from.n} → r${latest.n} ` : 'pushed ');
+  // Under the section by status that names what the range is since, the
+  // range goes alone.
+  const range = (from, since, status) => [from && latest && from !== latest ? `r${from.n} → r${latest.n}` : 'pushed',
+    (prefs.flat || sum.status !== status) && since].filter(Boolean).join(' ');
   if (tracked.reviewed && tracked.reviewed !== sum.headOid) {
     const since = sinceHolds(tracked) && tracked.sinceReview;
     // The title carries the estimate too, for the styles that leave the
@@ -1754,12 +1757,12 @@ function rowSignal(sum, tracked, sync) {
     const title = ['Pushed after the revision you marked reviewed',
       since && `Left since your review: ${effortTitle(since, 'what changed since your review')}`].filter(Boolean).join('\n');
     return el('span', { class: 'signal', title },
-      `${range(revs.findLast((r) => r.sha === tracked.reviewed))}since your review`,
+      range(revs.findLast((r) => r.sha === tracked.reviewed), 'since your review', 'changed'),
       since && el('span', { class: 'since' }, ` · ${effortBrief(since)}`));
   }
   if (sum.status === 'updated') {
     return el('span', { class: 'signal', title: seenTitle(tracked, 'updated') },
-      `${range(revs.findLast((r) => r.sha === tracked.seen?.head))}since you looked`);
+      range(revs.findLast((r) => r.sha === tracked.seen?.head), 'since you looked', 'updated'));
   }
   const forced = revs.filter((r) => r.kind === 'force-push').length;
   return el('span', { class: 'muted', title: `${plural(revs.length, 'revision')}, ${plural(forced, 'force push', 'force pushes')}` },
@@ -3379,7 +3382,8 @@ function diffNote(page, from, to, d, takes) {
   // The name the Compare button gives the selection: with one revision, the
   // whole pull request is its latest push.
   const name = selectionName(presets(page), page.sel);
-  const review = !pr.reviewed ? 'Nothing marked reviewed yet.'
+  // Nothing marked reviewed goes unsaid: the bar's Mark button says it.
+  const review = !pr.reviewed ? ''
     : !marked ? 'The revision you marked reviewed is no longer on GitHub.'
       : marked.n === from?.n ? `You reviewed r${from.n}.` : `You marked r${marked.n} reviewed.`;
   const by = (commits) => commits.length > 0 && [' by ', authorsOf(commits)];
@@ -3389,7 +3393,7 @@ function diffNote(page, from, to, d, takes) {
   if (!from) {
     commits = to.commits || [];
     head = [el('b', {}, name || 'Whole pull request'), ' · ', code(`r${to.n}`), ` against ${pr.baseRef} at `, code(short(to.base)), ': '];
-    sentence = [fig(plural(commits.length, 'commit')), by(commits), time, '. ', review];
+    sentence = [fig(plural(commits.length, 'commit')), by(commits), time, '.', review && [' ', review]];
   } else {
     commits = newCommits(from, to);
     const pushes = available(pr).filter((r) => r.n > from.n && r.n <= to.n).length;
@@ -3397,15 +3401,16 @@ function diffNote(page, from, to, d, takes) {
     head = name ? [el('b', {}, name), ' · ', code(`r${from.n}`), ' → ', code(`r${to.n}`), ': '] : [el('b', {}, `r${from.n} → r${to.n}`), ': '];
     sentence = commits.length > 0
       ? [fig(num(commits.length)), ` new or rewritten ${commits.length === 1 ? 'commit' : 'commits'}`, pushes > 1 && [' across ', fig(num(pushes)), ' pushes'],
-        by(commits), ', ', base, time, '. ', review]
-      : ['no new commits, ', base, '. ', review];
+        by(commits), ', ', base, time, '.', review && [' ', review]]
+      : ['no new commits, ', base, '.', review && [' ', review]];
   }
+  // Every commit listed is new: the sentence says so, and no tag on each.
   const shown = commits.slice(0, 5);
   const lines = [
     el('div', { class: 'sum-line' }, el('p', {}, head, el('span', { class: 's' }, sentence), takes && [' ', takes]),
       from && el('a', { class: 'whole', href: prHash(pr, { from: 'base', to: to.n }), 'data-key': 'whole' }, 'Show the whole pull request')),
     shown.length > 0 && el('ul', { class: 'new-commits' }, shown.map((c) => el('li', {},
-      from && el('span', { class: 'new' }, 'NEW'), el('code', {}, short(c.sha)),
+      el('code', {}, short(c.sha)),
       el('a', { href: prHash(pr, { commit: c.sha, rev: to.n }), 'data-key': `new@${c.sha}`, title: c.subject }, c.subject),
       el('span', { class: 'by', title: when(c.date) }, ` — ${c.author} · ${ago(c.date)}`))),
     commits.length > shown.length && el('li', { class: 'more' }, from
@@ -3413,8 +3418,8 @@ function diffNote(page, from, to, d, takes) {
       : `+${num(commits.length - shown.length)} more in the Revisions tab`)),
   ];
   if (from && d.rebased) {
-    lines.push(el('p', { class: 'rebase' }, `The branch moved to a new base in between (${short(from.base)} → ${short(to.base)}): `,
-      `r${from.n} was replayed onto it first, so the changes that came from ${pr.baseRef} are left out.`));
+    lines.push(el('p', { class: 'rebase' }, `Rebased in between (${short(from.base)} → ${short(to.base)}): `,
+      `r${from.n} is replayed onto the new base first, so what came from ${pr.baseRef} is left out.`));
   }
   const conflicts = d.conflicts || [];
   if (conflicts.length) {
@@ -4178,6 +4183,8 @@ function takesText(page, c, d) {
   const { pr, sel } = page;
   if (c.stack) return ['Review comments: open a pull request of the stack to comment on it.'];
   if (!c.head) return ['Comments wait for the latest push: sync it.'];
+  // Where lines take comments goes unsaid, in the title, while they do:
+  // a click on a line that takes none says why.
   const parts = [];
   if (!c.right) {
     const from = typeof sel.from === 'number' && sel.from < c.head.n ? sel.from : 'base';
@@ -4185,19 +4192,18 @@ function takesText(page, c, d) {
       '; here, comment on a file from its header.');
   } else if (!c.builtin) {
     parts.push('Line comments take the built-in view (View ▾); here, comment on a file from its header.');
-  } else if (c.left) {
-    parts.push('Comment on a line of either side: a changed one or one of the 3 around it.');
-  } else {
-    parts.push(`Comment on a line of the right side, ${c.rightName}: a changed one or one of the 3 around it; lines of the left side take none.`);
   }
   // The head against its base shows every file the pull request changes,
   // with its threads; a diff of it shows only the threads of its files.
+  // The open ones count: the resolved ones need no look.
   const files = new Set((d.files || []).map((f) => f.new));
-  const away = threadsOf(page).filter((t) => !files.has(t.path)).length;
+  const away = threadsOf(page).filter((t) => !t.resolved && !files.has(t.path)).length;
   if (away) {
-    parts.push(` ${plural(away, 'review thread')} ${away === 1 ? 'is' : 'are'} on files this diff doesn't show`);
-    if (c.left) parts.push('.');
-    else parts.push(': ', el('a', { href: prHash(pr, { from: 'base', to: c.head.n }) }, 'compare with the base'), ' to see them.');
+    const text = `${plural(away, 'open review thread')} on other files`;
+    // Flat: the note's replaceChildren writes an array out as text.
+    if (parts.length) parts.push(' ');
+    if (c.left) parts.push(`${text}.`);
+    else parts.push(el('a', { href: prHash(pr, { from: 'base', to: c.head.n }), 'data-key': 'takes:away' }, text), '.');
   }
   return parts;
 }

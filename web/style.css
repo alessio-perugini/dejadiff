@@ -977,7 +977,6 @@ label.view-row:hover { background: var(--hover-bg); }
 .summary .whole { flex: none; font-size: var(--fs-sm); }
 .new-commits { list-style: none; margin: 8px 0 0; padding: 0; font-size: var(--fs-sm); }
 .new-commits li { display: flex; align-items: baseline; gap: 8px; min-width: 0; line-height: 22px; white-space: nowrap; }
-.new-commits .new { flex: none; color: var(--accent); font-size: var(--fs-xs); font-weight: 600; }
 .new-commits code { flex: none; color: var(--muted); }
 .new-commits a { min-width: 0; overflow: hidden; color: var(--fg); text-overflow: ellipsis; }
 /* Who and when give way before the subject does. */

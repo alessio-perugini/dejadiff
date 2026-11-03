@@ -1070,9 +1070,15 @@ table.diff tr.hunk td { background: var(--bg-subtle); color: var(--muted); }
 table.diff tr.hunk td.code { padding-left: 10px; }
 table.diff tr.expander td { background: var(--bg-subtle); color: var(--muted); }
 table.diff tr.expander td.code { padding: 2px 10px; white-space: normal; }
-.expand-btn { margin-right: 14px; padding: 0; border: 0; background: none; font: inherit; color: var(--accent); cursor: pointer; }
-.expand-btn:hover { text-decoration: underline; }
-.expand-btn:disabled { color: var(--muted); cursor: default; text-decoration: none; }
+/* An expander is a row of arrows in the gutter, as GitHub's, and how many
+   lines the gap hides. */
+table.diff tr.expander td.expand-gutter { padding: 0; text-align: center; white-space: nowrap; }
+.expand-btn { width: 28px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--accent); font: 600 var(--fs-md) var(--sans); line-height: 22px; cursor: pointer; }
+.expand-btn:hover { background: var(--accent); color: var(--bg); }
+.expand-btn:disabled { color: var(--muted); background: none; cursor: default; }
+/* Split, the gutter is one number's width: the arrows stack, as GitHub's. */
+table.split tr.expander td.expand-gutter { white-space: normal; }
+table.split .expand-btn { display: block; width: 100%; height: 18px; line-height: 18px; }
 table.diff td.add { background: var(--add-bg); color: inherit; }
 table.diff td.ln.add { background: var(--add-ln); color: var(--fg); }
 table.diff td.del { background: var(--del-bg); color: inherit; }

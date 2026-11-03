@@ -24,6 +24,11 @@ const local = {
   },
 };
 
+// narrowNav matches the windows where the nav stands above the list, not
+// beside it: there it starts folded, and keeps its fold apart.
+const narrowNav = matchMedia('(max-width: 900px)');
+const navKey = () => (narrowNav.matches ? 'dejadiff:saved-hidden-narrow' : 'dejadiff:saved-hidden');
+
 const prefs = {
   notify: local.get('dejadiff:notify', false),
   split: local.get('dejadiff:split', false),
@@ -34,7 +39,7 @@ const prefs = {
   style: local.get('dejadiff:style', 'classic'),
   genInPlace: local.get('dejadiff:generated-in-place', false),
   ownersInPlace: local.get('dejadiff:owners-in-place', false),
-  savedHidden: local.get('dejadiff:saved-hidden', false),
+  savedHidden: local.get(navKey(), narrowNav.matches),
   // The list: one list by the sort rather than sections by status, the
   // sections folded, and the closed pull requests shown.
   flat: local.get('dejadiff:flat', false),
@@ -47,6 +52,12 @@ const prefs = {
   threads: local.get('dejadiff:threads', 'open'),
   bots: local.get('dejadiff:bots', true),
 };
+
+// A window that crosses the width takes the nav's fold of its side.
+narrowNav.addEventListener('change', () => {
+  prefs.savedHidden = local.get(navKey(), narrowNav.matches);
+  document.querySelector('aside.saved-filters')?.show?.();
+});
 
 // THREAD_MODES are which review threads the files show (prefs.threads).
 const THREAD_MODES = [['open', 'Open'], ['all', 'All'], ['none', 'None']];
@@ -836,18 +847,18 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     'aria-label': 'Views',
     onclick: () => {
       prefs.savedHidden = !prefs.savedHidden;
-      local.set('dejadiff:saved-hidden', prefs.savedHidden);
+      local.set(navKey(), prefs.savedHidden);
       showSide();
     },
   }, el('span', { class: 'side-icon', 'aria-hidden': 'true' }));
   const sideBody = el('div', { class: 'side-body' });
-  // Its title shows only folded above the list, in a narrow window.
-  const side = el('aside', { class: 'sidebar saved-filters nav' }, sideToggle, el('h2', { class: 'nav-title' }, 'Views'), sideBody);
+  const side = el('aside', { class: 'sidebar saved-filters nav' }, sideToggle, sideBody);
   const showSide = () => {
     side.classList.toggle('folded', prefs.savedHidden);
     sideToggle.setAttribute('aria-expanded', String(!prefs.savedHidden));
     sideToggle.title = prefs.savedHidden ? 'Show the views (za)' : 'Hide the views (za)';
   };
+  side.show = showSide;
   showSide();
   app.replaceChildren(el('div', { class: 'layout' }, side, el('div', { class: 'main' }, el('section', { class: 'home inbox' },
     el('div', { class: 'inbox-head' },

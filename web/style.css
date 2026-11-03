@@ -1174,7 +1174,6 @@ table.diff td.code.moved [class^="t-"],
 .nav .side-body { display: flex; flex: 1; flex-direction: column; }
 .nav h2 { margin: 16px 8px 4px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0; text-transform: none; }
 .nav .nav-inbox h2 { margin-top: 12px; padding-right: 32px; }
-.nav h2.nav-title { display: none; }
 .nav:has(:focus-visible) h2 { color: var(--accent); }
 /* Folded, it is a strip with the button that opens it, in every style. */
 .layout > .sidebar.saved-filters.folded { flex-basis: 40px; }
@@ -1237,9 +1236,12 @@ table.diff td.code.moved [class^="t-"],
   .nav .nav-inbox h2 { margin-top: 16px; padding-right: 0; }
   /* The closed pull requests stay under the Inbox, clear of the button. */
   .nav-closed { grid-column: 1; margin-top: 0; }
-  /* Folded above the list, it keeps a title, and the button its place. */
-  .nav.folded h2.nav-title { display: block; margin-top: 12px; }
-  .saved-filters.folded .side-toggle { right: 6px; left: auto; transform: none; }
+  /* Folded above the list, it takes no height: its button sits before the
+     list's heading. */
+  .sidebar.saved-filters.folded { z-index: 2; height: 0; max-height: none; padding: 0; overflow: visible; border-bottom: 0; }
+  .saved-filters.folded .side-toggle { top: 20px; right: auto; left: 16px; transform: none; }
+  .layout:has(> .saved-filters.folded) .inbox-head { padding-left: 36px; }
+  :root[data-style="compact"] .saved-filters.folded .side-toggle { top: 14px; }
 }
 
 /* ---------- the inbox ----------

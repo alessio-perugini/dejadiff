@@ -110,7 +110,7 @@ Switching revision, marking a file viewed or marking a revision reviewed needed 
 
 #### Proposal
 
-Shortcuts, ignored while typing in a text box: done, as vim's keys, which the *Keys* section of the README lists in full (`KEYS` in `web/app.js`). The ones this item asked for:
+Shortcuts, ignored while typing in a text box: done, as vim's keys, which the *Keys* section of [the manual](docs/manual.md#keys) lists in full (`KEYS` in `web/app.js`). The ones this item asked for:
 
 - `]r` / `[r`, or `J` / `K`: next / previous push as *to*, with what it changed
 - `]c` / `[c`: next / previous hunk

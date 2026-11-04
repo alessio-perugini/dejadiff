@@ -930,8 +930,9 @@ func (s *Server) changeReview(w http.ResponseWriter, pr PR, change func(*PR) boo
 
 // submitReview posts the review being written to GitHub as one review: the
 // drafts the page listed, the text and the verdict it sends, on the head it
-// showed. It answers with what is left of the review and the posted
-// review's URL.
+// showed. It answers with what is left of the review, the posted review's
+// URL and the pull request, which approving or requesting changes marked
+// reviewed.
 func (s *Server) submitReview(w http.ResponseWriter, r *http.Request) {
 	pr, ok := s.lookup(w, r)
 	if !ok {
@@ -959,7 +960,7 @@ func (s *Server) submitReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Once started, the review is posted or deleted even if the page goes away.
-	review, url, err := s.tracker.SubmitReview(context.WithoutCancel(r.Context()), pr.PRRef, body.Event, body.Body, body.Head, body.Drafts)
+	pr, url, err := s.tracker.SubmitReview(context.WithoutCancel(r.Context()), pr.PRRef, body.Event, body.Body, body.Head, body.Drafts)
 	var drafts *draftsError
 	switch {
 	case errors.Is(err, errNotFound):
@@ -969,7 +970,7 @@ func (s *Server) submitReview(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, githubStatus(err), err)
 	default:
-		writeJSON(w, http.StatusOK, map[string]any{"review": review, "url": url})
+		writeJSON(w, http.StatusOK, map[string]any{"review": pr.Review, "url": url, "pr": pr})
 	}
 }
 

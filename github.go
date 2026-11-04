@@ -120,6 +120,9 @@ type PRSummary struct {
 	// Review is the commit of the viewer's latest review that approved or
 	// requested changes, as PRInfo has it.
 	Review string `json:"review,omitempty"`
+	// Requested are who GitHub waits for a review from: people by login,
+	// teams as org/slug. A listing has them, a sync does not.
+	Requested []string `json:"requested,omitempty"`
 }
 
 // reviewsField selects the latest reviews that approved or requested changes,
@@ -177,6 +180,7 @@ fragment Summary on PullRequest {
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { filteredCount }
   ` + reviewsField + `
+  ` + reviewRequestsField + `
 }`
 
 const openPullRequestsQuery = `query($owner: String!, $repo: String!, $first: Int!, $cursor: String) {
@@ -200,6 +204,43 @@ const updatedPullRequestsQuery = `query($owner: String!, $repo: String!, $first:
 }` + summaryFragment
 
 type gqlLogin struct{ Login string }
+
+// reviewRequestsField selects who GitHub waits for a review from.
+const reviewRequestsField = `reviewRequests(first: 100) { nodes { requestedReviewer {
+    __typename
+    ... on User { login }
+    ... on Bot { login }
+    ... on Mannequin { login }
+    ... on Team { combinedSlug }
+  } } }`
+
+// gqlReviewRequests are who GitHub waits for a review from. A reviewer the
+// token cannot see, as a secret team, is null.
+type gqlReviewRequests struct {
+	Nodes []struct {
+		RequestedReviewer *struct {
+			Typename     string `json:"__typename"`
+			Login        string
+			CombinedSlug string
+		}
+	}
+}
+
+// names are the reviewers asked, people by login and teams as org/slug, in
+// the order they were asked.
+func (r gqlReviewRequests) names() []string {
+	var names []string
+	for _, n := range r.Nodes {
+		switch rr := n.RequestedReviewer; {
+		case rr == nil:
+		case rr.Typename == "Team":
+			names = append(names, rr.CombinedSlug)
+		default:
+			names = append(names, rr.Login)
+		}
+	}
+	return names
+}
 
 // gqlError is one entry of the errors of a GraphQL response.
 type gqlError struct {
@@ -496,6 +537,7 @@ func (g *GitHub) listPullRequests(ctx context.Context, query, owner, repo string
 						IsCrossRepository        bool
 						TimelineItems            struct{ FilteredCount int }
 						Reviews                  gqlReviews
+						ReviewRequests           gqlReviewRequests
 					}
 				}
 			}
@@ -528,7 +570,7 @@ func (g *GitHub) listPullRequests(ctx context.Context, query, owner, repo string
 				Author: login(n.Author), UpdatedAt: n.UpdatedAt, BaseRef: n.BaseRefName, HeadRef: n.HeadRefName, HeadOID: n.HeadRefOid,
 				Labels: n.Labels.Nodes, CI: n.Commits.checks(), ForcePushes: n.TimelineItems.FilteredCount,
 				CrossRepo: n.IsCrossRepository, DefaultHead: !n.IsCrossRepository && n.HeadRefName == trunk,
-				Review: n.Reviews.mine(),
+				Review: n.Reviews.mine(), Requested: n.ReviewRequests.names(),
 			})
 			// A pull request opened or updated while paging can shift a page and show up twice.
 			if !seen[n.Number] {

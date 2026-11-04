@@ -333,9 +333,12 @@ const SORT_KEYS = new Set(SORTS.map(([key]) => key));
 const effortSort = (f) => f.sort.startsWith('effort');
 
 // STATUSES are the sections of the list, in their order, what needs you
-// first: each open pull request's status, which the server tells (prStatus
-// in server.go), with the section's name and why a pull request is in it.
+// first, the reviews GitHub asks of you, then of your teams: each open pull
+// request's status, which the server tells (prStatus in server.go), with the
+// section's name and why a pull request is in it.
 const STATUSES = [
+  ['review', 'Needs your review', 'GitHub asks your review'],
+  ['team', "Needs your teams' review", 'GitHub asks the review of a team you are in'],
   ['changed', 'Changed since your review', 'pushed after the revision you marked reviewed'],
   ['updated', 'Updated since you looked', 'pushed since you last opened them'],
   ['unopened', 'Not opened yet', 'you have not opened these here'],
@@ -348,7 +351,7 @@ const STATUS_KEYS = STATUSES.map(([key]) => key);
 const STATUS_NAME = Object.fromEntries(STATUSES.map(([key, name]) => [key, name]));
 const STATUS_WHY = Object.fromEntries(STATUSES.map(([key, , why]) => [key, why]));
 // UNREAD are the statuses whose rows wait for you, in the text colour.
-const UNREAD = new Set(['changed', 'updated', 'unopened', 'unreviewed']);
+const UNREAD = new Set(['review', 'team', 'changed', 'updated', 'unopened', 'unreviewed']);
 const PAGE_SIZE = 25; // rows of a page of the list, the server's PageSize
 
 const statusWhy = (s, me) => (s === 'mine' && me ? `opened by you, @${me}` : STATUS_WHY[s]);
@@ -356,6 +359,8 @@ const statusWhy = (s, me) => (s === 'mine' && me ? `opened by you, @${me}` : STA
 // statusEmpty is what the list says when the section of status s, shown
 // alone, has no pull request.
 const statusEmpty = (s) => ({
+  review: 'No open pull request asks your review.',
+  team: 'No open pull request asks the review of a team you are in.',
   mine: 'None of the open pull requests is yours.',
   draft: 'No pull request by someone else is a draft.',
 })[s] || `No pull request is ${STATUS_NAME[s].toLowerCase()}.`;
@@ -389,30 +394,23 @@ function foldedStatuses(f) {
   return new Set(shown.filter((s) => folded.has(s)));
 }
 
-// sectionPage is the page of the list that has the header of the section of
-// status s, with the sections folded as they are now: the counts tell where
-// each one starts.
-function sectionPage(f, counts, s) {
-  const folded = foldedStatuses(f);
-  let start = 0;
-  let rows = 0;
-  for (const x of shownStatuses(f)) {
-    if (x === s) start = rows;
-    if (!folded.has(x)) rows += counts[x] || 0;
-  }
-  return Math.max(1, Math.min(Math.floor(start / PAGE_SIZE) + 1, Math.ceil(rows / PAGE_SIZE)));
-}
+// grouped tells whether the list comes in sections by status: grouped, with
+// two sections shown or more. Its one page has the first rows of each
+// section, the server's SectionRows, so every section shows however long
+// the ones before it; a section alone pages through all of its rows.
+const grouped = (f) => !prefs.flat && shownStatuses(f).length > 1;
 
 // apiQuery is the query the page asks the server for a page of the list
 // with: the filters, the login that tells your own pull requests, your
-// teams, which tell the reviews asked of them, and, grouped by status, the
-// sections not folded. With every section folded it asks for status "none",
-// which keeps no pull request, for the counts.
+// teams, which tell the reviews asked of them, and, in sections by status,
+// the sections not folded. With every section folded it asks for status
+// "none", which keeps no pull request, for the counts.
 function apiQuery(f, pageNo, me, teams) {
   const qs = filterParams(f, pageNo);
   if (me) qs.set('me', me);
   for (const t of teams) qs.append('team', t);
-  if (prefs.flat) return qs;
+  if (!grouped(f)) return qs;
+  qs.delete('page');
   qs.set('group', 'status');
   const folded = foldedStatuses(f);
   if (!folded.size) return qs;
@@ -1560,7 +1558,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     count.replaceChildren(...[
       narrowing(f) ? `${num(total(shownStatuses(f)))} of ${num(data.open)} open` : `${num(data.open)} open`,
       inFolded > 0 && el('span', {
-        title: `In the folded sections, which the pages leave out: ${folded.map((s) => STATUS_NAME[s]).join(', ')}`,
+        title: `In the folded sections, which the list leaves out: ${folded.map((s) => STATUS_NAME[s]).join(', ')}`,
       }, ` · ${num(inFolded)} folded`),
       data.unestimated.length > 0 && el('span', {
         title: [f.effort.length > 0
@@ -1573,9 +1571,8 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     headPager.replaceChildren(...pagerCompact(owner, repo, data, f));
   };
 
-  // fold folds or unfolds the sections of statuses, and goes to the page
-  // that has the header of the first, the focus on its fold button: the
-  // pages change with the sections.
+  // fold folds or unfolds the sections of statuses, the focus on the fold
+  // button of the first.
   let focusKey = null;
   const fold = (statuses, folded) => {
     const set = new Set(Array.isArray(prefs.folded) ? prefs.folded : []);
@@ -1587,7 +1584,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     local.set('dejadiff:folded', prefs.folded);
     const counts = v.page?.data.counts || {};
     const first = statuses.find((s) => counts[s] > 0) || statuses[0];
-    pageNo = sectionPage(f, counts, first);
+    pageNo = 1;
     focusKey = `sec:${first}`;
     history.replaceState(null, '', repoHash(owner, repo, f, pageNo));
     load(false);
@@ -1997,9 +1994,10 @@ function inboxRow(owner, repo, { sum, tracked, sync, seenNow }, { sinceOn, onLab
     // would take the focus out of sight, and Label ▾ and the stack strip
     // reach them.
     el('span', { class: 'extras' },
-      // Whose review it waits for, of yours, first of all: grouped, these
-      // rows come first in their section, yours before your teams'.
-      sum.asks && el('span', { class: `asks${sum.asks === 'me' ? ' me' : ''}`, title: asksWhy }, sum.asks === 'me' ? 'asks you' : `asks @${sum.asks.split('/').pop()}`),
+      // Whose review it waits for, of yours, first of all, which the
+      // sections Needs your review and Needs your teams' review tell, and
+      // the team's name, which they do not.
+      sum.asks && !(sum.asks === 'me' && glyph === 'review') && el('span', { class: `asks${sum.asks === 'me' ? ' me' : ''}`, title: asksWhy }, sum.asks === 'me' ? 'asks you' : `asks @${sum.asks.split('/').pop()}`),
       el('span', { class: 'n' }, `#${sum.number}`),
       // A draft says so after its number, a muted word, where neither its
       // section nor its mark does: a pill before the title would start
@@ -2027,17 +2025,17 @@ const INBOX_COLUMNS = [['c-st', ''], ['c-title', 'Pull request'], ['c-rev', 'Rev
   ['c-author', 'Author'], ['c-when', 'Updated']];
 
 // inboxTable lays out a page of the list. Grouped by status, with two
-// sections shown or more, each section comes under its header, in section
-// order, and a folded one is its header alone, where its rows would be: the
-// counts tell where each section starts among the pages. Else the rows come
-// in the sort's order, without headers. Every row keeps its glyph.
+// sections shown or more, each section that has pull requests comes under
+// its header, in section order, its first rows and, when it has more, a link
+// to it alone; a folded one is its header alone. Else the rows come in the
+// sort's order, without headers. Every row keeps its glyph.
 function inboxTable(owner, repo, page, f, { me, meError, onLabel, onFold }) {
   const { data } = page;
   const rows = [...page.rows.values()];
   const counts = data.counts || {};
   const shown = shownStatuses(f);
   const folded = foldedStatuses(f);
-  const sections = !prefs.flat && shown.length > 1;
+  const sections = grouped(f);
   const foldedLeft = sections && shown.some((s) => folded.has(s) && counts[s] > 0);
   if (!rows.length && !foldedLeft) {
     const empty = (...text) => el('div', { class: 'empty' }, text);
@@ -2056,7 +2054,7 @@ function inboxTable(owner, repo, page, f, { me, meError, onLabel, onFold }) {
   let into = null;
   // head starts the section of a status: open, with its rows to come, or
   // folded, a header alone that unfolds it on a click.
-  const head = (s, open, continued) => {
+  const head = (s, open) => {
     // What the status means follows the count, the sentence the row's
     // glyph says in its own; on a narrow window, where it has no room, it
     // is the name's title.
@@ -2077,35 +2075,28 @@ function inboxTable(owner, repo, page, f, { me, meError, onLabel, onFold }) {
       el('tr', { class: `sec-head${open ? '' : ' folded'}`, onclick: open ? null : () => onFold(s) },
         el('th', { colspan: INBOX_COLUMNS.length, scope: 'rowgroup' }, el('div', { class: 'sec-line' },
           fold, statusGlyph(s), el('span', { class: 'sec-name', title: `${why[0].toUpperCase()}${why.slice(1)}`, 'aria-description': why }, STATUS_NAME[s]),
-          el('span', { class: 'sec-count' }, num(counts[s] || 0)), continued && el('span', { class: 'sec-cont' }, '(continued)'),
+          el('span', { class: 'sec-count' }, num(counts[s] || 0)),
           el('span', { class: 'sec-why', 'aria-hidden': 'true' }, why)))));
     tbodies.push(into);
   };
-  const start = {};
-  let offset = 0;
-  for (const s of shown) {
-    start[s] = offset;
-    if (!folded.has(s)) offset += counts[s] || 0;
-  }
-  // foldedAt draws the headers of the folded sections that start at index i
-  // of the whole list.
-  const foldedAt = (i) => {
-    for (const s of shown) if (folded.has(s) && counts[s] > 0 && start[s] === i) head(s, false);
-  };
-  const first = (data.page - 1) * PAGE_SIZE;
+  const draw = (row) => into.append(inboxRow(owner, repo, row, { sinceOn, onLabel, kept }));
   if (!sections) {
     into = el('tbody', {});
     tbodies.push(into);
+    rows.forEach(draw);
   }
-  for (const [k, row] of rows.entries()) {
-    const s = row.sum.status;
-    if (sections) {
-      foldedAt(first + k);
-      if (first + k === start[s] || into?.dataset.status !== s) head(s, true, first + k > start[s]);
+  for (const s of sections ? shown : []) {
+    if (!counts[s]) continue;
+    head(s, !folded.has(s));
+    if (folded.has(s)) continue;
+    const mine = rows.filter((row) => row.sum.status === s);
+    mine.forEach(draw);
+    if (counts[s] > mine.length) {
+      into.append(el('tr', { class: 'sec-more' }, el('td', { colspan: INBOX_COLUMNS.length },
+        el('a', { href: repoHash(owner, repo, { ...f, statuses: [s] }, 1), 'data-key': `more:${s}` },
+          `Show all ${num(counts[s])} in ${STATUS_NAME[s]}`, el('span', { 'aria-hidden': 'true' }, ' →')))));
     }
-    into.append(inboxRow(owner, repo, row, { sinceOn, onLabel, kept }));
   }
-  if (sections && data.page === data.pages) foldedAt(first + rows.length);
   return el('table', { class: `prs inbox${prefs.flat ? ' flat' : ''}` },
     el('thead', {}, el('tr', {}, INBOX_COLUMNS.map(([c, h]) => el('th', { class: c, scope: 'col', 'aria-label': h ? null : 'Status' }, h)))),
     tbodies);

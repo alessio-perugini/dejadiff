@@ -1752,21 +1752,49 @@ table.prs tr.row { cursor: pointer; }
    anyway. Not grouped, a row's glyph is all that tells its status, and
    keeps its colour. */
 table.inbox tbody.sec tr.row .c-st .st { color: var(--muted); }
+/* What tells a row's section is a stripe down its left edge, from under
+   the section's header to its last row, in the accent for the statuses
+   whose glyph has it and in the border's colour for the others. */
+tbody.sec { --sec-c: var(--border); }
+tbody.sec:is([data-status="changed"], [data-status="updated"], [data-status="unreviewed"]) { --sec-c: var(--accent); }
+table.inbox tbody.sec tr.row td.c-st { box-shadow: inset 3px 0 0 var(--sec-c); }
 
 /* A section's header: its fold button, glyph, name and count; what the
    status means is the name's title. Folded, its name steps back and a click
    anywhere on it opens it. */
-/* A size up from the rows, so a header never reads as one of them. */
-table.prs tr.sec-head th { height: var(--sec-h); padding: 0 8px 0 0; border-bottom: 1px solid var(--hairline); font-size: var(--fs-base); font-weight: 400; text-align: left; vertical-align: middle; }
+/* A size up from the rows and on a band of the subtle background, between
+   the border's lines, so a header never reads as one of them; the room
+   above a header, a border of the page's background, parts it from the
+   section before, and a cell's height takes in its border. The stripe of
+   its rows starts on it. */
+table.prs tr.sec-head th {
+  --sec-gap: 16px;
+  height: calc(var(--sec-h) + var(--sec-gap));
+  padding: 0 8px 0 0;
+  border-top: var(--sec-gap) solid var(--bg);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle) padding-box;
+  box-shadow: inset 3px 0 0 var(--sec-c), inset 0 1px 0 var(--border);
+  font-size: var(--fs-base);
+  font-weight: 400;
+  text-align: left;
+  vertical-align: middle;
+}
+table.prs tbody.sec:first-of-type tr.sec-head th { --sec-gap: 0px; }
+/* Folded sections one after another are a list of their headers: they
+   keep close, a gap of a few pixels. */
+table.prs tbody.sec.folded + tbody.sec.folded tr.sec-head th { --sec-gap: 4px; }
 .sec-line { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
 .sec-fold { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; }
 .sec-head.folded .chevron, section.closed details:not([open]) .chevron { transform: rotate(-90deg); }
 .sec-name { color: var(--fg); font-size: var(--fs-lg); font-weight: 600; }
-.sec-count { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.sec-count { flex: none; padding: 0 7px; border-radius: var(--radius-pill); background: var(--selected-bg); color: var(--fg); font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 18px; }
 .sec-cont { color: var(--muted); }
+.sec-why { min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; }
+.sec-why::before { content: "·"; margin-right: 8px; color: var(--fg-faint); }
 .sec-head.folded { cursor: pointer; }
-.sec-head.folded .sec-name { color: var(--muted); }
-.sec-head.folded:hover { background: var(--hover-bg); }
+.sec-head.folded :is(.sec-name, .sec-count) { color: var(--muted); }
+.sec-head.folded:hover > th { background-color: color-mix(in srgb, var(--fg) 6%, var(--bg-subtle)); }
 /* The title column has one left edge: a section's name and the column's
    head start where a row's title does, after the glyph of its checks, and
    a header's glyph stands over that one. The wider fold takes the room of
@@ -1961,6 +1989,9 @@ button.label.quiet:hover { color: var(--fg); }
   table.prs tr.sec-head th { display: flex; align-items: center; }
   /* A section's name that does not fit gives up its end, not its count. */
   table.prs .sec-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  table.prs .sec-why { display: none; }
+  table.inbox tbody.sec tr.row td.c-st { box-shadow: none; }
+  table.inbox tbody.sec tr.row { box-shadow: inset 3px 0 0 var(--sec-c); }
   table.prs tr.row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 6px 8px; border-bottom: 1px solid var(--hairline); }
   table.prs tr.row td { display: block; width: auto; height: auto; padding: 0; border: 0; text-align: left; }
   /* The title has its line to itself: the revisions, the effort and the

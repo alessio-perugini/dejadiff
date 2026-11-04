@@ -35,7 +35,8 @@ It is a small local web app, a single Go binary, in the spirit of
 - **Stacks.** Pull requests based on each other (Graphite, git-spice, spr or
   by hand) show as a stack, with one diff for the whole stack.
 - **Review on GitHub.** Mark files *Viewed* (kept in sync with GitHub), read
-  review threads and CI status, and post line comments as one review.
+  review threads and CI status, see who reviewed and who GitHub still
+  waits for, and post line comments as one review.
 - **Review effort** for each pull request, from XS to XL, with an estimate
   in minutes.
 - **Smarter diffs.** Moved code and moved files are detected, generated files

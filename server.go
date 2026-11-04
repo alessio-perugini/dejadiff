@@ -65,6 +65,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/viewed/sync", s.syncViewed)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/threads", s.reviewThreads)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/checks", s.checks)
+	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/reviewers", s.reviewers)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/checks/{id}/steps", s.checkSteps)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/drafts", s.saveDraft)
 	mux.HandleFunc("DELETE /api/prs/{owner}/{repo}/{number}/drafts/{id}", s.deleteDraft)
@@ -799,6 +800,21 @@ func (s *Server) checks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string][]Check{"checks": checks})
+}
+
+// reviewers lists who reviewed the pull request and who GitHub waits for, as
+// GitHub has them now.
+func (s *Server) reviewers(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	reviewers, err := s.tracker.gh.Reviewers(r.Context(), pr.PRRef)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]Reviewer{"reviewers": reviewers})
 }
 
 // checkSteps lists the steps of one of the Actions checks of a pull request,

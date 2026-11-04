@@ -715,7 +715,7 @@ const reviewThreadsQuery = `query($owner: String!, $repo: String!, $number: Int!
       reviewThreads(first: 100, after: $cursor) {
         pageInfo { hasNextPage endCursor }
         nodes {
-          id path line originalLine diffSide isResolved isOutdated subjectType viewerCanReply
+          id path line originalLine startLine originalStartLine diffSide isResolved isOutdated subjectType viewerCanReply
           comments(first: 100) { totalCount nodes { id author { login __typename } body createdAt state url } }
         }
       }
@@ -730,11 +730,14 @@ type Thread struct {
 	Path     string `json:"path"`
 	Line     int    `json:"line,omitempty"` // none when outdated or on the file
 	OrigLine int    `json:"originalLine,omitempty"`
-	Side     string `json:"side"` // LEFT or RIGHT
-	File     bool   `json:"file,omitempty"`
-	Resolved bool   `json:"resolved,omitempty"`
-	Outdated bool   `json:"outdated,omitempty"`
-	CanReply bool   `json:"canReply,omitempty"`
+	// StartLine and OrigStartLine start a thread on a range of lines.
+	StartLine     int    `json:"startLine,omitempty"`
+	OrigStartLine int    `json:"originalStartLine,omitempty"`
+	Side          string `json:"side"` // LEFT or RIGHT
+	File          bool   `json:"file,omitempty"`
+	Resolved      bool   `json:"resolved,omitempty"`
+	Outdated      bool   `json:"outdated,omitempty"`
+	CanReply      bool   `json:"canReply,omitempty"`
 	// Comments are the thread's first comments and More counts the others.
 	Comments []ThreadComment `json:"comments"`
 	More     int             `json:"more,omitempty"`
@@ -767,6 +770,7 @@ func (g *GitHub) ReviewThreads(ctx context.Context, ref PRRef) ([]Thread, error)
 						Nodes    []struct {
 							ID, Path, DiffSide, SubjectType        string
 							Line, OriginalLine                     int
+							StartLine, OriginalStartLine           int
 							IsResolved, IsOutdated, ViewerCanReply bool
 							Comments                               struct {
 								TotalCount int
@@ -793,13 +797,13 @@ func (g *GitHub) ReviewThreads(ctx context.Context, ref PRRef) ([]Thread, error)
 		}
 		for _, n := range pr.ReviewThreads.Nodes {
 			t := Thread{
-				ID: n.ID, Path: n.Path, Line: n.Line, OrigLine: n.OriginalLine, Side: n.DiffSide, File: n.SubjectType == "FILE",
+				ID: n.ID, Path: n.Path, Line: n.Line, OrigLine: n.OriginalLine, StartLine: n.StartLine, OrigStartLine: n.OriginalStartLine, Side: n.DiffSide, File: n.SubjectType == "FILE",
 				Resolved: n.IsResolved, Outdated: n.IsOutdated, CanReply: n.ViewerCanReply,
 				Comments: []ThreadComment{}, More: n.Comments.TotalCount - len(n.Comments.Nodes),
 			}
 			// A thread on the file reads line 1.
 			if t.File {
-				t.Line, t.OrigLine = 0, 0
+				t.Line, t.OrigLine, t.StartLine, t.OrigStartLine = 0, 0, 0, 0
 			}
 			for _, c := range n.Comments.Nodes {
 				tc := ThreadComment{ID: c.ID, Body: c.Body, At: c.CreatedAt, Pending: c.State == "PENDING", URL: c.URL}
@@ -886,7 +890,7 @@ func (g *GitHub) StartReview(ctx context.Context, id, head string) (string, erro
 // on Side, or on the whole file when Line is 0.
 type ReviewComment struct {
 	Path, Side, Thread, Body string
-	Line                     int
+	Line, StartLine          int // StartLine starts a range of lines on Side
 }
 
 // reviewBatch bounds how many comments one request adds to a review: GitHub
@@ -919,6 +923,9 @@ func (g *GitHub) AddReviewComments(ctx context.Context, review string, comments 
 			input := map[string]any{"pullRequestReviewId": review, "path": c.Path, "body": c.Body}
 			if c.Line > 0 {
 				input["line"], input["side"] = c.Line, c.Side
+				if c.StartLine > 0 {
+					input["startLine"], input["startSide"] = c.StartLine, c.Side
+				}
 			} else {
 				input["subjectType"] = "FILE"
 			}

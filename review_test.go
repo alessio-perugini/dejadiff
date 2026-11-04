@@ -137,6 +137,9 @@ func TestDrafts(t *testing.T) {
 	line := func(n int, side, blob string) string {
 		return fmt.Sprintf(`{"path":"a.go","line":%d,"side":%q,"blob":%q,"body":"why?"}`, n, side, blob)
 	}
+	lines := func(start, end int) string {
+		return fmt.Sprintf(`{"path":"a.go","startLine":%d,"line":%d,"side":"RIGHT","blob":%q,"body":"why?"}`, start, end, headBlob)
+	}
 	const outside = "line 14 is not in the pull request's diff on GitHub, which takes comments only on changed lines and the 3 lines around them"
 	tests := []struct {
 		name        string
@@ -161,6 +164,17 @@ func TestDrafts(t *testing.T) {
 			name: "a comment on a removed line goes in, numbered in the merge base", call: "drafts", body: line(10, "LEFT", baseBlob),
 			wantCode: http.StatusOK, wantReview: with(Draft{Path: "a.go", Line: 10, Side: "LEFT", Blob: baseBlob, Body: "why?"}),
 		},
+		{
+			name: "a comment on a range of lines of one hunk goes in", call: "drafts", body: lines(7, 13),
+			wantCode: http.StatusOK, wantReview: with(Draft{Path: "a.go", StartLine: 7, Line: 13, Side: "RIGHT", Blob: headBlob, Body: "why?"}),
+		},
+		{
+			name: "a range that starts above the hunk is refused with why", call: "drafts", body: lines(5, 10), wantCode: http.StatusBadRequest,
+			wantError: "lines 5 to 10 are not in one hunk of the pull request's diff on GitHub", wantReview: kept,
+		},
+		{name: "a range that ends outside the hunks is refused with why", call: "drafts", body: lines(10, 14), wantCode: http.StatusBadRequest, wantError: outside, wantReview: kept},
+		{name: "a range that does not start above its end is refused", call: "drafts", body: lines(10, 10), wantCode: http.StatusBadRequest, wantReview: kept},
+		{name: "a range on a file is refused", call: "drafts", body: `{"path":"gone.go","startLine":1,"body":"why?"}`, wantCode: http.StatusBadRequest, wantReview: kept},
 		{name: "a line outside the hunks is refused with why", call: "drafts", body: line(14, "RIGHT", headBlob), wantCode: http.StatusBadRequest, wantError: outside, wantReview: kept},
 		{
 			name: "a line of a version of the file the head no longer has is refused", call: "drafts", body: line(10, "RIGHT", baseBlob),
@@ -271,7 +285,7 @@ func TestDrafts(t *testing.T) {
 // whose hunk runs from line 2 to 8 on both sides, and b.go. It is stacked on
 // one that changed line 7 of a.go, and GitHub may have moved its base to
 // moved, which forked below that one. The review has a comment on each side
-// of line 5, one on b.go and a reply, which the page lists, and one written
+// of line 5, the right one on lines 4 to 5, one on b.go and a reply, which the page lists, and one written
 // before a push changed a.go and one added since, which it does not.
 func TestSubmitReview(t *testing.T) {
 	g := newTestRepo(t)
@@ -285,7 +299,7 @@ func TestSubmitReview(t *testing.T) {
 	blobOf := func(rev, path string) string { return strings.TrimSpace(g.git("rev-parse", rev+":"+path)) }
 	headBlob, baseBlob := blobOf(head, "a.go"), blobOf(base, "a.go")
 	review := Review{Body: "looks good", Drafts: []Draft{
-		{ID: "line", Path: "a.go", Line: 5, Side: "RIGHT", Blob: headBlob, Body: "why five?"},
+		{ID: "line", Path: "a.go", StartLine: 4, Line: 5, Side: "RIGHT", Blob: headBlob, Body: "why five?"},
 		{ID: "left", Path: "a.go", Line: 5, Side: "LEFT", Blob: baseBlob, Body: "keep 5"},
 		{ID: "file", Path: "b.go", Body: "all of b"},
 		{ID: "reply", Path: "a.go", Thread: "PRRT_1", Body: "agreed"},
@@ -297,7 +311,7 @@ func TestSubmitReview(t *testing.T) {
 	const reviewURL = "https://github.com/o/r/pull/1#pullrequestreview-1"
 	start := []string{"read", "start PR_1 at " + head}
 	added := slices.Concat(start, []string{
-		"thread body=why five? line=5 path=a.go side=RIGHT",
+		"thread body=why five? line=5 path=a.go side=RIGHT startLine=4 startSide=RIGHT",
 		"thread body=keep 5 line=5 path=a.go side=LEFT",
 		"thread body=all of b path=b.go subjectType=FILE",
 		"reply body=agreed pullRequestReviewThreadId=PRRT_1",

@@ -265,38 +265,39 @@ func (t *Tracker) draftProblems(ctx context.Context, pr PR, base string, drafts 
 
 // SubmitReview posts the drafts of the pull request's review that ids name,
 // with the text body and the verdict event, to GitHub as one review of
-// head, the head dejadiff synced, and returns what is left of the review and
-// the posted review's URL. The review starts pending on GitHub, takes the
-// comments, and is submitted; when that fails, the pending review is
-// deleted and the drafts stay.
-func (t *Tracker) SubmitReview(ctx context.Context, ref PRRef, event, body, head string, ids []string) (Review, string, error) {
+// head, the head dejadiff synced, and returns the pull request with what is
+// left of its review, and the posted review's URL. The review starts pending
+// on GitHub, takes the comments, and is submitted; when that fails, the
+// pending review is deleted and the drafts stay. A review that approves or
+// requests changes marks head reviewed, as a sync would from GitHub.
+func (t *Tracker) SubmitReview(ctx context.Context, ref PRRef, event, body, head string, ids []string) (PR, string, error) {
 	// One post of a review at a time: two would both post its drafts. One
 	// that comes after finds them gone.
 	if _, running := t.posting.LoadOrStore(ref.Key(), true); running {
-		return Review{}, "", errPostRunning
+		return PR{}, "", errPostRunning
 	}
 	defer t.posting.Delete(ref.Key())
 	pr, ok := t.store.Get(ref.Key())
 	if !ok {
-		return Review{}, "", errNotFound
+		return PR{}, "", errNotFound
 	}
 	drafts, ok := pr.Review.listed(ids)
 	switch {
 	case !ok:
-		return Review{}, "", errReviewChanged
+		return PR{}, "", errReviewChanged
 	case head != pr.head():
-		return Review{}, "", errReviewMoved
+		return PR{}, "", errReviewMoved
 	}
 	target, err := t.gh.ReviewTarget(ctx, ref)
 	switch {
 	case err != nil:
-		return Review{}, "", refusal(err)
+		return PR{}, "", refusal(err)
 	case target.Head != head:
-		return Review{}, "", errReviewMoved
+		return PR{}, "", errReviewMoved
 	case target.Authored && event != "COMMENT":
-		return Review{}, "", errOwnPullRequest
+		return PR{}, "", errOwnPullRequest
 	case target.Pending:
-		return Review{}, "", errPendingReview
+		return PR{}, "", errPendingReview
 	}
 	// GitHub counts the lines from the merge base with its own base, which
 	// may have moved without a push to the head: retargeted, or force pushed.
@@ -310,26 +311,26 @@ func (t *Tracker) SubmitReview(ctx context.Context, ref PRRef, event, body, head
 			base, err = repo.MergeBase(ctx, head, target.Base)
 		}
 		if err != nil {
-			return Review{}, "", err
+			return PR{}, "", err
 		}
 	}
 	problems, err := t.draftProblems(ctx, pr, base, drafts)
 	if err != nil {
-		return Review{}, "", err
+		return PR{}, "", err
 	}
 	if len(problems) > 0 {
-		return Review{}, "", &draftsError{"GitHub would not take some of the comments where they are", problems}
+		return PR{}, "", &draftsError{"GitHub would not take some of the comments where they are", problems}
 	}
 	id, err := t.gh.StartReview(ctx, target.ID, target.Head)
 	var gerrs gqlErrors
 	switch {
 	case err != nil && strings.Contains(err.Error(), "one pending review"):
-		return Review{}, "", errPendingReview
+		return PR{}, "", errPendingReview
 	case err != nil && !errors.As(err, &gerrs) && !cannotWrite(err):
 		// GitHub's answer may be all that got lost.
-		return Review{}, "", fmt.Errorf("%w; GitHub may have started the review anyway: if dejadiff then says you have one pending, discard it on GitHub", err)
+		return PR{}, "", fmt.Errorf("%w; GitHub may have started the review anyway: if dejadiff then says you have one pending, discard it on GitHub", err)
 	case err != nil:
-		return Review{}, "", refusal(err)
+		return PR{}, "", refusal(err)
 	}
 	comments := make([]ReviewComment, len(drafts))
 	for i, d := range drafts {
@@ -346,15 +347,20 @@ func (t *Tracker) SubmitReview(ctx context.Context, ref PRRef, event, body, head
 		url, err = t.dropReview(ctx, id, refusal(err), true)
 	}
 	if err != nil {
-		return Review{}, "", err
+		return PR{}, "", err
 	}
 	// The review is posted whatever the store says: one taken out of it
 	// meanwhile is not there to change.
-	updated, err := t.store.Update(pr.Key(), func(p *PR) { p.Review = p.Review.posted(drafts, body) })
+	updated, err := t.store.Update(pr.Key(), func(p *PR) {
+		p.Review = p.Review.posted(drafts, body)
+		if event != "COMMENT" && p.takesReview(head) {
+			p.markReviewed(head, head, SinceReview{})
+		}
+	})
 	if err != nil && !errors.Is(err, errNotFound) {
 		log.Printf("store %s after posting its review: %v", pr.Key(), err)
 	}
-	return updated.Review, url, nil
+	return updated, url, nil
 }
 
 // notTaken is the error of the comments, drafts by index, that GitHub

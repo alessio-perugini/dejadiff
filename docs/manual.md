@@ -283,7 +283,8 @@ builder that keeps multi-platform images.
   *Changed since your review*, with the revisions that came since and
   about how long they take to review.
 - **Reviewed on GitHub**: approving or requesting changes on GitHub marks
-  the revision you reviewed at the next sync, also when a later push
+  the revision you reviewed at the next sync, and at once when you post
+  the review from dejadiff, also when a later push
   dismissed the review; a review that only comments does not. A later
   revision you marked by hand keeps its mark, while a mark you cleared comes
   back. When the author pushed on normally before dejadiff saw the commit you
@@ -375,7 +376,8 @@ builder that keeps multi-platform images.
   *Request changes*, and lists every draft it posts with them, before
   *Post review* posts it,
   which the line under the title, with a link to the review, and the
-  bottom of the window then say. A push since
+  bottom of the window then say. *Approve* and *Request changes* also mark
+  the push it posts on reviewed, unless you marked a later one. A push since
   leaves a comment in place when it leaves its file alone; one on a file it
   changed is named, to delete or write again, and a push dejadiff has not
   synced stops the post until you sync. The review starts pending on

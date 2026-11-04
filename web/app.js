@@ -25,7 +25,8 @@ const local = {
 };
 
 // narrowNav matches the windows where the nav stands above the list, not
-// beside it: there it starts folded, and keeps its fold apart.
+// beside it: there it starts folded, and keeps its fold apart. The left
+// column of a pull request stands above the diff there too, folded.
 const narrowNav = matchMedia('(max-width: 900px)');
 const navKey = () => (narrowNav.matches ? 'dejadiff:saved-hidden-narrow' : 'dejadiff:saved-hidden');
 
@@ -308,13 +309,16 @@ async function showHome() {
     location.replace(`#/r/${repos[0].owner}/${repos[0].repo}`);
     return;
   }
+  // Nothing is tracked yet, so the page asks for the one thing it needs.
+  // The brand is already in the bar: the heading says what to do instead,
+  // which leaves the box's placeholder only the forms it takes.
   app.replaceChildren(el('section', { class: 'home' },
-    el('h1', {}, 'dejadiff'),
+    el('h1', {}, 'Open a pull request or repository'),
     el('p', { class: 'muted lead' },
-      'dejadiff records every push to a pull request, force pushes included, and shows what changed between any two of them. ',
-      'Tip: swap ', el('code', {}, 'github.com'), ' for ', el('code', {}, location.host), ' in a pull request or repository URL to open it here.'),
-    trackForm('Open a pull request or a repository: owner/repo#123, owner/repo or a GitHub URL'),
-    el('div', { class: 'empty' }, 'Nothing tracked yet. Open a repository to list its pull requests, or a single pull request.')));
+      'dejadiff records every push to a pull request, force pushes included, and shows what changed between any two of them.'),
+    trackForm('owner/repo#123, owner/repo or a GitHub URL'),
+    el('p', { class: 'muted small' },
+      'Tip: swap ', el('code', {}, 'github.com'), ' for ', el('code', {}, location.host), ' in a pull request or repository URL to open it here.')));
 }
 
 // ---------- filters and labels ----------
@@ -356,7 +360,7 @@ const statusEmpty = (s) => ({
 })[s] || `No pull request is ${STATUS_NAME[s].toLowerCase()}.`;
 
 // statusGlyph is the mark of a status, a shape of its own, in the accent for
-// the ones that wait for you. Beside the status's name it is decoration; with
+// the ones that changed since you looked. Beside the status's name it is decoration; with
 // label, where no name is written, as on a row, it is an image of that name.
 const statusGlyph = (s, title, label = false) => el('span', {
   class: `st st-${s}`,
@@ -510,13 +514,12 @@ function ciIcon(ci) {
 }
 
 // checksToggle is the mark of the checks in the header, a button that opens
-// and folds the list of them under the header. Once the list is read it
-// counts the failing checks, or the pending ones, beside the glyph.
+// and folds the list of them under the header. It keeps one width: the
+// counts, once the list is read, are in its title and the list's head.
 function checksToggle(page) {
   const check = CHECKS[page.pr.ci];
   if (!check) return null;
   const list = page.checks?.list;
-  const n = list && ['fail', 'wait'].includes(check[1]) ? list.filter((c) => c.result === check[1]).length : 0;
   return el('button', {
     type: 'button',
     class: `ci-toggle checks-${check[1]}`,
@@ -525,8 +528,7 @@ function checksToggle(page) {
     'aria-label': list ? `${check[0]}: ${checksSummary(list)}` : check[0],
     title: `${list ? checksSummary(list) : check[2]}; click to ${page.checksOpen ? 'fold' : 'list'} the checks`,
     onclick: () => toggleChecks(page),
-  }, el('span', { class: 'ci', 'aria-hidden': 'true' }, GLYPHS[check[1]]), n > 0 && el('span', { class: 'n' }, num(n)),
-  el('span', { class: 'chevron', 'aria-hidden': 'true' }));
+  }, el('span', { class: 'ci', 'aria-hidden': 'true' }, GLYPHS[check[1]]), el('span', { class: 'chevron', 'aria-hidden': 'true' }));
 }
 
 // toggleChecks opens or folds the checks under the header, asking GitHub for
@@ -565,8 +567,24 @@ function checksPanel(page) {
   if (!c) body = el('p', { class: 'muted' }, 'Loading checks…');
   else if (c.error) body = el('div', { class: 'warn' }, `Could not read the checks from GitHub: ${c.error}`);
   else if (c.list.length === 0) body = el('p', { class: 'muted' }, 'The head has no checks.');
-  else body = el('ul', { class: 'checks-list' }, c.list.map((check) => checkRow(page, check)));
+  else body = quietSplit(page, 'checks', c.list, (list) => el('ul', { class: 'checks-list' }, list.map((check) => checkRow(page, check))));
   return el('section', { class: 'checks', 'aria-label': 'Checks' }, head, body);
+}
+
+// quietSplit lists the checks or steps that want a look, failing or
+// pending, and folds the ones that passed or were skipped under their count:
+// a run of passes would bury the one that failed. With none that wants a
+// look the fold starts open, and it stays as you leave it while the page
+// does, as the panel is drawn again.
+function quietSplit(page, key, items, list) {
+  const loud = items.filter((x) => x.result === 'fail' || x.result === 'wait');
+  const quiet = items.filter((x) => !loud.includes(x));
+  page.quietOpen ||= new Map();
+  return [loud.length > 0 && list(loud), quiet.length > 0 && el('details', {
+    class: 'checks-quiet',
+    open: page.quietOpen.get(key) ?? !loud.length,
+    ontoggle: (e) => page.quietOpen.set(key, e.target.open),
+  }, el('summary', {}, checksSummary(quiet)), list(quiet))];
 }
 
 // checksSummary counts the checks by result: 2 failing · 9 passing.
@@ -599,18 +617,20 @@ function checkRow(page, check) {
       'aria-expanded': String(open),
       onclick: () => toggleSteps(page, check.id),
     }, open ? 'Hide steps' : 'Steps') : null,
-    open && stepsList(page.steps?.[check.id]));
+    open && stepsList(page, check.id));
 }
 
 // stepsList is the steps of a job, or the note while they load or fail to.
-function stepsList(s) {
+// The ones that passed or were skipped fold away as the checks do.
+function stepsList(page, id) {
+  const s = page.steps?.[id];
   if (!s) return el('p', { class: 'muted steps-note' }, 'Loading steps…');
   if (s.error) return el('p', { class: 'warn steps-note' }, `Could not read the steps: ${s.error}`);
   if (s.list.length === 0) return el('p', { class: 'muted steps-note' }, 'The job has no steps.');
-  return el('ol', { class: 'steps' }, s.list.map((st) => el('li', { class: `step checks-${st.result}` },
+  return el('div', { class: 'steps' }, quietSplit(page, `steps-${id}`, s.list, (list) => el('ol', {}, list.map((st) => el('li', { class: `step checks-${st.result}` },
     el('span', { class: 'check-glyph', role: 'img', 'aria-label': RESULT_WORDS[st.result], title: RESULT_WORDS[st.result] }, GLYPHS[st.result]),
     el('span', { class: 'check-name' }, st.name),
-    checkDetail(st))));
+    checkDetail(st))))));
 }
 
 // toggleSteps folds the steps of an Actions job, asking GitHub for them the
@@ -656,7 +676,9 @@ function labelChip(label, { onclick, title, remove = false, prefix, quiet = fals
 
 // picker picks labels or authors to filter on from a searchable list: a
 // tick keeps the pull requests with one, "not" leaves them out. It lives
-// across reloads of the list, like the search box, so it stays open. item
+// across reloads of the list, like the search box, so it stays open. The
+// entries picked come first as it opens, and stay where they are while it
+// is open, so that one does not move under the pointer as it is picked. item
 // draws an entry, notTitle says what leaving one out does, and onPick(name,
 // how) keeps it ('keep'), leaves it out ('leave') or stops filtering by it ('').
 function picker({ title, noun, item, notTitle, onPick }) {
@@ -667,9 +689,11 @@ function picker({ title, noun, item, notTitle, onPick }) {
   let items = [];
   let kept = [];
   let left = [];
+  let first = new Set();
   const renderList = () => {
     const q = query.value.trim().toLowerCase();
-    const shown = items.filter((i) => !q || `${i.name} ${labelName(i.name)}`.toLowerCase().includes(q));
+    const shown = items.filter((i) => !q || `${i.name} ${labelName(i.name)}`.toLowerCase().includes(q))
+      .sort((a, b) => first.has(b.name) - first.has(a.name));
     // A tick applies the filter, and the list redraws under the focus.
     keepFocus(list, () => list.replaceChildren(...shown.map((i) => {
       const out = left.includes(i.name);
@@ -683,7 +707,7 @@ function picker({ title, noun, item, notTitle, onPick }) {
           }),
           item(i)),
         el('button', {
-          class: `btn small toggle${out ? ' on' : ''}`,
+          class: `btn small ctl toggle${out ? ' on' : ''}`,
           type: 'button',
           'data-key': `${noun}!:${i.name}`,
           'aria-pressed': String(out),
@@ -694,7 +718,12 @@ function picker({ title, noun, item, notTitle, onPick }) {
     if (!shown.length) list.append(el('li', { class: 'muted' }, `No ${noun} matches.`));
   };
   query.addEventListener('input', renderList);
-  picker.addEventListener('toggle', () => picker.open && query.focus());
+  picker.addEventListener('toggle', () => {
+    if (!picker.open) return;
+    first = new Set([...kept, ...left]);
+    renderList();
+    query.focus();
+  });
   // Down or Enter goes from the filter box to the entries, j and k or the
   // arrows move among them, / goes back to the box and Escape closes.
   picker.addEventListener('keydown', (e) => {
@@ -740,6 +769,28 @@ document.addEventListener('focusout', (e) => {
   const picker = e.target.closest?.('details.picker[open]');
   if (picker && e.relatedTarget && !picker.contains(e.relatedTarget)) picker.open = false;
 });
+// A panel opens rightwards from its button, as the toolbar reads, and
+// leftwards from its right edge only where it would run past the window:
+// measured as it opens, wherever the toolbar wraps. A panel that opens
+// leftwards anyway, Sort's and the ⋯'s, moves right as far as it would
+// start left of the 16px gutter: on a phone the head's ⋯ wraps to the
+// left of the window, with no room to its left for its panel. The bar's
+// menus place their own (fixedPanel), and at 720px and under a toolbar's
+// panel takes the toolbar's width (style.css). A panel open as the window
+// resizes, a phone turned, is placed again: not closed, as a phone's
+// keyboard resizes it too while you type in a panel's search box.
+function placePanel(panel) {
+  panel.classList.remove('flip');
+  panel.style.translate = '';
+  panel.classList.toggle('flip', panel.getBoundingClientRect().right > document.documentElement.clientWidth - 16);
+  const left = panel.getBoundingClientRect().left;
+  if (left < 16) panel.style.translate = `${16 - left}px`;
+}
+const OPEN_PANEL = 'details.picker[open] > .picker-panel:not(.fixed)';
+document.addEventListener('toggle', (e) => {
+  if (e.target.open && e.target.matches('details.picker')) e.target.querySelectorAll(':scope > .picker-panel:not(.fixed)').forEach(placePanel);
+}, true);
+addEventListener('resize', () => document.querySelectorAll(OPEN_PANEL).forEach(placePanel));
 
 // menu is a drop-down of controls with a button that opens it: a
 // details.picker, so a click outside it, Tab out of it and Escape close it,
@@ -808,21 +859,20 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   setPageTitle(`${key} · dejadiff`);
   const heading = el('h1', {});
   const count = el('span', {});
-  // refreshing shows while a list drawn before GitHub answered waits for it.
-  const refreshing = el('span', { class: 'syncing', hidden: true }, ' · refreshing');
   const headPager = el('nav', { class: 'pager-compact', 'aria-label': 'Pages' });
   // The filters show once there is a list to filter.
   const bar = el('div', { class: 'filters', hidden: true });
   const body = el('div', { class: 'inbox-body' }, el('div', { class: 'loading' }, 'Loading the open pull requests'));
+  const dots = el('span', { class: 'dots', 'aria-hidden': 'true' }, '⋯');
   // The ⋯ menu closes before it asks, as Escape closes it.
   const actions = menu({
     cls: 'overflow',
     key: 'actions',
     title: 'More actions',
     label: 'More actions',
-    summary: el('span', { class: 'dots', 'aria-hidden': 'true' }, '⋯'),
+    summary: dots,
     panel: el('button', {
-      class: 'menu-item',
+      class: 'menu-item danger',
       type: 'button',
       'data-key': 'unwatch',
       title: 'Forget the tracked pull requests of this repository; its local mirror and saved views stay on disk',
@@ -840,10 +890,18 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       },
     }, `Stop watching ${key}…`),
   });
+  // While a list drawn before GitHub answered waits for it, the ⋯ button
+  // says so by a dot, as a pull request's does while it syncs: words beside
+  // the count would move the head, and the list under it.
+  const refreshing = (on) => {
+    dots.classList.toggle('syncing-cue', on);
+    actions.firstElementChild.title = on ? 'More actions; refreshing from GitHub' : 'More actions';
+    actions.firstElementChild.setAttribute('aria-label', on ? 'More actions, refreshing from GitHub' : 'More actions');
+  };
   // sideToggle, at the top of the nav, folds it to a strip and opens it
   // again; the browser remembers. renderSaved draws the rest, sideBody.
   const sideToggle = el('button', {
-    class: 'btn small quiet side-toggle',
+    class: 'btn small ctl side-toggle',
     'aria-label': 'Views',
     onclick: () => {
       prefs.savedHidden = !prefs.savedHidden;
@@ -862,7 +920,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   showSide();
   app.replaceChildren(el('div', { class: 'layout' }, side, el('div', { class: 'main' }, el('section', { class: 'home inbox' },
     el('div', { class: 'inbox-head' },
-      heading, el('span', { class: 'inbox-sub' }, count, refreshing), el('span', { class: 'spacer' }), headPager, actions),
+      heading, el('span', { class: 'inbox-sub' }, count), el('span', { class: 'spacer' }), headPager, actions),
     bar, body))));
   // repos are the watched repositories, which the nav lists.
   let repos = [];
@@ -906,7 +964,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   // The search box lives across reloads, so typing in it keeps its focus.
   let typing;
   const search = el('input', {
-    type: 'search', class: 'filter-text list-search', placeholder: 'Filter by title, #number, author or branch',
+    type: 'search', class: 'filter-text list-search', placeholder: 'Filter by title, #, author, branch',
     'aria-label': 'Filter the pull requests', value: f.q,
   });
   // Enter goes from the box to the first pull request the list shows, once
@@ -981,11 +1039,13 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     text: 'Size what is left since your review',
     onchange: (sinceReview) => apply({ ...f, sinceReview }),
   });
+  // The row that cannot apply says why under it, where a touch can read it.
+  const sinceNote = el('p', { class: 'menu-note' }, 'Pick a level or sort by effort first');
   const effort = menu({
     cls: 'effort',
     key: 'effort',
     title: 'Filter by review effort',
-    panel: [el('div', { class: 'menu-head' }, 'Review effort'), levels.map(([row]) => row), el('hr'), sinceRow],
+    panel: [el('div', { class: 'menu-head' }, 'Review effort'), levels.map(([row]) => row), el('hr'), sinceRow, sinceNote],
   });
   effort.update = () => {
     for (const [i, [, box]] of levels.entries()) box.checked = f.effort.includes(EFFORT_LEVELS[i]);
@@ -995,6 +1055,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     since.disabled = !sizing;
     since.checked = sizing && f.sinceReview;
     sinceRow.classList.toggle('disabled', !sizing);
+    sinceNote.hidden = sizing;
     sinceRow.title = sizing
       ? 'Size what is left to review: what changed since the revision you marked reviewed, all of it where you marked none, nothing where you marked the head'
       : 'Pick an effort level or sort by effort first';
@@ -1009,28 +1070,37 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     ['unreviewed', 'Pushed since your review',
       'Keeps the pull requests pushed to after the revision you marked reviewed, in any section, drafts and yours included'],
   ].map(([name, text, title]) => [name, menuCheck({ key: `more:${name}`, text, title, onchange: (on) => apply({ ...f, [name]: on }) })]);
+  // Pushes names what most of its rows keep; its drafts' rows say theirs,
+  // and its title both.
   const more = menu({
     cls: 'more',
     key: 'more',
     title: 'Filter by draft and by pushes',
     panel: [el('div', { class: 'menu-head' }, 'Drafts'), drafts.map(([row]) => row), el('hr'),
-      el('div', { class: 'menu-head' }, 'In any section'), toggles.map(([, [row]]) => row)],
+      el('div', { class: 'menu-head' }, 'Pushed'), toggles.map(([, [row]]) => row),
+      el('p', { class: 'menu-note' }, 'In any section, drafts and yours too')],
   });
   more.update = () => {
     for (const [i, value] of ['', 'ready', 'draft'].entries()) drafts[i][1].checked = f.draft === value;
     for (const [name, [, box]] of toggles) box.checked = f[name];
-    more.querySelector('summary').replaceChildren(...countSummary('More', (f.draft ? 1 : 0) + toggles.filter(([name]) => f[name]).length));
+    more.querySelector('summary').replaceChildren(...countSummary('Pushes', (f.draft ? 1 : 0) + toggles.filter(([name]) => f[name]).length));
   };
   const sorts = SORTS.map(([value, text]) => menuCheck({ key: `sort:${value || 'updated'}`, text, name: 'inbox-sort', onchange: () => apply({ ...f, sort: value }) }));
-  const sort = menu({ cls: 'sort', key: 'sort', title: 'Sort the pull requests', panel: sorts.map(([row]) => row) });
+  const sort = menu({ cls: 'sort', key: 'sort', title: 'Sort the pull requests', panel: [el('div', { class: 'menu-head' }, 'Sort by'), sorts.map(([row]) => row)] });
+  // On a phone Group and Sort are their icons, to share the menus' row:
+  // their words stay for the screen readers (style.css), and Sort names
+  // the order in its tooltip too.
   sort.update = () => {
     for (const [i, [value]] of SORTS.entries()) sorts[i][1].checked = f.sort === value;
-    sort.querySelector('summary').replaceChildren(SORTS.find(([value]) => value === f.sort)[1]);
+    const text = SORTS.find(([value]) => value === f.sort)[1];
+    const summary = sort.querySelector('summary');
+    summary.title = `Sort the pull requests: ${text.toLowerCase()} first`;
+    summary.replaceChildren(el('span', { class: 'ctl-icon', 'aria-hidden': 'true' }, '⇅'), el('span', { class: 'ctl-text' }, text));
   };
   // Grouped, the list comes in sections by review status; off, it is one
   // list by the sort. The browser remembers.
   const group = el('button', {
-    class: 'btn toggle',
+    class: 'btn ctl',
     type: 'button',
     'data-key': 'group',
     title: 'Show the pull requests in sections by review status; off, one list by the sort',
@@ -1041,14 +1111,14 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       history.replaceState(null, '', repoHash(owner, repo, f, pageNo));
       load(false);
     },
-  }, 'Group by status');
+  }, el('span', { class: 'ctl-icon', 'aria-hidden': 'true' }, '▤'), el('span', { class: 'ctl-text' }, 'Group by status'));
   // The toolbar stays as it is across reloads, so a menu open stays open;
-  // the chips under it are drawn again. Group and Sort keep together at its
-  // end.
+  // the chips under it are drawn again. The menus that filter keep together,
+  // and Group and Sort at its end.
   const chips = el('div', { class: 'filter-row active-filters', hidden: true });
   bar.replaceChildren(el('div', { class: 'filter-row toolbar' },
     el('span', { class: 'search-box' }, search, el('kbd', { class: 'search-key', 'aria-hidden': 'true' }, '/')),
-    authors, labels, effort, more, el('span', { class: 'toolbar-end' }, group, sort)), chips);
+    el('span', { class: 'toolbar-menus' }, authors, labels, effort, more), el('span', { class: 'toolbar-end' }, group, sort)), chips);
 
   // editSaved changes the saved views as the server has them now, so that
   // what another page saved meanwhile stays, and tells whether it stored the
@@ -1091,7 +1161,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       e.preventDefault();
       saveAs(nameInput.value.trim());
     },
-  }, nameInput, nameButton, el('button', { class: 'btn quiet', type: 'button', onclick: () => stopNaming() }, 'Cancel'));
+  }, nameInput, nameButton, el('button', { class: 'btn ctl', type: 'button', onclick: () => stopNaming() }, 'Cancel'));
   const showName = () => {
     const same = named(nameInput.value);
     nameButton.textContent = same ? 'Replace' : 'Save';
@@ -1167,7 +1237,11 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   // editing is the saved view the nav renames or asks to delete, in place
   // of its entry: { name, how: 'rename' | 'delete' }.
   let editing = null;
-  const renameInput = el('input', { type: 'text', class: 'filter-text', required: true, maxlength: 100, 'aria-label': 'New name', 'data-act': 'name' });
+  // The box says how it ends: emptied, in its place, and on hover.
+  const renameInput = el('input', {
+    type: 'text', class: 'filter-text', required: true, maxlength: 100, 'aria-label': 'New name', 'data-act': 'name',
+    placeholder: 'Enter renames · Esc cancels', title: 'Enter renames · Esc cancels',
+  });
   renameInput.addEventListener('input', () => renameInput.setCustomValidity(''));
   renameInput.addEventListener('keydown', (e) => escaped(e) && stopEditing(true));
   // Clicking or tabbing away leaves the name as it was.
@@ -1278,7 +1352,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
         onkeydown: (e) => escaped(e) && stopEditing(true),
       }, el('span', { class: 'name' }, question),
       el('button', { class: 'btn small danger', 'data-act': 'confirm', onclick: () => remove(s.name) }, 'Delete'),
-      el('button', { class: 'btn small quiet', 'data-act': 'cancel', onclick: () => stopEditing(true) }, 'Cancel'));
+      el('button', { class: 'btn small ctl', 'data-act': 'cancel', onclick: () => stopEditing(true) }, 'Cancel'));
     }
     const on = savedKey(s) === filterKey(f);
     return el('div', { class: `saved-item${on ? ' on' : ''}`, 'data-name': s.name },
@@ -1286,31 +1360,34 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
         el('span', { class: 'name' }, s.name), countOf(v.page?.data.savedCounts?.[s.name])),
       icon(s.default ? '★' : '☆', s.default ? `Default: ${key} opens with it. Click to open it on every open pull request`
         : `Make it the default: ${key} opens with it`, 'default', () => setDefault(s.name, !s.default), s.default ? 'on' : ''),
-      icon('✎', `Rename “${s.name}”`, 'rename', () => startEditing(s.name, 'rename')),
+      icon('✎︎', `Rename “${s.name}”`, 'rename', () => startEditing(s.name, 'rename')),
       icon('×', `Delete “${s.name}”`, 'delete', () => startEditing(s.name, 'delete'), 'danger'));
   };
   // inboxEntry is All open, or the section of a status, with its count: a
   // link to the filters set now with those statuses only. It is lit when the
-  // list shows those statuses and no saved view.
+  // list shows those statuses and no saved view, and dimmed when it keeps
+  // none. All open has an empty glyph, so that every name starts in line.
   const inboxEntry = (s, lit) => {
     const statuses = s ? [s] : [];
     const on = !lit && f.statuses.join() === statuses.join();
     const counts = v.page?.data.counts;
     const unknown = s === 'mine' && !v.me;
-    return el('div', { class: `saved-item${on ? ' on' : ''}` },
+    const n = counts && !unknown ? (s ? counts[s] : STATUS_KEYS.reduce((sum, x) => sum + counts[x], 0)) : null;
+    return el('div', { class: `saved-item${on ? ' on' : ''}${n === 0 ? ' zero' : ''}` },
       navLink({ ...f, statuses }, {
         'data-key': `inbox:${s || 'all'}`,
         'aria-current': on ? 'page' : null,
         title: s ? `${STATUS_NAME[s]}: ${statusWhy(s, v.me)}` : `Every open pull request of ${key} the other filters keep`,
-      }, s && statusGlyph(s), el('span', { class: 'name' }, s ? STATUS_NAME[s] : 'All open'),
+      }, s ? statusGlyph(s) : el('span', { class: 'st', 'aria-hidden': 'true' }), el('span', { class: 'name' }, s ? STATUS_NAME[s] : 'All open'),
       unknown ? el('span', { class: 'count', title: `Who you are on GitHub is not known: ${v.meError || 'GitHub has not said yet'}` }, '—')
-        : countOf(counts && (s ? counts[s] : STATUS_KEYS.reduce((n, x) => n + counts[x], 0)))));
+        : countOf(n)));
   };
   // renderSaved draws the nav: the inbox, All open and each section with its
   // count; the saved views; the repositories; and the closed pull requests
-  // still tracked. One view is lit at most: the saved view the list shows,
-  // else the inbox entry of its statuses. Drawing it again drops the focus,
-  // so it goes back to the same control of the same entry.
+  // still tracked; Save view… stands once, next to the filters it keeps.
+  // One view is lit at most: the saved view the list shows, else the inbox
+  // entry of its statuses. Drawing it again drops the focus, so it goes back
+  // to the same control of the same entry.
   const renderSaved = () => {
     const at = side.contains(document.activeElement) && document.activeElement;
     const was = at && [at.closest('[data-name]')?.dataset.name, at.dataset.act, at.dataset.key];
@@ -1324,14 +1401,11 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       el('nav', { class: 'saved-list nav-views', 'aria-label': 'Saved views' },
         el('h2', {}, 'Saved views'),
         saved.map(savedEntry),
-        narrowing(f) && !lit && el('div', { class: 'saved-item' },
-          el('button', { class: 'nav-act', type: 'button', 'data-key': 'nav:save', title: `Name these filters and keep them as a view of ${key}`, onclick: startNaming },
-            '+ Save view…')),
-        saved.length === 0 && el('p', { class: 'muted small' }, 'None yet: set some filters, then Save view… keeps them here.'),
+        saved.length === 0 && el('p', { class: 'muted small' }, 'No saved views yet. Filter the list, then Save view…'),
         saveError && el('p', { class: 'error small', role: 'alert' }, saveError)),
       el('nav', { class: 'saved-list nav-repos', 'aria-label': 'Repositories' },
         el('h2', {}, 'Repositories'),
-        (repos.some(here) ? repos : [...repos, { owner, repo }]).map((r) => el('div', { class: `saved-item${here(r) ? ' on' : ''}` },
+        (repos.some(here) ? repos : [...repos, { owner, repo }]).map((r) => el('div', { class: `saved-item${here(r) ? ' here' : ''}` },
           el('a', { href: `#/r/${r.owner}/${r.repo}`, 'data-key': `repo:${r.owner}/${r.repo}`, 'aria-current': here(r) ? 'true' : null },
             el('span', { class: 'name' }, `${r.owner}/${r.repo}`), here(r) && countOf(data?.open)))),
         el('div', { class: 'saved-item' },
@@ -1414,10 +1488,13 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     const lit = litView();
     heading.textContent = lit ? lit.name : f.statuses.length > 1 ? 'Filtered' : STATUS_NAME[f.statuses[0]] || 'All open';
     const total = (statuses) => statuses.reduce((n, s) => n + (data.counts?.[s] || 0), 0);
-    const inFolded = total([...foldedStatuses(f)]);
+    const folded = [...foldedStatuses(f)];
+    const inFolded = total(folded);
     count.replaceChildren(...[
       narrowing(f) ? `${num(total(shownStatuses(f)))} of ${num(data.open)} open` : `${num(data.open)} open`,
-      inFolded > 0 && ` · ${num(inFolded)} in folded sections`,
+      inFolded > 0 && el('span', {
+        title: `In the folded sections, which the pages leave out: ${folded.map((s) => STATUS_NAME[s]).join(', ')}`,
+      }, ` · ${num(inFolded)} folded`),
       data.unestimated.length > 0 && el('span', {
         title: [f.effort.length > 0
           ? 'dejadiff has no review effort estimate for them yet: the page syncs them, then lists the ones that match'
@@ -1477,12 +1554,12 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     renderFilters(page.data);
     renderHead(page.data);
     renderSaved();
-    refreshing.hidden = refreshed;
+    refreshing(!refreshed);
     body.classList.remove('stale');
     const at = document.activeElement;
     const held = body.contains(at) && at.matches('a.pr-title:focus-visible') && at.getAttribute('href');
     keepFocus(body, () => body.replaceChildren(...[
-      inboxTable(owner, repo, page, f, { me: v.me, meError: v.meError, onLabel: toggleLabel, onFold: (s) => v.fold(s, 'a'), onClear: () => apply(filtersFrom(new URLSearchParams())) }),
+      inboxTable(owner, repo, page, f, { me: v.me, meError: v.meError, onLabel: toggleLabel, onFold: (s) => v.fold(s, 'a') }),
       pager(owner, repo, page.data, f),
       closedTable(page.data.closed, 'Closed, still tracked', true)].filter(Boolean)));
     // A section folded or unfolded takes the focus to its fold button.
@@ -1547,7 +1624,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     } catch (err) {
       if (!live()) return;
       body.classList.remove('stale');
-      refreshing.hidden = true;
+      refreshing(false);
       if (v.page) {
         body.prepend(errorBox(`Could not refresh the list from GitHub: ${err.message}`));
         return;
@@ -1708,10 +1785,12 @@ function effortTitle(e, what) {
 
 // effortChip shows the review effort of what: its level and, when there is
 // anything to read, about how long it takes. The list's column draws it as
-// text, without the tag (cls), its title led by lead.
+// text, without the tag (cls), its title led by lead. The dot between them
+// is apart, for a card of the list, whose line has dots of its own, to leave
+// out.
 function effortChip(e, what, { cls = 'tag effort', lead = '' } = {}) {
   return el('span', { class: cls, title: lead + effortTitle(e, what) },
-    el('b', {}, e.level), e.minutes > 0 && el('span', { class: 't' }, ` · ${effortTime(e.minutes)}`));
+    el('b', {}, e.level), e.minutes > 0 && el('span', { class: 't' }, ' ', el('span', { class: 'sep' }, '·'), ` ${effortTime(e.minutes)}`));
 }
 
 // effortBrief is a review effort in a few letters, where a size or a range
@@ -1757,10 +1836,12 @@ function rowSignal(sum, tracked, sync) {
   const revs = tracked.revisions || [];
   const latest = revs.at(-1);
   // A range ends at the latest revision dejadiff has: it says nothing of a
-  // push it has not synced yet.
+  // push it has not synced yet. One that starts at a head that is no
+  // revision dejadiff has names its end alone.
   // Under the section by status that names what the range is since, the
   // range goes alone.
-  const range = (from, since, status) => [from && latest && from !== latest ? `r${from.n} → r${latest.n}` : 'pushed',
+  const ends = (from) => (from ? `r${from.n} → r${latest.n}` : `→ r${latest.n}`);
+  const range = (from, since, status) => [latest && from !== latest ? ends(from) : 'pushed',
     (prefs.flat || sum.status !== status) && since].filter(Boolean).join(' ');
   if (tracked.reviewed && tracked.reviewed !== sum.headOid) {
     const since = sinceHolds(tracked) && tracked.sinceReview;
@@ -1769,12 +1850,12 @@ function rowSignal(sum, tracked, sync) {
     const title = ['Pushed after the revision you marked reviewed',
       since && `Left since your review: ${effortTitle(since, 'what changed since your review')}`].filter(Boolean).join('\n');
     return el('span', { class: 'signal', title },
-      range(revs.findLast((r) => r.sha === tracked.reviewed), 'since your review', 'changed'),
+      range(revs.findLast((r) => r.sha === tracked.reviewed), 'since review', 'changed'),
       since && el('span', { class: 'since' }, ` · ${effortBrief(since)}`));
   }
   if (sum.status === 'updated') {
     return el('span', { class: 'signal', title: seenTitle(tracked, 'updated') },
-      range(revs.findLast((r) => r.sha === tracked.seen?.head), 'since you looked', 'updated'));
+      range(revs.findLast((r) => r.sha === tracked.seen?.head), 'since seen', 'updated'));
   }
   const forced = revs.filter((r) => r.kind === 'force-push').length;
   return el('span', { class: 'muted', title: `${plural(revs.length, 'revision')}, ${plural(forced, 'force push', 'force pushes')}` },
@@ -1789,7 +1870,7 @@ function sizeText(r) {
   const [add, del] = e ? [e.additions, e.deletions + (e.deletedLines || 0)] : [r.additions, r.deletions];
   const generated = e?.generated || 0;
   return el('span', { title: all + (generated > 0 ? `, ${plural(generated, 'generated file')} with ${lines(e.generatedLines)} among them` : '') },
-    el('span', { class: 'add' }, `+${num(add)}`), ' ', el('span', { class: 'del' }, `−${num(del)}`));
+    el('span', { class: add ? 'add' : 'add zero' }, `+${num(add)}`), ' ', el('span', { class: del ? 'del' : 'del zero' }, `−${num(del)}`));
 }
 
 // effortCell is the review effort of a row: of its latest revision or, with
@@ -1806,7 +1887,9 @@ function effortCell(sum, tracked, sinceOn) {
 
 // inboxRow is a row of the list. Its section stays the one the server
 // said; a pull request opened since only looks read, until the list moves it.
-function inboxRow(owner, repo, { sum, tracked, sync, seenNow }, { sinceOn, onLabel }) {
+// It leaves out the labels the list is filtered by, kept, which every row
+// would repeat.
+function inboxRow(owner, repo, { sum, tracked, sync, seenNow }, { sinceOn, onLabel, kept }) {
   const href = prHash({ owner, repo, number: sum.number });
   const glyph = seenNow ? 'seen' : sum.status;
   const sized = (tracked?.revisions || []).findLast((r) => !r.missing);
@@ -1823,7 +1906,6 @@ function inboxRow(owner, repo, { sum, tracked, sync, seenNow }, { sinceOn, onLab
   },
   el('td', { class: 'c-st' }, statusGlyph(glyph, `${STATUS_NAME[glyph]}: ${statusWhy(glyph)}`, true)),
   el('td', { class: 'c-title' }, el('div', { class: 't' },
-    sum.draft && (prefs.flat || sum.status === 'mine') && el('span', { class: 'tag draft' }, 'Draft'),
     ciIcon(sum.ci),
     el('a', { class: 'pr-title', href, title: `${sum.title}\n${statusLine}`, 'data-key': `#${sum.number}` }, titleParts(sum.title)),
     // The number, the pull request below and the labels give way to the
@@ -1832,13 +1914,17 @@ function inboxRow(owner, repo, { sum, tracked, sync, seenNow }, { sinceOn, onLab
     // reach them.
     el('span', { class: 'extras' },
       el('span', { class: 'n' }, `#${sum.number}`),
+      // A draft says so after its number, a muted word, where neither its
+      // section nor its mark does: a pill before the title would start
+      // that title off the edge of the others.
+      sum.draft && glyph !== 'draft' && (prefs.flat || sum.status === 'mine') && el('span', {}, 'draft'),
       sum.stackedOn > 0 && el('a', {
         class: 'on',
         href: prHash({ owner, repo, number: sum.stackedOn }),
         title: `Stacked: based on the branch of #${sum.stackedOn}`,
         tabindex: '-1',
       }, `on #${sum.stackedOn}`),
-      (sum.labels || []).map((l) => labelChip(l, { quiet: true, onclick: () => onLabel(l.name), title: `Filter by ${labelName(l.name)}`, tabindex: '-1' }))))),
+      (sum.labels || []).filter((l) => !kept.has(l.name.toLowerCase())).map((l) => labelChip(l, { quiet: true, onclick: () => onLabel(l.name), title: `Filter by ${labelName(l.name)}`, tabindex: '-1' }))))),
   el('td', { class: 'c-rev' }, rowSignal(sum, tracked, sync)),
   el('td', { class: 'c-size' }, sized ? sizeText(sized) : el('span', { class: 'muted' }, '—')),
   el('td', { class: 'c-effort' }, effortCell(sum, tracked, sinceOn)),
@@ -1858,7 +1944,7 @@ const INBOX_COLUMNS = [['c-st', ''], ['c-title', 'Pull request'], ['c-rev', 'Rev
 // order, and a folded one is its header alone, where its rows would be: the
 // counts tell where each section starts among the pages. Else the rows come
 // in the sort's order, without headers. Every row keeps its glyph.
-function inboxTable(owner, repo, page, f, { me, meError, onLabel, onFold, onClear }) {
+function inboxTable(owner, repo, page, f, { me, meError, onLabel, onFold }) {
   const { data } = page;
   const rows = [...page.rows.values()];
   const counts = data.counts || {};
@@ -1873,14 +1959,20 @@ function inboxTable(owner, repo, page, f, { me, meError, onLabel, onFold, onClea
       return empty(`Who you are on GitHub is not known, so dejadiff cannot tell your pull requests: ${meError || 'GitHub has not said yet'}`);
     }
     if (f.statuses.length === 1 && !narrowing({ ...f, statuses: [] })) return empty(statusEmpty(f.statuses[0]));
-    return empty('No open pull request matches these filters. ', el('button', { class: 'btn small', type: 'button', 'data-key': 'empty-clear', onclick: onClear }, 'Clear filters'));
+    // Clear filters is in the row of chips above, whenever filters are set.
+    return empty('No open pull request matches these filters.');
   }
   const sinceOn = f.sinceReview && (f.effort.length > 0 || effortSort(f));
+  // The filters match a label in any case, as GitHub does: so do the rows.
+  const kept = new Set(f.labels.map((l) => l.toLowerCase()));
   const tbodies = [];
   let into = null;
   // head starts the section of a status: open, with its rows to come, or
   // folded, a header alone that unfolds it on a click.
   const head = (s, open, continued) => {
+    // What the status means is the name's title, the sentence the row's
+    // glyph says in its own: the header has no room for it beside the name.
+    const why = statusWhy(s, me);
     const fold = el('button', {
       class: 'sec-fold ctl',
       type: 'button',
@@ -1896,8 +1988,8 @@ function inboxTable(owner, repo, page, f, { me, meError, onLabel, onFold, onClea
     into = el('tbody', { class: `sec${open ? '' : ' folded'}`, 'data-status': s },
       el('tr', { class: `sec-head${open ? '' : ' folded'}`, onclick: open ? null : () => onFold(s) },
         el('th', { colspan: INBOX_COLUMNS.length, scope: 'rowgroup' }, el('div', { class: 'sec-line' },
-          fold, statusGlyph(s), el('span', { class: 'sec-name' }, STATUS_NAME[s]), el('span', { class: 'sec-count' }, num(counts[s] || 0)),
-          el('span', { class: 'sec-why' }, statusWhy(s, me)), continued && el('span', { class: 'sec-cont' }, '(continued)')))));
+          fold, statusGlyph(s), el('span', { class: 'sec-name', title: `${why[0].toUpperCase()}${why.slice(1)}`, 'aria-description': why }, STATUS_NAME[s]),
+          el('span', { class: 'sec-count' }, num(counts[s] || 0)), continued && el('span', { class: 'sec-cont' }, '(continued)')))));
     tbodies.push(into);
   };
   const start = {};
@@ -1922,12 +2014,19 @@ function inboxTable(owner, repo, page, f, { me, meError, onLabel, onFold, onClea
       foldedAt(first + k);
       if (first + k === start[s] || into?.dataset.status !== s) head(s, true, first + k > start[s]);
     }
-    into.append(inboxRow(owner, repo, row, { sinceOn, onLabel }));
+    into.append(inboxRow(owner, repo, row, { sinceOn, onLabel, kept }));
   }
   if (sections && data.page === data.pages) foldedAt(first + rows.length);
-  return el('table', { class: 'prs inbox' },
+  return el('table', { class: `prs inbox${prefs.flat ? ' flat' : ''}` },
     el('thead', {}, el('tr', {}, INBOX_COLUMNS.map(([c, h]) => el('th', { class: c, scope: 'col', 'aria-label': h ? null : 'Status' }, h)))),
     tbodies);
+}
+
+// rowsShown says which rows of how many the page shows, in the same words
+// at the head of the list and at its foot.
+function rowsShown(data) {
+  const from = (data.page - 1) * PAGE_SIZE + 1;
+  return `${num(from)}–${num(from + data.prs.length - 1)} of ${num(data.total)}`;
 }
 
 // pager links the pages of the list; ]] and [[ follow the links rel names.
@@ -1938,21 +2037,21 @@ function pager(owner, repo, data, f) {
     : el('a', { class: 'btn small ctl', href: repoHash(owner, repo, f, p), rel, title }, label || String(p)));
   const pages = Array.from({ length: data.pages }, (_, i) => link(i + 1));
   return el('nav', { class: 'pager', 'aria-label': 'Pages' },
-    el('span', { class: 'muted small' }, `page ${data.page} of ${data.pages}`),
+    el('span', { class: 'muted small' }, rowsShown(data)),
     el('span', { class: 'spacer' }),
     link(data.page - 1, '‹ Prev', 'prev', 'Previous page ([[)'), pages, link(data.page + 1, 'Next ›', 'next', 'Next page (]])'));
 }
 
 // pagerCompact says which rows of how many the page shows, with the pages
-// before and after it, at the head of the list.
+// before and after it, at the head of the list. A list on one page is said
+// whole by the head's count, as the foot's pager leaves it too.
 function pagerCompact(owner, repo, data, f) {
-  if (!data.prs.length) return [];
-  const from = (data.page - 1) * PAGE_SIZE + 1;
+  if (!data.prs.length || data.pages <= 1) return [];
   const link = (p, text, rel, title) => (p < 1 || p > data.pages
     ? el('span', { class: 'btn small ctl disabled', 'aria-hidden': 'true' }, text)
     : el('a', { class: 'btn small ctl', href: repoHash(owner, repo, f, p), rel, title, 'aria-label': title }, text));
-  return [el('span', { class: 'muted small' }, `${num(from)}–${num(from + data.prs.length - 1)} of ${num(data.total)}`),
-    data.pages > 1 && [link(data.page - 1, '‹', 'prev', 'Previous page ([[)'), link(data.page + 1, '›', 'next', 'Next page (]])')]].flat().filter(Boolean);
+  return [el('span', { class: 'muted small' }, rowsShown(data)),
+    link(data.page - 1, '‹', 'prev', 'Previous page ([[)'), link(data.page + 1, '›', 'next', 'Next page (]])')];
 }
 
 // closedTable lists tracked pull requests that are no longer open, each
@@ -1975,12 +2074,17 @@ function closedTable(closed, title, folds) {
         }
       },
     }, 'Remove');
+    // Its state is a dot of its colour where the list's rows have their
+    // glyph, so that the titles start where theirs do, and a word before
+    // its revisions, which a long title does not push out of a phone's row.
+    const state = stateOf(pr);
+    const n = (pr.revisions || []).length;
     return el('tr', { class: 'row' },
-      el('td', { class: 'c-state' }, el('span', { class: `state small state-${stateOf(pr)}` }, stateOf(pr))),
+      el('td', { class: 'c-st' }, el('span', { class: `state-dot state-${state}`, 'aria-hidden': 'true' })),
       el('td', { class: 'c-title' }, el('div', { class: 't' },
         el('a', { class: 'pr-title', href: prHash(pr), title: pr.title, 'data-key': `#${pr.number}` }, titleParts(pr.title || '(untitled)')),
         el('span', { class: 'extras' }, `#${pr.number} · ${pr.author || 'ghost'}`))),
-      el('td', { class: 'c-rev' }, plural((pr.revisions || []).length, 'revision')),
+      el('td', { class: 'c-rev', title: plural(n, 'revision') }, `${state} · r${n}`),
       el('td', { class: 'c-act' }, remove));
   });
   const table = el('table', { class: 'prs closed-prs' }, el('tbody', {}, rows));
@@ -2003,6 +2107,10 @@ const KIND_LABEL = { initial: 'first push', push: 'pushed', 'force-push': 'force
 async function openPR(owner, repo, number) {
   const key = `${owner}/${repo}#${number}`;
   if (current?.key === key) {
+    // A revision, a comparison or a commit picked with a click folds the
+    // column above the diff, as a file clicked does, so the diff asked for
+    // comes up; picked with the keys, the cursor stays in the column.
+    if (!current.side?.querySelector(':focus-visible')) current.side?.classList.add('folded');
     if (current.pr) showSelection();
     return;
   }
@@ -2013,8 +2121,11 @@ async function openPR(owner, repo, number) {
     if (current === page && page.blind) load(page, true);
   });
   const listHash = lastRepoPage?.startsWith(`#/r/${owner}/${repo}?`) ? lastRepoPage : `#/r/${owner}/${repo}`;
+  // The title after the number shows once the header has scrolled away
+  // (watchTitle); the header fills it in.
+  page.crumbTitle = el('span', { class: 'crumb-title' });
   crumb.replaceChildren(el('a', { href: listHash, title: 'Back to the open pull requests (-)' }, `${owner}/${repo}`),
-    el('span', { class: 'sep', 'aria-hidden': 'true' }, ' / '), el('span', {}, `#${number}`));
+    el('span', { class: 'sep', 'aria-hidden': 'true' }, ' / '), el('span', {}, `#${number}`, page.crumbTitle));
   setPageTitle(key);
   app.replaceChildren(el('div', { class: 'loading' }, 'Loading'));
   try {
@@ -2080,7 +2191,12 @@ function renderPage(page) {
   page.sideTabs = el('div', { class: 'side-tabs', role: 'tablist', 'aria-label': 'Left column' });
   page.tree = el('div', { class: 'tree', id: 'side-files', role: 'tabpanel', 'aria-labelledby': 'side-tab-files' });
   page.timeline = el('div', { class: 'timeline', id: 'side-revs', role: 'tabpanel', 'aria-labelledby': 'side-tab-revs' });
-  page.side = el('aside', { class: 'sidebar pr-side' }, page.sideTabs, page.tree, page.timeline);
+  // Where the column stands above the diff, below 900px, it starts folded
+  // to its row of tabs, so the first screen shows a change: h or a tab
+  // opens it, and a file, a revision or a commit picked from it with a
+  // click, or l, folds it again (openPR). Beside the diff the fold changes
+  // nothing (style.css).
+  page.side = el('aside', { class: 'sidebar pr-side folded' }, page.sideTabs, page.tree, page.timeline);
   page.sideScroll = {};
   // The arrows, Home and End move the focus along the tabs, as tabs do;
   // Enter or Space shows the one with the focus.
@@ -2122,14 +2238,17 @@ function renderHeader(page) {
   const revs = pr.revisions || [];
   const forced = revs.filter((r) => r.kind === 'force-push').length;
   setPageTitle(`${pr.title} · ${page.key}`);
+  page.crumbTitle.replaceChildren(...titleParts(pr.title));
+  page.crumbTitle.title = pr.title;
   // Sync with GitHub closes the menu before it syncs, so the header shows
   // the sync; the header redraws with the focus kept on the menu's button.
+  // While it syncs, the button says so by a dot, and its names in words.
   const actions = menu({
     cls: 'overflow',
     key: 'actions',
-    title: 'More actions',
-    label: 'More actions',
-    summary: el('span', { class: 'dots', 'aria-hidden': 'true' }, '⋯'),
+    title: syncing ? 'More actions; syncing with GitHub' : 'More actions',
+    label: syncing ? 'More actions, syncing with GitHub' : 'More actions',
+    summary: el('span', { class: syncing ? 'dots syncing-cue' : 'dots', 'aria-hidden': 'true' }, '⋯'),
     panel: [el('button', {
       class: 'menu-item',
       type: 'button',
@@ -2153,18 +2272,38 @@ function renderHeader(page) {
       actions),
     el('div', { class: 'pr-sub' }, el('div', {},
       el('span', {}, el('b', {}, pr.author || 'ghost'), ' wants to merge ', el('code', {}, pr.headRef), ' into ', el('code', {}, pr.baseRef)),
-      el('span', {}, `${plural(revs.length, 'revision')}, ${plural(forced, 'force push', 'force pushes')}`),
-      pr.labels?.length > 0 && el('span', { class: 'labels' }, pr.labels.map((l) => labelChip(l, { quiet: true }))),
-      syncing && el('span', { class: 'syncing' }, 'syncing'))),
+      // The Revisions tab counts the revisions: the line says only how
+      // many of them rewrote the branch.
+      el('span', { title: plural(revs.length, 'revision') }, plural(forced, 'force push', 'force pushes')),
+      // A review posted is done, and done recedes: a fact of the line, with
+      // its link, rather than a box over the diff.
+      page.posted && el('span', {}, 'Review posted, ', el('a', { href: page.posted, target: '_blank', rel: 'noopener' }, 'see it on GitHub ↗')),
+      pr.labels?.length > 0 && el('span', { class: 'labels' }, pr.labels.map((l) => labelChip(l, { quiet: true }))))),
     page.checksOpen && checksPanel(page),
     pr.syncError && el('div', { class: 'warn' }, `Last sync failed: ${pr.syncError}`),
     page.viewedErrors?.size > 0 && el('div', { class: 'warn' }, `Could not read Viewed from GitHub: ${
       [...page.viewedErrors].map(([n, msg]) => (n === pr.number ? msg : `#${n}: ${msg}`)).join('; ')}`),
     page.threads?.error && el('div', { class: 'warn' }, `Could not read the review threads from GitHub: ${page.threads.error}`),
     pendingOnGitHub(page) && el('div', { class: 'warn' },
-      'You have a review pending on GitHub: dejadiff can’t post yours until you submit or discard that one there.'),
-    page.posted && el('div', { class: 'posted' }, 'Review posted to GitHub. ',
-      el('a', { href: page.posted, target: '_blank', rel: 'noopener' }, 'See it there ↗')))));
+      'You have a review pending on GitHub: dejadiff can’t post yours until you submit or discard that one there.'))));
+  watchTitle(page);
+}
+
+// watchTitle marks the header gone (data-head-gone) while its title is
+// under the top bar or above it, and the breadcrumb then names the pull
+// request after its number, muted (style.css). Each drawing of the header
+// has a new title, so the watch starts again on it, the one before it
+// dropped; the top bar's height, which a style changes, is read then. Once
+// the page goes, its title leaves the document and the watch ends itself.
+function watchTitle(page) {
+  page.titleWatch?.disconnect();
+  const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-h'));
+  page.titleWatch = new IntersectionObserver((entries, watch) => {
+    const e = entries.at(-1);
+    if (!e.target.isConnected) watch.disconnect();
+    else page.header.toggleAttribute('data-head-gone', !e.isIntersecting);
+  }, { rootMargin: `-${top}px 0px 0px 0px` });
+  page.titleWatch.observe(page.header.querySelector('.pr-title h1'));
 }
 
 const revKey = (pr) => (pr.revisions || []).map((r) => r.sha + '@' + (r.base || '') + (r.missing ? '?' : '')).join();
@@ -2384,7 +2523,17 @@ function renderSideTabs(page) {
     'data-key': `side:${id}`,
     title,
     disabled,
-    onclick: (e) => pickSideTab(page, id, e.currentTarget.matches(':focus-visible')),
+    // Folded above the diff, a tab opens the column on it; there the tab
+    // shown folds it again.
+    onclick: (e) => {
+      const folded = page.side.classList.contains('folded');
+      if (narrowNav.matches && !folded && id === shown) {
+        page.side.classList.add('folded');
+        return;
+      }
+      page.side.classList.remove('folded');
+      pickSideTab(page, id, e.currentTarget.matches(':focus-visible'));
+    },
   }, label, n != null && el('span', { class: 'n' }, num(n)));
   keepFocus(page.sideTabs, () => page.sideTabs.replaceChildren(
     tab('files', 'Files', page.fileCount, noFiles ? 'The Commits tab pairs commits: switch to Changes to list the files' : 'The files of the diff (gt)', noFiles),
@@ -2416,10 +2565,10 @@ function showSideTab(page, id) {
 }
 
 // ROVING are the links of a list that share its one stop of Tab, the ones j
-// and k step through: its files, its revisions and their commits, the
-// members of a stack. Its other links, as "Whole pull request at r18" or
-// "from here up", keep a stop each.
-const ROVING = '.tree-list a, a.rev-main, .commits a';
+// and k step through: its files, its revisions and their commits, with the
+// line that unfolds the unchanged ones, the members of a stack. Its other
+// links, as "Whole pull request at r18" or "from here up", keep a stop each.
+const ROVING = '.tree-list a, a.rev-main, .commits a, .commits-more';
 
 // rove makes the links of a list one stop of Tab, the one with tabindex 0,
 // and moves that stop to the link the focus goes to; the keys reach the
@@ -2459,7 +2608,8 @@ function renderTimeline(page) {
   const { pr, sel } = page;
   const revs = pr.revisions || [];
   const selKey = JSON.stringify(sel);
-  if (page.opened !== selKey) {
+  const opening = page.opened !== selKey;
+  if (opening) {
     page.opened = selKey;
     if (sel.rev || sel.to) page.openRevs.add(sel.rev || sel.to);
   }
@@ -2475,6 +2625,8 @@ function renderTimeline(page) {
     if (d && d !== lastDay) items.push(el('li', { class: `day${inBand && banded(r) ? ' in-range' : ''}` }, d));
     lastDay = d || lastDay;
     inBand = banded(r);
+    // A commit shown that the revision before had already unfolds them.
+    if (opening && sel.commit && sel.rev === r.n && prev?.commits?.some((c) => c.sha === sel.commit)) page.openRevs.add(`${r.n}:all`);
     items.push(revItem(page, r, prev));
     if (!r.missing) prev = r;
   }
@@ -2521,7 +2673,8 @@ function revItem(page, r, prev) {
   }
   const commits = r.commits || [];
   const prevShas = new Set((prev?.commits || []).map((c) => c.sha));
-  const fresh = commits.filter((c) => !prevShas.has(c.sha)).length;
+  const unchanged = commits.filter((c) => prevShas.has(c.sha));
+  const fresh = commits.length - unchanged.length;
   const side = compared && (sel.to === r.n ? 'Right side of the diff' : sel.from === r.n ? 'Left side of the diff' : '');
   const title = side || (prev ? `What changed from r${prev.n} to r${r.n}` : `The pull request at r${r.n}`);
   // The title gains what the push changed once the server says (showPushes).
@@ -2554,21 +2707,42 @@ function revItem(page, r, prev) {
       renderTimeline(page);
     },
   }, el('span', { class: 'chevron' }));
+  const commitItem = (c) => {
+    const same = prevShas.has(c.sha);
+    return el('li', {}, el('a', {
+      class: [same && 'same', sel.commit === c.sha && sel.rev === r.n && 'current'].filter(Boolean).join(' '),
+      href: prHash(pr, { commit: c.sha, rev: r.n }),
+      'data-key': `r${r.n}@${c.sha}`,
+      title: `${c.subject}\n${c.author}, ${when(c.date)}${same ? `\nunchanged since r${prev.n}` : ''}`,
+    }, el('span', { class: 'dot' }), el('code', {}, short(c.sha)), el('span', { class: 'subj' }, c.subject)));
+  };
+  // What the push brought comes first; the commits the revision before had
+  // already fold behind one line under them, as the rest of a long history
+  // would push the new ones out of sight. renderTimeline unfolds them when
+  // the commit shown is one of them.
+  const all = page.openRevs.has(`${r.n}:all`);
+  const more = unchanged.length > 0 && el('li', {}, el('button', {
+    class: 'commits-more',
+    type: 'button',
+    'aria-expanded': String(all),
+    title: `The ${plural(unchanged.length, 'commit')} r${prev.n} already had`,
+    'data-key': `r${r.n}=`,
+    onclick: () => {
+      if (all) page.openRevs.delete(`${r.n}:all`);
+      else page.openRevs.add(`${r.n}:all`);
+      renderTimeline(page);
+    },
+  }, el('span', { class: 'chevron' }), plural(unchanged.length, 'unchanged commit')));
   const detail = open && el('div', { class: 'rev-detail' },
     el('div', {}, el('code', {}, short(r.sha)), r.actor && r.actor !== pr.author && ` · by ${r.actor}`),
     el('div', {}, 'this push: ', el('span', { 'data-push': r.n }, '…')),
     el('div', {}, 'whole pull request: ', el('span', { class: 'add' }, `+${num(r.additions)}`), ' ', el('span', { class: 'del' }, `−${num(r.deletions)}`),
       ' · ', plural(r.files, 'file')),
-    commits.length > 0 && el('div', {}, plural(commits.length, 'commit'), prev && `, ${num(fresh)} new since r${prev.n}`),
-    commits.length > 0 && el('ol', { class: 'commits' }, commits.map((c) => {
-      const same = prevShas.has(c.sha);
-      return el('li', {}, el('a', {
-        class: [same && 'same', sel.commit === c.sha && sel.rev === r.n && 'current'].filter(Boolean).join(' '),
-        href: prHash(pr, { commit: c.sha, rev: r.n }),
-        'data-key': `r${r.n}@${c.sha}`,
-        title: `${c.subject}\n${c.author}, ${when(c.date)}${same ? `\nunchanged since r${prev.n}` : ''}`,
-      }, el('span', { class: 'dot' }), el('code', {}, short(c.sha)), el('span', { class: 'subj' }, c.subject)));
-    })),
+    // Every commit new is said once: "3 commits, all new since r2".
+    commits.length > 0 && el('div', {}, plural(commits.length, 'commit'),
+      prev && (fresh === commits.length ? `, ${fresh === 1 ? '' : 'all '}new since r${prev.n}` : `, ${num(fresh)} new since r${prev.n}`)),
+    commits.length > 0 && el('ol', { class: 'commits' },
+      commits.filter((c) => !prevShas.has(c.sha)).map(commitItem), more, all && unchanged.map(commitItem)),
     el('a', { class: 'rev-whole', href: prHash(pr, { from: 'base', to: r.n }), title: 'The whole pull request at this revision', 'data-key': `r${r.n}b` },
       `Whole pull request at r${r.n} ›`));
   return el('li', { class: cls.join(' ') }, el('div', { class: 'rev-line' }, main, toggle), detail);
@@ -2626,13 +2800,14 @@ function fillPushes(page, stats, err) {
 
 // pushSummary says what push p changed: "+186 −84 · 4 files", and how many
 // files did not replay cleanly onto a new base; or, when it changed no file,
-// that it only rebased the branch.
+// that it changed no content: the push's kind beside it says it rebased, and
+// onto what is in the title.
 function pushSummary(pr, p) {
   const what = p.from ? `what changed from r${p.from} to r${p.n}` : `r${p.n} against its base`;
   if (p.files === 0) {
-    const title = p.rebased ? `Going from r${p.from} to r${p.n} only rebased the branch`
+    const title = p.rebased ? `Only rebased onto ${short(revByN(pr, p.n)?.base)}: going from r${p.from} to r${p.n} changed no content`
       : `No file differs between ${p.from ? `r${p.from}` : 'the base'} and r${p.n}`;
-    return el('span', { class: 'push-none', title }, p.rebased ? `only rebased onto ${short(revByN(pr, p.n)?.base)}` : 'no file changes');
+    return el('span', { class: 'push-none', title }, p.rebased ? 'no change in content' : 'no file changes');
   }
   const conflicts = p.conflicts > 0 && `${plural(p.conflicts, 'file')} did not replay cleanly onto the new base`;
   return el('span', { title: [p.effort?.level && effortTitle(p.effort, what), conflicts].filter(Boolean).join('\n') },
@@ -2742,12 +2917,14 @@ function drawBar(page) {
     const commits = rev?.commits || [];
     const i = commits.findIndex((c) => c.sha === sel.commit);
     const nav = (j, label) => (j >= 0 && j < commits.length
-      ? el('a', { class: 'btn', href: prHash(pr, { commit: commits[j].sha, rev: rev.n }), title: j < i ? 'Previous commit (K)' : 'Next commit (J)', 'data-key': label }, label)
-      : el('span', { class: 'btn disabled' }, label));
+      ? el('a', { class: 'btn ctl', href: prHash(pr, { commit: commits[j].sha, rev: rev.n }), title: j < i ? 'Previous commit (K)' : 'Next commit (J)', 'data-key': label }, label)
+      : el('span', { class: 'btn ctl disabled' }, label));
+    // Going back and stepping through the commits only moves the view: they
+    // are ghosts, which leaves Submit review the one that changes GitHub.
     page.bar.replaceChildren(
-      el('a', { class: 'btn', href: prHash(pr, rev ? { to: rev.n } : {}), 'data-key': 'revisions', title: 'Back to the revisions (-)' }, '← Revisions'),
+      el('a', { class: 'btn ctl', href: prHash(pr, rev ? { to: rev.n } : {}), 'data-key': 'revisions', title: 'Back to the revisions (-)' }, '← Revisions'),
       el('span', { class: 'bar-title' }, rev ? `r${rev.n} · commit ${i + 1} of ${commits.length}` : 'Commit'),
-      el('div', { class: 'seg' }, nav(i - 1, '‹ Prev'), nav(i + 1, 'Next ›')),
+      nav(i - 1, '‹ Prev'), nav(i + 1, 'Next ›'),
       barEnd(view, reviewButton(page)));
     return;
   }
@@ -2772,7 +2949,7 @@ function drawBar(page) {
     }, 'Commits', from && el('span', { class: 'n' }, `${num(newCommits(from, to).length)} new`)));
   const reviewed = to.sha === pr.reviewed;
   const mark = el('button', {
-    class: reviewed ? 'btn ctl' : 'btn primary',
+    class: reviewed ? 'btn toggle on' : 'btn primary',
     'data-key': 'mark',
     title: reviewed ? 'Click to clear the mark' : 'From now on, dejadiff opens the changes since this revision (:w)',
     onclick: () => markReviewed(page, reviewed ? '' : to.sha),
@@ -2785,7 +2962,7 @@ function drawBar(page) {
 // button shows the count itself.
 function reviewButton(page) {
   page.reviewButton = el('button', {
-    class: 'btn ctl review',
+    class: 'btn review',
     type: 'button',
     'data-key': 'review',
     title: 'Look over your review, its comments, text and verdict, and post it to GitHub',
@@ -2816,10 +2993,14 @@ function showFileCount(page, n) {
   }
 }
 
-// viewMenu is the bar's View menu: the layout, whitespace and the diff
-// engine. Its controls apply at once and the menu stays open: update shows
-// what is in use in place (updateView), and its button wears a dot while any
-// of them is not the default.
+// viewMenu is the bar's View menu: the layout, whitespace, the review
+// threads, how the files are grouped and the diff engine. Its controls apply
+// at once and the menu stays open: update shows what is in use in place
+// (updateView), and its button wears a dot while any of them is not the
+// default. The groupings live here rather than over the file tree, where
+// they cost two rows before the first file for a choice made once; each is
+// off, its title saying why, while the diff shown has nothing it groups
+// (page.groupable, which diffView sets).
 function viewMenu(page) {
   const seg = (buttons) => el('div', { class: 'seg' }, buttons.map(([key, text, onclick]) => el('button', { class: 'btn small', type: 'button', 'data-key': key, onclick }, text)));
   const layout = seg([['unified', 'Unified', () => setSplit(page, false)], ['split', 'Split', () => setSplit(page, true)]]);
@@ -2827,19 +3008,28 @@ function viewMenu(page) {
   const engine = seg(ENGINES.map(([name, text]) => [`engine:${name}`, text, () => setEngine(page, name)]));
   const threads = seg(THREAD_MODES.map(([mode, text]) => [`threads:${mode}`, text, () => setThreads(page, mode)]));
   const bots = el('input', { type: 'checkbox', 'data-key': 'bots', onchange: (e) => setBots(page, e.target.checked) });
-  const row = (tag, label, sub, control) => el(tag, { class: 'view-row' },
-    el('span', { class: 'view-label' }, label, sub && el('span', { class: 'sub' }, sub)), control);
+  const owners = el('input', { type: 'checkbox', 'data-key': 'tree:owners', onchange: (e) => setOwnersInPlace(page, !e.target.checked) });
+  const generated = el('input', { type: 'checkbox', 'data-key': 'tree:generated', onchange: (e) => setGenInPlace(page, !e.target.checked) });
+  // A row's sub-line is the :set command that does the same, in the code
+  // face, so it reads as something to type rather than one more sentence to
+  // read; what the row means beyond its label is in its title.
+  const row = (tag, label, set, control, title) => el(tag, { class: 'view-row', title },
+    el('span', { class: 'view-label' }, label, set && el('code', { class: 'ex' }, `:set ${set}`)), control);
+  const ownersRow = row('label', 'Group files by code owner', 'nogroupowners', owners);
+  const generatedRow = row('label', 'Group generated files last', 'nogroupgen', generated);
   const dot = el('span', { class: 'dot', title: 'Something differs from the default' });
   const box = fixedPanel(barMenu(page, menu({
     cls: 'view',
     key: 'view',
-    title: 'Layout, whitespace, review threads and diff engine',
+    title: 'Layout, whitespace, review threads, grouping of the files and diff engine',
     summary: [el('span', { class: 'sliders', 'aria-hidden': 'true' }), 'View', dot],
-    panel: [row('div', 'Layout', null, layout),
-      row('label', 'Hide whitespace changes', 'also :set ws', ws),
-      row('div', 'Review threads', 'resolved ones fold; also :set threads=all', threads),
-      row('label', 'Show threads by bots', 'as Copilot’s reviewer; also :set nobots', bots),
-      row('div', 'Diff engine', 'difftastic and delta render on the server', engine),
+    panel: [row('div', 'Layout', 'split', layout),
+      row('label', 'Hide whitespace changes', 'ws', ws),
+      row('div', 'Review threads', 'threads=all', threads, 'Open shows the open threads, each file counting the resolved ones it leaves out; All shows the resolved ones too, folded to a line; None hides them'),
+      row('label', 'Show threads by bots', 'nobots', bots, 'Off, the files leave out the threads only apps wrote, as Copilot’s reviewer'),
+      ownersRow,
+      generatedRow,
+      row('div', 'Diff engine', 'engine=difftastic', engine, 'difftastic and delta render each file on the server'),
       el('p', { class: 'picker-foot' }, 'Remembered in this browser.')],
   })), 'right');
   box.update = () => {
@@ -2856,6 +3046,15 @@ function viewMenu(page) {
     }
     bots.checked = prefs.bots;
     bots.disabled = prefs.threads === 'none';
+    owners.checked = !prefs.ownersInPlace;
+    generated.checked = !prefs.genInPlace;
+    const { codeowners, generated: gen } = page.groupable || {};
+    owners.disabled = !codeowners;
+    ownersRow.title = codeowners ? `Grouped, the files come by code owner, as ${codeowners} says, yours first, in the tree and in the diff`
+      : 'This diff has no code owners: the base branch has no CODEOWNERS file (.github/CODEOWNERS, CODEOWNERS or docs/CODEOWNERS)';
+    generated.disabled = !gen;
+    generatedRow.title = gen ? `This diff has ${plural(gen, 'generated file')}: grouped, they come last${codeowners && !prefs.ownersInPlace ? ' of their owners’ group' : ''}, in the tree and in the diff`
+      : 'This diff has no generated files';
     for (const [i, [name]] of ENGINES.entries()) {
       const b = engine.children[i];
       b.classList.toggle('on', prefs.engine === name);
@@ -2864,15 +3063,16 @@ function viewMenu(page) {
       if (engines[name]) b.removeAttribute('title');
       else b.title = `${ENGINE_COMMANDS[name]} is not installed`;
     }
-    dot.hidden = !prefs.split && !prefs.ws && prefs.engine === 'builtin' && prefs.threads === 'open' && prefs.bots;
+    dot.hidden = !prefs.split && !prefs.ws && prefs.engine === 'builtin' && prefs.threads === 'open' && prefs.bots
+      && !prefs.ownersInPlace && !prefs.genInPlace;
   };
   box.update();
   page.viewMenu = box;
   return box;
 }
 
-// updateView shows the layout, whitespace, threads and engine in use in the View
-// menu, open or not: drawing the bar again would close it.
+// updateView shows the layout, whitespace, threads, groupings and engine in
+// use in the View menu, open or not: drawing the bar again would close it.
 const updateView = (page) => page?.viewMenu?.update();
 
 // presets are the comparisons the Compare menu offers, in its order: since
@@ -2958,7 +3158,7 @@ function compareMenu(page) {
     for (const [b, p] of presetButtons) b.classList.toggle('on', p.name === lit);
     go.textContent = `Compare ${revName(pick.from)} → ${revName(pick.to)}`;
     go.disabled = pick.from === sel.from && pick.to === sel.to;
-    baseNote.textContent = `${pr.baseRef} at ${short(revByN(pr, pick.to)?.base)}: compare with the whole pull request`;
+    baseNote.textContent = `${pr.baseRef} at ${short(revByN(pr, pick.to)?.base)}`;
   };
   const radio = (side, n, label, disabled) => el('input', { type: 'radio', name: side, value: n, 'data-key': `${side}:${revName(n)}`, 'aria-label': label, disabled });
   const build = () => {
@@ -2971,26 +3171,33 @@ function compareMenu(page) {
     };
     rows = [...(pr.revisions || [])].reverse().map((r, i, newest) => {
       // A revision GitHub no longer has cannot be compared: its row stays,
-      // its radios off for good, out of what show turns on.
+      // its radios off for good, out of what show turns on. What its push
+      // changed says why, in the column a phone keeps.
       if (r.missing) {
         return { n: r.n, tr: el('tr', { class: 'missing' },
           el('td', { class: 'h-pick' }, radio('from', r.n, `From r${r.n}`, true)), el('td', { class: 'h-pick' }, radio('to', r.n, `To r${r.n}`, true)),
-          el('td', { class: 'h-rev' }, `r${r.n}`), el('td', { class: 'h-kind', title: 'no longer on GitHub' }, 'no longer on GitHub'), el('td'), el('td'), pushed(r),
+          el('td', { class: 'h-rev' }, `r${r.n}`), el('td', { class: 'h-kind' }, KIND_LABEL[r.kind] || r.kind),
+          el('td', { class: 'h-push' }, 'no longer on GitHub'), el('td', { class: 'h-commits' }), pushed(r),
           el('td', { class: 'h-sha' }, el('code', {}, short(r.sha)))) };
       }
       const prev = newest.slice(i + 1).find((x) => !x.missing);
       const fresh = prev ? newCommits(prev, r).length : 0;
       const from = radio('from', r.n, `From r${r.n}`);
       const to = radio('to', r.n, `To r${r.n}`);
-      const kind = [KIND_LABEL[r.kind] || r.kind, r.rebased && `rebased onto ${short(r.base)}`].filter(Boolean).join(', ');
+      // The new base is in the kind's title, as in the Revisions tab; a
+      // rebase that changed nothing else says so under What the push
+      // changed, in a few words, since the kind already says it rebased.
+      const kind = [KIND_LABEL[r.kind] || r.kind, r.rebased && 'rebased'].filter(Boolean).join(', ');
       const tr = el('tr', {},
         el('td', { class: 'h-pick' }, from), el('td', { class: 'h-pick' }, to),
         el('td', { class: 'h-rev' }, el('b', {}, `r${r.n}`), r === avail.at(-1) && el('span', { class: 'latest' }, ' latest'),
           r.sha === pr.reviewed && el('span', { class: 'reviewed', title: 'The revision you marked as reviewed' }, ' ✓ reviewed')),
         // The kind gives way when the row is too wide for the menu: its title keeps it whole.
-        el('td', { class: 'h-kind', title: kind }, kind),
+        el('td', { class: 'h-kind', title: r.rebased ? `${kind} onto ${short(r.base)}` : kind }, kind),
         el('td', { class: 'h-push', 'data-push': r.n }, '…'),
-        el('td', { class: 'h-commits' }, num((r.commits || []).length), prev && fresh > 0 && [' · ', el('span', { class: 'fresh' }, `${num(fresh)} new`)]),
+        // When every commit is new the count is said once, as new.
+        el('td', { class: 'h-commits' }, num((r.commits || []).length), prev && fresh > 0
+          && (fresh === (r.commits || []).length ? el('span', { class: 'fresh' }, ' new') : [' · ', el('span', { class: 'fresh' }, `${num(fresh)} new`)])),
         pushed(r),
         el('td', { class: 'h-sha' }, el('code', {}, short(r.sha))));
       return { n: r.n, tr, from, to };
@@ -2999,22 +3206,31 @@ function compareMenu(page) {
     baseNote = el('td', { colspan: 5 });
     rows.push({ n: 'base', tr: el('tr', { class: 'base' }, el('td', { class: 'h-pick' }, base), el('td'), el('td', { class: 'h-rev' }, el('b', {}, 'Base')), baseNote), from: base });
     go = el('button', { class: 'btn primary small', type: 'button', 'data-key': 'go', onclick: () => apply(pick.from, pick.to) });
+    // A preset that does not apply is only its name, the reason why in its
+    // title and description.
     presetButtons = all.map((p) => [el('button', {
       class: 'ctl preset',
       type: 'button',
       'data-key': `preset:${p.key}`,
       disabled: p.disabled,
       title: p.disabled ? p.reason : `Compare ${revName(p.from)} → ${revName(p.to)}`,
+      'aria-description': p.disabled ? p.reason : null,
       onclick: () => apply(p.from, p.to),
     }, el('span', { class: 'name' }, p.name),
-    el('span', { class: 'sub' }, p.disabled ? p.reason : [`${revName(p.from)} → ${revName(p.to)}`, p.size && ` · ${p.size}`,
-      p.push && el('span', { 'data-push': p.push, 'data-as': 'size' })])), p]);
+    !p.disabled && el('span', { class: 'sub' }, `${revName(p.from)} → ${revName(p.to)}`, p.size && ` · ${p.size}`,
+      p.push && el('span', { 'data-push': p.push, 'data-as': 'size' }))), p]);
+    // How a comparison works is the head's title: the menu opens straight
+    // on its presets.
     panel.append(
-      el('div', { class: 'pop-head' }, el('b', {}, 'Compare revisions'),
-        el('p', {}, 'Pick the left and the right side, or a preset. The left side is replayed onto the right side’s base first, so only what the author changed shows.')),
+      el('div', { class: 'pop-head' }, el('b', {
+        title: 'Pick the left and the right side, or a preset. The left side is replayed onto the right side’s base first, so only what the author changed shows.',
+      }, 'Compare revisions')),
       el('div', { class: 'presets' }, presetButtons.map(([b]) => b)),
       el('table', { class: 'hist' },
-        el('thead', {}, el('tr', {}, ['From', 'To', 'Revision', 'Kind', 'What the push changed', 'Commits', 'Pushed', 'Commit'].map((h) => el('th', {}, h)))),
+        // Each header has its column's class, so that a phone leaves out
+        // the header with its cells.
+        el('thead', {}, el('tr', {}, [['From', 'h-pick'], ['To', 'h-pick'], ['Revision', 'h-rev'], ['Kind', 'h-kind'], ['What the push changed', 'h-push'],
+          ['Commits', 'h-commits'], ['Pushed', 'h-when'], ['Commit', 'h-sha']].map(([h, cls]) => el('th', { class: cls }, h)))),
         el('tbody', {}, rows.map((r) => r.tr))),
       el('div', { class: 'pop-foot' }, el('span', { class: 'hints' }, 'j k move · f from · t to · Enter compare · Esc close'),
         el('span', { class: 'spacer' }), go));
@@ -3126,10 +3342,10 @@ function setTheme(theme, diff) {
   if (before && before !== JSON.stringify(engineOptions(current))) load(current, true);
 }
 
-// showPrefs puts the theme, diff theme and style in use in the theme
+// showPrefs ticks the theme, diff theme and style in use in the theme
 // picker, which :set changes them behind.
 function showPrefs() {
-  for (const select of document.querySelectorAll('.theme-picker select')) select.value = prefs[select.dataset.pref];
+  for (const radio of document.querySelectorAll('.theme-picker input[type="radio"]')) radio.checked = radio.value === prefs[radio.dataset.pref];
 }
 
 // setStyle puts on a style. Its fonts and line heights change how big diffs
@@ -3152,28 +3368,38 @@ function notifyToggle() {
   box.addEventListener('change', async () => {
     box.checked = await setNotify(box.checked);
   });
-  return el('label', { title: 'Desktop notifications when a pull request gets pushed to, while this page is open' }, box, ' Notify on pushes');
+  return el('label', {
+    class: `menu-item${box.disabled ? ' disabled' : ''}`,
+    title: 'Desktop notifications when a pull request gets pushed to, while this page is open',
+  }, box, el('span', {}, 'Notify on pushes'));
 }
 
 // themePicker sits in the top bar: the theme of the page and, apart, the
-// diff's, and the style.
+// diff's, and the style. It is a menu as the list's are, its choices rows
+// of radio buttons that apply as they are ticked, so the open picker is
+// the app's own panel, not the browser's list, and j and k move in it.
 function themePicker() {
-  const select = (text, options, pref, onchange) => el('label', {}, text,
-    el('select', { 'data-pref': pref, onchange: (e) => onchange(e.target.value) },
-      options.map(([name, label]) => el('option', { value: name, selected: name === prefs[pref] }, label))));
-  const summary = el('summary', { class: 'btn quiet', title: 'Appearance', 'aria-label': 'Appearance' }, el('span', { class: 'theme-icon' }));
-  const picker = el('details', { class: 'picker theme-picker' }, summary, el('div', { class: 'picker-panel' },
-    select('Theme', THEMES, 'theme', (theme) => setTheme(theme, prefs.diffTheme)),
-    select('Diff theme', DIFF_THEMES, 'diffTheme', (diff) => setTheme(prefs.theme, diff)),
-    select('Style', STYLES, 'style', setStyle),
-    notifyToggle(),
-    el('p', { class: 'picker-foot' }, 'Remembered in this browser. Also :set\u00a0theme=, difftheme=, style=.')));
-  picker.addEventListener('keydown', (e) => {
-    if (!escaped(e)) return;
-    picker.open = false;
-    summary.focus();
+  const group = (head, options, pref, pick) => [el('div', { class: 'menu-head' }, head), options.map(([value, text]) => {
+    const [row, radio] = menuCheck({ key: `${pref}:${value}`, text, name: `pref-${pref}`, onchange: () => pick(value) });
+    radio.value = value;
+    radio.dataset.pref = pref;
+    radio.checked = value === prefs[pref];
+    return row;
+  })];
+  return menu({
+    cls: 'theme-picker',
+    key: 'appearance',
+    title: 'Appearance',
+    label: 'Appearance',
+    summary: el('span', { class: 'theme-icon' }),
+    panel: [
+      el('div', { class: 'theme-cols' },
+        el('div', {}, group('Theme', THEMES, 'theme', (theme) => setTheme(theme, prefs.diffTheme)), group('Style', STYLES, 'style', setStyle)),
+        el('div', {}, group('Diff theme', DIFF_THEMES, 'diffTheme', (diff) => setTheme(prefs.theme, diff)))),
+      el('hr'),
+      notifyToggle(),
+      el('p', { class: 'picker-foot' }, 'Remembered in this browser. Also :set\u00a0theme=, difftheme=, style=.')],
   });
-  return picker;
 }
 
 function setEngine(page, engine) {
@@ -3187,12 +3413,16 @@ function setEngine(page, engine) {
 function setGenInPlace(page, inPlace) {
   prefs.genInPlace = inPlace;
   local.set('dejadiff:generated-in-place', inPlace);
+  if (!page?.sel) return;
+  updateView(page);
   load(page, true);
 }
 
 function setOwnersInPlace(page, inPlace) {
   prefs.ownersInPlace = inPlace;
   local.set('dejadiff:owners-in-place', inPlace);
+  if (!page?.sel) return;
+  updateView(page);
   load(page, true);
 }
 
@@ -3322,7 +3552,6 @@ function viewOf(page, sel) {
         previous,
         what: from ? `what changed from r${from.n} to r${to.n}` : `r${to.n} against its base`,
         conflicts: d.conflicts,
-        empty: d.rebased ? `No changes: going from r${from.n} to r${to.n} only rebased the branch.` : undefined,
         comments,
       })];
     },
@@ -3378,49 +3607,67 @@ function authorsOf(commits) {
   return names.length <= 2 ? names.join(' and ') : `${names.slice(0, 2).join(', ')} and ${plural(names.length - 2, 'other')}`;
 }
 
-// diffNote sums the diff up over it, in a sentence: the preset it is, or its
-// range; how many commits are new or rewritten, across how many pushes and
-// by whom; on which base; about how long it takes to review; and what you
-// marked reviewed; takes, what of the diff takes review comments, ends it.
-// Under it the new commits, then why a rebased revision was replayed and the
-// files that did not replay cleanly. From the base it is the whole pull
-// request, with all its commits.
+// diffNote sums the diff up over it in one sentence of change: how many
+// commits are new or rewritten, across how many pushes and by whom, and
+// about how long it takes to review, after the preset it is, which only a
+// window too narrow for the Compare button to name it shows: the button
+// always shows the range. The time is left to the meter's line in the
+// file tree while that shows (style.css).
+// A row of short facts follows it: the base the left side was replayed
+// onto, or the whole pull request's base; what you marked reviewed; takes,
+// what of the diff takes review comments; and the way to the whole pull
+// request. Their explanations are in their titles. Under it the new
+// commits, then how many files did not replay cleanly, folded as a warning
+// does. From the base it is the whole pull request, with all its commits; a
+// rebase that changed no file is said as such, with no commits, as none has
+// a change to read.
 function diffNote(page, from, to, d, takes) {
   const { pr } = page;
   const fig = (t) => el('span', { class: 'n' }, t);
   const code = (t) => el('code', {}, t);
-  const time = d.effort?.minutes > 0 && [', about ', fig(readingTime(d.effort.minutes)), ' to review'];
+  const time = d.effort?.minutes > 0 && el('span', { class: 'sum-time' }, ', about ', fig(readingTime(d.effort.minutes)), ' to review');
   const marked = reviewedRev(pr);
   // The name the Compare button gives the selection: with one revision, the
   // whole pull request is its latest push.
   const name = selectionName(presets(page), page.sel);
+  const head = name ? [el('b', {}, name), ': '] : null;
   // Nothing marked reviewed goes unsaid: the bar's Mark button says it.
-  const review = !pr.reviewed ? ''
-    : !marked ? 'The revision you marked reviewed is no longer on GitHub.'
-      : marked.n === from?.n ? `You reviewed r${from.n}.` : `You marked r${marked.n} reviewed.`;
+  const review = !pr.reviewed ? null
+    : !marked ? el('span', { title: 'The revision you marked reviewed is no longer on GitHub' }, 'Your reviewed revision is gone')
+      : el('span', {}, marked.n === from?.n ? `You reviewed r${from.n}` : `You marked r${marked.n} reviewed`);
   const by = (commits) => commits.length > 0 && [' by ', authorsOf(commits)];
-  let head;
   let sentence;
   let commits;
+  let base = null;
   if (!from) {
     commits = to.commits || [];
-    head = [el('b', {}, name || 'Whole pull request'), ' · ', code(`r${to.n}`), ` against ${pr.baseRef} at `, code(short(to.base)), ': '];
-    sentence = [fig(plural(commits.length, 'commit')), by(commits), time, '.', review && [' ', review]];
+    sentence = [fig(plural(commits.length, 'commit')), by(commits), time, '.'];
+    // The header says the base branch: its sha is what this adds.
+    base = el('span', { title: `r${to.n} against ${pr.baseRef} at ${to.base}` }, 'against ', code(short(to.base)));
   } else {
-    commits = newCommits(from, to);
-    const pushes = available(pr).filter((r) => r.n > from.n && r.n <= to.n).length;
-    const base = d.rebased ? ['rebased onto ', code(short(to.base))] : 'same base';
-    head = name ? [el('b', {}, name), ' · ', code(`r${from.n}`), ' → ', code(`r${to.n}`), ': '] : [el('b', {}, `r${from.n} → r${to.n}`), ': '];
-    sentence = commits.length > 0
-      ? [fig(num(commits.length)), ` new or rewritten ${commits.length === 1 ? 'commit' : 'commits'}`, pushes > 1 && [' across ', fig(num(pushes)), ' pushes'],
-        by(commits), ', ', base, time, '.', review && [' ', review]]
-      : ['no new commits, ', base, '.', review && [' ', review]];
+    if (d.rebased && !d.files?.length) {
+      commits = [];
+      sentence = ['Only rebased onto ', code(short(to.base)), ', no change in content.'];
+    } else {
+      commits = newCommits(from, to);
+      const pushes = available(pr).filter((r) => r.n > from.n && r.n <= to.n).length;
+      sentence = commits.length > 0
+        ? [fig(num(commits.length)), ` new or rewritten ${commits.length === 1 ? 'commit' : 'commits'}`, pushes > 1 && [' across ', fig(num(pushes)), ' pushes'],
+          by(commits), time, '.']
+        : ['No new commits.'];
+      if (d.rebased) {
+        base = el('span', { title: `Rebased in between (${short(from.base)} → ${short(to.base)}): r${from.n} is replayed onto the new base first, so what came from ${pr.baseRef} is left out.` },
+          `r${from.n} replayed onto `, code(short(to.base)));
+      }
+    }
   }
   // Every commit listed is new: the sentence says so, and no tag on each.
-  const shown = commits.slice(0, 5);
+  // A single one more is listed rather than counted.
+  const shown = commits.length <= 6 ? commits : commits.slice(0, 5);
   const lines = [
-    el('div', { class: 'sum-line' }, el('p', {}, head, el('span', { class: 's' }, sentence), takes && [' ', takes]),
-      from && el('a', { class: 'whole', href: prHash(pr, { from: 'base', to: to.n }), 'data-key': 'whole' }, 'Show the whole pull request')),
+    el('p', { class: 'sum-line' }, head && el('span', { class: 'sum-head' }, head), sentence),
+    el('div', { class: 'sum-meta' }, base, review, takes,
+      from && el('a', { href: prHash(pr, { from: 'base', to: to.n }), 'data-key': 'whole' }, 'Show the whole pull request')),
     shown.length > 0 && el('ul', { class: 'new-commits' }, shown.map((c) => el('li', {},
       el('code', {}, short(c.sha)),
       el('a', { href: prHash(pr, { commit: c.sha, rev: to.n }), 'data-key': `new@${c.sha}`, title: c.subject }, c.subject),
@@ -3429,31 +3676,37 @@ function diffNote(page, from, to, d, takes) {
       ? el('a', { href: prHash(pr, { from: from.n, to: to.n, tab: 'commits' }) }, `+${num(commits.length - shown.length)} more in the Commits tab`)
       : `+${num(commits.length - shown.length)} more in the Revisions tab`)),
   ];
-  if (from && d.rebased) {
-    lines.push(el('p', { class: 'rebase' }, `Rebased in between (${short(from.base)} → ${short(to.base)}): `,
-      `r${from.n} is replayed onto the new base first, so what came from ${pr.baseRef} is left out.`));
-  }
   const conflicts = d.conflicts || [];
   if (conflicts.length) {
-    lines.push(el('div', { class: 'warn' },
-      `${plural(conflicts.length, 'file')} did not replay cleanly onto the new base. There the left side holds git's conflict markers between the new base (`,
-      el('code', {}, `<<<<<<< ${short(to.base)}…`), `) and r${from.n} (`, el('code', {}, `>>>>>>> ${short(from.sha)}…`),
-      `), so you can see how r${to.n} resolved the conflict:`,
-      el('ul', {}, conflicts.map((c) => el('li', {}, c)))));
+    // Each of them wears a conflict tag in its header: the warning counts
+    // them and folds their paths, and what the markers are is its title.
+    lines.push(el('div', {
+      class: 'warn why',
+      title: `There the left side holds git's conflict markers between the new base (<<<<<<< ${short(to.base)}) and r${from.n} (>>>>>>> ${short(from.sha)}), `
+        + `so you can see how r${to.n} resolved them`,
+    }, `${plural(conflicts.length, 'file')} did not replay cleanly`, pathList(page, d, conflicts)));
   }
   return el('div', { class: 'note summary' }, lines);
 }
 
 // commitHead shows a commit's message and author and, on a line of its own
-// after review, what of its diff takes review comments.
+// after review, what of its diff takes review comments. A long body, as a
+// squash's list of commits, shows its first lines and folds the rest under
+// a line that unfolds them in place: the diff is what the reader came for.
+// The sha is short, as everywhere else, the whole one in its title.
+const BODY_LINES = 8;
 function commitHead(d, review) {
   const [subject, ...rest] = (d.message || d.subject || '').split('\n');
-  const body = rest.join('\n').trim();
+  const body = rest.join('\n').trim().split('\n');
+  // Folding fewer than three lines would save less than the fold's own line.
+  const cut = body.length > BODY_LINES + 2 ? BODY_LINES : body.length;
   return el('div', { class: 'commit-head' },
     el('h2', {}, subject),
-    body && el('pre', { class: 'commit-body' }, body),
+    body[0] && el('pre', { class: 'commit-body' }, body.slice(0, cut).join('\n')),
+    cut < body.length && el('details', { class: 'commit-more' },
+      el('summary', {}, `${num(body.length - cut)} more lines`), el('pre', { class: 'commit-body' }, body.slice(cut).join('\n'))),
     el('div', { class: 'muted small' }, d.author, ' · ', el('span', { title: when(d.date) }, ago(d.date)), ' · ',
-      el('code', {}, d.sha), d.parent ? '' : ' · root commit'),
+      el('code', { title: d.sha }, short(d.sha)), d.parent ? '' : ' · root commit'),
     el('p', { class: 'takes-line' }, review));
 }
 
@@ -3586,6 +3839,9 @@ function stackSelection(page, q) {
 // switches between this pull request and the whole stack.
 function renderStackStrip(page) {
   const { pr, stack, sel } = page;
+  // A header with a strip under it is one block with it: the rule between
+  // them goes (style.css).
+  page.header.classList.toggle('stacked', Boolean(stack?.error || stack?.members.length >= 2));
   if (!stack || stack.members.length < 2) {
     page.stackStrip.replaceChildren(...(stack?.error
       ? [el('div', { class: 'stack-strip muted small' }, `Could not tell whether this pull request is stacked: ${stack.error}`)]
@@ -3598,38 +3854,53 @@ function renderStackStrip(page) {
   // Where the stack branches, each branch is a stack of its own.
   const fork = members.filter((m) => m.stackedOn === top);
   const me = members.find((m) => m.number === pr.number);
-  const others = members.length - path.length - fork.length;
+  const others = members.filter((m) => !path.includes(m) && !fork.includes(m));
   const shown = new Set((sel?.stack?.range || []).map((m) => m.number));
+  // A member not on the latest revision of the one below has a dashed edge;
+  // this pull request's own chip keeps its edge of here, since the tag after
+  // the path says it.
   const chip = (m) => el(m.number === pr.number ? 'span' : 'a', {
-    class: ['stack-chip', m.number === pr.number && 'here', shown.has(m.number) && 'shown', m.behind && 'behind'].filter(Boolean).join(' '),
+    class: ['stack-chip', m.number === pr.number && 'here', shown.has(m.number) && 'shown', m.behind && m.number !== pr.number && 'behind'].filter(Boolean).join(' '),
     href: m.number === pr.number ? null : prHash({ owner: pr.owner, repo: pr.repo, number: m.number }),
     'data-key': `#${m.number}`,
     style: memberStyle(page, m.number),
     title: [`#${m.number} ${m.title}`, `${m.author || 'ghost'} wants to merge ${m.headRef} into ${m.baseRef}`,
       m.behind && `Not stacked on the latest revision of #${m.stackedOn}`].filter(Boolean).join('\n'),
   }, `#${m.number}`);
+  // The base branch's code is wrapped: as a flex item of the path it would
+  // be a block as tall as the line, taller than the inline one of the line
+  // above, which is only as tall as its text.
   keepFocus(page.stackStrip, () => page.stackStrip.replaceChildren(el('div', { class: 'stack-strip' },
     el('span', { class: 'stack-label', title: `Pull requests based on each other's branches, from ${path[0].baseRef} up` }, 'Stack'),
-    el('span', { class: 'stack-path' }, el('code', {}, path[0].baseRef),
+    el('span', { class: 'stack-path' }, el('span', {}, el('code', {}, path[0].baseRef)),
       path.map((m) => [el('span', { class: 'stack-sep', 'aria-hidden': 'true' }, '›'), chip(m)]),
       fork.length > 0 && [el('span', { class: 'stack-sep', 'aria-hidden': 'true' }, '›'),
-        el('span', { class: 'stack-fork', title: `The stack branches at #${top}: open a branch, or pick one in the whole stack` }, fork.map(chip))]),
-    others > 0 && el('span', { class: 'muted small', title: 'Pull requests stacked on those branches; the whole stack lists them' },
-      `+${others} above them`),
+        el('span', { class: 'stack-fork', title: `The stack branches at #${top}: open a branch, or pick one in the whole stack` }, fork.map(chip))],
+      // A single one stacked on those branches is shown rather than counted.
+      others.length === 1 && [el('span', { class: 'stack-sep', 'aria-hidden': 'true' }, '›'), chip(others[0])]),
+    others.length > 1 && el('span', { class: 'muted small', title: 'Pull requests stacked on those branches; the whole stack lists them' },
+      `+${others.length} above them`),
     me?.behind && el('span', { class: 'tag behind', title: `#${me.stackedOn} got pushed to since this branch was stacked on it` },
       `not on the latest #${me.stackedOn}`),
-    page.stackSyncing && el('span', { class: 'muted small syncing' }, 'syncing the stack'),
     stack.error && el('span', { class: 'small error', title: stack.error }, 'could not refresh the stack from GitHub'),
     el('span', { class: 'spacer' }),
     el('div', { class: 'seg' },
       el('a', { class: `btn small${sel?.stack ? '' : ' on'}`, href: prHash(pr), title: 'This pull request, revision by revision (gs)', 'data-key': 'this' },
         'This pull request'),
+      // While the members sync, Whole stack says so by a dot, as the
+      // header's ⋯ does: words in the strip would move the bar under it.
       el('a', {
         class: `btn small${sel?.stack ? ' on' : ''}`,
         href: stackHash(pr, path[0].number, top),
-        title: `All the changes of ${stackSpan(path)} in one diff (gs)`,
+        title: [`All the changes of ${stackSpan(path)} in one diff (gs)`, page.stackSyncing && 'Syncing with GitHub'].filter(Boolean).join('\n'),
+        'aria-label': page.stackSyncing ? 'Whole stack, syncing with GitHub' : null,
         'data-key': 'stack',
-      }, 'Whole stack')))));
+      }, el('span', { class: page.stackSyncing ? 'syncing-cue' : null }, 'Whole stack'))))));
+  // On a phone the path scrolls on one row: this pull request's chip starts
+  // in view, centred, without the window scrolling as scrollIntoView would.
+  const row = page.stackStrip.querySelector('.stack-path');
+  const here = row?.querySelector('.stack-chip.here');
+  if (here && row.scrollWidth > row.clientWidth) row.scrollLeft = here.offsetLeft - row.offsetLeft - (row.clientWidth - here.offsetWidth) / 2;
 }
 
 // renderStackTimeline lists the members of the stack in the Stack tab,
@@ -3667,13 +3938,13 @@ function memberItem(page, m, cls) {
   const t = m.tracked;
   const latest = t && available(t).at(-1);
   const seen = seenState(t, m.headOid, m.forcePushes);
-  const { range, from } = sel.stack;
+  const { range } = sel.stack;
   const [bottom, top] = [range[0].number, range[range.length - 1].number];
+  const part = range.length < stack.members.length;
   const upTo = stackPath(stack.members, m.number).some((p) => p.number === bottom) ? bottom : stackPath(stack.members, m.number)[0].number;
   const upFrom = stackPath(stack.members, top).some((p) => p.number === m.number) ? top : stackTop(stack.members, m.number);
   const error = stack.errors?.[m.number] || t?.syncError;
   const failed = t && error && el('span', { class: 'tag behind', title: `Its last sync failed, so the stack holds it as it was before: ${error}` }, 'sync failed');
-  const since = from && cls.includes('shown') && sel.since === 'review' && (from.find((f) => f.number === m.number)?.rev || 'full');
   const head = el('div', { class: 'rev-head' },
     el('span', { class: 'rev-n' }, `#${m.number}`),
     m.draft && el('span', { class: 'tag draft' }, 'Draft'),
@@ -3683,14 +3954,21 @@ function memberItem(page, m, cls) {
     seenTag(t, seen),
     t?.reviewed && latest && (t.reviewed === latest.sha
       ? el('span', { class: 'tag reviewed', title: 'Its latest revision is marked reviewed' }, '✓ reviewed')
-      : el('span', { class: 'tag new', title: 'Pushed after the revision you marked as reviewed' }, 'new since review')),
-    m.number === bottom && el('span', { class: 'side', title: 'The bottom of the stack shown' }, m.number === top ? 'shown' : 'bottom'),
-    m.number === top && m.number !== bottom && el('span', { class: 'side', title: 'The top of the stack shown' }, 'top'));
+      : el('span', { class: 'tag new', title: 'Pushed after the revision you marked as reviewed' }, 'new since review')));
+  // The ends of the stack shown are named only when it leaves members out:
+  // the whole stack's bottom and top are the first and the last entry. The
+  // tag ends the numbers, to the right, and leaves the head's line to the
+  // tags of its state.
+  const end = part && (m.number === bottom ? el('span', { class: 'side', title: 'The bottom of the stack shown' }, m.number === top ? 'shown' : 'bottom')
+    : m.number === top && el('span', { class: 'side', title: 'The top of the stack shown' }, 'top'));
   const meta = latest
     ? [el('code', {}, `r${latest.n}`), ' · ', plural(latest.files, 'file'), ' · ',
-      el('span', { class: 'rev-counts' }, el('span', { class: 'add' }, `+${num(latest.additions)}`), ' ', el('span', { class: 'del' }, `−${num(latest.deletions)}`)),
-      latest.effort && [' ', effortChip(latest.effort, `#${m.number} r${latest.n} against its base`)],
-      since && el('span', { class: 'muted', title: 'What the diff holds of it' }, since === 'full' ? ' · in full' : ` · since r${since.n}`)]
+      // The dot before the effort ends the numbers, so that when the line
+      // is full the effort moves down alone and no line starts with a dot.
+      el('span', { class: 'rev-counts' }, el('span', { class: 'add' }, `+${num(latest.additions)}`), ' ', el('span', { class: 'del' }, `−${num(latest.deletions)}`), latest.effort && ' ·'),
+      // The effort is the list's word, not a pill, since every member has
+      // one.
+      latest.effort && el('span', { class: 'rev-effort' }, effortChip(latest.effort, `#${m.number} r${latest.n} against its base`, { cls: 'effort' }))]
     : t ? 'no revision available'
       : page.stackSyncing ? el('span', { class: 'syncing' }, 'syncing') : error ? el('span', { class: 'error', title: error }, 'sync failed') : 'not synced';
   const main = el('a', {
@@ -3698,12 +3976,14 @@ function memberItem(page, m, cls) {
     href: stackHash(pr, upTo, m.number, { since: sel.since }),
     title: upTo === m.number ? `#${m.number} alone` : `The stack from #${upTo} up to #${m.number}`,
     'data-key': `#${m.number}`,
-  }, head, el('div', { class: 'member-title' }, m.title), el('div', { class: 'rev-meta' }, meta));
+  }, head, el('div', { class: 'member-title' }, m.title), el('div', { class: 'rev-meta' }, meta, end));
   const links = el('div', { class: 'rev-links' },
     el('a', { href: stackHash(pr, m.number, upFrom, { since: sel.since }), title: `The stack from #${m.number} up to #${upFrom}`, 'data-key': `#${m.number}^` },
       'from here up'),
-    el('a', { href: prHash({ owner: pr.owner, repo: pr.repo, number: m.number }), title: 'Its own page, revision by revision', 'data-key': `#${m.number}o` },
-      m.number === pr.number ? 'this pull request' : `open #${m.number}`));
+    // The card's head names it, and its tag says which is this one: the
+    // link is a verb alone.
+    el('a', { href: prHash({ owner: pr.owner, repo: pr.repo, number: m.number }), title: `#${m.number} on its own page, revision by revision`, 'data-key': `#${m.number}o` },
+      'Open'));
   return el('li', { class: cls.join(' '), style: memberStyle(page, m.number) }, el('div', { class: 'rev-card' }, main, links));
 }
 
@@ -3716,9 +3996,11 @@ function renderStackBar(page, view) {
   }
   const href = (patch) => stackHash(pr, range[0].number, range[range.length - 1].number,
     { since: sel.since, tab: sel.tab === 'commits' ? 'commits' : null, ...patch });
+  // On a phone All changes is All, its second word read out but not shown,
+  // so that the seg and the tabs keep to one row.
   const since = el('div', { class: 'seg' },
     el('a', { class: `btn${sel.since === 'base' ? ' on' : ''}`, href: href({ since: 'base', tab: null }), title: 'All the changes of the stack against its base',
-      'data-key': 'all' }, 'All changes'),
+      'data-key': 'all' }, 'All', el('span', { class: 'seg-more' }, ' changes')),
     el('a', {
       class: `btn${sel.since === 'review' ? ' on' : ''}${sel.stack.marked ? '' : ' disabled'}`,
       href: sel.stack.marked ? href({ since: 'review' }) : null,
@@ -3734,29 +4016,34 @@ function renderStackBar(page, view) {
       title: 'The files changed (gt)',
       'data-key': 'files',
     }, 'Changes', page.fileCount != null && el('span', { class: 'n' }, num(page.fileCount))),
+    // Commits pairs the commits with the ones you reviewed: from All changes
+    // it goes to Since my review too. Without a mark the stack note says why
+    // neither is there.
     el('a', {
-      class: `tab${sel.tab === 'commits' ? ' on' : ''}${sel.since === 'review' ? '' : ' disabled'}`,
-      href: sel.since === 'review' ? href({ tab: 'commits' }) : null,
+      class: `tab${sel.tab === 'commits' ? ' on' : ''}${sel.stack.marked ? '' : ' disabled'}`,
+      href: sel.stack.marked ? href({ since: 'review', tab: 'commits' }) : null,
       'aria-current': sel.tab === 'commits' ? 'page' : null,
-      title: sel.since === 'review' ? 'Pair the commits of each pull request with those you reviewed and show how each one changed, as git range-diff does (gt)'
-        : 'Commits pairs the commits with those you reviewed: pick Since my review first',
+      title: sel.stack.marked ? 'Pair the commits of each pull request with those you reviewed and show how each one changed, as git range-diff does (gt)'
+        : 'Commits pairs the commits with those you reviewed: mark the stack reviewed first',
       'data-key': 'commits',
     }, 'Commits'));
   const reviewed = range.every((m, i) => m.tracked.reviewed === to[i].rev.sha);
   const mark = el('button', {
-    class: reviewed ? 'btn ctl' : 'btn primary',
+    class: reviewed ? 'btn toggle on' : 'btn primary',
     'data-key': 'mark',
     disabled: page.markingStack,
     title: reviewed ? 'Click to clear the marks of its pull requests'
       : `Mark the latest revision of each of its ${plural(range.length, 'pull request')} reviewed: from now on the stack opens on what changed since (:w)`,
     onclick: () => markStackReviewed(page, range, reviewed ? null : to),
   }, page.markingStack ? 'Marking…' : reviewed ? '✓ Stack reviewed' : 'Mark stack reviewed');
-  page.bar.replaceChildren(el('span', { class: 'bar-title', title: 'The pull requests shown' }, stackSpan(range)),
+  page.bar.replaceChildren(el('span', { class: 'bar-title stack-span', title: 'The pull requests shown' }, stackSpan(range)),
     since, tabs, barEnd(view, mark));
 }
 
 // markStackReviewed marks the members shown reviewed at the revisions to
-// holds, or clears their marks. The diff being read stays.
+// holds, or clears their marks. The diff being read stays; when its address
+// does too, as from All changes, it is drawn again where it was read, for
+// the stack note says whether there is a mark to go since.
 async function markStackReviewed(page, range, to) {
   const { since, tab } = page.sel;
   page.markingStack = true;
@@ -3773,7 +4060,9 @@ async function markStackReviewed(page, range, to) {
   if (current !== page) return;
   history.replaceState(null, '', stackHash(page.pr, range[0].number, range[range.length - 1].number,
     { since: to || since === 'base' ? since : null, tab: tab === 'commits' ? tab : null }));
+  const shown = page.shown;
   showSelection();
+  if (shown && page.shown === shown) load(page, true);
 }
 
 // markStackSeen records the members shown as seen: the diff holds each at
@@ -3851,36 +4140,57 @@ function stackDiff(page, sel, params) {
   };
 }
 
-// stackNote says what the diff of a stack shows and, on a line of its own
-// after review, that it takes no review comments.
+// stackNote says what the diff of a stack shows as the diff note does: a
+// sentence, then a row of short facts, their explanations in their titles:
+// the base it is against, or the new one what you reviewed was replayed
+// onto; why Since my review is off, while it is; and that the diff takes
+// no review comments. The strip and the bar name the stretch shown: the
+// sentence counts it, and says what the tags on the files mean in its
+// title. Since your review each member is its tag and the revisions it
+// went between, here only: the cards of the Stack tab leave them out.
 function stackNote(page, d, review) {
-  const { range, from } = page.sel.stack;
-  const b = (t) => el('b', {}, t);
+  const { range, from, marked } = page.sel.stack;
+  const fig = (t) => el('span', { class: 'n' }, t);
+  const code = (t) => el('code', {}, t);
   const base = range[0].baseRef;
-  const what = range.length > 1 ? [`the ${range.length} pull requests `, b(stackSpan(range))] : [b(`#${range[0].number}`)];
+  const what = range.length > 1 ? fig(plural(range.length, 'pull request')) : el('b', {}, `#${range[0].number}`);
+  const tags = range.length > 1 ? 'Each file is tagged with the pull requests that change it.' : null;
   const lines = [];
   if (!from.length) {
-    lines.push(el('p', {}, 'All the changes of ', what, ' in one diff, each at its latest revision, against where the stack left ',
-      el('code', {}, base), ` (${short(d.base)})`, range.length > 1 ? '. Each file is tagged with the pull requests that change it.' : '.'));
+    lines.push(el('p', { class: 'sum-line', title: tags }, what, range.length > 1 ? ' at their latest revisions.' : ' at its latest revision.'),
+      el('div', { class: 'sum-meta' },
+        el('span', { title: `Against where the stack left ${base}` }, 'against ', code(base), ' at ', code(short(d.base))),
+        // The bar's Since my review and Commits are off until there is a
+        // mark: why is said here, not only in their titles.
+        !marked && el('span', { title: `Since my review and Commits pair the members with the revisions you marked reviewed, from #${range[0].number} up` },
+          `Since my review needs #${range[0].number} marked reviewed (:w)`),
+        review));
   } else {
-    const sides = d.members.map((m) => (!m.from ? `#${m.number} in full`
-      : m.from === m.to ? `#${m.number} unchanged at r${m.to}` : `#${m.number} r${m.from} → r${m.to}`));
-    const p = el('p', {}, 'What changed in ', what, ' since your review: ', sides.join(', '), '.');
-    if (d.rebased) {
-      p.append(` The stack moved to a new base in between (${short(d.fromBase)} → ${short(d.base)}): what you reviewed was replayed onto it first, `,
-        `so the changes that came from ${base} are left out.`);
-    }
-    lines.push(p);
+    const tracked = new Map(range.map((m) => [m.number, m.tracked]));
+    lines.push(el('p', { class: 'sum-line', title: tags }, 'What changed in ', what, ' since your review.'),
+      el('div', { class: 'sum-meta' },
+        d.rebased && el('span', {
+          title: `The stack moved to a new base in between (${short(d.fromBase)} → ${short(d.base)}): what you reviewed is replayed onto it first, `
+            + `so the changes that came from ${base} are left out.`,
+        }, 'replayed onto ', code(short(d.base))),
+        review),
+      el('ul', { class: 'stack-sides' }, d.members.map((m) => el('li', {},
+        el('a', {
+          class: 'tag pr-tag',
+          href: prHash({ owner: page.pr.owner, repo: page.pr.repo, number: m.number }),
+          style: memberStyle(page, m.number),
+          title: `#${m.number} ${tracked.get(m.number)?.title || ''}`,
+        }, `#${m.number}`),
+        !m.from ? 'in full' : m.from === m.to ? `unchanged at r${m.to}` : `r${m.from} → r${m.to}`))));
   }
-  lines.push(el('p', { class: 'takes-line' }, review));
   const below = new Map(range.slice(1).map((m, i) => [m.number, range[i].number]));
   const behind = d.members.filter((m) => m.behind);
   if (behind.length) {
-    lines.push(el('div', { class: 'warn' },
+    lines.push(el('div', { class: 'warn why' },
       behind.map((m) => el('div', {}, `#${m.number} is not stacked on the latest revision of #${below.get(m.number)}: `,
         'its own changes are replayed onto it here, as stacking it again would.')),
       d.replays.length > 0 && [`${plural(d.replays.length, 'file')} did not replay cleanly; there the right side holds git's conflict markers, or the side git kept:`,
-        el('ul', {}, d.replays.map((c) => el('li', {}, c)))]));
+        pathList(page, d, d.replays)]));
   }
   const failed = range.filter((m) => page.stack.errors?.[m.number] || m.tracked.syncError);
   if (failed.length) {
@@ -3888,26 +4198,53 @@ function stackNote(page, d, review) {
       'so the stack holds them as dejadiff last saw them, maybe without their latest push.'));
   }
   if (d.conflicts.length) {
-    lines.push(el('div', { class: 'warn' },
-      `${plural(d.conflicts.length, 'file')} of what you reviewed did not replay cleanly onto the stack as it is now, so the left side holds git's conflict markers there:`,
-      el('ul', {}, d.conflicts.map((c) => el('li', {}, c)))));
+    // As over a pull request's diff, the warning counts them and folds
+    // their paths, and what the markers are is its title.
+    lines.push(el('div', {
+      class: 'warn why',
+      title: 'What you reviewed is replayed onto the stack as it is now: there the left side holds git\'s conflict markers',
+    }, `${plural(d.conflicts.length, 'file')} of what you reviewed did not replay cleanly`, pathList(page, d, d.conflicts)));
   }
-  return el('div', { class: 'note' }, lines);
+  return el('div', { class: 'note summary' }, lines);
+}
+
+// pathList lists the paths of files in a warning: the first three, and the
+// others folded under their count, so a long list does not push the diff
+// down. A single one more is listed rather than counted. A path the diff
+// has, on its new side or its old, goes to that file as its row in the
+// tree does.
+function pathList(page, d, paths) {
+  const item = (path) => {
+    const f = d.files?.find((x) => x.new === path || x.old === path);
+    return el('li', {}, f ? el('a', {
+      href: '#',
+      onclick: (e) => {
+        e.preventDefault();
+        page.tree.querySelector(`[data-key="${CSS.escape(`file:${f.new}`)}"]`)?.click();
+      },
+    }, path) : path);
+  };
+  const shown = paths.length <= 4 ? paths : paths.slice(0, 3);
+  return [el('ul', {}, shown.map(item)), paths.length > shown.length && el('details', { class: 'more-paths' },
+    el('summary', {}, `${num(paths.length - shown.length)} more`), el('ul', {}, paths.slice(shown.length).map(item)))];
 }
 
 // stackRangeDiffView shows the range-diff of each member shown, between the
-// revision you reviewed and its latest.
+// revision you reviewed and its latest. The strip and the bar name the
+// members: each one's heading says the revisions it went between and what
+// its range-diff holds, in counts, as the line over a pull request's does.
 function stackRangeDiffView(page, d) {
   const { pr } = page;
   const byNumber = new Map(page.sel.stack.range.map((m) => [m.number, m.tracked]));
-  const intro = el('p', { class: 'note' }, 'The commits of each pull request of ', el('b', {}, stackSpan(page.sel.stack.range)),
-    ' paired with the commits you reviewed (git range-diff). For a changed commit the first column says how its patch changed, the second is the patch itself.');
-  return el('div', {}, intro, d.members.map((m) => {
+  return el('div', {}, d.members.map((m) => {
     const tracked = byNumber.get(m.number);
     const rev = (n) => n && revByN(tracked, n);
+    // No-break spaces keep the revisions together and each dot after a
+    // word, so on a phone no line of the heading starts with a dot.
+    const range = m.from ? `r${m.from}\u00a0→\u00a0r${m.to}` : `r${m.to}`;
     return el('section', { class: 'rd-member', style: memberStyle(page, m.number) },
       el('h3', {}, el('a', { href: prHash({ owner: pr.owner, repo: pr.repo, number: m.number }) }, `#${m.number}`), ' ', tracked.title,
-        el('span', { class: 'muted' }, m.from ? ` · r${m.from} → r${m.to}` : ` · r${m.to}, every commit new since your review`)),
+        el('span', { class: 'rd-range', title: RD_HOW }, [range, rangeDiffCounts(m.text)].filter(Boolean).join('\u00a0· '))),
       rangeDiffEntries(tracked, m.text, rev(m.from), rev(m.to)));
   }));
 }
@@ -4176,9 +4513,10 @@ function showReview(page, path) {
 }
 
 // reviewNote says what of a diff takes review comments, and how many review
-// threads are on files it does not show, in a clause that ends the sentence
-// over the diff; its title has GitHub's whole rule. It draws again as the
-// threads come.
+// threads are on files it does not show, as short facts that join the row
+// of facts under the sentence of the diff note or the stack's, or make a
+// row of their own over a commit; its title has GitHub's whole rule. It draws again
+// as the threads come.
 function reviewNote(page, c, d) {
   const note = el('span', {
     class: 'takes',
@@ -4191,19 +4529,24 @@ function reviewNote(page, c, d) {
   return note;
 }
 
+// takesText is a short fact an element each, with no full stop: style.css
+// spaces them as a row, alone or among the diff note's facts.
 function takesText(page, c, d) {
   const { pr, sel } = page;
-  if (c.stack) return ['Review comments: open a pull request of the stack to comment on it.'];
-  if (!c.head) return ['Comments wait for the latest push: sync it.'];
+  const fact = (...parts) => el('span', {}, ...parts);
+  if (c.stack) return [el('span', { title: 'The diff of a stack takes no review comments: open a pull request of the stack to comment on it.' }, 'No review comments here')];
+  if (!c.head) return [fact('Comments wait for the latest push: sync it')];
   // Where lines take comments goes unsaid, in the title, while they do:
-  // a click on a line that takes none says why.
+  // a click on a line that takes none says why. When they take none the
+  // fact is a few words, the longest of the row else, and its title says
+  // the rest; the link is to the same range ending at the head.
   const parts = [];
   if (!c.right) {
     const from = typeof sel.from === 'number' && sel.from < c.head.n ? sel.from : 'base';
-    parts.push('Line comments go on the head: ', el('a', { href: prHash(pr, { from, to: c.head.n }), 'data-key': 'takes:head' }, `${revName(from)} → r${c.head.n}`),
-      '; here, comment on a file from its header.');
+    parts.push(el('span', { title: `Line comments go on the head, r${c.head.n}: the link shows ${revName(from)} → r${c.head.n}. Here, comment on a file from its header.` },
+      'Comments go on ', el('a', { href: prHash(pr, { from, to: c.head.n }), 'data-key': 'takes:head' }, `r${c.head.n}`)));
   } else if (!c.builtin) {
-    parts.push('Line comments take the built-in view (View ▾); here, comment on a file from its header.');
+    parts.push(el('span', { title: 'Line comments take the built-in view (View ▾). Here, comment on a file from its header.' }, 'Comments take the built-in view'));
   }
   // The head against its base shows every file the pull request changes,
   // with its threads; a diff of it shows only the threads of its files.
@@ -4212,10 +4555,7 @@ function takesText(page, c, d) {
   const away = threadsOf(page).filter((t) => !t.resolved && !files.has(t.path)).length;
   if (away) {
     const text = `${plural(away, 'open review thread')} on other files`;
-    // Flat: the note's replaceChildren writes an array out as text.
-    if (parts.length) parts.push(' ');
-    if (c.left) parts.push(`${text}.`);
-    else parts.push(el('a', { href: prHash(pr, { from: 'base', to: c.head.n }), 'data-key': 'takes:away' }, text), '.');
+    parts.push(c.left ? fact(text) : el('a', { href: prHash(pr, { from: 'base', to: c.head.n }), 'data-key': 'takes:away' }, text));
   }
   return parts;
 }
@@ -4258,15 +4598,19 @@ function lineWhyNot(c, res, side, line) {
 }
 
 // commentLine opens the composer on the line of a file whose number was
-// clicked, quoting it; on a line that takes no comment it says why. It
-// scrolls the line above the composer, which docks over the foot of the diff.
+// clicked, quoting it; on a line that takes no comment it says why, and
+// which revision the side clicked is, rev, which the reason is often about.
+// It scrolls the line above the composer, which docks over the foot of the
+// diff.
 function commentLine(c, f, res, number) {
   const left = number.dataset.o !== undefined;
   const side = left ? 'LEFT' : 'RIGHT';
   const line = Number(left ? number.dataset.o : number.dataset.n);
   const code = number.closest('table.split') ? number.nextElementSibling : number.parentElement.lastElementChild;
   const quote = [...code.childNodes].filter((n) => !n.matches?.('.trunc, .nonl, .mv-link')).map((n) => n.textContent).join('');
-  openComposer(c.page, { path: f.new, line, side, blob: left ? f.oldBlob : f.blob, quote, why: lineWhyNot(c, res, side, line), fileOk: !c.stack });
+  const { sel } = c.page;
+  const rev = !c.stack && (sel.commit ? (left ? 'the commit’s parent' : `commit ${short(sel.commit)}`) : revName(left ? sel.from : sel.to));
+  openComposer(c.page, { path: f.new, line, side, blob: left ? f.oldBlob : f.blob, quote, why: lineWhyNot(c, res, side, line), rev, fileOk: !c.stack });
   number.parentElement.scrollIntoView({ block: 'nearest' });
 }
 
@@ -4282,6 +4626,10 @@ function draftWhere(page, d) {
   }
   return d.line ? `line ${d.line}${d.side === 'LEFT' ? ', left side' : ''}` : 'the file';
 }
+
+// upFirst starts a phrase with a capital, to head a line of its own: "Line
+// 6" for "line 6".
+const upFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // botThread tells whether only apps wrote a review thread, as Copilot's
 // reviewer does.
@@ -4306,26 +4654,49 @@ function hiddenText(threads) {
   return `${plural(threads.length, 'review thread')}${why.length ? ` (${why.join(', ')})` : ''}`;
 }
 
+// Comments are written in Markdown, whose inline code goes between
+// backticks: shown raw, they scatter through the prose and hide the names in
+// it. A body shows its inline code as code, still text, never HTML; a fence,
+// ```, stays as written, and so does the code in it, whose backticks may be
+// its own. A line of a comment's first words only drops the backticks: a
+// chip in a line cut short would add to it, not take away. As on GitHub, a
+// span opens with a run of backticks and closes with a run of as many, on
+// the same line here, so ``a ` b`` is one chip that holds a backtick, and a
+// lone ` is a backtick; a space at both ends of the code, as in `` `a` ``,
+// is dropped. INLINE_CODE captures the run, then the code: split leaves
+// both in the parts, so each third part is the code.
+const FENCE = /(```[\s\S]*?(?:```|$))/;
+const INLINE_CODE = /(?<!`)(`+)(?!`)([^\n]*?[^`\n])\1(?!`)/g;
+const unpad = (s) => (s[0] === ' ' && s.at(-1) === ' ' && s.trim() ? s.slice(1, -1) : s);
+const withCode = (text) => text.split(FENCE).map((part, i) => (i % 2 ? part
+  : part.split(INLINE_CODE).map((s, j) => (j % 3 === 2 ? el('code', {}, unpad(s)) : j % 3 ? '' : s))));
+const noTicks = (text) => text.replace(INLINE_CODE, (_, ticks, s) => unpad(s));
+
 // threadBox shows a review thread of GitHub: where it is, its comments, your
 // replies not posted yet, and Reply, unless the thread is in a review still
 // pending on GitHub, which takes no reply from here. A resolved one folds
 // to its head line and the first words of its first comment, unless it holds
-// a reply of yours. Bodies are text, never HTML.
+// a reply of yours. Bodies are text, never HTML. That a thread is resolved
+// or outdated, or that a bot wrote a comment, is a muted word after a dot,
+// not a chip: the head is already muted, and a row of chips beside the
+// names drew the eye from them. Pending on GitHub stays a chip, in the
+// warning colour, as it stops the post.
 function threadBox(page, t, replies) {
   const pending = t.comments.some((c) => c.pending);
   const first = t.comments[0];
-  const where = [el('span', { class: 'where' }, `On ${threadWhere(t)}`),
-    t.resolved && el('span', { class: 'tag' }, 'resolved'),
-    t.outdated && el('span', { class: 'tag', title: 'The code it is on changed since: it shows the line it was on' }, 'outdated')];
+  const where = el('span', { class: 'where' }, `On ${threadWhere(t)}`,
+    t.resolved && ' · resolved',
+    t.outdated && el('span', { title: 'The code it is on changed since: it shows the line it was on' }, ' · outdated'));
   const actions = [t.canReply && !pending && el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'reply', 'data-thread': t.id, 'data-key': `reply:${t.id}` }, 'Reply'),
     first?.url && el('a', { class: 'gh', href: first.url, target: '_blank', rel: 'noopener', title: 'This thread on GitHub' }, 'GitHub ↗')];
   const body = [t.comments.map((c) => el('div', { class: 'tc' },
     el('div', { class: 'tc-head' },
       el('b', {}, c.author || 'ghost'),
-      c.bot && el('span', { class: 'tag', title: 'An app wrote it' }, 'bot'),
-      el('span', { title: when(c.at) }, ago(c.at)),
+      // An app's mark goes with the age, so that the two wrap as one and
+      // no line starts with its dot.
+      el('span', { title: when(c.at) }, ago(c.at), c.bot && el('span', { title: 'An app wrote it' }, ' · bot')),
       c.pending && el('span', { class: 'tag pending', title: 'In your review pending on GitHub, which only you see until you submit it there' }, 'pending on GitHub')),
-    el('div', { class: 'tc-body' }, c.body))),
+    el('div', { class: 'tc-body' }, withCode(c.body)))),
   t.more > 0 && el('div', { class: 'tc muted small' }, `${plural(t.more, 'more comment')} on GitHub`),
   replies.map((d) => draftBox(d, 'Your reply'))];
   if (!t.resolved) return el('div', { class: 'thread' }, el('div', { class: 'thread-head' }, where, el('span', { class: 'spacer' }), actions), body);
@@ -4339,7 +4710,7 @@ function threadBox(page, t, replies) {
     ontoggle: (e) => (e.target.open ? page.threadsOpen.add(t.id) : page.threadsOpen.delete(t.id)),
   }, el('summary', { class: 'thread-head', title: 'Open or fold the resolved thread', 'data-key': `thread:${t.id}` },
     el('span', { class: 'chevron', 'aria-hidden': 'true' }), where,
-    first && el('span', { class: 'excerpt', 'aria-hidden': 'true' }, el('b', {}, first.author || 'ghost'), ` ${first.body.slice(0, 300)}`)),
+    first && el('span', { class: 'excerpt', 'aria-hidden': 'true' }, el('b', {}, first.author || 'ghost'), ` ${noTicks(first.body.slice(0, 300))}`)),
   body, actions.some(Boolean) && el('div', { class: 'thread-foot' }, actions));
 }
 
@@ -4348,19 +4719,23 @@ function threadBox(page, t, replies) {
 function draftBox(d, what) {
   return el('div', { class: 'comment-draft', 'data-draft': d.id },
     el('div', { class: 'draft-head' }, el('span', { class: 'tag unposted' }, 'draft'), el('span', {}, what), el('span', { class: 'spacer' }),
-      el('button', { class: 'btn small quiet', type: 'button', 'data-act': 'edit', 'data-key': `edit:${d.id}` }, 'Edit'),
-      el('button', { class: 'btn small quiet', type: 'button', 'data-act': 'delete', 'data-key': `delete:${d.id}` }, 'Delete')),
-    el('div', { class: 'draft-body' }, d.body));
+      el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'edit', 'data-key': `edit:${d.id}` }, 'Edit'),
+      el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'delete', 'data-key': `delete:${d.id}` }, 'Delete')),
+    el('div', { class: 'draft-body' }, withCode(d.body)));
 }
 
 // draftItem is a draft in the list of a file's drafts: what it comments on,
-// its first words, Edit and Delete.
-const draftItem = (page, d) => el('li', { 'data-draft': d.id },
+// its first words, Edit and Delete. A draft the diff draws under its line,
+// under, has its Edit and Delete there: here it is an entry of the index,
+// its line a link that goes to it, its Edit with the focus. Two sets of the
+// same buttons a few rows apart read as two drafts.
+const draftItem = (page, d, under) => el('li', { 'data-draft': d.id },
   el('span', { class: 'tag unposted' }, 'draft'),
-  el('span', { class: 'what' }, draftWhere(page, d)),
-  el('span', { class: 'excerpt' }, d.body),
-  el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'edit', 'data-key': `list-edit:${d.id}` }, 'Edit'),
-  el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'delete', 'data-key': `list-delete:${d.id}` }, 'Delete'));
+  under ? el('button', { class: 'linkish what', type: 'button', 'data-act': 'goto', 'data-key': `list-goto:${d.id}`, title: 'Go to it under its line, to edit or delete it there' }, draftWhere(page, d))
+    : el('span', { class: 'what' }, draftWhere(page, d)),
+  el('span', { class: 'excerpt' }, noTicks(d.body)),
+  !under && el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'edit', 'data-key': `list-edit:${d.id}` }, 'Edit'),
+  !under && el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'delete', 'data-key': `list-delete:${d.id}` }, 'Delete'));
 
 // removeDraft deletes a draft of the page's review.
 async function removeDraft(page, d) {
@@ -4404,8 +4779,8 @@ const composerHeight = () => document.documentElement.style.setProperty('--compo
 
 // openComposer opens the composer on target: { path, line, side, blob,
 // quote } for a line, { path } for a file, { thread, path } for a reply, or
-// { draft } to edit one. A line that takes no comment comes with why, and
-// fileOk when its file takes one instead. A comment being written stays
+// { draft } to edit one. A line that takes no comment comes with why, the
+// revision of its side, rev, and fileOk when its file takes one instead. A comment being written stays
 // until it is saved or cancelled.
 function openComposer(page, target) {
   if (!composer) {
@@ -4423,11 +4798,25 @@ function openComposer(page, target) {
   const t = { ...target, page, start: draft?.body || '' };
   const path = draft ? draft.path : target.path;
   const head = reviewHead(page.pr);
-  const title = draft ? `Your draft on ${path ? `${path}, ` : ''}${draftWhere(page, draft)}`
-    : thread ? `Reply to @${thread.comments[0]?.author || 'ghost'} on ${path}, ${threadWhere(thread)}`
-      : !target.line ? `${path}, the file`
-        : why ? `${path}, line ${target.line}`
-          : `${path}, line ${target.line}, ${target.side === 'LEFT' ? 'left side (the merge base)' : `right side${head ? ` (r${head.n}, the head)` : ''}`}`;
+  // The title keeps to one line: what the comment is on, in bold, what
+  // qualifies it, muted, then the path. Short of room, the path's folder
+  // goes first, then the qualifier, then the file's name. A full path in
+  // bold wrapped to three lines on a phone. A reply is to its author, in
+  // bold, and where the thread is qualifies it, read on without a dot: a
+  // bot's long name would otherwise hold the line and cut the file's. The
+  // text box is named by the whole sentence.
+  const replied = thread || (draft?.thread && threadsOf(page).find((x) => x.id === draft.thread));
+  const to = replied && `Reply to @${replied.comments[0]?.author || 'ghost'}`;
+  const [lead, more, dot] = replied ? [to, `on ${threadWhere(replied)}${draft ? ', your draft' : ''}`, false]
+    : draft ? [upFirst(draftWhere(page, draft)), 'your draft', true]
+      : !target.line ? ['The file', '']
+        : why ? [`Line ${target.line}`, `${target.side === 'LEFT' ? 'left' : 'right'} side${target.rev ? `, ${target.rev}` : ''}`, true]
+          : [`Line ${target.line}`, target.side === 'LEFT' ? 'left side, the merge base' : `right side${head ? `, r${head.n}` : ''}`, true];
+  const title = `${lead}${more ? `${dot ? ',' : ''} ${more}` : ''}${path ? `, on ${path}` : ''}`;
+  const titleRow = el('div', { class: 'composer-title' }, el('b', { class: replied ? 'to' : null }, lead),
+    more && el('span', { class: 'more' }, dot ? `· ${more}` : more),
+    path && el('span', { class: 'sep' }, '·'),
+    path && pathLabel({ old: path, new: path }, path));
   const error = el('p', { class: 'error small', role: 'alert', hidden: true });
   t.fail = (msg) => {
     error.textContent = msg;
@@ -4447,7 +4836,7 @@ function openComposer(page, target) {
     t.text = text;
     const save = el('button', { class: 'btn small primary', type: 'button', title: 'Keep it in your review, to post with it (Ctrl-Enter)' }, 'Save draft');
     const cancel = el('button', { class: 'btn small ctl', type: 'button', title: draft ? 'Leave the draft as it was' : 'Drop this comment', onclick: closeComposer }, 'Cancel');
-    const remove = draft && el('button', { class: 'btn small danger', type: 'button' }, 'Delete');
+    const remove = draft && el('button', { class: 'btn small ctl', type: 'button' }, 'Delete');
     const busy = (on) => {
       // A button disabled with the focus would drop it out of the box, which
       // then could not give it back to what opened it: the text box keeps it.
@@ -4503,7 +4892,7 @@ function openComposer(page, target) {
   }
   composer.target = t;
   const from = document.activeElement;
-  composer.replaceChildren(el('div', { class: 'composer-body' }, el('div', { class: 'composer-title' }, title), ...parts.filter(Boolean)));
+  composer.replaceChildren(el('div', { class: 'composer-body' }, titleRow, ...parts.filter(Boolean)));
   if (!composer.open) composer.show();
   // Now, not when the observer next runs: commentLine scrolls by it.
   composerHeight();
@@ -4541,7 +4930,7 @@ function saveReviewText(page, body) {
 }
 
 // reviewBox is the dialog that posts the review. It shows what will be
-// posted, where and as whom, takes the review's own text and its verdict,
+// posted, where and as whom, takes the review's summary and its verdict,
 // and posts on a click of Post review, never on a key. The text is kept on
 // the server as it is typed, and when the dialog closes.
 let reviewBox = null;
@@ -4612,20 +5001,22 @@ function openReview(page) {
     const byFile = new Map();
     for (const d of draftsOf(pr)) byFile.set(d.path || '', [...(byFile.get(d.path || '') || []), d]);
     const order = (d) => (d.thread ? Infinity : d.line || 0);
-    keepFocus(list, () => list.replaceChildren(...(byFile.size ? [...byFile].sort(([a], [b]) => a.localeCompare(b)).map(([path, drafts]) => el('section', { class: 'review-file' },
-      el('h3', {}, path ? el('code', {}, path) : 'Replies'),
+    const n = draftsOf(pr).length;
+    keepFocus(list, () => list.replaceChildren(...(byFile.size ? [el('h3', {}, `${n} comment${n === 1 ? '' : 's'} will be posted with it`),
+      ...[...byFile].sort(([a], [b]) => a.localeCompare(b)).map(([path, drafts]) => el('section', { class: 'review-file' },
+      el('h4', {}, path ? el('code', {}, path) : 'Replies'),
       el('ul', {}, drafts.sort((a, b) => order(a) - order(b)).map((d) => el('li', { class: page.refused[d.id] && 'refused' },
-        el('div', { class: 'review-draft-head' }, el('b', {}, draftWhere(page, d)), el('span', { class: 'spacer' }),
+        el('div', { class: 'review-draft-head' }, el('b', {}, upFirst(draftWhere(page, d))), el('span', { class: 'spacer' }),
           el('button', {
             class: 'btn small ctl',
             type: 'button',
             'data-key': `remove:${d.id}`,
             disabled: busy,
             onclick: () => dropDraft(page, d),
-          }, 'Remove')),
-        el('div', { class: 'draft-body' }, d.body),
-        page.refused[d.id] && el('p', { class: 'error small' }, page.refused[d.id]))))))
-      : [el('p', { class: 'muted small' }, 'No comments yet: comment on a line from its number in the diff, or on a file from its header.')])), text);
+          }, 'Delete')),
+        el('div', { class: 'draft-body' }, withCode(d.body)),
+        page.refused[d.id] && el('p', { class: 'error small' }, page.refused[d.id]))))))]
+      : [el('p', { class: 'muted small' }, 'Comment on a line from its number in the diff, or on a file from its header.')])), text);
     const choice = (value, name, what) => el('label', { class: 'verdict' },
       el('input', {
         type: 'radio',
@@ -4656,8 +5047,10 @@ function openReview(page) {
   });
   // Post review posts the drafts the dialog shows, on the head it names, with
   // the text and the verdict. A draft the post was refused for says why; one
-  // gone meanwhile, in another tab, shows the review as it is now. A dialog
-  // closed meanwhile shows the error when opened again.
+  // gone meanwhile, in another tab, shows the review as it is now. The error
+  // is over the drafts, which the body may be scrolled down to: the body
+  // scrolls back to it, or nothing would seem to happen. A dialog closed
+  // meanwhile shows the error when opened again.
   post.addEventListener('click', async () => {
     const { drafts, head } = shown;
     const body = text.value;
@@ -4678,8 +5071,10 @@ function openReview(page) {
         await api(prPath(page.pr)).then((pr) => takeReview(page, pr.review), () => {});
         showReview(page);
       }
-      if (reviewBox.page === page && reviewBox.open) reviewBox.draw();
-      else say(`Could not post the review of ${page.key}: ${err.message}`, true);
+      if (reviewBox.page === page && reviewBox.open) {
+        reviewBox.draw();
+        reviewBox.error.scrollIntoView({ block: 'nearest' });
+      } else say(`Could not post the review of ${page.key}: ${err.message}`, true);
       return;
     }
     page.posting = false;
@@ -4699,11 +5094,15 @@ function openReview(page) {
   });
   reviewBox.page = page;
   reviewBox.text = text;
+  reviewBox.error = error;
   reviewBox.draw = draw;
+  // The summary and the verdict come first, under where it posts: the text
+  // box has the focus, and drafts above it pushed it out of sight. The
+  // drafts follow, to read over before posting.
   const body = el('div', { class: 'review-body' },
-    el('h2', {}, 'Submit review'), where, pending, list,
-    el('label', { class: 'review-text' }, 'The review’s own text', text),
-    verdicts, error,
+    el('h2', {}, 'Submit review'), where, pending,
+    el('label', { class: 'review-text' }, 'Summary', text),
+    verdicts, error, list,
     el('div', { class: 'review-actions' }, status, el('span', { class: 'spacer' }), cancel, post));
   reviewBox.replaceChildren(body);
   draw();
@@ -4789,6 +5188,42 @@ function lazyBox(near, height, draw) {
 // "src/app/main.go", "" at the top.
 const dirOf = (path) => path.slice(0, path.lastIndexOf('/') + 1);
 
+// pathLabel is the path in a file's header: its folder, muted, and its name.
+// A renamed file names only what changed, in braces, as git's diffstat
+// does: src/{old/dir → new/dir}/main.go, or src/{a.go → b.go} when the name
+// changed too. Both full paths would fill the header, and the folder, cut
+// from its start to fit, would lose the part that differs first; name, on
+// hover, keeps them. The parts are apart, so that a header too narrow drops
+// the shared folder first, then the old side, then the new folder, and
+// keeps the name the file has now.
+function pathLabel(f, name) {
+  const base = (path) => path.slice(dirOf(path).length);
+  if (f.old === f.new) {
+    return el('span', { class: 'fpath', title: name },
+      el('span', { class: 'dir' }, el('bdi', {}, dirOf(f.new))), el('span', { class: 'base' }, base(f.new)));
+  }
+  const [o, n] = [f.old.split('/'), f.new.split('/')];
+  let pre = 0;
+  while (pre < o.length - 1 && pre < n.length - 1 && o[pre] === n[pre]) pre++;
+  let post = 0;
+  while (post < o.length - pre && post < n.length - pre && o[o.length - 1 - post] === n[n.length - 1 - post]) post++;
+  // The arrow's spaces are fixed ones: a flex item would drop a space at its start.
+  const old = el('span', { class: 'old' }, `{${o.slice(pre, o.length - post).join('/')}`);
+  const arrow = el('span', { class: 'arrow' }, '\u00a0→\u00a0');
+  const to = [el('span', { class: 'new' }, n.slice(pre, n.length - post).join('/')), '}'];
+  const head = el('span', { class: 'dir' }, el('bdi', {}, n.slice(0, pre).map((s) => `${s}/`).join('')));
+  // The name kept, the new folder and the rest of the path go before it; a
+  // new name holds them. The arrow is a part of its own, out of the new
+  // folder, which is cut from its start, so that the header still reads as
+  // a rename when it is cut.
+  if (post) {
+    return el('span', { class: 'fpath', title: name }, head, old, arrow,
+      el('span', { class: 'renamed' }, el('bdi', {}, ...to, n.slice(n.length - post, -1).map((s) => `/${s}`).join(''), '/')),
+      el('span', { class: 'base' }, base(f.new)));
+  }
+  return el('span', { class: 'fpath', title: name }, head, old, el('span', { class: 'base' }, arrow, ...to));
+}
+
 // byFolder orders files by their folder, then by name, byte by byte as git
 // orders paths.
 const byteOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -4811,6 +5246,8 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     else page.side.scrollTop = 0;
   }
   if (!d.files?.length) {
+    page.groupable = null;
+    updateView(page);
     page.tree.replaceChildren(el('div', { class: 'empty' }, 'No changes.'));
     return el('div', { class: 'empty' }, empty);
   }
@@ -4827,6 +5264,8 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   // a group of their own, or last of their owners' group.
   const grouped = generated.length > 0 && !prefs.genInPlace;
   const owners = d.codeowners ? ownership(page, d) : null;
+  page.groupable = { codeowners: owners?.file, generated: generated.length };
+  updateView(page);
   const groups = owners && !prefs.ownersInPlace ? ownerGroups(owners, sorted) : null;
   for (const g of (grouped && groups) || []) g.files = [...g.files.filter((f) => !f.generated), ...g.files.filter((f) => f.generated)];
   const files = groups ? groups.flatMap((g) => g.files) : grouped ? [...written, ...generated] : sorted;
@@ -4837,15 +5276,17 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
       const other = d.files[m.file];
       return `moved ${m.side === '+' ? 'from' : 'to'} ${other === f ? 'line ' : `${m.side === '+' ? other.old : other.new}:`}${m.to}`;
     },
-    jump: (m) => sectionOf.get(d.files[m.file])?.reveal(m.side === '+' ? '-' : '+', m.to),
+    jump: (m) => sectionOf.get(d.files[m.file])?.reveal((body) => body.revealLine?.(m.side === '+' ? '-' : '+', m.to)),
   };
-  // How many files are viewed, in words and on a meter.
+  // How many files are viewed, in words and on a meter; the column folded
+  // to its tabs keeps the meter as a line under them (--viewed).
   const viewedText = el('span');
   const meter = el('i');
   const countViewed = () => {
     const n = d.files.filter((f) => viewed.has(f)).length;
     viewedText.textContent = `${num(n)} of ${num(d.files.length)} viewed`;
     meter.style.width = `${(100 * n) / d.files.length}%`;
+    page.side?.style.setProperty('--viewed', meter.style.width);
   };
   countViewed();
   let budget = AUTO_OPEN_TOTAL;
@@ -4860,8 +5301,15 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     sectionOf.set(f, section);
     return section;
   });
-  const stat = (fs) => [el('span', { class: 'add' }, `+${num(fs.reduce((n, f) => n + f.add, 0))}`), ' ',
-    el('span', { class: 'del' }, `−${num(fs.reduce((n, f) => n + f.del, 0))}`)];
+  const stat = (fs) => {
+    const [add, del] = [fs.reduce((n, f) => n + f.add, 0), fs.reduce((n, f) => n + f.del, 0)];
+    return [el('span', { class: add ? 'add' : 'add zero' }, `+${num(add)}`), ' ', el('span', { class: del ? 'del' : 'del zero' }, `−${num(del)}`)];
+  };
+  // A group's head: its chevron, its name, how many files it has, which
+  // the filter turns into how many of them are left (filterTree), and their
+  // lines, which the filter hides.
+  const groupHead = (title, fs, attrs) => el('summary', attrs, el('span', { class: 'chevron', 'aria-hidden': 'true' }), title,
+    el('span', { class: 'n', 'data-n': fs.length }, ` ${num(fs.length)}`), el('span', { class: 'fstat' }, stat(fs)));
   const ul = el('ul', { class: 'tree-list' });
   const genUl = el('ul');
   const genGroup = grouped && !groups && el('li', { class: 'gen-group' }, el('details', {
@@ -4869,7 +5317,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     ontoggle: (e) => {
       page.genListOpen = e.target.open;
     },
-  }, el('summary', {}, `Generated (${generated.length}) `, stat(generated)), genUl));
+  }, groupHead('Generated', generated), genUl));
   // Whether the files are yours goes first, when GitHub has not said.
   const notice = owners && (owners.pending ? 'Asking GitHub which files are yours'
     : !owners.me ? `Which files are yours is not known: ${owners.error}`
@@ -4885,26 +5333,9 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
         ontoggle: (e) => {
           page.ownerListOpen[g.key] = e.target.open;
         },
-      }, el('summary', { title: groupNote(owners, g) }, groupTitle(owners, g), el('span', { class: 'n' }, ` ${num(g.files.length)}`),
-        el('span', { class: 'fstat' }, stat(g.files))), g.ul)));
+      }, groupHead(groupTitle(owners, g), g.files, { title: groupNote(owners, g) }), g.ul)));
   }
   const noneYours = groups?.some((g) => g.yours && !g.files.length);
-  const toggle = (key, on, label, title, onclick) => el('button', {
-    class: `btn small toggle${on ? ' on' : ''}`,
-    type: 'button',
-    'data-key': key,
-    'aria-pressed': String(on),
-    title,
-    onclick,
-  }, label);
-  const groupToggle = generated.length > 0 && toggle('tree:generated', grouped, 'Group generated',
-    grouped ? `Generated files come last${groups ? ' of their group' : ''}, in the tree and in the diff; click to leave them in place`
-      : 'Click to list generated files last, in the tree and in the diff',
-    () => setGenInPlace(page, grouped));
-  const ownerToggle = owners && toggle('tree:owners', Boolean(groups), 'Group by owner',
-    groups ? `Files come by code owner, as ${owners.file} says, yours first, in the tree and in the diff; click to leave them in place`
-      : `Click to list files by code owner, as ${owners.file} says, yours first, in the tree and in the diff`,
-    () => setOwnersInPlace(page, Boolean(groups)));
   const yours = owners ? d.files.filter(owners.yours) : [];
   // The filter box hides the files whose path does not hold its text, in
   // the tree only; Enter or the down arrow goes on to the first file left,
@@ -4939,20 +5370,36 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   const moved = d.files.reduce((n, f) => n + movedCount(f), 0);
   // The DOM's replaceChildren, unlike el, writes a false or undefined child
   // out as text: the children that may be missing are filtered.
+  // The head's facts, each kept whole by style.css. A separator ends a fact
+  // rather than starting the next, so a line the column is too narrow for
+  // never starts with one. It counts every file, as the tab and the meter
+  // do, so the three agree; its lines are those written by hand, the
+  // generated files' in the count's title: a second stat would cost the
+  // head its one line in a monospace style, as would the review effort,
+  // which goes on the line of the meter: the meter gives way to it. Your
+  // files are counted only when not grouped by code owner: grouped, the
+  // head of your group right under counts them, and the head says only
+  // that none is yours.
+  const genLines = [generated.reduce((n, f) => n + f.add, 0), generated.reduce((n, f) => n + f.del, 0)];
+  const facts = [
+    el('span', { class: 'fstat' }, stat(written)),
+    el('span', {
+      class: 'muted',
+      title: generated.length ? `The lines count the files written by hand: they leave out ${plural(generated.length, 'generated file')}, +${num(genLines[0])} −${num(genLines[1])}, closed until opened` : null,
+    }, plural(d.files.length, 'file')),
+    yours.length > 0 && !groups && el('span', { class: 'muted', title: groupNote(owners, { yours: true }) }, `${num(yours.length)} yours`),
+    noneYours && el('span', { class: 'muted', title: groupNote(owners, { yours: true }) }, 'none yours'),
+  ].filter(Boolean);
+  facts.slice(0, -1).forEach((f) => f.append(el('span', { class: 'muted' }, ' · ')));
   page.tree.replaceChildren(...[
-    el('div', { class: 'tree-head' }, stat(written), el('span', { class: 'muted' }, ` · ${plural(written.length, 'file')}`),
-      generated.length > 0 && el('span', { class: 'muted', title: 'Generated files stay closed until opened' }, ` · ${num(generated.length)} generated `, stat(generated)),
-      yours.length > 0 && [' ', el('span', { class: 'tag owner yours', title: groupNote(owners, { yours: true }) }, `${num(yours.length)} yours`)],
-      noneYours && el('span', { class: 'muted', title: groupNote(owners, { yours: true }) }, ' · none yours')),
-    (groupToggle || ownerToggle) && el('div', { class: 'tree-tools' }, ownerToggle, groupToggle),
+    el('div', { class: 'tree-head' }, facts),
     filter,
-    el('div', { class: 'tree-progress' }, viewedText, el('span', { class: 'meter', 'aria-hidden': 'true' }, meter)),
+    el('div', { class: 'tree-progress' }, viewedText, el('span', { class: 'meter', 'aria-hidden': 'true' }, meter),
+      d.effort?.level && effortChip(d.effort, what)),
     notice && el('div', { class: 'tree-notice' }, notice),
     ul,
     el('p', { class: 'tree-none', hidden: true }, 'No file matches the filter.'),
-    el('div', { class: 'tree-foot' },
-      d.effort?.level && el('div', { title: effortTitle(d.effort, what) }, `Effort ${d.effort.level}`, d.effort.minutes > 0 && ` · ${effortTime(d.effort.minutes)}`),
-      moved > 0 && el('div', {}, `${num(moved)} moved ${moved === 1 ? 'line' : 'lines'} dimmed`)),
+    moved > 0 && el('div', { class: 'tree-foot' }, `${num(moved)} moved ${moved === 1 ? 'line' : 'lines'} dimmed`),
   ].filter(Boolean));
   // A long tree is built a slice per task, so the page shows at once. A
   // folder line heads the files of each folder, as they come in their list.
@@ -4974,6 +5421,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
       list.append(sections[next].listItem());
     }
     if (first) roveStop(page.tree);
+    markFile();
     if (page.treeQuery) filterTree(page);
     // The tree drawn again puts the focus back once the file is there, and
     // the scroll once the tree is that long.
@@ -4998,11 +5446,11 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
       const part = sections.slice(at, at + g.files.length);
       at += g.files.length;
       return part.length > 0 && [el('div', { class: `gen-divider owner-divider${g.yours ? ' yours' : ''}`, title: groupNote(owners, g) },
-        `${groupTitle(owners, g)} (${part.length})`), part];
+        groupTitle(owners, g), el('span', { class: 'n' }, num(part.length))), part];
     });
   } else if (grouped) {
     body = [sections.slice(0, written.length),
-      el('div', { class: 'gen-divider' }, `Generated (${generated.length}), closed until you open them`),
+      el('div', { class: 'gen-divider', title: 'Generated files are closed until you open them' }, 'Generated', el('span', { class: 'n' }, num(generated.length))),
       sections.slice(written.length)];
   }
   const box = el('div', {}, body);
@@ -5034,7 +5482,17 @@ function filterTree(page) {
     }
     if (dir) dir.hidden = !inDir;
   }
-  for (const g of list.querySelectorAll(':scope > :is(.owner-group, .gen-group)')) g.hidden = !g.querySelector('li:not(.dir, [hidden])');
+  // A group the filter leaves files of says how many: 3 of 16. Its lines,
+  // which count all 16, hide meanwhile, so no total stands beside the 3 it
+  // does not add up. The tree's head keeps its own: it counts the whole
+  // diff, as the tab and the meter do, with no filtered count beside it.
+  for (const g of list.querySelectorAll(':scope > :is(.owner-group, .gen-group)')) {
+    const left = g.querySelectorAll('li:not(.dir, [hidden])').length;
+    const n = g.querySelector('summary > .n');
+    n.textContent = ` ${q ? `${num(left)} of ` : ''}${num(Number(n.dataset.n))}`;
+    g.querySelector('summary > .fstat').hidden = Boolean(q);
+    g.hidden = !left;
+  }
   page.tree.querySelector('.tree-none').hidden = any || !q;
 }
 
@@ -5105,10 +5563,19 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     class: 'tag generated',
     title: `${f.generated.detail}\nGenerated files start closed; open one to load it.`,
   }, 'generated');
-  const stat = () => el('span', { class: 'fstat' }, el('span', { class: 'add' }, `+${num(f.add)}`), ' ', el('span', { class: 'del' }, `−${num(f.del)}`));
+  // A side that changed nothing is faint.
+  const stat = () => el('span', { class: 'fstat' }, el('span', { class: f.add ? 'add' : 'add zero' }, `+${num(f.add)}`), ' ',
+    el('span', { class: f.del ? 'del' : 'del zero' }, `−${num(f.del)}`));
   // The tree is made of links, which cannot hold the tags' own: there the
-  // pull requests of a stack are dots of their colour.
-  const prTags = (link) => prTag && f.prs?.length > 0 && el('span', { class: 'pr-tags' }, f.prs.map((n) => prTag(n, link)));
+  // pull requests of a stack are dots of their colour, five at most and an
+  // ellipsis for the others, so the name keeps its room; a count there would
+  // read as one of the file's lines. The header has room for all of them.
+  const prTags = (link) => {
+    if (!prTag || !f.prs?.length) return false;
+    const rest = link || f.prs.length <= 5 ? [] : f.prs.slice(4);
+    return el('span', { class: 'pr-tags' }, (rest.length ? f.prs.slice(0, 4) : f.prs).map((n) => prTag(n, link)),
+      rest.length > 0 && el('span', { class: 'more', title: `Also changed by ${rest.map((n) => `#${n}`).join(', ')}` }, '…'));
+  };
   // Its code owners in a run of text, yours lit; the title says which are
   // you and the rules of CODEOWNERS that name them. In the tree, out of the
   // owners' groups, only whether it is yours.
@@ -5136,8 +5603,8 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
       drafts: drafts.length,
     };
   };
-  // A bubble and the count, filled in the accent while drafts of yours wait;
-  // the row's title says it in words.
+  // A bubble and the count, filled while drafts of yours wait: told by its
+  // shape, not the accent; the row's title says it in words.
   const notesTag = () => {
     const c = reviewCount();
     return c?.n > 0 && el('span', { class: `notes${c.drafts ? ' mine' : ''}`, 'aria-hidden': 'true' }, num(c.n));
@@ -5155,6 +5622,9 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     if (body) return;
     section.style.minHeight = '';
     body = el('div', { class: 'file-body' });
+    // The patch, drawn or shown further by an expander, may now draw the
+    // lines of drafts the list holds.
+    body.onLines = () => drawComments();
     if (isOpen()) body.style.minHeight = `${estimate}px`;
     const viewed = el('input', { type: 'checkbox', checked: marks.has(f) });
     const showViewed = (on) => {
@@ -5200,9 +5670,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
       onclick: (e) => {
         if (!e.target.closest('label, a')) setOpen(!isOpen());
       },
-    }, fold, badge(), el('span', { class: 'fpath', title: name },
-      el('span', { class: 'dir' }, el('bdi', {}, f.old !== f.new ? `${f.old} → ${dirOf(f.new)}` : dirOf(f.new))),
-      el('span', { class: 'base' }, f.new.slice(dirOf(f.new).length))),
+    }, fold, badge() || el('span', { class: 'fstatus-slot' }), pathLabel(f, name),
     prTags(true), ownerTags(), conflictTag(), genTag(), big, loadHint,
     movedLines > 0 && el('span', { class: 'moved', title: `${plural(movedLines, 'line')} moved within the diff are dimmed` }, `${num(movedLines)} moved`),
     stat(), comment,
@@ -5224,6 +5692,14 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
           drawComments();
           return;
         }
+        // A draft's line in the list goes to the draft under it. The list
+        // links only the drafts the diff draws, so the composer, which
+        // deletes a draft too, is only the way out should it not find one.
+        if (button.dataset.act === 'goto') {
+          const d = draftsOf(comments.page.pr).find((x) => x.id === button.closest('[data-draft]').dataset.draft);
+          if (d) section.reveal((shown) => shown.revealDraft?.(d) || openComposer(comments.page, { draft: d }));
+          return;
+        }
         const t = button.dataset.thread && threadsOf(comments.page).find((x) => x.id === button.dataset.thread);
         if (t) openComposer(comments.page, { thread: t, path: t.path });
         else draftAct(comments.page, button.closest('[data-draft]')?.dataset.draft, button.dataset.act);
@@ -5237,6 +5713,13 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
   // with your replies to it; a line counts the others, with a button that
   // shows them in this file, or hides them again. Then come your other
   // drafts for it, one line each: the diff may not draw the lines they are on.
+  // The ones on the code the built-in view shows on their side, as
+  // lineDrafts finds them, on a line the drawn diff holds, as revealDraft
+  // finds it, are links to them under their lines. A diff between two
+  // revisions leaves out the lines neither changed: a draft on one keeps
+  // its Edit and Delete here, until an expander shows its line. Before the
+  // file is drawn no draft is under its line, and the list draws again
+  // once it is (onLines).
   const drawComments = () => {
     if (comments.stack) return;
     const { page } = comments;
@@ -5249,6 +5732,8 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     const shown = all ? threads : threads.filter((t) => !hidden.includes(t));
     const ids = new Set(threads.map((t) => t.id));
     const others = drafts.filter((d) => !ids.has(d.thread));
+    const under = (d) => comments.builtin && d.line > 0 && d.blob === (d.side === 'LEFT' ? f.oldBlob : f.blob)
+      && Boolean(body?.drawsDraft?.(d));
     keepFocus(notes, () => notes.replaceChildren(...shown.map((t) => threadBox(page, t, replies(t))),
       ...(hidden.length ? [el('button', {
         class: 'linkish threads-more',
@@ -5258,7 +5743,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
         'aria-expanded': String(all),
         title: `${all ? 'Hide them again' : 'Show them in this file'}: the View menu picks the review threads the files show`,
       }, all ? `Hide ${hiddenText(hidden)}` : `${hiddenText(hidden)} hidden · Show`)] : []),
-      ...(others.length ? [el('ul', { class: 'draft-list' }, others.map((d) => draftItem(page, d)))] : [])), section);
+      ...(others.length ? [el('ul', { class: 'draft-list' }, others.map((d) => draftItem(page, d, under(d))))] : [])), section);
   };
   // showNotes counts the review comments again on the file's row of the
   // tree, once the tree has built it, in place: the tree keeps its focus,
@@ -5289,15 +5774,16 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
       show();
     }
   };
-  // reveal opens the file, with the focus, and shows a line of a side of it
-  // once its patch is drawn, unless the reader went elsewhere meanwhile:
-  // scrolled, jumped or closed it, which takes the file off the pin.
-  section.reveal = (side, line) => {
+  // reveal opens the file, with the focus, and shows a place in it, by
+  // show, once its patch is drawn: a line of a side, a draft under its line.
+  // Not when the reader went elsewhere meanwhile: scrolled, jumped or closed
+  // it, which takes the file off the pin.
+  section.reveal = (show) => {
     section.prepare();
     setOpen(true);
     jumpTo(section);
     onShown = () => {
-      if (pinned === section && section.isConnected && isOpen()) body.revealLine?.(side, line);
+      if (pinned === section && section.isConnected && isOpen()) show(body);
     };
     if (state === 'shown') {
       onShown();
@@ -5317,18 +5803,23 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
       onclick: (e) => {
         e.preventDefault();
         const fromKeys = a.matches(':focus-visible');
+        // A file clicked in the column above the diff folds it, so the file
+        // comes up under the bars; from the keys the cursor stays in it.
+        if (!fromKeys) current?.side?.classList.add('folded');
         section.prepare();
         setOpen(true);
         scrollToFile(section);
         if (!fromKeys) section.focus({ preventScroll: true });
       },
-    }, el('span', { class: 'tick', 'aria-hidden': 'true' }), badge(), el('span', { class: 'name' }, f.new.slice(dirOf(f.new).length)),
+    }, el('span', { class: 'tick', 'aria-hidden': 'true' }), badge() || el('span', { class: 'fstatus-slot' }),
+    el('span', { class: 'name' }, f.new.slice(dirOf(f.new).length)),
     prTags(false),
     conflict && el('span', { class: 'conflict-mark', 'aria-hidden': 'true' }, '!'),
     yours && el('span', { class: 'yours-dot', 'aria-hidden': 'true' }),
     notesTag(),
     stat());
     a.section = section;
+    section.treeLink = a;
     return (li = el('li', { class: wasViewed ? 'viewed' : '' }, a));
   };
   setOpen(previous ? previous.open : autoOpen && !wasViewed);
@@ -5438,6 +5929,11 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
     body.innerHTML = notes || `<div class="file-note">${what}</div>`;
     return;
   }
+  // An added or deleted file has lines on one side only: split view would
+  // leave the other half empty, so it is drawn as one side, without the
+  // column of numbers of the side it lacks or its one "@@ -0,0" hunk header.
+  model.whole = { A: 'added', D: 'deleted' }[f.status] || '';
+  model.split = prefs.split && !model.whole;
   model.moved = movedLines(f);
   model.moveLabel = (m) => moves.label(f, m);
   model.lang = syntax.languageOf(f.new);
@@ -5452,13 +5948,14 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
   body.innerHTML = notes;
   const boxes = model.chunks.map((chunk) => {
     const draw = () => chunkTable(model, chunk);
-    const box = lazyBox(near, chunkRows(chunk) * sizes.line, draw);
+    const box = lazyBox(near, chunkRows(model, chunk) * sizes.line, draw);
     // redraw draws the chunk again, with the lines its expanders have shown since.
     box.redraw = () => {
       box.innerHTML = draw();
     };
-    // ]c and [c find the hunks of a chunk not drawn yet by this.
-    box.hunks = !chunk.slice && model.lines.slice(chunk.from, chunk.to).some((l) => l[0] === '@');
+    // ]c and [c find the hunks of a chunk not drawn yet by this; the file of
+    // one side draws no hunk header, so they stop at the file itself.
+    box.hunks = !chunk.slice && !model.whole && model.lines.slice(chunk.from, chunk.to).some((l) => l[0] === '@');
     return box;
   });
   // expandGap shows more of a gap, from the new side of the file, and draws its chunk again.
@@ -5474,7 +5971,12 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
     try {
       got = await fetchLines(start, count);
     } catch (err) {
-      row.lastElementChild.innerHTML = `<div class="file-note error">Could not load these lines: ${esc(err.message)}</div>`;
+      // The error goes under the row's text, which may be its hunk's
+      // header, and the arrows try again.
+      const cell = row.lastElementChild;
+      cell.querySelector('.file-note')?.remove();
+      cell.insertAdjacentHTML('beforeend', `<div class="file-note error">Could not load these lines: ${esc(err.message)}</div>`);
+      row.querySelectorAll('button').forEach((b) => { b.disabled = false; });
       return;
     }
     got.lines.forEach((s, k) => model.texts.set(start + k, { s, i: model.lines.push(` ${s}`) - 1 }));
@@ -5483,6 +5985,7 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
     // The end of the file is known once a line of it is asked for.
     if (gap.hi === Infinity) gap.hi = got.total;
     row.closest('.chunk').redraw();
+    body.onLines?.();
   };
   body.append(...boxes);
   // revealLine draws the chunk that holds the first line of a move, scrolls to it and flashes it.
@@ -5494,6 +5997,43 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
     scrollToLine(row);
     row.classList.add('flash');
     row.addEventListener('animationend', () => row.classList.remove('flash'), { once: true });
+  };
+  // draftChunk is the index of the chunk that draws the line a draft is on,
+  // -1 when the diff leaves it out. A line an expander showed is in its
+  // gap, which the chunk with the hunk header under it draws, or the last
+  // one for the end of the file. A line of a hunk is in the last chunk
+  // starting at or before it on its side: a chunk knows where it starts,
+  // not every line.
+  const draftChunk = (d) => {
+    const left = d.side === 'LEFT';
+    for (const [key, gap] of model.gaps) {
+      const n = left ? d.line - gap.delta : d.line;
+      if (n < gap.first || n > gap.last) continue;
+      if (!model.texts.has(n)) return -1;
+      return key === 'tail' ? boxes.length - 1 : model.chunks.findIndex((chunk) => !chunk.slice && chunk.from <= Number(key) && Number(key) < chunk.to);
+    }
+    const inHunk = model.lines.some((l) => {
+      const m = l[0] === '@' && HUNK_RANGE.exec(l);
+      if (!m) return false;
+      const [start, count] = left ? [m[1], m[2]] : [m[3], m[4]];
+      return d.line >= Number(start) && d.line < Number(start) + (count === undefined ? 1 : Number(count));
+    });
+    return inHunk ? model.chunks.findLastIndex((chunk) => (left ? chunk.oldNo : chunk.newNo) <= d.line) : -1;
+  };
+  // drawsDraft tells whether the diff draws a draft under its line, now or
+  // as its chunk comes near: the list of the file's drafts links those.
+  body.drawsDraft = (d) => draftChunk(d) >= 0;
+  // revealDraft draws the chunk a draft's line is in, if the diff draws that
+  // line, scrolls to the draft under it and gives its Edit the focus. It
+  // tells whether it did.
+  body.revealDraft = (d) => {
+    const box = boxes[draftChunk(d)];
+    box?.onNear(true);
+    const row = box?.querySelector(`[data-draft="${CSS.escape(d.id)}"]`)?.closest('tr');
+    if (!row) return false;
+    scrollToLine(row);
+    row.querySelector('[data-act="edit"]').focus({ preventScroll: true });
+    return true;
   };
   // redrawDrafts draws the chunks on screen again when drafts are, or were,
   // on the file's lines; the others take them as they come near.
@@ -5523,6 +6063,7 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
     const act = e.target.closest('.comment-draft [data-act]');
     if (act) draftAct(comments.page, act.closest('[data-draft]').dataset.draft, act.dataset.act);
   };
+  body.onLines?.();
 }
 
 // movedLines maps the lines of a file that moved, by side and number, to the
@@ -5635,10 +6176,10 @@ function fileModel(text) {
 }
 
 // chunkRows is how many table rows a chunk takes, for its placeholder.
-function chunkRows(chunk) {
+function chunkRows(model, chunk) {
   if (!chunk.slice) return chunk.to - chunk.from;
   const { dels, adds } = chunk.slice;
-  return prefs.split ? Math.max(dels.length, adds.length) : dels.length + adds.length;
+  return model.split ? Math.max(dels.length, adds.length) : dels.length + adds.length;
 }
 
 // chunkTable draws the lines of one chunk as a table, the drafts on a line
@@ -5648,7 +6189,7 @@ function chunkTable(model, chunk) {
   let run = [];
   const note = draftsUnder(model);
   const flush = () => {
-    for (const b of blocks(run)) rows.push(prefs.split ? splitRows(b, note) : unifiedRows(b, note));
+    for (const b of blocks(run)) rows.push(model.split ? splitRows(b, note) : unifiedRows(b, note));
     run = [];
   };
   const nonlAfter = (i) => model.lines[i + 1]?.[0] === '\\';
@@ -5687,13 +6228,12 @@ function chunkTable(model, chunk) {
       switch (line[0]) {
         case '@': {
           flush();
-          if (model.gaps.has(String(i))) rows.push(gapHTML(model, String(i), model.gaps.get(String(i))));
+          const gap = model.gaps.get(String(i));
+          if (gap) rows.push(gapHTML(model, String(i), gap, line));
+          else if (!model.whole) rows.push(hunkRow(model, line));
           const m = HUNK.exec(line);
           if (m) [oldNo, newNo] = [Number(m[1]), Number(m[2])];
           states['-'] = states['+'] = null;
-          rows.push(prefs.split
-            ? `<tr class="hunk"><td class="ln"></td><td class="code" colspan="3">${lineHTML(line, i)}</td></tr>`
-            : `<tr class="hunk"><td class="ln"></td><td class="ln"></td><td class="code">${lineHTML(line, i)}</td></tr>`);
           break;
         }
         case '+': {
@@ -5724,8 +6264,9 @@ function chunkTable(model, chunk) {
   flush();
   // The lines after the last hunk come after the last chunk's rows.
   if (model.gaps.has('tail') && chunk === model.chunks[model.chunks.length - 1]) rows.push(gapHTML(model, 'tail', model.gaps.get('tail')));
-  const cols = prefs.split ? '<col class="c-ln"><col><col class="c-ln"><col>' : '<col class="c-ln"><col class="c-ln"><col>';
-  return `<table class="diff ${prefs.split ? 'split' : 'unified'}"><colgroup>${cols}</colgroup><tbody>${rows.join('')}</tbody></table>`;
+  const cols = model.split ? '<col class="c-ln"><col><col class="c-ln"><col>' : '<col class="c-ln"><col class="c-ln"><col>';
+  const layout = model.split ? 'split' : model.whole ? `unified whole-side ${model.whole}` : 'unified';
+  return `<table class="diff ${layout}"><colgroup>${cols}</colgroup><tbody>${rows.join('')}</tbody></table>`;
 }
 
 // lineSource is how the lines of a file are fetched for its expanders: from
@@ -5768,12 +6309,31 @@ function gapsOf(lines) {
 }
 
 // gapHTML draws a gap: the lines shown above its expander, the expander while
-// it still hides lines, and the lines shown below it.
-function gapHTML(model, key, gap) {
+// it still hides lines, and the lines shown below it. The expander of the
+// gap above a hunk is its header too, hunk the header's line, while it
+// touches the hunk; once lines are shown up from the hunk, or the gap is all
+// shown, the header is a row of its own, under them, since its ranges name
+// the hunk's lines, not those.
+function gapHTML(model, key, gap, hunk) {
   const rest = gap.hi - gap.lo + 1;
   const above = gap.above && gap.lo > gap.first ? revealedRows(model, gap.first, gap.lo - 1, gap.delta) : '';
   const below = gap.below && gap.hi < gap.last ? revealedRows(model, gap.hi + 1, gap.last, gap.delta) : '';
-  return above + (rest > 0 ? expanderRow(key, gap, rest) : '') + below;
+  const header = hunk ? hunkRow(model, hunk) : '';
+  if (rest <= 0) return above + below + header;
+  if (below) return above + expanderRow(model, key, gap, rest) + below + header;
+  return above + expanderRow(model, key, gap, rest, hunk);
+}
+
+// hunkHTML is the text of a hunk header: its ranges faint, since the numbers
+// in the gutter say the same, and the function git names after them as it is.
+function hunkHTML(line) {
+  const m = /^(@@ [^@]* @@)(.*)$/.exec(line);
+  return m ? `<span class="hunk-range">${esc(m[1])}</span>${esc(m[2])}` : esc(line);
+}
+
+// hunkRow is the header of a hunk with no lines hidden above it.
+function hunkRow(model, line) {
+  return `<tr class="hunk"><td class="ln" colspan="${model.split ? 1 : 2}"></td><td class="code" colspan="${model.split ? 3 : 1}">${hunkHTML(line)}</td></tr>`;
 }
 
 // revealedRows draws the shown lines of a gap, numbered from..to on the new side, as context rows.
@@ -5792,14 +6352,19 @@ function revealedRows(model, from, to, delta) {
     }
     ctx.push({ o: n + delta, n, s, i, tk: tokens, tko: tokens });
   }
-  return prefs.split ? splitRows({ ctx }, draftsUnder(model)) : unifiedRows({ ctx }, draftsUnder(model));
+  return model.split ? splitRows({ ctx }, draftsUnder(model)) : unifiedRows({ ctx }, draftsUnder(model));
 }
 
 // expanderRow is the row that shows more of a gap, as GitHub's: in the
 // gutter, arrows that show a step of it from the hunk above or below it, or
-// the rest at once, each named in its title; then how many lines it hides,
-// when that is known.
-function expanderRow(key, gap, rest) {
+// the rest at once, each named in its title; then the header of the hunk
+// under it, "Rest of the file" at its end, or nothing when shown lines part
+// it from its hunk, and how many lines it hides, when that is known. One
+// row, so that a gap costs one band, not two. The count comes first in the
+// page, for the style to float it right of the text's first line, so that a
+// long header wraps under it at the cell's whole width; screen readers skip
+// it and read it, hidden, after the text, so that they name the hunk first.
+function expanderRow(model, key, gap, rest, hunk) {
   const lines = (n) => `${num(n)} more ${n === 1 ? 'line' : 'lines'}`;
   const button = (act, glyph, label) => `<button type="button" class="expand-btn" data-act="${act}" title="${label}" aria-label="${label}">${glyph}</button>`;
   const step = Math.min(EXPAND_STEP, rest);
@@ -5811,9 +6376,12 @@ function expanderRow(key, gap, rest) {
       + (gap.below ? button('up', '↑', `Show ${lines(step)}, up from the hunk below`) : '')
       + (rest > EXPAND_STEP ? button('all', '↕', rest === Infinity ? 'Show the rest of the file' : `Show all ${num(rest)} lines`) : '');
   }
-  const hidden = rest === Infinity ? '' : `${num(rest)} hidden ${rest === 1 ? 'line' : 'lines'}`;
-  return `<tr class="expander" data-gap="${key}"><td class="ln expand-gutter" colspan="${prefs.split ? 1 : 2}">${buttons}</td>`
-    + `<td class="code" colspan="${prefs.split ? 3 : 1}">${hidden}</td></tr>`;
+  const text = hunk ? hunkHTML(hunk) : key === 'tail' ? 'Rest of the file' : '';
+  const count = rest === Infinity ? '' : `${num(rest)} hidden ${rest === 1 ? 'line' : 'lines'}`;
+  const shown = count && `<span class="gap-n" aria-hidden="true">${count}</span>`;
+  const read = count && `<span class="gap-sr">${text ? `, ${count}` : count}</span>`;
+  return `<tr class="${hunk ? 'hunk expander' : 'expander'}" data-gap="${key}"><td class="ln expand-gutter" colspan="${model.split ? 1 : 2}">${buttons}</td>`
+    + `<td class="code" colspan="${model.split ? 3 : 1}"><div class="gap-text">${shown}${text}${read}</div></td></tr>`;
 }
 
 // lineHTML escapes a line, coloured by its syntax tokens and with the changed
@@ -5875,7 +6443,7 @@ function splitRows(b, note) {
 function draftsUnder(model) {
   return model.drafts && ((key) => {
     const drafts = model.drafts.get(key);
-    return drafts ? drafts.map((d) => `<tr class="draft-row"><td colspan="${prefs.split ? 4 : 3}">${draftBox(d, `Your comment on line ${d.line}`).outerHTML}</td></tr>`).join('') : '';
+    return drafts ? drafts.map((d) => `<tr class="draft-row"><td colspan="${model.split ? 4 : 3}">${draftBox(d, `Your comment on line ${d.line}`).outerHTML}</td></tr>`).join('') : '';
   });
 }
 
@@ -5913,7 +6481,9 @@ function highlight(b) {
 const TOKEN = /\w+|\s+|[^\w\s]/g;
 
 // wordDiff finds the words that changed between two lines: the runs of
-// characters of each, as [start, end], that the other lacks.
+// characters of each, as [start, end], that the other lacks. A run keeps
+// no spaces at its ends, and one of spaces alone goes: a block realigned,
+// as gofmt does, would light only its gaps.
 function wordDiff(a, b) {
   if (a.length > MAX_LINE || b.length > MAX_LINE) return null;
   const ta = a.match(TOKEN) || [];
@@ -5954,36 +6524,59 @@ function wordDiff(a, b) {
   }
   for (; i < n; pa += ta[i++].length) mark(ma, pa, ta[i]);
   for (; j < m; pb += tb[j++].length) mark(mb, pb, tb[j]);
-  return [ma, mb];
+  const trim = (s, marks) => marks.flatMap(([from, to]) => {
+    while (from < to && /\s/.test(s[from])) from++;
+    while (to > from && /\s/.test(s[to - 1])) to--;
+    return from < to ? [[from, to]] : [];
+  });
+  return [trim(a, ma), trim(b, mb)];
 }
 
 // ---------- range-diff ----------
 
 const RD_HEAD = /^\s*(-|\d+):\s+(-+|[0-9a-f]+)\s+([=!<>])\s+(-|\d+):\s+(-+|[0-9a-f]+)\s+(.*)$/;
-const RD_STATUS = { '=': 'unchanged', '!': 'changed', '<': 'dropped', '>': 'added' };
+// A commit only the right side has is new, as the tab and the revisions
+// call it, and in no colour: green is a diff's added lines.
+const RD_STATUS = { '=': 'unchanged', '!': 'changed', '>': 'new', '<': 'dropped' };
+// RD_HOW says how to read a range-diff, on its count line.
+const RD_HOW = 'The commits of the two revisions paired (git range-diff). For a changed commit the first column says how its patch changed, the second is the patch itself.';
 
 function rangeDiffView(pr, text, from, to) {
-  const intro = el('p', { class: 'note' }, 'The commits of ', el('b', {}, `r${from.n}`), ' paired with the commits of ',
-    el('b', {}, `r${to.n}`), ' (git range-diff). For a changed commit the first column says how its patch changed, the second is the patch itself.');
-  return el('div', {}, intro, rangeDiffEntries(pr, text, from, to));
+  const counts = rangeDiffCounts(text);
+  return el('div', {}, counts && el('p', { class: 'note', title: RD_HOW }, counts), rangeDiffEntries(pr, text, from, to));
+}
+
+// rangeDiffCounts is the line over a range-diff, what it holds rather than
+// how to read it: "13 unchanged · 6 new", the statuses with no commit left
+// out, each dot kept after its word.
+function rangeDiffCounts(text) {
+  const n = {};
+  for (const line of text.split('\n')) {
+    const m = RD_HEAD.exec(line);
+    if (m) n[RD_STATUS[m[3]]] = (n[RD_STATUS[m[3]]] || 0) + 1;
+  }
+  return Object.values(RD_STATUS).filter((s) => n[s]).map((s) => `${num(n[s])} ${s}`).join('\u00a0· ');
 }
 
 // rangeDiffEntries shows the commits a range-diff paired, each linked to its
 // diff in its revision of pr; from is null when every commit is new.
 function rangeDiffEntries(pr, text, from, to) {
-  // side links "3: abc1234" to that commit's diff within its revision.
+  // side links "3: abc1234" to that commit's diff within its revision: the
+  // label has the usual seven characters of the sha, the lookup the longer
+  // ones range-diff prints. A side the pair lacks is null.
   const side = (rev, n, sha) => {
-    if (n === '-') return el('code', {}, '—');
+    if (n === '-') return null;
     const c = (rev?.commits || []).find((x) => x.sha.startsWith(sha));
-    const label = `${n}: ${sha}`;
-    return c ? el('a', { href: prHash(pr, { commit: c.sha, rev: rev.n }), title: `Commit diff in r${rev.n}` }, el('code', {}, label)) : el('code', {}, label);
+    const label = el('code', {}, el('span', { class: 'rd-n' }, `${n}:`), ` ${sha.slice(0, 7)}`);
+    return c ? el('a', { href: prHash(pr, { commit: c.sha, rev: rev.n }), title: `Commit diff in r${rev.n}` }, label) : label;
   };
   const entries = [];
   for (const line of text.split('\n')) {
     const m = RD_HEAD.exec(line);
     if (m) {
+      // The same commit on both sides is written once, on the new one.
       entries.push({
-        left: side(from, m[1], m[2]),
+        left: m[2] === m[5] ? null : side(from, m[1], m[2]),
         status: RD_STATUS[m[3]],
         right: side(to, m[4], m[5]),
         subject: m[6],
@@ -5994,17 +6587,63 @@ function rangeDiffEntries(pr, text, from, to) {
     }
   }
   if (!entries.length) return el('div', { class: 'empty' }, 'No commits to compare.');
-  return entries.map((e) => el('div', { class: 'rd-entry', tabindex: '-1' },
-    el('div', { class: 'rd-head' },
-      el('span', { class: `tag rd-${e.status}` }, e.status),
-      e.left, '→', e.right,
-      el('span', { class: 'rd-subject' }, e.subject)),
-    e.body.length > 0 && el('pre', { class: 'rd-body', html: e.body.map(rdLine).join('') })));
+  return entries.map(rangeDiffEntry);
 }
 
+// rangeDiffEntry is a commit of a range-diff: its status, its two sides in
+// slots of a fixed width, so the subjects start in line whether a side is
+// missing or not (on a phone the subject goes on a line of its own), and for a changed one the diff of its patch. That one
+// folds as a file does, on its header, its button or za; its header stays
+// under the bars while its patch scrolls by. Every header has the button's
+// slot, so the statuses start in line too. An entry with no patch, new,
+// dropped or unchanged, is a line rather than a card (rd-line): a frame
+// groups a header with its patch, and around one line it only repeats.
+function rangeDiffEntry(e) {
+  const slot = (x) => x || el('span');
+  // An unchanged commit with two sides is the same patch as a new commit,
+  // rebased or committed again: its arrow is the ↻ of a force push, so it
+  // does not read as the same commit without comparing the hashes.
+  const arrow = e.left && e.right && (e.status === 'unchanged'
+    ? el('span', { class: 'rd-arrow', title: 'The same patch in a new commit: rebased' }, '↻')
+    : el('span', { class: 'rd-arrow' }, '→'));
+  const fold = e.body.length > 0 && el('button', { class: 'fold', type: 'button', title: 'Open or close the patch (za)', 'aria-label': 'Open or close the patch', 'aria-expanded': 'true' },
+    el('span', { class: 'chevron' }));
+  const entry = el('div', { class: `rd-entry rd-${e.status}-entry${fold ? '' : ' rd-line'}`, tabindex: '-1' },
+    el('div', {
+      class: 'rd-head',
+      onclick: (ev) => {
+        if (fold && !ev.target.closest('a')) entry.setOpen(!entry.isOpen());
+      },
+    }, fold || el('span', { class: 'fold', 'aria-hidden': 'true' }),
+    el('span', { class: `tag rd-${e.status}` }, e.status),
+    el('span', { class: 'rd-sides' }, slot(e.left), slot(arrow), slot(e.right)),
+    el('span', { class: 'rd-subject' }, e.subject)),
+    fold && el('pre', { class: 'rd-body', html: e.body.map(rdLine).join('') }));
+  if (fold) {
+    entry.isOpen = () => !entry.classList.contains('collapsed');
+    entry.setOpen = (open) => {
+      entry.classList.toggle('collapsed', !open);
+      fold.setAttribute('aria-expanded', String(open));
+    };
+  }
+  return entry;
+}
+
+// RD_FILE is a file's header in a commit's patch, as range-diff writes it:
+// "## path ##" after the outer mark and a space.
+const RD_FILE = /^. ## .+ ##$/;
+
+// rdLine draws a line of a range-diff's body, which is a diff of two
+// patches: its first mark says how the line changed between them, and
+// takes the background; the mark after it, the patch's own, takes the text
+// colour. A hunk of the outer diff is a band, where ]c stops; a file of the
+// patch is a band too, and a hunk of the patch is muted.
 function rdLine(line) {
-  const cls = { '+': 'add', '-': 'del', '@': 'hunk' }[line[0]] || '';
-  return `<span class="${cls}">${esc(line) || ' '}</span>`;
+  const outer = { '+': 'add', '-': 'del' }[line[0]];
+  const inner = line.startsWith('@@') ? 'hunk' : RD_FILE.test(line) ? 'rd-file' : line.startsWith('@@', 1) ? 'ihunk'
+    : { '+': 'i-add', '-': 'i-del' }[line[1]];
+  const cls = [outer, inner].filter(Boolean).join(' ');
+  return `<span${cls ? ` class="${cls}"` : ''}>${esc(line) || ' '}</span>`;
 }
 
 // ---------- keyboard ----------
@@ -6030,7 +6669,7 @@ const KEYS = [
   ['C-u', 'all', 'Half a screen up', () => half(-1)],
   ['h', 'all', 'To the left column: the views, the files, the revisions, the stack', toSide],
   ['l', 'all', 'Back to the main pane', toMain],
-  ['za', 'all', 'Open or close the file, the commits of a revision, a section of the list, the left column of the list', () => fold('a')],
+  ['za', 'all', 'Open or close the file, the patch of a commit in Commits, the commits of a revision, a section of the list, the left column of the list', () => fold('a')],
   ['zo', 'all', 'Open it', () => fold('o')],
   ['zc', 'all', 'Close it', () => fold('c')],
   ['zR', 'all', 'Open every file, every section, or the commits of every revision', () => foldAll(true)],
@@ -6039,7 +6678,7 @@ const KEYS = [
     (n, counted) => tab(counted ? n : 0, 1)],
   ['gT', 'all', 'Previous tab', (n) => tab(0, -n)],
   ['/', 'all', 'Search: filter the list, find a file of the diff by its path, or filter the file tree', search],
-  [':', 'all', 'Command line', () => ask(':', { done: command })],
+  [':', 'all', 'Command line', () => ask(':', { done: command, placeholder: 'w, q, e owner/repo#123, set; h lists them' })],
   ['C-o', 'all', 'Back', () => history.back()],
   ['C-i', 'all', 'Forward', () => history.forward()],
   ['?', 'all', 'These keys', help],
@@ -6073,7 +6712,7 @@ const COMMANDS = [
   [':q', 'Go up, as -'],
   [':e owner/repo#123', 'Open a pull request or a repository; :e alone syncs this one, :e! rebuilds every revision'],
   [':12', 'Item 12'],
-  [':set', 'split, nosplit, ws, nows (hide whitespace), threads=all|open|none, nobots, engine=delta, theme=dark, difftheme=dracula, style=terminal; alone, list them'],
+  [':set', 'split, nosplit, ws, nows (hide whitespace), threads=all|open|none, nobots, nogroupowners, nogroupgen (leave the files in place), engine=delta, theme=dark, difftheme=dracula, style=terminal; alone, list them'],
   [':colo dracula', 'The diff theme'],
   [':h', 'These keys'],
 ];
@@ -6213,10 +6852,10 @@ function pane() {
 }
 
 // sideItems are the links a left column lists, in the tab it shows: files,
-// revisions and their commits, members of the stack, views; or its fold
-// button while folded.
+// revisions and their commits (and the line that unfolds the unchanged
+// ones), members of the stack, views; or its fold button while folded.
 function sideItems(side) {
-  const items = [...side.querySelectorAll('.tree li a, a.rev-main, .commits a, .saved-list a')].filter(shown);
+  const items = [...side.querySelectorAll('.tree li a, a.rev-main, .commits a, .commits-more, .saved-list a')].filter(shown);
   return items.length ? items : [...side.querySelectorAll('.side-toggle')];
 }
 
@@ -6356,9 +6995,11 @@ function sideLit(side) {
   return lit && shown(lit) ? lit : sideItems(side)[0];
 }
 
-// toSide puts the focus in the left column, on what the page shows.
+// toSide puts the focus in the left column, on what the page shows, and
+// opens the column of a pull request where it is folded above the diff.
 function toSide() {
   const side = app.querySelector('.layout > .sidebar');
+  if (side?.matches('.pr-side')) side.classList.remove('folded');
   if (!side || side.contains(document.activeElement)) return;
   const item = sideLit(side);
   if (item) focusItem(item);
@@ -6366,6 +7007,8 @@ function toSide() {
 
 // toMain puts the focus back in the main pane: on the row of the list it was
 // on last, else the first on screen; on the file or commit under the bars.
+// The left column of a pull request folds again where it stands above the
+// diff.
 function toMain() {
   if (!onPR()) {
     const row = lastRow && app.querySelector(`table.prs a.pr-title[href="${CSS.escape(lastRow)}"]`);
@@ -6374,6 +7017,7 @@ function toMain() {
     else moveFocus(pane(), 0);
     return;
   }
+  current.side?.classList.add('folded');
   const items = mainItems();
   const [cur] = itemAt(items);
   if (items.length) items[Math.max(cur, 0)].focus({ preventScroll: true });
@@ -6419,9 +7063,47 @@ function currentFile() {
   return keyFocus()?.section || items[Math.max(currentItem(items)[0], 0)];
 }
 
+// markFile lights in the file tree the file the keys act on, the one under
+// the bars, as the diff scrolls or the keys move: you are here. It runs once
+// a frame at most, from one listener for the page rather than an observer
+// for each row; above the first file none is lit. The column scrolls on its
+// own, so a row newly lit is scrolled into it (keepInColumn).
+let litFile = null;
+let markQueued = false;
+function markFile() {
+  if (markQueued) return;
+  markQueued = true;
+  requestAnimationFrame(() => {
+    markQueued = false;
+    const items = mainItems();
+    const link = items[currentItem(items)[0]]?.treeLink || null;
+    if (link === litFile) return;
+    litFile?.removeAttribute('aria-current');
+    link?.setAttribute('aria-current', 'location');
+    litFile = link;
+    keepInColumn(link);
+  });
+}
+window.addEventListener('scroll', markFile, { passive: true });
+
+// keepInColumn scrolls the left column, and only it, the least that shows
+// a row of its tree whole, between its tabs and its foot or the window's,
+// with a row's room to spare. scrollIntoView would scroll the window too,
+// away from the diff being read. A row of a column folded or of a tab not
+// shown has no box, and is left be.
+function keepInColumn(row) {
+  const col = row?.closest('.pr-side');
+  if (!col || !row.offsetParent || col.scrollHeight <= col.clientHeight) return;
+  const r = row.getBoundingClientRect();
+  const top = Math.max(col.querySelector('.side-tabs')?.getBoundingClientRect().bottom ?? 0, 0) + r.height;
+  const bottom = Math.min(col.getBoundingClientRect().bottom, window.innerHeight) - r.height;
+  if (r.top < top) col.scrollTop -= top - r.top;
+  else if (r.bottom > bottom) col.scrollTop += r.bottom - bottom;
+}
+
 // foldAll opens or closes everything of its kind: the files, keeping the one
 // read in place, from the diff or the file tree; the commits of every
-// revision; the sections of the list, or its nav.
+// revision, the unchanged ones too; the sections of the list, or its nav.
 function foldAll(open) {
   const side = keyFocus()?.closest('.sidebar');
   if (side?.matches('.saved-filters')) {
@@ -6438,7 +7120,7 @@ function foldAll(open) {
   if (side && !fromTree) {
     if (page.sel.stack || page.timeline.hidden) return;
     page.openRevs.clear();
-    if (open) for (const r of page.pr.revisions || []) if (r.commits?.length) page.openRevs.add(r.n);
+    if (open) for (const r of page.pr.revisions || []) if (r.commits?.length) page.openRevs.add(r.n).add(`${r.n}:all`);
     document.activeElement.closest('.rev')?.querySelector('a.rev-main')?.focus({ preventScroll: true });
     renderTimeline(page);
     return;
@@ -6774,6 +7456,8 @@ const OPTIONS = {
   ws: { get: () => prefs.ws, set: (on) => setWs(current, on) },
   threads: { list: THREAD_MODES, get: () => prefs.threads, set: (v) => setThreads(current, v) },
   bots: { get: () => prefs.bots, set: (on) => setBots(current, on) },
+  groupowners: { get: () => !prefs.ownersInPlace, set: (on) => setOwnersInPlace(current, !on) },
+  groupgen: { get: () => !prefs.genInPlace, set: (on) => setGenInPlace(current, !on) },
   engine: {
     list: ENGINES,
     get: () => prefs.engine,
@@ -6841,7 +7525,7 @@ function help() {
         el('h2', {}, 'Keys'),
         el('span', { class: 'muted small' }, 'as in vim: a count before a key repeats it'),
         el('span', { class: 'spacer' }),
-        el('button', { class: 'btn small', type: 'button', onclick: () => helpBox.close() }, 'Close')),
+        el('button', { class: 'btn small ctl', type: 'button', onclick: () => helpBox.close() }, 'Close')),
       list('Everywhere', keys('all')), list('Pull request list', keys('list')), list('Pull request', keys('pr')),
       list('In the Compare menu', COMPARE_KEYS),
       el('h3', {}, 'Commands'),
@@ -6849,7 +7533,12 @@ function help() {
       list('And the browser’s', NATIVE)));
     document.body.append(helpBox);
   }
-  if (!helpBox.open) helpBox.showModal();
+  // The dialog takes the focus itself, not its Close button, which would
+  // open lit by a ring; the keys still scroll it.
+  if (!helpBox.open) {
+    helpBox.showModal();
+    helpBox.focus();
+  }
 }
 
 // The command line sits at the foot of the window, as vim's: ':' takes a
@@ -6883,21 +7572,26 @@ cmdInput.addEventListener('keydown', (e) => {
 cmdInput.addEventListener('blur', () => asking && document.hasFocus() && cancelCmd());
 
 // ask opens the command line; it gives the focus back to cmdFrom when it
-// closes from the keyboard.
+// closes from the keyboard. While it asks, the line takes the page's fill
+// and a full edge, as a text box does, and how.placeholder says what it
+// takes.
 let cmdFrom = null;
 function ask(mark, how) {
   cmdFrom = document.activeElement;
   asking = how;
   cmdMark.textContent = mark;
   cmdInput.value = '';
+  cmdInput.placeholder = how.placeholder || '';
   cmdInput.hidden = false;
   cmdText.textContent = '';
   cmdline.classList.remove('error', 'idle');
+  cmdline.classList.add('asking');
   cmdInput.focus();
 }
 
 function closeCmd() {
   asking = null;
+  cmdline.classList.remove('asking');
   if (document.activeElement === cmdInput) {
     if (cmdFrom?.isConnected && cmdFrom !== document.body) cmdFrom.focus({ preventScroll: true });
     else cmdInput.blur();
@@ -6966,6 +7660,7 @@ document.addEventListener('focusin', (e) => {
     lastRowIndex = Math.max(0, [...app.querySelectorAll('table.inbox a.pr-title')].indexOf(e.target));
     lastRowStatus = e.target.closest('tr')?.className.match(/\bst-(\w+)/)?.[1] || '';
   }
+  if (e.target.matches?.('section.file')) markFile();
   clearTimeout(focusTimer);
   const a = e.target.closest?.('a[href^="#/pr/"]');
   if (a) focusTimer = setTimeout(() => document.activeElement === a && prefetch(a), 300);

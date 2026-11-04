@@ -588,6 +588,69 @@ function quietSplit(page, key, items, list) {
   }, el('summary', {}, checksSummary(quiet)), list(quiet))];
 }
 
+// VERDICTS names the verdict of a reviewer's latest review: in words, by
+// its glyph, and by the result whose colour it takes.
+const VERDICTS = {
+  APPROVED: ['approved', '✓', 'pass'],
+  CHANGES_REQUESTED: ['requested changes', '✗', 'fail'],
+  COMMENTED: ['commented', '○', 'skip'],
+  DISMISSED: ['review dismissed', '–', 'skip'],
+};
+
+// loadReviewers asks GitHub who reviewed the pull request and who it waits
+// for, and shows them in the header. A failed read keeps the ones shown.
+async function loadReviewers(page) {
+  const seq = (page.reviewersSeq = (page.reviewersSeq || 0) + 1);
+  let reviewers;
+  try {
+    reviewers = { list: (await api(prPath(page.pr) + '/reviewers')).reviewers || [] };
+  } catch (err) {
+    reviewers = { list: page.reviewers?.list, error: err.message };
+  }
+  if (current !== page || page.reviewersSeq !== seq) return;
+  page.reviewers = reviewers;
+  renderHeader(page);
+}
+
+// reviewersLine says under the header who reviewed the pull request, with
+// the verdict of their latest review, and who GitHub still waits for. A
+// review of an older revision than the head names that revision.
+function reviewersLine(page) {
+  const list = page.reviewers?.list;
+  if (!list) return null;
+  if (list.length === 0) return el('p', { class: 'reviewers' }, el('span', { class: 'muted' }, 'No reviewers yet'));
+  const done = list.filter((r) => !r.requested);
+  const waiting = list.filter((r) => r.requested);
+  return el('p', { class: 'reviewers' },
+    done.length > 0 && el('span', { class: 'reviewers-group' }, el('span', { class: 'reviewers-head' }, 'Reviewed by'), done.map((r) => reviewerChip(page, r))),
+    waiting.length > 0 && el('span', { class: 'reviewers-group' }, el('span', { class: 'reviewers-head' }, 'Waiting for'), waiting.map((r) => reviewerChip(page, r))));
+}
+
+// reviewerChip is a reviewer: the glyph of their verdict, or of the wait,
+// their name, and the revision they reviewed when it is not the head. It
+// links to their review.
+function reviewerChip(page, r) {
+  const verdict = VERDICTS[r.state] || [r.state ? r.state.toLowerCase() : '', '', 'skip'];
+  const rev = r.commit && r.commit !== headOf(page.pr) && (page.pr.revisions || []).find((v) => v.sha === r.commit);
+  const of = !r.commit || r.commit === headOf(page.pr) ? '' : rev ? ` on r${rev.n}` : ' on an older commit';
+  const did = r.state ? `${verdict[0]}${of}${r.at ? ', ' + ago(r.at) : ''}` : '';
+  const title = r.requested
+    ? `${r.team ? 'Team ' : ''}${r.login}: review requested${did ? `; last ${did}` : ''}`
+    : `${r.login}: ${did}`;
+  const result = r.requested ? 'wait' : verdict[2];
+  return el(r.url ? 'a' : 'span', {
+    class: `reviewer checks-${result}`,
+    href: r.url || null,
+    target: r.url ? '_blank' : null,
+    rel: r.url ? 'noopener' : null,
+    title,
+    'aria-label': title,
+  },
+  el('span', { class: 'ci', 'aria-hidden': 'true' }, r.requested ? GLYPHS.wait : verdict[1]),
+  r.team ? el('span', {}, r.login) : el('b', {}, r.login),
+  rev && el('span', { class: 'reviewer-rev' }, `r${rev.n}`));
+}
+
 // checksSummary counts the checks by result: 2 failing · 9 passing.
 function checksSummary(list) {
   return Object.entries(RESULT_WORDS)
@@ -2168,6 +2231,7 @@ async function openPR(owner, repo, number) {
   renderPage(page);
   showSelection();
   loadThreads(page);
+  loadReviewers(page);
   markSeen(page.pr);
   if (Date.now() - Date.parse(page.pr.syncedAt) > 60_000) syncNow(page, false);
   else pullViewed(page, page.pr);
@@ -2295,12 +2359,14 @@ function renderHeader(page) {
       // A review posted is done, and done recedes: a fact of the line, with
       // its link, rather than a box over the diff.
       page.posted && el('span', {}, 'Review posted, ', el('a', { href: page.posted, target: '_blank', rel: 'noopener' }, 'see it on GitHub ↗')),
-      pr.labels?.length > 0 && el('span', { class: 'labels' }, pr.labels.map((l) => labelChip(l, { quiet: true }))))),
+      pr.labels?.length > 0 && el('span', { class: 'labels' }, pr.labels.map((l) => labelChip(l, { quiet: true })))),
+      reviewersLine(page)),
     page.checksOpen && checksPanel(page),
     pr.syncError && el('div', { class: 'warn' }, `Last sync failed: ${pr.syncError}`),
     page.viewedErrors?.size > 0 && el('div', { class: 'warn' }, `Could not read Viewed from GitHub: ${
       [...page.viewedErrors].map(([n, msg]) => (n === pr.number ? msg : `#${n}: ${msg}`)).join('; ')}`),
     page.threads?.error && el('div', { class: 'warn' }, `Could not read the review threads from GitHub: ${page.threads.error}`),
+    page.reviewers?.error && el('div', { class: 'warn' }, `Could not read the reviewers from GitHub: ${page.reviewers.error}`),
     pendingOnGitHub(page) && el('div', { class: 'warn' },
       'You have a review pending on GitHub: dejadiff can’t post yours until you submit or discard that one there.'))));
   watchTitle(page);
@@ -2359,6 +2425,7 @@ async function syncNow(page, force) {
     redrawReview(page);
     if (moved && current === page) markSeen(pr);
     if (rebuilt && current === page) loadThreads(page);
+    if (current === page) loadReviewers(page);
     pullViewed(page, pr);
   } catch (err) {
     page.pr = { ...page.pr, syncError: err.message };
@@ -5183,6 +5250,7 @@ function openReview(page) {
     // bar the post started from: the command line says it too.
     say('Review posted to GitHub.');
     loadThreads(page);
+    loadReviewers(page);
   });
   reviewBox.page = page;
   reviewBox.text = text;

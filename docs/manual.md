@@ -61,8 +61,10 @@ builder that keeps multi-platform images.
   first. *Changed since your review* has the ones pushed to after the
   revision you marked reviewed, *Updated since you looked* the ones pushed
   to since you last opened them, *Not opened yet* the ones you have not
-  opened here and *Up to date* the rest, nothing pushed since you last
-  opened or reviewed them. *Your pull requests*, the ones you opened, and
+  opened here, *Not reviewed yet* the ones you opened but have reviewed no
+  revision of, by marking it or by approving or requesting changes on
+  GitHub, and *Up to date* the rest, nothing pushed since you last
+  reviewed them. *Your pull requests*, the ones you opened, and
   *Drafts*, the drafts of others, come last whatever their state. Each pull
   request is in one section, the first of that order that holds, your own
   and the drafts first; a sync never moves one to another, opening it or
@@ -75,12 +77,12 @@ builder that keeps multi-platform images.
   their rows would be. A click on a folded header opens it, a click on the
   arrow of an open one folds it, `za` does either, and the browser
   remembers. Resting the pointer on a section's name says what it holds. A row is marked with its status. The marks of *Changed since
-  your review* and *Updated since you looked* are in the accent on their
+  your review*, *Updated since you looked* and *Not reviewed yet* are in the accent on their
   sections' headers, and muted on the rows under them, where they would
   only repeat the header; those of *Not opened yet*, *Up to date*, your
   pull requests and the drafts are muted throughout. *Group by status* off
   shows them all in one list by the sort, each row still marked with its
-  status, the first two in the accent. A draft its section or its mark
+  status, those three in the accent. A draft its section or its mark
   does not name, as your own, says *draft* after its number. 25 per page, across the sections
   that are open, most recently updated first unless sorted otherwise; a
   sort orders the rows within each section. The head of the list counts the pull
@@ -273,7 +275,8 @@ builder that keeps multi-platform images.
   its branch had, force pushes included. The list puts the ones pushed to
   since you last opened them in *Updated since you looked*, with the
   revisions that came since, and the ones nothing was pushed to since in
-  *Up to date*, in the muted text of what you have read. *Pushed since you
+  *Not reviewed yet* until you review a revision, then in *Up to date*, in
+  the muted text of what you have read. *Pushed since you
   looked* and *Pushed since your review*, in *Pushes*, keep the pull requests
   pushed to since you last opened them, or since the revision you marked
   reviewed, in any section: unlike the sections, they keep drafts and your

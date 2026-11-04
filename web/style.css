@@ -1703,13 +1703,15 @@ table.prs tr.row { cursor: pointer; }
 
 /* The glyph of a status, a shape of its own: changed a dot and updated a
    ring around a dot, in the accent; not opened a plain ring, up to date a
-   tick, yours a ring half filled and a draft a dashed ring, muted. Not
+   tick, yours a ring half filled and a draft a dashed ring, muted; not
+   reviewed an empty box, the tick yet to come, in the accent. Not
    opened is the commonest status of a flat list: in the accent it would
    ring nearly every row. */
 .st { position: relative; display: inline-block; flex: none; box-sizing: border-box; width: 12px; height: 12px; border-radius: 50%; color: var(--accent); vertical-align: -1px; }
 .st.st-changed { background: currentColor; }
 .st.st-updated { border: 1.5px solid currentColor; background: radial-gradient(circle, currentColor 2px, transparent 2.5px); }
 .st.st-unopened { border: 1.5px solid currentColor; }
+.st.st-unreviewed { border: 1.5px solid currentColor; border-radius: 2px; }
 .st.st-seen, .st.st-mine, .st.st-draft, .st.st-unopened { color: var(--muted); }
 .st.st-seen { border-radius: 0; }
 .st.st-seen::before { content: ""; position: absolute; top: 1px; left: 3.5px; width: 4px; height: 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }

@@ -25,8 +25,8 @@ It is a small local web app, a single Go binary, in the spirit of
 - **Diff any two revisions**, or a revision against its base. Rebases are
   replayed with `git merge-tree`, and conflicts are flagged with git's
   markers left in.
-- **Review inbox.** Open pull requests sorted into *Changed since your
-  review*, *Updated since you looked*, *Not opened yet*, *Not reviewed yet*
+- **Review inbox.** Open pull requests sorted into *Needs your review*,
+  *Needs your teams' review*, *Changed since your review*, *Updated since you looked*, *Not opened yet*, *Not reviewed yet*
   and *Up to date*,
   with filters, sorting and saved views. Approving or requesting changes on
   GitHub marks the revision reviewed.

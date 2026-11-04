@@ -208,8 +208,8 @@ type labelCount struct {
 // with efforts, its review effort must be one of them; with statuses, its
 // status must be one of them. me is the GitHub login of the viewer, which
 // tells their own pull requests, and teams the teams they are in, as
-// org/slug; grouped puts the rows in the order of their statuses, and within
-// each those that ask the viewer's review first, then their teams'.
+// org/slug, which tell the reviews asked of them; grouped puts the rows in the
+// order of their statuses, the first SectionRows of each.
 type prFilter struct {
 	text, draft                              string
 	labels, notLabels, authors, notAuthors   []string
@@ -241,20 +241,31 @@ func filterFrom(q url.Values) prFilter {
 }
 
 // statusOrder lists the review statuses of the inbox in the order its
-// sections come: what needs you first.
-var statusOrder = []string{"changed", "updated", "unopened", "unreviewed", "seen", "mine", "draft"}
+// sections come: what needs you first, the reviews GitHub asks of you, then
+// of your teams.
+var statusOrder = []string{"review", "team", "changed", "updated", "unopened", "unreviewed", "seen", "mine", "draft"}
+
+// SectionRows is how many rows of each section the inbox shows grouped by
+// status, all on one page: every section shows, however long the ones before
+// it. The section alone pages through all of its rows.
+const SectionRows = 10
 
 // prStatus is the inbox section of an open pull request as listed, with
-// what dejadiff tracked of it, for the GitHub login me ("" when unknown). The
-// first rule that holds decides, so each pull request has one status. One
-// opened with no revision reviewed, by a mark or by approving or requesting
-// changes on GitHub, which a sync takes as the mark, still waits for a review.
-func prStatus(sum PRSummary, t *PR, me string) string {
+// what dejadiff tracked of it, for the GitHub login me ("" when unknown) and
+// whose review of theirs it asks, as asks tells it. The first rule that holds
+// decides, so each pull request has one status. One opened with no revision
+// reviewed, by a mark or by approving or requesting changes on GitHub, which
+// a sync takes as the mark, still waits for a review.
+func prStatus(sum PRSummary, t *PR, me, asked string) string {
 	switch {
 	case me != "" && strings.EqualFold(sum.Author, me):
 		return "mine"
 	case sum.Draft:
 		return "draft"
+	case asked == "me":
+		return "review"
+	case asked != "":
+		return "team"
 	case t != nil && t.Reviewed != "" && t.Reviewed != sum.HeadOID:
 		return "changed"
 	case t != nil && t.updatedSinceSeen(sum.HeadOID, sum.ForcePushes):
@@ -283,18 +294,6 @@ func asks(requested []string, me string, teams []string) string {
 		}
 	}
 	return ""
-}
-
-// askRank orders rows by whose review they ask: the viewer's, a team of
-// theirs, then the rest.
-func askRank(a string) int {
-	switch a {
-	case "me":
-		return 0
-	case "":
-		return 2
-	}
-	return 1
 }
 
 // keeps tells whether the filter keeps the pull requests of a status: any
@@ -480,8 +479,8 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 		if pr, ok := s.store.Get(PRRef{Owner: repo.Owner, Repo: repo.Repo, Number: sum.Number}.Key()); ok {
 			row.Tracked = &pr
 		}
-		row.Status = prStatus(sum, row.Tracked, filter.me)
 		row.Asks = asks(sum.Requested, filter.me, filter.teams)
+		row.Status = prStatus(sum, row.Tracked, filter.me, row.Asks)
 		// The counts leave out the pull requests waiting for an effort
 		// estimate, as the rows do, until a sync sizes them.
 		ok, waiting := filter.match(sum, row.Tracked)
@@ -504,19 +503,25 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resp.Unestimated = append(resp.Unestimated, sortRows(rows, q.Get("sort"), filter.sinceReview)...)
-	// Grouped, the rows come by status, and within each those that ask the
-	// viewer's review first, then their teams', each in the sort's order.
-	if filter.grouped {
-		slices.SortStableFunc(rows, func(a, b openRow) int {
-			return cmp.Or(cmp.Compare(slices.Index(statusOrder, a.Status), slices.Index(statusOrder, b.Status)),
-				cmp.Compare(askRank(a.Asks), askRank(b.Asks)))
-		})
-	}
 	resp.Total = len(rows)
-	resp.Pages = max(1, (len(rows)+PageSize-1)/PageSize)
-	resp.Page, _ = strconv.Atoi(q.Get("page"))
-	resp.Page = min(max(resp.Page, 1), resp.Pages)
-	resp.PRs = append(resp.PRs, rows[min((resp.Page-1)*PageSize, len(rows)):min(resp.Page*PageSize, len(rows))]...)
+	if filter.grouped {
+		// Grouped, one page has the first SectionRows of each status, in
+		// the sort's order, by status.
+		resp.Page, resp.Pages = 1, 1
+		slices.SortStableFunc(rows, func(a, b openRow) int {
+			return cmp.Compare(slices.Index(statusOrder, a.Status), slices.Index(statusOrder, b.Status))
+		})
+		for i, row := range rows {
+			if i < SectionRows || rows[i-SectionRows].Status != row.Status {
+				resp.PRs = append(resp.PRs, row)
+			}
+		}
+	} else {
+		resp.Pages = max(1, (len(rows)+PageSize-1)/PageSize)
+		resp.Page, _ = strconv.Atoi(q.Get("page"))
+		resp.Page = min(max(resp.Page, 1), resp.Pages)
+		resp.PRs = append(resp.PRs, rows[min((resp.Page-1)*PageSize, len(rows)):min(resp.Page*PageSize, len(rows))]...)
+	}
 	for _, l := range labels {
 		resp.Labels = append(resp.Labels, *l)
 	}

@@ -2378,18 +2378,23 @@ async function syncNow(page, force) {
 async function markReviewed(page, sha) {
   try {
     page.pr = await api(prPath(page.pr) + '/reviewed', { method: 'POST', body: { sha } });
-    const member = page.stack?.members.find((m) => m.number === page.pr.number);
-    if (member) member.tracked = page.pr;
-    if (current === page) {
-      const shown = page.shown;
-      showSelection();
-      // The diff stays the same when the selection does, but the summary
-      // over it says what is marked reviewed, and Viewed whether a mark
-      // holds for the whole file: it is drawn again, where it was.
-      if (page.shown === shown) load(page, true);
-    }
+    showMark(page);
   } catch (err) {
     alert(err.message);
+  }
+}
+
+// showMark draws the page again for the revision page.pr has marked reviewed.
+function showMark(page) {
+  const member = page.stack?.members.find((m) => m.number === page.pr.number);
+  if (member) member.tracked = page.pr;
+  if (current === page) {
+    const shown = page.shown;
+    showSelection();
+    // The diff stays the same when the selection does, but the summary
+    // over it says what is marked reviewed, and Viewed whether a mark
+    // holds for the whole file: it is drawn again, where it was.
+    if (page.shown === shown) load(page, true);
   }
 }
 
@@ -5094,6 +5099,11 @@ function openReview(page) {
     if (reviewBox.page === page && reviewBox.open) {
       reviewBox.text.value = page.pr.review.body || ''; // posted: nothing to keep
       reviewBox.close();
+    }
+    // Approving or requesting changes marked the head reviewed.
+    if (res.pr.reviewed !== page.pr.reviewed) {
+      page.pr = res.pr;
+      showMark(page);
     }
     showReview(page);
     if (current !== page) return;

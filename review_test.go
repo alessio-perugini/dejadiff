@@ -334,11 +334,17 @@ func TestSubmitReview(t *testing.T) {
 		wantLeft     []string
 		wantLeftBody string
 		wantURL      string
+		wantReviewed bool // the head is marked reviewed
 	}{
 		{
 			name: "a review posts its comments, text and verdict, which leave dejadiff", event: "APPROVE", body: "looks good",
 			wantCode: http.StatusOK, wantSent: slices.Concat(added, []string{`submit APPROVE "looks good"`}),
-			wantLeft: []string{"stale", "later"}, wantURL: reviewURL,
+			wantLeft: []string{"stale", "later"}, wantURL: reviewURL, wantReviewed: true,
+		},
+		{
+			name: "requesting changes marks the head reviewed", event: "REQUEST_CHANGES", body: "looks good",
+			wantCode: http.StatusOK, wantSent: slices.Concat(added, []string{`submit REQUEST_CHANGES "looks good"`}),
+			wantLeft: []string{"stale", "later"}, wantURL: reviewURL, wantReviewed: true,
 		},
 		{
 			name: "what changed while it posted stays: an edited draft and text", body: "looks good", editDuring: true,
@@ -566,6 +572,7 @@ func TestSubmitReview(t *testing.T) {
 				URL    string
 				Error  string
 				Drafts map[string]string
+				PR     PR
 			}
 			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 				t.Fatal(err)
@@ -585,6 +592,13 @@ func TestSubmitReview(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, _ := reloaded.Get(ref.Key())
+			wantReviewed := ""
+			if tt.wantReviewed {
+				wantReviewed = head
+			}
+			if got.Reviewed != wantReviewed {
+				t.Errorf("reviewed %q, want %q", got.Reviewed, wantReviewed)
+			}
 			if rec.Code != http.StatusOK {
 				if !reflect.DeepEqual(got.Review, before.Review) {
 					t.Errorf("review %+v, want it unchanged", got.Review)
@@ -594,8 +608,8 @@ func TestSubmitReview(t *testing.T) {
 			if !slices.Equal(ids(got.Review), tt.wantLeft) || got.Review.Body != tt.wantLeftBody {
 				t.Errorf("left %q and text %q, want %q and %q", ids(got.Review), got.Review.Body, tt.wantLeft, tt.wantLeftBody)
 			}
-			if !reflect.DeepEqual(resp.Review, got.Review) || resp.URL != tt.wantURL {
-				t.Errorf("answered %+v at %q, want %+v at %q", resp.Review, resp.URL, got.Review, tt.wantURL)
+			if !reflect.DeepEqual(resp.Review, got.Review) || resp.URL != tt.wantURL || resp.PR.Reviewed != got.Reviewed {
+				t.Errorf("answered %+v at %q marking %q, want %+v at %q marking %q", resp.Review, resp.URL, resp.PR.Reviewed, got.Review, tt.wantURL, got.Reviewed)
 			}
 		})
 	}

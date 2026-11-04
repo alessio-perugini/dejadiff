@@ -58,7 +58,9 @@ builder that keeps multi-platform images.
 
 - **Open pull requests** of every watched repository (one with tracked pull
   requests), as an inbox: in sections by review status, what needs you
-  first. *Changed since your review* has the ones pushed to after the
+  first. *Needs your review* has the ones GitHub asks your own review of,
+  *Needs your teams' review* those it asks the review of a team you are in,
+  *Changed since your review* the ones pushed to after the
   revision you marked reviewed, *Updated since you looked* the ones pushed
   to since you last opened them, *Not opened yet* the ones you have not
   opened here, *Not reviewed yet* the ones you opened but have reviewed no
@@ -68,7 +70,8 @@ builder that keeps multi-platform images.
   *Drafts*, the drafts of others, come last whatever their state. Each pull
   request is in one section, the first of that order that holds, your own
   and the drafts first; a sync never moves one to another, opening it or
-  marking it reviewed can. dejadiff tells your own by the login of its
+  marking it reviewed can, and so can GitHub asking a review or no longer
+  asking it. dejadiff tells your own by the login of its
   token: without GitHub it cannot, and they fall where the others would.
   The nav on the left lists the sections, and a click on one shows it
   alone. Its counts keep to every other filter, so they add up to the pull
@@ -76,24 +79,27 @@ builder that keeps multi-platform images.
   your pull requests and the drafts start folded, a header alone where
   their rows would be. A click on a folded header opens it, a click on the
   arrow of an open one folds it, `za` does either, and the browser
-  remembers. Resting the pointer on a section's name says what it holds. A row is marked with its status. The marks of *Changed since
+  remembers. Resting the pointer on a section's name says what it holds. A row is marked with its status. The marks of the two
+  sections of the reviews asked, *Changed since
   your review*, *Updated since you looked* and *Not reviewed yet* are in the accent on their
   sections' headers, and muted on the rows under them, where they would
   only repeat the header; those of *Not opened yet*, *Up to date*, your
   pull requests and the drafts are muted throughout. *Group by status* off
   shows them all in one list by the sort, each row still marked with its
   status, those three in the accent. A draft its section or its mark
-  does not name, as your own, says *draft* after its number. 25 per page, across the sections
-  that are open, most recently updated first unless sorted otherwise; a
-  sort orders the rows within each section. Within each section the pull
-  requests GitHub asks your own review of come first, then those it asks
-  the review of a team you are in, then the rest, each in the sort's order;
-  their rows say *asks you* or *asks @team* first after the title, and so
-  does the title's tooltip. GitHub tells who it asks in its listing, which
-  a page drawn before GitHub answers does not have yet. The head of the list counts the pull
-  requests the folded sections hold apart, as the pages leave them out, and
-  the head and the foot of the list say which rows of how many the page
-  shows, when the list takes more than one. The poller syncs the 25 most recently updated pull requests right
+  does not name, as your own, says *draft* after its number. In sections,
+  the list is one page with the first 10 pull requests of every open
+  section, so each shows however long the ones before it; a section with
+  more ends in a link that shows it alone. A section alone, or the list not
+  grouped, has 25 per page. The rows come most recently updated first
+  unless sorted otherwise; a sort orders the rows within each section. The
+  rows of the reviews asked of a team say *asks @team* first after the
+  title, as do the rows not grouped that ask your own review, *asks you*,
+  and the title's tooltip says it too. GitHub tells who it asks in its
+  listing, which a page drawn before GitHub answers does not have yet. The
+  head of the list counts the pull requests the folded sections hold apart,
+  as the list leaves them out, and the head and the foot of the list say
+  which rows of how many the page shows, when the list takes more than one. The poller syncs the 25 most recently updated pull requests right
   away when dejadiff starts and on every poll; the page you open is synced
   when you open it, whatever the grouping, and after that the poller keeps
   its pull requests current. A sync only asks GitHub for the pull requests

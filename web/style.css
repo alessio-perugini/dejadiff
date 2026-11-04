@@ -1739,6 +1739,10 @@ table.prs tr.row { cursor: pointer; }
    opened is the commonest status of a flat list: in the accent it would
    ring nearly every row. */
 .st { position: relative; display: inline-block; flex: none; box-sizing: border-box; width: 12px; height: 12px; border-radius: 50%; color: var(--accent); vertical-align: -1px; }
+/* The reviews GitHub asks: yours a filled diamond, your teams' an outlined one. */
+.st:is(.st-review, .st-team) { width: 10px; height: 10px; margin: 1px; border-radius: 1px; transform: rotate(45deg); }
+.st.st-review { background: currentColor; }
+.st.st-team { border: 1.5px solid currentColor; }
 .st.st-changed { background: currentColor; }
 .st.st-updated { border: 1.5px solid currentColor; background: radial-gradient(circle, currentColor 2px, transparent 2.5px); }
 .st.st-unopened { border: 1.5px solid currentColor; }
@@ -1759,7 +1763,10 @@ table.inbox tbody.sec tr.row .c-st .st { color: var(--muted); }
    the section's header to its last row, in the accent for the statuses
    whose glyph has it and in the border's colour for the others. */
 tbody.sec { --sec-c: var(--border); }
-tbody.sec:is([data-status="changed"], [data-status="updated"], [data-status="unreviewed"]) { --sec-c: var(--accent); }
+tbody.sec:is([data-status="review"], [data-status="team"], [data-status="changed"], [data-status="updated"], [data-status="unreviewed"]) { --sec-c: var(--accent); }
+/* The link at the foot of a section that has more rows than it shows. */
+table.inbox tr.sec-more td { padding: 6px 12px; box-shadow: inset 3px 0 0 var(--sec-c); font-size: var(--fs-sm); }
+table.inbox tr.sec-more a { color: var(--accent); }
 table.inbox tbody.sec tr.row td.c-st { box-shadow: inset 3px 0 0 var(--sec-c); }
 
 /* A section's header: its fold button, glyph, name and count; what the
@@ -1792,7 +1799,6 @@ table.prs tbody.sec.folded + tbody.sec.folded tr.sec-head th { --sec-gap: 4px; }
 .sec-head.folded .chevron, section.closed details:not([open]) .chevron { transform: rotate(-90deg); }
 .sec-name { color: var(--fg); font-size: var(--fs-lg); font-weight: 600; }
 .sec-count { flex: none; padding: 0 7px; border-radius: var(--radius-pill); background: var(--selected-bg); color: var(--fg); font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 18px; }
-.sec-cont { color: var(--muted); }
 .sec-why { min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; }
 .sec-why::before { content: "·"; margin-right: 8px; color: var(--fg-faint); }
 .sec-head.folded { cursor: pointer; }

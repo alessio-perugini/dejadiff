@@ -97,7 +97,7 @@ func TestOpenPRsPage(t *testing.T) {
 
 	// By status, the fixture has #3 changed since the review, #9 and #12
 	// updated since seen, #6 seen, the drafts and the 20 others not opened.
-	base := map[string]int{"changed": 1, "updated": 2, "unopened": 20, "unreviewed": 0, "seen": 1, "mine": 0, "draft": 6}
+	base := map[string]int{"review": 0, "team": 0, "changed": 1, "updated": 2, "unopened": 20, "unreviewed": 0, "seen": 1, "mine": 0, "draft": 6}
 	savedBase := map[string]int{"alice's drafts": 3, "changed": 1, "drafts": 6, "broken": 0}
 	aliceSaved := map[string]int{"alice's drafts": 3, "changed": 1, "drafts": 3, "broken": 0}
 	tests := []struct {
@@ -111,52 +111,69 @@ func TestOpenPRsPage(t *testing.T) {
 		wantUnestimated int
 		wantCounts      map[string]int // compared when set
 		wantSaved       map[string]int // savedBase when nil
-		wantHead        []string       // the first rows, as #number@asks, compared when set
+		wantHead        []string       // the first rows, as #number:status@asks, compared when set
+		wantTail        []string       // the last rows, the same way, compared when set
 	}{
 		{name: "counts of every status", path: "o/r/open", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25, wantCounts: base},
 		{name: "one status", path: "o/r/open?status=updated", wantPage: 1, wantPages: 1, wantTotal: 2, wantFirst: 12, wantRows: 2, wantCounts: base},
 		{name: "not opened yet", path: "o/r/open?status=unopened", wantPage: 1, wantPages: 1, wantTotal: 20, wantFirst: 29, wantRows: 20},
 		{name: "drafts of others", path: "o/r/open?status=draft", wantPage: 1, wantPages: 1, wantTotal: 6, wantFirst: 30, wantRows: 6},
-		{name: "grouped by status", path: "o/r/open?group=status", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 3, wantRows: 25},
-		{name: "grouped, the listing order holds within each status", path: "o/r/open?group=status&page=2", wantPage: 2, wantPages: 2, wantTotal: 30, wantFirst: 25, wantRows: 5},
-		{name: "grouped and sorted, the sort holds within each status", path: "o/r/open?group=status&sort=created-asc&page=2", wantPage: 2, wantPages: 2, wantTotal: 30, wantFirst: 10, wantRows: 5},
 		{
-			name: "grouped, the reviews asked of me come first in a status, then my teams'", path: "o/r/open?group=status&me=alice&team=O/Core",
-			wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 3, wantRows: 25,
-			wantHead:  []string{"#3@", "#9@", "#13@me", "#7@me", "#11@o/core", "#29@", "#27@", "#23@"},
-			wantSaved: aliceSaved,
+			name: "grouped, one page has the first rows of every status", path: "o/r/open?group=status", wantPage: 1, wantPages: 1, wantTotal: 30, wantFirst: 3, wantRows: 20,
+			wantHead:   []string{"#3:changed", "#12:updated", "#9:updated", "#29:unopened", "#28:unopened"},
+			wantTail:   []string{"#18:unopened", "#6:seen", "#30:draft", "#25:draft", "#20:draft", "#15:draft", "#10:draft", "#5:draft"},
+			wantCounts: base,
+		},
+		{name: "grouped, no page but the first", path: "o/r/open?group=status&page=2", wantPage: 1, wantPages: 1, wantTotal: 30, wantFirst: 3, wantRows: 20},
+		{
+			name: "grouped and sorted, the sort holds within each status", path: "o/r/open?group=status&sort=created-asc", wantPage: 1, wantPages: 1, wantTotal: 30, wantFirst: 3, wantRows: 20,
+			wantHead: []string{"#3:changed", "#9:updated", "#12:updated", "#1:unopened", "#2:unopened"},
+			wantTail: []string{"#17:unopened", "#6:seen", "#5:draft", "#10:draft", "#15:draft", "#20:draft", "#25:draft", "#30:draft"},
+		},
+		{
+			name: "grouped, the reviews asked of me come first, then my teams'", path: "o/r/open?group=status&me=alice&team=O/Core",
+			wantPage: 1, wantPages: 1, wantTotal: 30, wantFirst: 13, wantRows: 25,
+			wantHead:   []string{"#13:review@me", "#7:review@me", "#11:team@o/core", "#3:changed", "#9:updated", "#29:unopened"},
+			wantCounts: map[string]int{"review": 2, "team": 1, "changed": 1, "updated": 1, "unopened": 7, "unreviewed": 0, "seen": 0, "mine": 15, "draft": 3},
+			wantSaved:  aliceSaved,
 		},
 		{
 			name: "grouped and sorted, the sort holds among the reviews asked", path: "o/r/open?group=status&me=alice&team=o/core&sort=created-asc",
-			wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 3, wantRows: 25,
-			wantHead:  []string{"#3@", "#9@", "#7@me", "#13@me", "#11@o/core", "#1@", "#17@"},
+			wantPage: 1, wantPages: 1, wantTotal: 30, wantFirst: 7, wantRows: 25,
+			wantHead:  []string{"#7:review@me", "#13:review@me", "#11:team@o/core", "#3:changed", "#9:updated", "#1:unopened", "#17:unopened"},
+			wantSaved: aliceSaved,
+		},
+		{
+			name: "a section of the reviews asked alone", path: "o/r/open?me=alice&team=o/core&status=team",
+			wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 11, wantRows: 1,
+			wantHead:  []string{"#11:team@o/core"},
 			wantSaved: aliceSaved,
 		},
 		{
 			name: "not grouped, the reviews asked keep the sort's order", path: "o/r/open?me=alice&team=o/core&sort=created-asc",
 			wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 1, wantRows: 25,
-			wantHead:  []string{"#1@", "#2@", "#3@", "#4@", "#5@", "#6@", "#7@me", "#8@", "#9@", "#10@", "#11@o/core"},
+			wantHead:  []string{"#1:unopened", "#2:mine", "#3:changed", "#4:mine", "#5:draft", "#6:mine", "#7:review@me", "#8:mine", "#9:updated", "#10:mine", "#11:team@o/core"},
 			wantSaved: aliceSaved,
 		},
 		{
 			name: "without the login, no review is asked of me", path: "o/r/open?group=status&team=o/core",
-			wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 3, wantRows: 25,
-			wantHead: []string{"#3@", "#12@", "#9@", "#29@"},
+			wantPage: 1, wantPages: 1, wantTotal: 30, wantFirst: 3, wantRows: 20,
+			wantHead: []string{"#3:changed", "#12:updated", "#9:updated", "#29:unopened"},
 		},
 		{
 			name: "your own, drafts included", path: "o/r/open?me=alice&status=mine", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 30, wantRows: 15,
-			wantCounts: map[string]int{"changed": 1, "updated": 1, "unopened": 10, "unreviewed": 0, "seen": 0, "mine": 15, "draft": 3},
+			wantCounts: map[string]int{"review": 2, "team": 0, "changed": 1, "updated": 1, "unopened": 8, "unreviewed": 0, "seen": 0, "mine": 15, "draft": 3},
 			wantSaved:  aliceSaved,
 		},
 		{name: "an unknown status keeps nothing", path: "o/r/open?status=bogus", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantCounts: base},
 		{name: "none keeps nothing and counts all", path: "o/r/open?status=none", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantCounts: base},
 		{
 			name: "counts honour the other filters", path: "o/r/open?author=alice", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 30, wantRows: 15,
-			wantCounts: map[string]int{"changed": 0, "updated": 1, "unopened": 10, "unreviewed": 0, "seen": 1, "mine": 0, "draft": 3},
+			wantCounts: map[string]int{"review": 0, "team": 0, "changed": 0, "updated": 1, "unopened": 10, "unreviewed": 0, "seen": 1, "mine": 0, "draft": 3},
 		},
 		{
 			name: "counts leave out the unestimated", path: "o/r/open?effort=XS", wantPage: 1, wantPages: 1, wantTotal: 2, wantFirst: 12, wantRows: 2, wantUnestimated: 26,
-			wantCounts: map[string]int{"changed": 0, "updated": 2, "unopened": 0, "unreviewed": 0, "seen": 0, "mine": 0, "draft": 0},
+			wantCounts: map[string]int{"review": 0, "team": 0, "changed": 0, "updated": 2, "unopened": 0, "unreviewed": 0, "seen": 0, "mine": 0, "draft": 0},
 		},
 		{name: "only the statuses asked for wait", path: "o/r/open?effort=XS&status=changed", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantUnestimated: 0},
 		{name: "first page", path: "o/r/open?page=1", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25},
@@ -216,12 +233,19 @@ func TestOpenPRsPage(t *testing.T) {
 					got.Page, got.Pages, got.Total, got.Open, len(got.PRs), first, len(got.Unestimated),
 					tt.wantPage, tt.wantPages, tt.wantTotal, tt.wantRows, tt.wantFirst, tt.wantUnestimated)
 			}
-			var head []string
-			for _, r := range got.PRs[:min(len(tt.wantHead), len(got.PRs))] {
-				head = append(head, fmt.Sprintf("#%d@%s", r.Number, r.Asks))
+			var rows []string
+			for _, r := range got.PRs {
+				row := fmt.Sprintf("#%d:%s", r.Number, r.Status)
+				if r.Asks != "" {
+					row += "@" + r.Asks
+				}
+				rows = append(rows, row)
 			}
-			if tt.wantHead != nil && !slices.Equal(head, tt.wantHead) {
-				t.Errorf("rows %v, want %v", head, tt.wantHead)
+			if head := rows[:min(len(tt.wantHead), len(rows))]; tt.wantHead != nil && !slices.Equal(head, tt.wantHead) {
+				t.Errorf("rows %v, want %v first", rows, tt.wantHead)
+			}
+			if tail := rows[max(len(rows)-len(tt.wantTail), 0):]; tt.wantTail != nil && !slices.Equal(tail, tt.wantTail) {
+				t.Errorf("rows %v, want %v last", rows, tt.wantTail)
 			}
 			if tt.wantCounts != nil && !maps.Equal(got.Counts, tt.wantCounts) {
 				t.Errorf("counts %v, want %v", got.Counts, tt.wantCounts)
@@ -253,6 +277,7 @@ func TestPRStatus(t *testing.T) {
 		sum     PRSummary
 		tracked *PR
 		me      string
+		asked   string
 		want    string
 	}{
 		{name: "not tracked", sum: sum("bob", false), me: "alice", want: "unopened"},
@@ -282,10 +307,14 @@ func TestPRStatus(t *testing.T) {
 		{name: "someone else's reviewed draft with pushes since", sum: sum("bob", true), tracked: &PR{Reviewed: "h1"}, me: "alice", want: "draft"},
 		{name: "the login in another case", sum: sum("Alice", false), tracked: &PR{Reviewed: "h1"}, me: "aLICE", want: "mine"},
 		{name: "no login", sum: sum("alice", false), tracked: &PR{Reviewed: "h1"}, want: "changed"},
+		{name: "asks my review", sum: sum("bob", false), tracked: &PR{Reviewed: "h1"}, me: "alice", asked: "me", want: "review"},
+		{name: "asks my team's review", sum: sum("bob", false), me: "alice", asked: "o/core", want: "team"},
+		{name: "a draft asking my review stays a draft", sum: sum("bob", true), me: "alice", asked: "me", want: "draft"},
+		{name: "my own asking my team's review is mine", sum: sum("alice", false), me: "alice", asked: "o/core", want: "mine"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := prStatus(tt.sum, tt.tracked, tt.me); got != tt.want {
+			if got := prStatus(tt.sum, tt.tracked, tt.me, tt.asked); got != tt.want {
 				t.Errorf("got  %+v\nwant %+v", got, tt.want)
 			}
 		})

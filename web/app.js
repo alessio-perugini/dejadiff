@@ -4612,26 +4612,84 @@ function lineWhyNot(c, res, side, line) {
   return '';
 }
 
+// rangeWhyNot tells why the lines start to end of a side take no review
+// comment on them all, or '' when they take one: GitHub takes a range only
+// within one hunk of its diff.
+function rangeWhyNot(c, res, side, start, end) {
+  const why = lineWhyNot(c, res, side, end);
+  if (why || start === end) return why;
+  const i = side === 'LEFT' ? 0 : 2;
+  const inOne = res.hunks.some((h) => start >= h[i] && end < h[i] + h[i + 1]);
+  return inOne ? '' : `Lines ${start} to ${end} are not in one hunk of the pull request’s diff on GitHub, which takes a comment on a range of lines only within one.`;
+}
+
+// lineCode is the text of the line whose number cell is number, as it
+// reads: without the marks the diff adds to it.
+function lineCode(number) {
+  const code = number.closest('table.split') ? number.nextElementSibling : number.parentElement.lastElementChild;
+  return [...code.childNodes].filter((n) => !n.matches?.('.trunc, .nonl, .mv-link')).map((n) => n.textContent).join('');
+}
+
+// pickLines marks the number cells of the lines start to end of a side of a
+// file's body as the ones the composer comments on, and only those; with
+// no body it clears the mark.
+function pickLines(body, side, start, end) {
+  for (const cell of document.querySelectorAll('td.ln.picked')) cell.classList.remove('picked');
+  if (!body) return;
+  const attr = side === 'LEFT' ? 'o' : 'n';
+  for (const cell of body.querySelectorAll(`td.ln[data-${attr}]`)) {
+    const n = Number(cell.dataset[attr]);
+    if (n >= start && n <= end) cell.classList.add('picked');
+  }
+}
+
 // commentLine opens the composer on the line of a file whose number was
 // clicked, quoting it; on a line that takes no comment it says why, and
 // which revision the side clicked is, rev, which the reason is often about.
-// It scrolls the line above the composer, which docks over the foot of the
-// diff.
-function commentLine(c, f, res, number) {
+// With extend, a Shift-click, on the side of the line the composer is open
+// on in the same file, it comments on the lines from that one to this one
+// instead, keeping the text written so far, as GitHub's own Shift-click
+// does. It scrolls the line above the composer, which docks over the foot
+// of the diff.
+function commentLine(c, f, res, number, extend) {
   const left = number.dataset.o !== undefined;
   const side = left ? 'LEFT' : 'RIGHT';
   const line = Number(left ? number.dataset.o : number.dataset.n);
-  const code = number.closest('table.split') ? number.nextElementSibling : number.parentElement.lastElementChild;
-  const quote = [...code.childNodes].filter((n) => !n.matches?.('.trunc, .nonl, .mv-link')).map((n) => n.textContent).join('');
+  const was = composer?.open && composer.target;
+  const from = extend && was?.line && !was.draft && !was.thread && was.path === f.new && was.side === side ? was.anchor : line;
+  const [start, end] = [Math.min(from, line), Math.max(from, line)];
+  const body = number.closest('.file-body');
+  const attr = left ? 'o' : 'n';
+  const quote = start === end ? lineCode(number)
+    : [...body.querySelectorAll(`td.ln[data-${attr}]`)].filter((n, i, all) => {
+      const k = Number(n.dataset[attr]);
+      // A line of both numbers in the unified view has two cells: one quotes it.
+      return k >= start && k <= end && all.findIndex((m) => m.dataset[attr] === n.dataset[attr]) === i;
+    }).map(lineCode).join('\n');
+  const why = rangeWhyNot(c, res, side, start, end);
+  // A range GitHub would not take leaves the comment being written on its line.
+  if (why && from !== line && was.text) {
+    was.fail(why);
+    return;
+  }
   const { sel } = c.page;
   const rev = !c.stack && (sel.commit ? (left ? 'the commit’s parent' : `commit ${short(sel.commit)}`) : revName(left ? sel.from : sel.to));
-  openComposer(c.page, { path: f.new, line, side, blob: left ? f.oldBlob : f.blob, quote, why: lineWhyNot(c, res, side, line), rev, fileOk: !c.stack });
+  const opened = openComposer(c.page, {
+    path: f.new, line: end, startLine: start < end ? start : undefined, anchor: from, side, blob: left ? f.oldBlob : f.blob, quote,
+    why, rev, fileOk: !c.stack, extends: from !== line ? was : null,
+  });
+  if (opened) pickLines(body, side, start, end);
   number.parentElement.scrollIntoView({ block: 'nearest' });
 }
 
+// linesWhere says what lines a comment is on: "line 12", or "lines 10–12"
+// for a range.
+const linesWhere = (start, end) => (start && start < end ? `lines ${start}–${end}` : `line ${end}`);
+
 // threadWhere says where on its file a review thread is: on a line, the one
 // it was on when GitHub no longer finds it in the diff, or on the file.
-const threadWhere = (t) => (t.file ? 'the file' : `line ${t.line || t.originalLine}${t.side === 'LEFT' ? ', left side' : ''}`);
+const threadWhere = (t) => (t.file ? 'the file'
+  : `${t.line ? linesWhere(t.startLine, t.line) : linesWhere(t.originalStartLine, t.originalLine)}${t.side === 'LEFT' ? ', left side' : ''}`);
 
 // draftWhere says what a draft comments on in its file.
 function draftWhere(page, d) {
@@ -4639,7 +4697,7 @@ function draftWhere(page, d) {
     const t = threadsOf(page).find((x) => x.id === d.thread);
     return t ? `reply to @${t.comments[0]?.author || 'ghost'} on ${threadWhere(t)}` : 'reply to a review thread';
   }
-  return d.line ? `line ${d.line}${d.side === 'LEFT' ? ', left side' : ''}` : 'the file';
+  return d.line ? `${linesWhere(d.startLine, d.line)}${d.side === 'LEFT' ? ', left side' : ''}` : 'the file';
 }
 
 // upFirst starts a phrase with a capital, to head a line of its own: "Line
@@ -4793,10 +4851,12 @@ let composer = null;
 const composerHeight = () => document.documentElement.style.setProperty('--composer-h', `${composer.offsetHeight}px`);
 
 // openComposer opens the composer on target: { path, line, side, blob,
-// quote } for a line, { path } for a file, { thread, path } for a reply, or
-// { draft } to edit one. A line that takes no comment comes with why, the
-// revision of its side, rev, and fileOk when its file takes one instead. A comment being written stays
-// until it is saved or cancelled.
+// quote } for a line, with startLine for a range, { path } for a file,
+// { thread, path } for a reply, or { draft } to edit one. A line that takes
+// no comment comes with why, the revision of its side, rev, and fileOk when
+// its file takes one instead. A comment being written stays until it is
+// saved or cancelled, or goes on to the target that extends it to a range.
+// It tells whether it opened on target.
 function openComposer(page, target) {
   if (!composer) {
     composer = el('dialog', { class: 'composer', 'aria-label': 'Review comment', onfocusin: showHints, onfocusout: showHints });
@@ -4804,11 +4864,13 @@ function openComposer(page, target) {
     document.body.append(composer);
   }
   const was = composer.open && composer.target;
-  if (was?.text?.value.trim() && was.text.value !== was.start) {
+  const written = was?.text?.value.trim() && was.text.value !== was.start;
+  if (written && target.extends !== was) {
     was.fail('Save or cancel this comment first.');
     was.text.focus();
-    return;
+    return false;
   }
+  pickLines(null);
   const { draft, thread, why } = target;
   const t = { ...target, page, start: draft?.body || '' };
   const path = draft ? draft.path : target.path;
@@ -4825,8 +4887,8 @@ function openComposer(page, target) {
   const [lead, more, dot] = replied ? [to, `on ${threadWhere(replied)}${draft ? ', your draft' : ''}`, false]
     : draft ? [upFirst(draftWhere(page, draft)), 'your draft', true]
       : !target.line ? ['The file', '']
-        : why ? [`Line ${target.line}`, `${target.side === 'LEFT' ? 'left' : 'right'} side${target.rev ? `, ${target.rev}` : ''}`, true]
-          : [`Line ${target.line}`, target.side === 'LEFT' ? 'left side, the merge base' : `right side${head ? `, r${head.n}` : ''}`, true];
+        : why ? [upFirst(linesWhere(target.startLine, target.line)), `${target.side === 'LEFT' ? 'left' : 'right'} side${target.rev ? `, ${target.rev}` : ''}`, true]
+          : [upFirst(linesWhere(target.startLine, target.line)), target.side === 'LEFT' ? 'left side, the merge base' : `right side${head ? `, r${head.n}` : ''}`, true];
   const title = `${lead}${more ? `${dot ? ',' : ''} ${more}` : ''}${path ? `, on ${path}` : ''}`;
   const titleRow = el('div', { class: 'composer-title' }, el('b', { class: replied ? 'to' : null }, lead),
     more && el('span', { class: 'more' }, dot ? `· ${more}` : more),
@@ -4847,7 +4909,8 @@ function openComposer(page, target) {
         el('button', { class: 'btn small ctl', type: 'button', onclick: closeComposer }, 'Close'))];
   } else {
     const text = el('textarea', { class: 'comment-text', rows: 4, 'aria-label': title, placeholder: 'Leave a comment, posted with your review' });
-    text.value = t.start;
+    // A range a Shift-click made of the line being commented on keeps its text.
+    text.value = written ? was.text.value : t.start;
     t.text = text;
     const save = el('button', { class: 'btn small primary', type: 'button', title: 'Keep it in your review, to post with it (Ctrl-Enter)' }, 'Save draft');
     const cancel = el('button', { class: 'btn small ctl', type: 'button', title: draft ? 'Leave the draft as it was' : 'Drop this comment', onclick: closeComposer }, 'Cancel');
@@ -4871,7 +4934,7 @@ function openComposer(page, target) {
       try {
         takeReview(page, await api(prPath(page.pr) + '/drafts', {
           method: 'POST',
-          body: draft ? { id: draft.id, body } : { path, line: target.line, side: target.side, blob: target.blob, thread: thread?.id, body },
+          body: draft ? { id: draft.id, body } : { path, startLine: target.startLine, line: target.line, side: target.side, blob: target.blob, thread: thread?.id, body },
         }));
       } catch (err) {
         busy(false);
@@ -4918,11 +4981,13 @@ function openComposer(page, target) {
     document.activeElement.blur();
     if (from?.isConnected && !composer.contains(from)) from.focus({ preventScroll: true });
   }
+  return true;
 }
 
 // closeComposer closes the composer, dropping what it holds.
 function closeComposer() {
   if (!composer?.open) return;
+  pickLines(null);
   composer.target = null;
   composer.close();
   showHints();
@@ -5031,7 +5096,7 @@ function openReview(page) {
           }, 'Delete')),
         el('div', { class: 'draft-body' }, withCode(d.body)),
         page.refused[d.id] && el('p', { class: 'error small' }, page.refused[d.id]))))))]
-      : [el('p', { class: 'muted small' }, 'Comment on a line from its number in the diff, or on a file from its header.')])), text);
+      : [el('p', { class: 'muted small' }, 'Comment on a line from its number in the diff, Shift-click another to comment on the lines between, or on a file from its header.')])), text);
     const choice = (value, name, what) => el('label', { class: 'verdict' },
       el('input', {
         type: 'radio',
@@ -6065,6 +6130,10 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
       for (const box of boxes) if (box.childElementCount) box.redraw();
     }, body.parentElement);
   };
+  // A Shift-click on a line's number picks lines, not text.
+  body.onmousedown = (e) => {
+    if (e.shiftKey && e.target.closest('td.ln[data-n], td.ln[data-o]')) e.preventDefault();
+  };
   body.onclick = (e) => {
     // A cut long line shows in full on click.
     const cut = e.target.closest('.trunc');
@@ -6077,9 +6146,10 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
       const at = link.parentElement.dataset.mv;
       moves.jump(model.moved[at[0]].get(Number(at.slice(1))));
     }
-    // A line's number comments on it; a draft drawn under it edits it.
+    // A line's number comments on it, and Shift-clicked, on the lines from
+    // the one commented on to it; a draft drawn under it edits it.
     const number = e.target.closest('td.ln[data-n], td.ln[data-o]');
-    if (number) commentLine(comments, f, res, number);
+    if (number) commentLine(comments, f, res, number, e.shiftKey);
     const act = e.target.closest('.comment-draft [data-act]');
     if (act) draftAct(comments.page, act.closest('[data-draft]').dataset.draft, act.dataset.act);
   };
@@ -6463,7 +6533,7 @@ function splitRows(b, note) {
 function draftsUnder(model) {
   return model.drafts && ((key) => {
     const drafts = model.drafts.get(key);
-    return drafts ? drafts.map((d) => `<tr class="draft-row"><td colspan="${model.split ? 4 : 3}">${draftBox(d, `Your comment on line ${d.line}`).outerHTML}</td></tr>`).join('') : '';
+    return drafts ? drafts.map((d) => `<tr class="draft-row"><td colspan="${model.split ? 4 : 3}">${draftBox(d, `Your comment on ${linesWhere(d.startLine, d.line)}`).outerHTML}</td></tr>`).join('') : '';
   });
 }
 

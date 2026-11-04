@@ -282,6 +282,14 @@ builder that keeps multi-platform images.
   the revision you marked. The list puts the ones with newer pushes in
   *Changed since your review*, with the revisions that came since and
   about how long they take to review.
+- **Reviewed on GitHub**: approving or requesting changes on GitHub marks
+  the revision you reviewed at the next sync, also when a later push
+  dismissed the review; a review that only comments does not. A later
+  revision you marked by hand keeps its mark, while a mark you cleared comes
+  back. When the author pushed on normally before dejadiff saw the commit you
+  reviewed, that commit becomes a revision of its own, so the pull request
+  still opens on what changed since your review. Only your last 20 such
+  reviews and others' together are read, so one older than that is missed.
 - **Viewed**: ticking *Viewed* on a file keeps, with the pull request, the
   blob the file has on the right side of the diff. In a diff that shows the
   whole of the file's changes, as GitHub's does, that is from the base or

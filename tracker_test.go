@@ -395,6 +395,11 @@ func TestSyncInfosRebuild(t *testing.T) {
 	ref := PRRef{Owner: "o", Repo: "r", Number: 7}
 	// A revision built before, with a stat no rebuild would compute.
 	kept := Revision{N: 1, SHA: r1, Base: base, Kind: KindInitial, Commits: []Commit{}, Stat: Stat{Files: 99}}
+	// Revisions built before with their estimates, which nothing builds again.
+	estimated := []Revision{
+		{N: 1, SHA: r1, Base: base, Kind: KindInitial, Commits: []Commit{}, Stat: Stat{Files: 99}, Effort: Effort{Level: "XS"}},
+		{N: 2, SHA: ff, Base: base, Kind: KindPush, Commits: []Commit{}, Stat: Stat{Files: 98}, Effort: Effort{Level: "XS"}},
+	}
 
 	type summary struct {
 		SHA, Kind string
@@ -402,12 +407,14 @@ func TestSyncInfosRebuild(t *testing.T) {
 		Stat      Stat
 	}
 	tests := []struct {
-		name   string
-		stored *PR
-		head   string // r2 when empty
-		pushes []ForcePush
-		force  bool
-		want   []summary
+		name         string
+		stored       *PR
+		head         string // r2 when empty
+		pushes       []ForcePush
+		review       string // the commit of the user's latest review on GitHub
+		force        bool
+		want         []summary
+		wantReviewed string // the stored mark when empty
 	}{
 		{
 			name:   "force push keeps the revision built before",
@@ -456,6 +463,44 @@ func TestSyncInfosRebuild(t *testing.T) {
 				{r2, KindForcePush, false, Stat{Files: 1, Additions: 1, Deletions: 1}},
 			},
 		},
+		{
+			name:   "new pull request approved before a normal push gets the approved commit as a revision, marked",
+			head:   ff,
+			review: r1,
+			want: []summary{
+				{r1, KindInitial, false, Stat{Files: 1, Additions: 1, Deletions: 1}},
+				{ff, KindPush, false, Stat{Files: 1, Additions: 2, Deletions: 1}},
+			},
+			wantReviewed: r1,
+		},
+		{
+			name:   "review on a commit no head has is left out",
+			review: ff,
+			want:   []summary{{r2, KindInitial, false, Stat{Files: 1, Additions: 1, Deletions: 1}}},
+		},
+		{
+			name:         "review on a later revision moves the mark of an unmoved head",
+			stored:       &PR{PRRef: ref, State: "OPEN", Revisions: estimated, Reviewed: r1},
+			head:         ff,
+			review:       ff,
+			want:         []summary{{r1, KindInitial, false, Stat{Files: 99}}, {ff, KindPush, false, Stat{Files: 98}}},
+			wantReviewed: ff,
+		},
+		{
+			name:   "a later revision marked by hand keeps its mark",
+			stored: &PR{PRRef: ref, State: "OPEN", Revisions: estimated, Reviewed: ff},
+			head:   ff,
+			review: r1,
+			want:   []summary{{r1, KindInitial, false, Stat{Files: 99}}, {ff, KindPush, false, Stat{Files: 98}}},
+		},
+		{
+			name:         "a mark cleared by hand comes back from the review",
+			stored:       &PR{PRRef: ref, State: "OPEN", Revisions: estimated},
+			head:         ff,
+			review:       r1,
+			want:         []summary{{r1, KindInitial, false, Stat{Files: 99}}, {ff, KindPush, false, Stat{Files: 98}}},
+			wantReviewed: r1,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -478,7 +523,7 @@ func TestSyncInfosRebuild(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			info := PRInfo{Number: 7, State: "OPEN", BaseOID: base, HeadOID: cmp.Or(tt.head, r2), ForcePushes: tt.pushes}
+			info := PRInfo{Number: 7, State: "OPEN", BaseOID: base, HeadOID: cmp.Or(tt.head, r2), ForcePushes: tt.pushes, Review: tt.review}
 			// A listing from before the push, which the sync makes ask GitHub again.
 			tracker.lists = map[RepoRef]openList{{Owner: "o", Repo: "r"}: {prs: []PRSummary{{Number: 7, State: "OPEN", HeadOID: base}}, at: time.Now()}}
 
@@ -494,8 +539,12 @@ func TestSyncInfosRebuild(t *testing.T) {
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("got  %+v\nwant %+v", got, tt.want)
 			}
-			if tt.stored != nil && prs[0].Reviewed != tt.stored.Reviewed {
-				t.Errorf("reviewed = %q, want %q", prs[0].Reviewed, tt.stored.Reviewed)
+			wantReviewed := tt.wantReviewed
+			if wantReviewed == "" && tt.stored != nil {
+				wantReviewed = tt.stored.Reviewed
+			}
+			if prs[0].Reviewed != wantReviewed {
+				t.Errorf("reviewed = %q, want %q", prs[0].Reviewed, wantReviewed)
 			}
 			if listing := tracker.lists[RepoRef{Owner: "o", Repo: "r"}]; listing.expired.IsZero() {
 				t.Error("listing not expired after the sync moved #7")
@@ -520,6 +569,76 @@ func TestPRMoved(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := pr.moved(tt.head, tt.forcePushes); got != tt.want {
 				t.Errorf("moved = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReviewMark(t *testing.T) {
+	revs := []Revision{{SHA: "a"}, {SHA: "b", Missing: true}, {SHA: "c"}, {SHA: "d"}}
+	tests := []struct {
+		name, marked, review, want string
+	}{
+		{name: "no review keeps the mark", marked: "a", want: "a"},
+		{name: "review with no mark marks it", review: "c", want: "c"},
+		{name: "review after the mark moves it", marked: "a", review: "c", want: "c"},
+		{name: "a later revision marked by hand keeps its mark", marked: "d", review: "a", want: "d"},
+		{name: "review on the revision marked keeps it", marked: "c", review: "c", want: "c"},
+		{name: "review on no revision keeps the mark", marked: "a", review: "z", want: "a"},
+		{name: "review on a revision GitHub dropped keeps the mark", marked: "a", review: "b", want: "a"},
+		{name: "mark on a revision GitHub dropped moves to a later review", marked: "b", review: "c", want: "c"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := reviewMark(revs, tt.marked, tt.review); got != tt.want {
+				t.Errorf("reviewMark = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestWithReview(t *testing.T) {
+	g := newTestRepo(t)
+	base := g.commit(map[string]string{"f": "base\n"})
+	first := g.commit(map[string]string{"f": "1\n"})
+	reviewed := g.commit(map[string]string{"f": "2\n"})
+	head := g.commit(map[string]string{"f": "3\n"})
+	g.checkout(base)
+	other := g.commit(map[string]string{"f": "other\n"})
+	shas := func(seeds []revSeed) []string {
+		var out []string
+		for _, s := range seeds {
+			out = append(out, s.SHA)
+		}
+		return out
+	}
+	tests := []struct {
+		name    string
+		seeds   []string
+		review  string
+		missing map[string]bool
+		want    []string
+	}{
+		{name: "no review", seeds: []string{first, head}, want: []string{first, head}},
+		{name: "review pushed on normally goes before the head it led to", seeds: []string{first, head}, review: reviewed, want: []string{first, reviewed, head}},
+		{name: "review before the first head goes first", seeds: []string{head}, review: first, want: []string{first, head}},
+		{name: "review that is a head already", seeds: []string{first, reviewed, head}, review: reviewed, want: []string{first, reviewed, head}},
+		{name: "review no head has", seeds: []string{first, head}, review: other, want: []string{first, head}},
+		{name: "review GitHub no longer has", seeds: []string{head}, review: reviewed, missing: map[string]bool{reviewed: true}, want: []string{head}},
+		{name: "heads GitHub no longer has are skipped", seeds: []string{first, head}, review: reviewed, missing: map[string]bool{first: true}, want: []string{first, reviewed, head}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var seeds []revSeed
+			for _, sha := range tt.seeds {
+				seeds = append(seeds, revSeed{SHA: sha})
+			}
+			got, err := withReview(context.Background(), g.repo, seeds, tt.review, tt.missing)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(shas(got), tt.want) {
+				t.Errorf("got %v, want %v", shas(got), tt.want)
 			}
 		})
 	}

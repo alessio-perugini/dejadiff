@@ -22,7 +22,7 @@ Sizes: S a few hours, M a day or two, L about a week.
 
 | Issue | Feature | Priority | Size | Status |
 |---|---|---|---|---|
-| [#1](https://github.com/alessio-perugini/dejadiff/issues/1) | [Take the reviewed mark from my latest GitHub review](#1-take-the-reviewed-mark-from-my-latest-github-review) | now | S | open |
+| [#1](https://github.com/alessio-perugini/dejadiff/issues/1) | [Take the reviewed mark from my latest GitHub review](#1-take-the-reviewed-mark-from-my-latest-github-review) | now | S | done |
 | [#2](https://github.com/alessio-perugini/dejadiff/issues/2) | [Add review requests, review decision, checks and conflicts to the inbox](#2-add-review-requests-review-decision-checks-and-conflicts-to-the-inbox) | now | M | open |
 | [#3](https://github.com/alessio-perugini/dejadiff/issues/3) | [Add keyboard shortcuts and a link to the line on GitHub](#3-add-keyboard-shortcuts-and-a-link-to-the-line-on-github) | now | S | open |
 | [#4](https://github.com/alessio-perugini/dejadiff/issues/4) | [Show GitHub review threads on the diff (read only)](#4-show-github-review-threads-on-the-diff-read-only) | next | M | open |
@@ -55,18 +55,21 @@ Marking a revision reviewed is a manual click. When I approve or comment on GitH
 
 #### Proposal
 
-Ask GitHub for `viewerLatestReview { state submittedAt commit { oid } }`, in the pull request query and in the `Summary` fragment of the lists (`summaryFragment` in `github.go`). When that review's commit is one of the pull request's revisions and comes after the revision in `PR.Reviewed` (`tracker.go`), move the mark to it. Pending reviews don't count. A mark set by hand on a later revision stays.
+Ask GitHub for the viewer's latest review that approved or requested changes, in the pull request query and in the `Summary` fragment of the lists (`reviewsField` in `github.go`). When that review's commit is one of the pull request's revisions and comes after the revision in `PR.Reviewed` (`tracker.go`), move the mark to it. Pending reviews don't count. A mark set by hand on a later revision stays.
 
-#### Open question
+#### Settled
 
-Should clearing the mark by hand survive the next sync? Applying a GitHub review only when its commit differs from the one applied last time would cover it, at the cost of storing that commit.
+- Only *Approve* and *Request changes* count, not a review that only comments. `viewerLatestReview` returns comments too, so the query reads `reviews(last: 20, states: [APPROVED, CHANGES_REQUESTED, DISMISSED])` and keeps the viewer's latest: a push dismisses stale approvals in many repositories, and only those two kinds can be dismissed. A review older than the last 20 of them is missed.
+- A mark cleared by hand comes back at the next sync: nothing more is stored.
+- A reviewed commit that is no revision, because the branch was pushed on normally before a sync saw it, becomes one, before the first head it is an ancestor of, at the next rebuild.
+- A review that moves the mark of a pull request without new revisions rebuilds it, which reuses its revisions, to estimate what changed since. The poll and the list sync such a pull request.
 
 #### Done when
 
-- [ ] Approving, commenting or requesting changes on GitHub moves the mark at the next sync.
-- [ ] A later revision marked by hand keeps its mark.
-- [ ] The list shows the right *since review* effort without opening the pull request.
-- [ ] README describes it.
+- [x] Approving or requesting changes on GitHub moves the mark at the next sync.
+- [x] A later revision marked by hand keeps its mark.
+- [x] The list shows the right *since review* effort without opening the pull request.
+- [x] README describes it.
 
 ### 2 Add review requests, review decision, checks and conflicts to the inbox
 

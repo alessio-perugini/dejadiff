@@ -1695,10 +1695,20 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
 }
 
 // needsSync tells whether a pull request as GitHub lists it, with what
-// dejadiff tracked of it, needs a sync: it is new, moved, failed last time or
-// has no review effort estimate yet.
+// dejadiff tracked of it, needs a sync: it is new, moved, failed last time,
+// has no review effort estimate yet or has a review of the user that moves
+// the reviewed mark.
 const needsSync = (p) => !p.tracked || Boolean(p.tracked.syncError) || headOf(p.tracked) !== p.headOid
-  || p.tracked.forcePushes !== p.forcePushes || !estimated(p.tracked);
+  || p.tracked.forcePushes !== p.forcePushes || !estimated(p.tracked) || takesReview(p.tracked, p.review);
+
+// takesReview tells whether review, the commit of the user's latest review
+// on GitHub that approved or requested changes, is a revision after the one
+// marked reviewed, where a sync moves the mark: reviewMark on the server.
+function takesReview(tracked, review) {
+  const revs = tracked.revisions || [];
+  const i = review ? revs.findLastIndex((r) => r.sha === review && !r.missing) : -1;
+  return i > revs.findLastIndex((r) => r.sha === tracked.reviewed);
+}
 
 // seenState tells how a pull request stands since the user last opened it:
 // 'updated' when its branch got pushed to since, 'seen' when it did not and

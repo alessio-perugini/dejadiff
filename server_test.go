@@ -20,7 +20,16 @@ import (
 func TestOpenPRsPage(t *testing.T) {
 	// 30 open pull requests, #30 most recently updated. Odd ones are labelled
 	// bug, multiples of 3 feature; alice wrote the even ones; multiples of 5
-	// are drafts; multiples of 4 were never force-pushed.
+	// are drafts; multiples of 4 were never force-pushed. #13 asks the review
+	// of carol and ALICE, #7 of alice, #11 of the team o/core, #1 of the team
+	// o/other and of one the token cannot see.
+	user := func(login string) string {
+		return `{"requestedReviewer":{"__typename":"User","login":"` + login + `"}}`
+	}
+	team := func(slug string) string {
+		return `{"requestedReviewer":{"__typename":"Team","combinedSlug":"` + slug + `"}}`
+	}
+	requests := map[int][]string{13: {user("carol"), user("ALICE")}, 7: {user("alice")}, 11: {team("o/core")}, 1: {team("o/other"), `{"requestedReviewer":null}`}}
 	g := fakeGitHub(t, func(string, map[string]any) string {
 		var nodes []string
 		for n := 30; n >= 1; n-- {
@@ -33,8 +42,9 @@ func TestOpenPRsPage(t *testing.T) {
 			}
 			author := map[bool]string{true: "alice", false: "bob"}[n%2 == 0]
 			nodes = append(nodes, fmt.Sprintf(`{"number":%d,"title":"PR %d","isDraft":%t,"author":{"login":%q},"headRefName":"branch-%d",`+
-				`"headRefOid":"h%d","updatedAt":"2026-10-24T10:%02d:00Z","labels":{"nodes":[%s]},"timelineItems":{"filteredCount":%d}}`,
-				n, n, n%5 == 0, author, n, n, n, strings.Join(labels, ","), n%4))
+				`"headRefOid":"h%d","updatedAt":"2026-10-24T10:%02d:00Z","labels":{"nodes":[%s]},"timelineItems":{"filteredCount":%d},`+
+				`"reviewRequests":{"nodes":[%s]}}`,
+				n, n, n%5 == 0, author, n, n, n, strings.Join(labels, ","), n%4, strings.Join(requests[n], ",")))
 		}
 		return `{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[` + strings.Join(nodes, ",") + `]}}}}`
 	})
@@ -89,6 +99,7 @@ func TestOpenPRsPage(t *testing.T) {
 	// updated since seen, #6 seen, the drafts and the 20 others not opened.
 	base := map[string]int{"changed": 1, "updated": 2, "unopened": 20, "unreviewed": 0, "seen": 1, "mine": 0, "draft": 6}
 	savedBase := map[string]int{"alice's drafts": 3, "changed": 1, "drafts": 6, "broken": 0}
+	aliceSaved := map[string]int{"alice's drafts": 3, "changed": 1, "drafts": 3, "broken": 0}
 	tests := []struct {
 		name            string
 		path            string
@@ -100,6 +111,7 @@ func TestOpenPRsPage(t *testing.T) {
 		wantUnestimated int
 		wantCounts      map[string]int // compared when set
 		wantSaved       map[string]int // savedBase when nil
+		wantHead        []string       // the first rows, as #number@asks, compared when set
 	}{
 		{name: "counts of every status", path: "o/r/open", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25, wantCounts: base},
 		{name: "one status", path: "o/r/open?status=updated", wantPage: 1, wantPages: 1, wantTotal: 2, wantFirst: 12, wantRows: 2, wantCounts: base},
@@ -109,9 +121,32 @@ func TestOpenPRsPage(t *testing.T) {
 		{name: "grouped, the listing order holds within each status", path: "o/r/open?group=status&page=2", wantPage: 2, wantPages: 2, wantTotal: 30, wantFirst: 25, wantRows: 5},
 		{name: "grouped and sorted, the sort holds within each status", path: "o/r/open?group=status&sort=created-asc&page=2", wantPage: 2, wantPages: 2, wantTotal: 30, wantFirst: 10, wantRows: 5},
 		{
+			name: "grouped, the reviews asked of me come first in a status, then my teams'", path: "o/r/open?group=status&me=alice&team=O/Core",
+			wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 3, wantRows: 25,
+			wantHead:  []string{"#3@", "#9@", "#13@me", "#7@me", "#11@o/core", "#29@", "#27@", "#23@"},
+			wantSaved: aliceSaved,
+		},
+		{
+			name: "grouped and sorted, the sort holds among the reviews asked", path: "o/r/open?group=status&me=alice&team=o/core&sort=created-asc",
+			wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 3, wantRows: 25,
+			wantHead:  []string{"#3@", "#9@", "#7@me", "#13@me", "#11@o/core", "#1@", "#17@"},
+			wantSaved: aliceSaved,
+		},
+		{
+			name: "not grouped, the reviews asked keep the sort's order", path: "o/r/open?me=alice&team=o/core&sort=created-asc",
+			wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 1, wantRows: 25,
+			wantHead:  []string{"#1@", "#2@", "#3@", "#4@", "#5@", "#6@", "#7@me", "#8@", "#9@", "#10@", "#11@o/core"},
+			wantSaved: aliceSaved,
+		},
+		{
+			name: "without the login, no review is asked of me", path: "o/r/open?group=status&team=o/core",
+			wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 3, wantRows: 25,
+			wantHead: []string{"#3@", "#12@", "#9@", "#29@"},
+		},
+		{
 			name: "your own, drafts included", path: "o/r/open?me=alice&status=mine", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 30, wantRows: 15,
 			wantCounts: map[string]int{"changed": 1, "updated": 1, "unopened": 10, "unreviewed": 0, "seen": 0, "mine": 15, "draft": 3},
-			wantSaved:  map[string]int{"alice's drafts": 3, "changed": 1, "drafts": 3, "broken": 0},
+			wantSaved:  aliceSaved,
 		},
 		{name: "an unknown status keeps nothing", path: "o/r/open?status=bogus", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantCounts: base},
 		{name: "none keeps nothing and counts all", path: "o/r/open?status=none", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantCounts: base},
@@ -180,6 +215,13 @@ func TestOpenPRsPage(t *testing.T) {
 				t.Errorf("page %d/%d, %d of %d open, %d rows from #%d, %d unestimated; want page %d/%d, %d of 30, %d rows from #%d, %d unestimated",
 					got.Page, got.Pages, got.Total, got.Open, len(got.PRs), first, len(got.Unestimated),
 					tt.wantPage, tt.wantPages, tt.wantTotal, tt.wantRows, tt.wantFirst, tt.wantUnestimated)
+			}
+			var head []string
+			for _, r := range got.PRs[:min(len(tt.wantHead), len(got.PRs))] {
+				head = append(head, fmt.Sprintf("#%d@%s", r.Number, r.Asks))
+			}
+			if tt.wantHead != nil && !slices.Equal(head, tt.wantHead) {
+				t.Errorf("rows %v, want %v", head, tt.wantHead)
 			}
 			if tt.wantCounts != nil && !maps.Equal(got.Counts, tt.wantCounts) {
 				t.Errorf("counts %v, want %v", got.Counts, tt.wantCounts)

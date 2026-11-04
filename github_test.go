@@ -593,13 +593,13 @@ func TestReviewThreads(t *testing.T) {
 		{
 			name: "threads over two pages, with a deleted account's comment, a bot's and a pending one",
 			pages: map[string]string{
-				"": page("c1", true, `{"id":"T1","path":"a.go","line":12,"originalLine":10,"diffSide":"RIGHT","subjectType":"LINE","viewerCanReply":true,`+
+				"": page("c1", true, `{"id":"T1","path":"a.go","line":12,"originalLine":10,"startLine":9,"originalStartLine":7,"diffSide":"RIGHT","subjectType":"LINE","viewerCanReply":true,`+
 					`"comments":{"totalCount":2,"nodes":[`+comment("C1", "alice", "SUBMITTED")+`,`+comment("C2", "", "PENDING")+`]}}`),
-				"c1": page("", false, `{"id":"T2","path":"b.go","line":1,"originalLine":1,"diffSide":"RIGHT","isResolved":true,"isOutdated":true,"subjectType":"FILE",`+
+				"c1": page("", false, `{"id":"T2","path":"b.go","line":1,"originalLine":1,"startLine":1,"diffSide":"RIGHT","isResolved":true,"isOutdated":true,"subjectType":"FILE",`+
 					`"comments":{"totalCount":102,"nodes":[`+comment("C3", "bob", "SUBMITTED")+`,`+comment("C4", "copilot-bot", "SUBMITTED")+`]}}`),
 			},
 			want: []Thread{
-				{ID: "T1", Path: "a.go", Line: 12, OrigLine: 10, Side: "RIGHT", CanReply: true, Comments: []ThreadComment{want("C1", "alice", false), want("C2", "", true)}},
+				{ID: "T1", Path: "a.go", Line: 12, OrigLine: 10, StartLine: 9, OrigStartLine: 7, Side: "RIGHT", CanReply: true, Comments: []ThreadComment{want("C1", "alice", false), want("C2", "", true)}},
 				{ID: "T2", Path: "b.go", Side: "RIGHT", File: true, Resolved: true, Outdated: true, Comments: []ThreadComment{want("C3", "bob", false), want("C4", "copilot-bot", false)}, More: 100},
 			},
 			wantStatus: http.StatusOK,
@@ -640,7 +640,7 @@ func TestReviewThreads(t *testing.T) {
 
 // TestAddReviewComments checks that comments go to a review in batches, as
 // one alias each, and that a comment GitHub refuses is named by its index.
-// The second batch starts with a reply.
+// The second batch starts with a reply, and the second comment is on a range.
 func TestAddReviewComments(t *testing.T) {
 	comments := make([]ReviewComment, 2*reviewBatch+1)
 	var bodies []string
@@ -649,6 +649,7 @@ func TestAddReviewComments(t *testing.T) {
 		bodies = append(bodies, comments[i].Body)
 	}
 	comments[reviewBatch].Thread, comments[reviewBatch].Line = "PRRT_1", 0
+	comments[1].StartLine = 1
 	tests := []struct {
 		name         string
 		null, fail   int  // the comments GitHub answers null for, and with an error on their alias; -1 for none
@@ -677,6 +678,9 @@ func TestAddReviewComments(t *testing.T) {
 					sent = append(sent, in["body"].(string))
 					n := (requests-1)*reviewBatch + i
 					reply := in["pullRequestReviewThreadId"] != nil
+					if start, want := in["startLine"], comments[n].StartLine; want > 0 && (start != float64(want) || in["startSide"] != comments[n].Side) || want == 0 && start != nil {
+						t.Errorf("comment %d starts at %v on %v, want %d", n, start, in["startSide"], want)
+					}
 					if field := map[bool]string{false: "addPullRequestReviewThread(", true: "addPullRequestReviewThreadReply("}[reply]; !strings.Contains(query, fmt.Sprintf("a%d: %s", i, field)) {
 						t.Errorf("comment %d is not sent with %s: %s", n, field, query)
 					}

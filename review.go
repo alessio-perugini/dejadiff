@@ -53,22 +53,24 @@ func newDraftID() string {
 }
 
 // valid tells whether a new draft is one of the three kinds: a comment on a
-// line, with the side and the blob it is counted in, a comment on a file, or
-// a reply to a thread.
+// line, or on a range of lines of one side that starts above it, with the
+// side and the blob it is counted in, a comment on a file, or a reply to a
+// thread.
 func (d Draft) valid() bool {
 	switch {
 	case d.Thread != "":
-		return len(d.Thread) <= 100 && !strings.ContainsFunc(d.Thread, unicode.IsSpace) && d.Line == 0 && d.Side == "" && d.Blob == ""
+		return len(d.Thread) <= 100 && !strings.ContainsFunc(d.Thread, unicode.IsSpace) && d.Line == 0 && d.StartLine == 0 && d.Side == "" && d.Blob == ""
 	case d.Line != 0:
-		return d.Line > 0 && d.Path != "" && (d.Side == "LEFT" || d.Side == "RIGHT") && shaRe.MatchString(d.Blob)
+		return d.Line > 0 && d.StartLine >= 0 && d.StartLine < d.Line && d.Path != "" && (d.Side == "LEFT" || d.Side == "RIGHT") && shaRe.MatchString(d.Blob)
 	}
-	return d.Path != "" && d.Side == "" && d.Blob == ""
+	return d.Path != "" && d.StartLine == 0 && d.Side == "" && d.Blob == ""
 }
 
 // problem tells why GitHub would not take d, a comment on a line or a file,
 // on the pull request's diff, whose files are by their path at the head,
 // with the hunks of d's file: "" when it would. A line comment holds while
-// its file keeps the blob it was counted in, whatever else got pushed.
+// its file keeps the blob it was counted in, whatever else got pushed. A
+// comment on a range takes all of its lines in one hunk, as GitHub does.
 func (d Draft) problem(files map[string]FileChange, hunks map[string][][4]int) string {
 	c, ok := files[d.Path]
 	switch {
@@ -85,6 +87,9 @@ func (d Draft) problem(files map[string]FileChange, hunks map[string][][4]int) s
 			start, n = h[0], h[1]
 		}
 		if d.Line >= start && d.Line < start+n {
+			if d.StartLine > 0 && d.StartLine < start {
+				return fmt.Sprintf("lines %d to %d are not in one hunk of the pull request's diff on GitHub, which takes a comment on a range only within one", d.StartLine, d.Line)
+			}
 			return ""
 		}
 	}
@@ -334,7 +339,7 @@ func (t *Tracker) SubmitReview(ctx context.Context, ref PRRef, event, body, head
 	}
 	comments := make([]ReviewComment, len(drafts))
 	for i, d := range drafts {
-		comments[i] = ReviewComment{Path: gitPath(d.Path), Side: d.Side, Thread: d.Thread, Body: d.Body, Line: d.Line}
+		comments[i] = ReviewComment{Path: gitPath(d.Path), Side: d.Side, Thread: d.Thread, Body: d.Body, Line: d.Line, StartLine: d.StartLine}
 	}
 	refused, heads, err := t.gh.AddReviewComments(ctx, id, comments)
 	if err == nil {

@@ -333,6 +333,15 @@ builder that keeps multi-platform images.
   counts the failing or pending ones; an Actions job that did not pass
   folds its steps open with *Steps*, the ones that passed folded the same
   way. *Refresh* asks GitHub again.
+- **Reviewers**: a line under the header of the pull request says who
+  reviewed it, with the verdict of their latest review, approved (✓),
+  changes requested (✗), commented (○) or dismissed (–), and who GitHub
+  still waits for (●), people and teams. An approval or a request for
+  changes outweighs a later comment, as on GitHub, and a reviewer asked
+  again after a review waits, their last verdict in the tooltip. A review
+  of an older revision than the head names it, such as *r4*. Each review
+  links to it on GitHub. The line is read from GitHub when you open the
+  pull request, at each sync and after you post a review.
 - **Review threads**: the review threads of the pull request, read from
   GitHub when you open it and at each sync that brings a push, are listed
   at the top of their file, in every diff that shows the file: on which

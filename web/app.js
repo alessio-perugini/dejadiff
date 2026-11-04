@@ -339,7 +339,8 @@ const STATUSES = [
   ['changed', 'Changed since your review', 'pushed after the revision you marked reviewed'],
   ['updated', 'Updated since you looked', 'pushed since you last opened them'],
   ['unopened', 'Not opened yet', 'you have not opened these here'],
-  ['seen', 'Up to date', 'nothing pushed since you last opened or reviewed them'],
+  ['unreviewed', 'Not reviewed yet', 'opened, but no revision reviewed, here or on GitHub'],
+  ['seen', 'Up to date', 'nothing pushed since you last reviewed them'],
   ['mine', 'Your pull requests', 'opened by you'],
   ['draft', 'Drafts', 'drafts by others, whatever their state'],
 ];
@@ -347,7 +348,7 @@ const STATUS_KEYS = STATUSES.map(([key]) => key);
 const STATUS_NAME = Object.fromEntries(STATUSES.map(([key, name]) => [key, name]));
 const STATUS_WHY = Object.fromEntries(STATUSES.map(([key, , why]) => [key, why]));
 // UNREAD are the statuses whose rows wait for you, in the text colour.
-const UNREAD = new Set(['changed', 'updated', 'unopened']);
+const UNREAD = new Set(['changed', 'updated', 'unopened', 'unreviewed']);
 const PAGE_SIZE = 25; // rows of a page of the list, the server's PageSize
 
 const statusWhy = (s, me) => (s === 'mine' && me ? `opened by you, @${me}` : STATUS_WHY[s]);
@@ -1546,9 +1547,9 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   // coming back from a pull request it goes to that one's row. When that row
   // left the page, opened and so now up to date, or moved by a sync, the
   // focus goes to the row now in its place, and the line says so. Opening a
-  // pull request moves it to Up to date only when it was updated or not
-  // opened yet, and only a view that lists Up to date shows it there; any
-  // other one it took off the page left by a filter.
+  // pull request moves it only when it was updated or not opened yet, to
+  // Not reviewed yet or Up to date, and only a view that lists that section
+  // shows it there; any other one it took off the page left by a filter.
   const render = (page, refreshed = true) => {
     bar.hidden = false;
     renderFilters(page.data);
@@ -1575,12 +1576,11 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       back.focus({ preventScroll: true });
     } else if (gone) {
       // Read before the focus moves: the row it lands on becomes the last.
-      const opened = gone === v.cameFrom && ['updated', 'unopened'].includes(lastRowStatus)
-        && shownStatuses(f).includes('seen') && !f.updated;
+      const opened = gone === v.cameFrom && lastRowOpens && shownStatuses(f).includes(lastRowOpens) && !f.updated;
       const rows = [...body.querySelectorAll('table.inbox a.pr-title')];
       rows[Math.min(lastRowIndex, rows.length - 1)]?.focus({ preventScroll: true });
       const n = gone.split('/').pop();
-      say(opened ? `#${n} is now in Up to date` : `#${n} left this page`);
+      say(opened ? `#${n} is now in ${STATUS_NAME[lastRowOpens]}` : `#${n} left this page`);
     }
     // A list drawn before GitHub answered may lack the matches yet.
     if (firstRow && (toFirstRow() || refreshed)) firstRow = false;
@@ -1895,19 +1895,26 @@ function effortCell(sum, tracked, sinceOn) {
   return effortChip(sized.effort, `r${sized.n} against its base`, { cls: 'effort' });
 }
 
+// opensTo is the section opening a pull request moves it to from the one
+// the server said, or '' when it stays: one never reviewed waits for its
+// review, one reviewed at the head is up to date (prStatus in server.go).
+const opensTo = (sum, tracked) => (['updated', 'unopened'].includes(sum.status) ? (tracked?.reviewed ? 'seen' : 'unreviewed') : '');
+
 // inboxRow is a row of the list. Its section stays the one the server
-// said; a pull request opened since only looks read, until the list moves it.
+// said; a pull request opened since only takes the mark of the one it
+// moves to, until the list moves it.
 // It leaves out the labels the list is filtered by, kept, which every row
 // would repeat.
 function inboxRow(owner, repo, { sum, tracked, sync, seenNow }, { sinceOn, onLabel, kept }) {
   const href = prHash({ owner, repo, number: sum.number });
-  const glyph = seenNow ? 'seen' : sum.status;
+  const glyph = (seenNow && opensTo(sum, tracked)) || sum.status;
   const sized = (tracked?.revisions || []).findLast((r) => !r.missing);
   const latest = tracked?.revisions?.at(-1);
   const statusLine = tracked?.reviewed && tracked.reviewed !== sum.headOid ? 'Pushed after the revision you marked reviewed'
     : seenTitle(tracked, seenState(tracked, sum.headOid, sum.forcePushes));
   return el('tr', {
     class: `row st-${sum.status}${UNREAD.has(glyph) ? ' unread' : ''}`,
+    'data-opens': opensTo(sum, tracked) || null,
     // A click on the row opens it, unless it lands on a control or selects text.
     onclick: (e) => {
       if (e.target.closest('a, button') || String(getSelection())) return;
@@ -2185,7 +2192,7 @@ async function markSeen(pr) {
     if (!k.startsWith(`${marked.owner}/${marked.repo}?`)) continue;
     const row = page.rows.get(marked.number);
     if (row) row.tracked = marked;
-    if (['updated', 'unopened'].includes(row?.sum.status)) row.seenNow = true;
+    if (row && opensTo(row.sum, marked)) row.seenNow = true;
     const i = page.data.closed.findIndex((c) => c.number === marked.number);
     if (i >= 0) page.data.closed[i] = marked;
   }
@@ -6819,7 +6826,7 @@ let count = ''; // the count typed so far
 let prefix = ''; // the first key of a two-key command
 let lastRow = null; // the address of the row of the list the focus was on last
 let lastRowIndex = 0; // and its place among the rows, where the focus goes when the row left
-let lastRowStatus = ''; // and its section, which tells where opening it moves it
+let lastRowOpens = ''; // and the section opening it moves it to, if any
 let lastSearch = '';
 
 // showcmd shows the keys typed half way, as vim's showcmd.
@@ -7748,7 +7755,7 @@ document.addEventListener('focusin', (e) => {
   if (e.target.matches?.('table.prs a.pr-title')) {
     lastRow = e.target.getAttribute('href');
     lastRowIndex = Math.max(0, [...app.querySelectorAll('table.inbox a.pr-title')].indexOf(e.target));
-    lastRowStatus = e.target.closest('tr')?.className.match(/\bst-(\w+)/)?.[1] || '';
+    lastRowOpens = e.target.closest('tr')?.dataset.opens || '';
   }
   if (e.target.matches?.('section.file')) markFile();
   clearTimeout(focusTimer);

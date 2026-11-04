@@ -235,11 +235,13 @@ func filterFrom(q url.Values) prFilter {
 
 // statusOrder lists the review statuses of the inbox in the order its
 // sections come: what needs you first.
-var statusOrder = []string{"changed", "updated", "unopened", "seen", "mine", "draft"}
+var statusOrder = []string{"changed", "updated", "unopened", "unreviewed", "seen", "mine", "draft"}
 
 // prStatus is the inbox section of an open pull request as listed, with
 // what dejadiff tracked of it, for the GitHub login me ("" when unknown). The
-// first rule that holds decides, so each pull request has one status.
+// first rule that holds decides, so each pull request has one status. One
+// opened with no revision reviewed, by a mark or by approving or requesting
+// changes on GitHub, which a sync takes as the mark, still waits for a review.
 func prStatus(sum PRSummary, t *PR, me string) string {
 	switch {
 	case me != "" && strings.EqualFold(sum.Author, me):
@@ -252,6 +254,8 @@ func prStatus(sum PRSummary, t *PR, me string) string {
 		return "updated"
 	case t == nil || (t.Seen.Head == "" && t.Reviewed == ""):
 		return "unopened"
+	case t.Reviewed == "":
+		return "unreviewed"
 	}
 	return "seen"
 }

@@ -87,7 +87,7 @@ func TestOpenPRsPage(t *testing.T) {
 
 	// By status, the fixture has #3 changed since the review, #9 and #12
 	// updated since seen, #6 seen, the drafts and the 20 others not opened.
-	base := map[string]int{"changed": 1, "updated": 2, "unopened": 20, "seen": 1, "mine": 0, "draft": 6}
+	base := map[string]int{"changed": 1, "updated": 2, "unopened": 20, "unreviewed": 0, "seen": 1, "mine": 0, "draft": 6}
 	savedBase := map[string]int{"alice's drafts": 3, "changed": 1, "drafts": 6, "broken": 0}
 	tests := []struct {
 		name            string
@@ -110,18 +110,18 @@ func TestOpenPRsPage(t *testing.T) {
 		{name: "grouped and sorted, the sort holds within each status", path: "o/r/open?group=status&sort=created-asc&page=2", wantPage: 2, wantPages: 2, wantTotal: 30, wantFirst: 10, wantRows: 5},
 		{
 			name: "your own, drafts included", path: "o/r/open?me=alice&status=mine", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 30, wantRows: 15,
-			wantCounts: map[string]int{"changed": 1, "updated": 1, "unopened": 10, "seen": 0, "mine": 15, "draft": 3},
+			wantCounts: map[string]int{"changed": 1, "updated": 1, "unopened": 10, "unreviewed": 0, "seen": 0, "mine": 15, "draft": 3},
 			wantSaved:  map[string]int{"alice's drafts": 3, "changed": 1, "drafts": 3, "broken": 0},
 		},
 		{name: "an unknown status keeps nothing", path: "o/r/open?status=bogus", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantCounts: base},
 		{name: "none keeps nothing and counts all", path: "o/r/open?status=none", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantCounts: base},
 		{
 			name: "counts honour the other filters", path: "o/r/open?author=alice", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 30, wantRows: 15,
-			wantCounts: map[string]int{"changed": 0, "updated": 1, "unopened": 10, "seen": 1, "mine": 0, "draft": 3},
+			wantCounts: map[string]int{"changed": 0, "updated": 1, "unopened": 10, "unreviewed": 0, "seen": 1, "mine": 0, "draft": 3},
 		},
 		{
 			name: "counts leave out the unestimated", path: "o/r/open?effort=XS", wantPage: 1, wantPages: 1, wantTotal: 2, wantFirst: 12, wantRows: 2, wantUnestimated: 26,
-			wantCounts: map[string]int{"changed": 0, "updated": 2, "unopened": 0, "seen": 0, "mine": 0, "draft": 0},
+			wantCounts: map[string]int{"changed": 0, "updated": 2, "unopened": 0, "unreviewed": 0, "seen": 0, "mine": 0, "draft": 0},
 		},
 		{name: "only the statuses asked for wait", path: "o/r/open?effort=XS&status=changed", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantUnestimated: 0},
 		{name: "first page", path: "o/r/open?page=1", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25},
@@ -222,7 +222,15 @@ func TestPRStatus(t *testing.T) {
 			name: "seen at the head with another force-push count", sum: sum("bob", false),
 			tracked: &PR{Seen: Seen{Head: "h2", ForcePushes: 0}}, me: "alice", want: "updated",
 		},
-		{name: "seen at the head", sum: sum("bob", false), tracked: &PR{Seen: Seen{Head: "h2", ForcePushes: 1}}, me: "alice", want: "seen"},
+		{name: "seen at the head, never reviewed", sum: sum("bob", false), tracked: &PR{Seen: Seen{Head: "h2", ForcePushes: 1}}, me: "alice", want: "unreviewed"},
+		{
+			name: "seen and reviewed at the head", sum: sum("bob", false),
+			tracked: &PR{Reviewed: "h2", Seen: Seen{Head: "h2", ForcePushes: 1}}, me: "alice", want: "seen",
+		},
+		{
+			name: "updated beats unreviewed", sum: sum("bob", false),
+			tracked: &PR{Seen: Seen{Head: "h1", ForcePushes: 1}}, me: "alice", want: "updated",
+		},
 		{
 			name: "changed beats updated", sum: sum("bob", false),
 			tracked: &PR{Reviewed: "h1", Seen: Seen{Head: "h1", ForcePushes: 1}}, me: "alice", want: "changed",
@@ -451,7 +459,7 @@ func TestOpenPRsOffline(t *testing.T) {
 	}
 	// #1 was last pushed at 10:05, then GitHub dropped a revision before
 	// dejadiff saw it, and was reviewed before; #2 at 10:02, and was opened
-	// since; #3 got merged; x/y#4 is of another repository.
+	// since, but not reviewed; #3 got merged; x/y#4 is of another repository.
 	tracked := []PR{
 		{PRRef: PRRef{Owner: "o", Repo: "r", Number: 1}, State: "OPEN", ForcePushes: 1, Reviewed: "h1a",
 			Revisions: []Revision{{SHA: "h1a", At: at(5)}, {SHA: "h1b", Missing: true}}},
@@ -477,8 +485,8 @@ func TestOpenPRsOffline(t *testing.T) {
 	}{
 		{name: "latest listing, however old", repo: "o/r", listing: &old, wantStatus: http.StatusOK, want: "5@h5:0:0:unopened 1@h1b:0:0:changed", wantClosed: []int{3, 2}},
 		{name: "latest listing with nothing open", repo: "o/r", listing: &openList{at: time.Now().Add(-time.Hour)}, wantStatus: http.StatusOK, wantClosed: []int{3, 2, 1}},
-		{name: "before the first listing, the tracked ones last synced open", repo: "o/r", wantStatus: http.StatusOK, want: "1@h1b:1:5:changed 2@h2:0:2:seen", wantClosed: []int{3}},
-		{name: "sync before the first listing", repo: "o/r", listing: &openList{expired: time.Now()}, wantStatus: http.StatusOK, want: "1@h1b:1:5:changed 2@h2:0:2:seen", wantClosed: []int{3}},
+		{name: "before the first listing, the tracked ones last synced open", repo: "o/r", wantStatus: http.StatusOK, want: "1@h1b:1:5:changed 2@h2:0:2:unreviewed", wantClosed: []int{3}},
+		{name: "sync before the first listing", repo: "o/r", listing: &openList{expired: time.Now()}, wantStatus: http.StatusOK, want: "1@h1b:1:5:changed 2@h2:0:2:unreviewed", wantClosed: []int{3}},
 		{name: "nothing known", repo: "o/none", wantStatus: http.StatusNoContent},
 	}
 	for _, tt := range tests {

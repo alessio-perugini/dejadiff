@@ -27,7 +27,8 @@ It is a small local web app, a single Go binary, in the spirit of
   markers left in.
 - **Review inbox.** Open pull requests sorted into *Changed since your
   review*, *Updated since you looked*, *Not opened yet* and *Up to date*,
-  with filters, sorting and saved views.
+  with filters, sorting and saved views. Approving or requesting changes on
+  GitHub marks the revision reviewed.
 - **Commits view.** `git range-diff` between revisions, and commit-by-commit
   diffs.
 - **Stacks.** Pull requests based on each other (Graphite, git-spice, spr or

@@ -2050,8 +2050,9 @@ function inboxTable(owner, repo, page, f, { me, meError, onLabel, onFold }) {
   // head starts the section of a status: open, with its rows to come, or
   // folded, a header alone that unfolds it on a click.
   const head = (s, open, continued) => {
-    // What the status means is the name's title, the sentence the row's
-    // glyph says in its own: the header has no room for it beside the name.
+    // What the status means follows the count, the sentence the row's
+    // glyph says in its own; on a narrow window, where it has no room, it
+    // is the name's title.
     const why = statusWhy(s, me);
     const fold = el('button', {
       class: 'sec-fold ctl',
@@ -2069,7 +2070,8 @@ function inboxTable(owner, repo, page, f, { me, meError, onLabel, onFold }) {
       el('tr', { class: `sec-head${open ? '' : ' folded'}`, onclick: open ? null : () => onFold(s) },
         el('th', { colspan: INBOX_COLUMNS.length, scope: 'rowgroup' }, el('div', { class: 'sec-line' },
           fold, statusGlyph(s), el('span', { class: 'sec-name', title: `${why[0].toUpperCase()}${why.slice(1)}`, 'aria-description': why }, STATUS_NAME[s]),
-          el('span', { class: 'sec-count' }, num(counts[s] || 0)), continued && el('span', { class: 'sec-cont' }, '(continued)')))));
+          el('span', { class: 'sec-count' }, num(counts[s] || 0)), continued && el('span', { class: 'sec-cont' }, '(continued)'),
+          el('span', { class: 'sec-why', 'aria-hidden': 'true' }, why)))));
     tbodies.push(into);
   };
   const start = {};

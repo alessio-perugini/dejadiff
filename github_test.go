@@ -333,6 +333,54 @@ func TestChecks(t *testing.T) {
 	}
 }
 
+func TestReview(t *testing.T) {
+	tests := []struct {
+		name, reviews, want string
+	}{
+		{name: "no review", reviews: `[]`, want: ""},
+		{name: "others' reviews only", reviews: `[{"viewerDidAuthor":false,"commit":{"oid":"a"}}]`, want: ""},
+		{
+			name:    "the viewer's latest among others'",
+			reviews: `[{"viewerDidAuthor":true,"commit":{"oid":"a"}},{"viewerDidAuthor":true,"commit":{"oid":"b"}},{"viewerDidAuthor":false,"commit":{"oid":"c"}}]`,
+			want:    "b",
+		},
+		{
+			name:    "a review without its commit is skipped",
+			reviews: `[{"viewerDidAuthor":true,"commit":{"oid":"a"}},{"viewerDidAuthor":true,"commit":null}]`,
+			want:    "a",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reviews := fmt.Sprintf(`{"nodes":%s}`, tt.reviews)
+			g := fakeGitHub(t, func(query string, _ map[string]any) string {
+				if !strings.Contains(query, reviewsField) {
+					t.Errorf("query does not ask for the reviews: %s", query)
+				}
+				if strings.Contains(query, "pullRequests(") {
+					node := fmt.Sprintf(`{"number":1,"title":"t","updatedAt":"2026-10-01T00:00:00Z","headRefOid":"h","reviews":%s,"timelineItems":{"filteredCount":0}}`, reviews)
+					return fmt.Sprintf(`{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[%s]}}}}`, node)
+				}
+				return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"number":1,"title":"t","headRefOid":"h","reviews":%s,"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}`, reviews)
+			})
+			prs, err := g.OpenPullRequests(context.Background(), "o", "r")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(prs) != 1 || prs[0].Review != tt.want {
+				t.Errorf("listing: got %+v, want review %q", prs, tt.want)
+			}
+			info, err := g.PullRequest(context.Background(), PRRef{Owner: "o", Repo: "r", Number: 1}, time.Time{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Review != tt.want {
+				t.Errorf("pull request: got review %q, want %q", info.Review, tt.want)
+			}
+		})
+	}
+}
+
 func TestViewer(t *testing.T) {
 	team := func(slug string, above ...string) string {
 		var nodes []string

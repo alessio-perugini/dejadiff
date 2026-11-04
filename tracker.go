@@ -389,6 +389,30 @@ func (p PR) hasRevision(sha string) bool {
 	return false
 }
 
+// reviewMark is the revision the reviewed mark goes to, from marked, given
+// review, the commit of the user's latest review on GitHub that approved or
+// requested changes: review when it is a revision after marked, else marked.
+// A later revision marked by hand keeps its mark.
+func reviewMark(revs []Revision, marked, review string) string {
+	last := func(sha string, missing bool) int {
+		for i, r := range slices.Backward(revs) {
+			if r.SHA == sha && (missing || !r.Missing) {
+				return i
+			}
+		}
+		return -1
+	}
+	if last(review, false) > last(marked, true) {
+		return review
+	}
+	return marked
+}
+
+// takesReview tells whether review, as reviewMark has it, moves the mark.
+func (p PR) takesReview(review string) bool {
+	return reviewMark(p.Revisions, p.Reviewed, review) != p.Reviewed
+}
+
 func (p PR) hasCommit(sha string) bool {
 	for _, r := range p.Revisions {
 		for _, c := range r.Commits {
@@ -591,7 +615,9 @@ func (t *Tracker) syncInfos(ctx context.Context, owner, repo string, infos []PRI
 		}
 		info.ForcePushes = mergePushes(old.Pushes, info.ForcePushes, force)
 		info.BasePushes = mergePushes(old.BasePushes, info.BasePushes, force)
-		if force || !ok || old.moved(info.HeadOID, len(info.ForcePushes)) || old.unestimated() {
+		// A review on GitHub that moves the mark needs the mirror too, to
+		// estimate what changed since.
+		if force || !ok || old.moved(info.HeadOID, len(info.ForcePushes)) || old.unestimated() || old.takesReview(info.Review) {
 			stale = append(stale, info)
 			continue
 		}
@@ -666,6 +692,9 @@ func (t *Tracker) rebuild(ctx context.Context, owner, repo string, stale []PRInf
 		for _, s := range j.seeds[len(j.known):] {
 			j.older = append(j.older, s.SHA)
 		}
+		if info.Review != "" && !slices.ContainsFunc(j.seeds, func(s revSeed) bool { return s.SHA == info.Review }) {
+			j.older = append(j.older, info.Review)
+		}
 		jobs[i] = j
 	}
 	// Bases and heads exist on GitHub, older revisions and base tips may be
@@ -706,6 +735,9 @@ func (t *Tracker) rebuild(ctx context.Context, owner, repo string, stale []PRInf
 		for _, s := range j.seeds {
 			wanted = append(wanted, s.SHA)
 		}
+		if j.info.Review != "" {
+			wanted = append(wanted, j.info.Review)
+		}
 	}
 	missing := map[string]bool{}
 	for _, sha := range mirror.absent(ctx, wanted) {
@@ -713,6 +745,14 @@ func (t *Tracker) rebuild(ctx context.Context, owner, repo string, stale []PRInf
 	}
 	updates := map[string]func(*PR){}
 	for _, j := range jobs {
+		seeds, err := withReview(ctx, mirror, j.seeds, j.info.Review, missing)
+		if err != nil {
+			fail(j.info.Number, err)
+			continue
+		}
+		if len(seeds) > len(j.seeds) {
+			j.seeds, j.known = seeds, reusable(j.known, seeds)
+		}
 		update, err := t.build(ctx, mirror, owner, repo, j.info, j.seeds, j.known, missing)
 		if err != nil {
 			fail(j.info.Number, err)
@@ -753,7 +793,8 @@ func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, i
 	}
 	ref := PRRef{Owner: owner, Repo: repo, Number: info.Number}
 	old, _ := t.store.Get(ref.Key())
-	since, err := sinceReview(ctx, mirror, revs, old.Reviewed)
+	reviewed := reviewMark(revs, old.Reviewed, info.Review)
+	since, err := sinceReview(ctx, mirror, revs, reviewed)
 	if err != nil {
 		return nil, err
 	}
@@ -761,9 +802,10 @@ func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, i
 		p.PRRef = ref
 		p.setInfo(info)
 		p.Revisions, p.ForcePushes, p.BaseOID = revs, len(info.ForcePushes), info.BaseOID
+		p.Reviewed = reviewMark(revs, p.Reviewed, info.Review)
 		// The estimate goes to the head stored here, from the revision marked
 		// reviewed when old was read, which the user may have changed since.
-		p.setSinceReview(old.Reviewed, p.head(), since)
+		p.setSinceReview(reviewed, p.head(), since)
 	}, nil
 }
 
@@ -1055,7 +1097,7 @@ func (t *Tracker) SyncRepo(ctx context.Context, owner, repo string) error {
 	for i, s := range open {
 		isOpen[s.Number] = true
 		pr, tracked := t.store.Get(PRRef{Owner: owner, Repo: repo, Number: s.Number}.Key())
-		if (!tracked && i < PageSize) || (tracked && pr.moved(s.HeadOID, s.ForcePushes)) {
+		if (!tracked && i < PageSize) || (tracked && (pr.moved(s.HeadOID, s.ForcePushes) || pr.takesReview(s.Review))) {
 			numbers = append(numbers, s.Number)
 		}
 	}
@@ -1156,6 +1198,30 @@ func withSynced(seeds []revSeed, old []Revision) []revSeed {
 		add(s)
 	}
 	return out
+}
+
+// withReview puts review, the commit of the user's latest review on GitHub
+// that approved or requested changes, among the heads of seeds when none is
+// it: the branch was pushed on from there normally before a sync saw it.
+// It goes before the first head it is an ancestor of. One GitHub no longer
+// has, or no head has, stays out.
+func withReview(ctx context.Context, repo *Repo, seeds []revSeed, review string, missing map[string]bool) ([]revSeed, error) {
+	if review == "" || missing[review] || slices.ContainsFunc(seeds, func(s revSeed) bool { return s.SHA == review }) {
+		return seeds, nil
+	}
+	for i, s := range seeds {
+		if missing[s.SHA] {
+			continue
+		}
+		ok, err := repo.IsAncestor(ctx, review, s.SHA)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			return slices.Concat(seeds[:i], []revSeed{{SHA: review}}, seeds[i:]), nil
+		}
+	}
+	return seeds, nil
 }
 
 // reusable returns the revisions built before that still describe the first

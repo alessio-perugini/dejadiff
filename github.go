@@ -72,8 +72,11 @@ type PRInfo struct {
 	CI                        string
 	BaseRef, BaseOID          string
 	HeadRef, HeadOID          string
-	ForcePushes               []ForcePush
-	BasePushes                []ForcePush
+	// Review is the commit of the viewer's latest review that approved or
+	// requested changes, dismissed since or not; empty when there is none.
+	Review      string
+	ForcePushes []ForcePush
+	BasePushes  []ForcePush
 }
 
 // baseTips are the commits a base branch pointed to around its force pushes:
@@ -114,7 +117,15 @@ type PRSummary struct {
 	// is the default branch of the repository, which is no stack's.
 	CrossRepo   bool `json:"crossRepo,omitempty"`
 	DefaultHead bool `json:"defaultHead,omitempty"`
+	// Review is the commit of the viewer's latest review that approved or
+	// requested changes, as PRInfo has it.
+	Review string `json:"review,omitempty"`
 }
+
+// reviewsField selects the latest reviews that approved or requested changes,
+// those a push dismissed since among them: only such reviews can be
+// dismissed. A review of the viewer older than the last 20 of them is missed.
+const reviewsField = `reviews(last: 20, states: [APPROVED, CHANGES_REQUESTED, DISMISSED]) { nodes { viewerDidAuthor commit { oid } } }`
 
 // prFragment selects the pull request fields a sync needs, and Events its
 // force pushes, through timelineField.
@@ -125,6 +136,7 @@ fragment PR on PullRequest {
   labels(first: 50) { nodes { name color } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   baseRefName baseRefOid headRefName headRefOid
+  ` + reviewsField + `
 }
 fragment Events on PullRequestTimelineItemsConnection {
   pageInfo { hasNextPage endCursor }
@@ -164,6 +176,7 @@ fragment Summary on PullRequest {
   labels(first: 50) { nodes { name color } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { filteredCount }
+  ` + reviewsField + `
 }`
 
 const openPullRequestsQuery = `query($owner: String!, $repo: String!, $first: Int!, $cursor: String) {
@@ -246,6 +259,24 @@ func (c gqlCommits) checks() string {
 	return c.Nodes[0].Commit.StatusCheckRollup.State
 }
 
+// gqlReviews are the reviews reviewsField selects, oldest first.
+type gqlReviews struct {
+	Nodes []struct {
+		ViewerDidAuthor bool
+		Commit          *gqlOID
+	}
+}
+
+// mine is the commit of the viewer's latest review, empty when none.
+func (r gqlReviews) mine() string {
+	for _, n := range slices.Backward(r.Nodes) {
+		if n.ViewerDidAuthor && n.Commit != nil {
+			return n.Commit.OID
+		}
+	}
+	return ""
+}
+
 type gqlPageInfo struct {
 	HasNextPage bool
 	EndCursor   string
@@ -260,6 +291,7 @@ type prNode struct {
 	Commits                 gqlCommits
 	BaseRefName, BaseRefOid string
 	HeadRefName, HeadRefOid string
+	Reviews                 gqlReviews
 	TimelineItems           struct {
 		PageInfo gqlPageInfo
 		Nodes    []struct {
@@ -278,7 +310,7 @@ func (info *PRInfo) merge(n *prNode) {
 	info.Number, info.Title, info.URL, info.State, info.Draft = n.Number, n.Title, n.URL, n.State, n.IsDraft
 	info.Author, info.Labels, info.CI = login(n.Author), n.Labels.Nodes, n.Commits.checks()
 	info.BaseRef, info.BaseOID = n.BaseRefName, n.BaseRefOid
-	info.HeadRef, info.HeadOID = n.HeadRefName, n.HeadRefOid
+	info.HeadRef, info.HeadOID, info.Review = n.HeadRefName, n.HeadRefOid, n.Reviews.mine()
 	for _, e := range n.TimelineItems.Nodes {
 		fp := ForcePush{Actor: login(e.Actor), At: e.CreatedAt}
 		if e.BeforeCommit != nil {
@@ -463,6 +495,7 @@ func (g *GitHub) listPullRequests(ctx context.Context, query, owner, repo string
 						HeadRefOid               string
 						IsCrossRepository        bool
 						TimelineItems            struct{ FilteredCount int }
+						Reviews                  gqlReviews
 					}
 				}
 			}
@@ -495,6 +528,7 @@ func (g *GitHub) listPullRequests(ctx context.Context, query, owner, repo string
 				Author: login(n.Author), UpdatedAt: n.UpdatedAt, BaseRef: n.BaseRefName, HeadRef: n.HeadRefName, HeadOID: n.HeadRefOid,
 				Labels: n.Labels.Nodes, CI: n.Commits.checks(), ForcePushes: n.TimelineItems.FilteredCount,
 				CrossRepo: n.IsCrossRepository, DefaultHead: !n.IsCrossRepository && n.HeadRefName == trunk,
+				Review: n.Reviews.mine(),
 			})
 			// A pull request opened or updated while paging can shift a page and show up twice.
 			if !seen[n.Number] {

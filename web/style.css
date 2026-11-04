@@ -1713,6 +1713,9 @@ table.prs .extras {
 table.prs .extras > * { flex: none; }
 table.prs .extras .n { font-variant-numeric: tabular-nums; }
 table.prs .extras a { color: var(--muted); }
+/* A review asked of you by name is in the text colour, one asked of a team
+   of yours stays muted, as the order of the section has them. */
+table.prs .extras .asks.me { color: var(--fg); font-weight: 500; }
 /* How far a row moved, in the text colour: the section header's glyph,
    or in the flat list the row's own, gives the status its accent, and the
    range only says how far. */

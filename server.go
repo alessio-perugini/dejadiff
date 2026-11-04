@@ -164,6 +164,9 @@ type openRow struct {
 	// Status is the section of the inbox the pull request is in, as
 	// prStatus tells it.
 	Status string `json:"status"`
+	// Asks is "me" when GitHub waits for the viewer's own review, else the
+	// org/slug of a team of theirs it waits for, else empty, as asks tells it.
+	Asks string `json:"asks,omitempty"`
 }
 
 type openPage struct {
@@ -204,14 +207,16 @@ type labelCount struct {
 // out, an author among those kept, when any, and none of those left out;
 // with efforts, its review effort must be one of them; with statuses, its
 // status must be one of them. me is the GitHub login of the viewer, which
-// tells their own pull requests, and grouped puts the rows in the order of
-// their statuses.
+// tells their own pull requests, and teams the teams they are in, as
+// org/slug; grouped puts the rows in the order of their statuses, and within
+// each those that ask the viewer's review first, then their teams'.
 type prFilter struct {
 	text, draft                              string
 	labels, notLabels, authors, notAuthors   []string
 	efforts, statuses                        []string
 	sinceReview, forced, updated, unreviewed bool
 	me                                       string
+	teams                                    []string
 	grouped                                  bool
 }
 
@@ -230,6 +235,7 @@ func filterFrom(q url.Values) prFilter {
 		updated:     q.Get("updated") == "1",
 		unreviewed:  q.Get("unreviewed") == "1",
 		me:          q.Get("me"),
+		teams:       q["team"],
 		grouped:     q.Get("group") == "status",
 	}
 }
@@ -259,6 +265,36 @@ func prStatus(sum PRSummary, t *PR, me string) string {
 		return "unreviewed"
 	}
 	return "seen"
+}
+
+// asks tells whose review of the viewer a pull request waits for, from
+// those it asks: "me" for their own, asked by name, else the first team of
+// theirs asked, else "" (also when the viewer is not known).
+func asks(requested []string, me string, teams []string) string {
+	if me == "" {
+		return ""
+	}
+	if slices.ContainsFunc(requested, func(r string) bool { return strings.EqualFold(r, me) }) {
+		return "me"
+	}
+	for _, r := range requested {
+		if slices.ContainsFunc(teams, func(t string) bool { return strings.EqualFold(r, t) }) {
+			return r
+		}
+	}
+	return ""
+}
+
+// askRank orders rows by whose review they ask: the viewer's, a team of
+// theirs, then the rest.
+func askRank(a string) int {
+	switch a {
+	case "me":
+		return 0
+	case "":
+		return 2
+	}
+	return 1
 }
 
 // keeps tells whether the filter keeps the pull requests of a status: any
@@ -445,6 +481,7 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 			row.Tracked = &pr
 		}
 		row.Status = prStatus(sum, row.Tracked, filter.me)
+		row.Asks = asks(sum.Requested, filter.me, filter.teams)
 		// The counts leave out the pull requests waiting for an effort
 		// estimate, as the rows do, until a sync sizes them.
 		ok, waiting := filter.match(sum, row.Tracked)
@@ -467,10 +504,12 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resp.Unestimated = append(resp.Unestimated, sortRows(rows, q.Get("sort"), filter.sinceReview)...)
-	// Grouped, the rows come by status, in the sort's order within each.
+	// Grouped, the rows come by status, and within each those that ask the
+	// viewer's review first, then their teams', each in the sort's order.
 	if filter.grouped {
 		slices.SortStableFunc(rows, func(a, b openRow) int {
-			return cmp.Compare(slices.Index(statusOrder, a.Status), slices.Index(statusOrder, b.Status))
+			return cmp.Or(cmp.Compare(slices.Index(statusOrder, a.Status), slices.Index(statusOrder, b.Status)),
+				cmp.Compare(askRank(a.Asks), askRank(b.Asks)))
 		})
 	}
 	resp.Total = len(rows)

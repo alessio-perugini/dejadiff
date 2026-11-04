@@ -85,7 +85,12 @@ builder that keeps multi-platform images.
   status, those three in the accent. A draft its section or its mark
   does not name, as your own, says *draft* after its number. 25 per page, across the sections
   that are open, most recently updated first unless sorted otherwise; a
-  sort orders the rows within each section. The head of the list counts the pull
+  sort orders the rows within each section. Within each section the pull
+  requests GitHub asks your own review of come first, then those it asks
+  the review of a team you are in, then the rest, each in the sort's order;
+  their rows say *asks you* or *asks @team* first after the title, and so
+  does the title's tooltip. GitHub tells who it asks in its listing, which
+  a page drawn before GitHub answers does not have yet. The head of the list counts the pull
   requests the folded sections hold apart, as the pages leave them out, and
   the head and the foot of the list say which rows of how many the page
   shows, when the list takes more than one. The poller syncs the 25 most recently updated pull requests right

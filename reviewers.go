@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -17,13 +18,7 @@ const reviewersQuery = `query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
       author { login }
-      reviewRequests(first: 100) { nodes { requestedReviewer {
-        __typename
-        ... on User { login }
-        ... on Bot { login }
-        ... on Mannequin { login }
-        ... on Team { combinedSlug }
-      } } }
+      ` + reviewRequestsField + `
       latestReviews(first: 100) { nodes { ...Verdict } }
       latestOpinionatedReviews(first: 100) { nodes { ...Verdict } }
     }
@@ -61,16 +56,8 @@ func (g *GitHub) Reviewers(ctx context.Context, ref PRRef) ([]Reviewer, error) {
 	var data struct {
 		Repository *struct {
 			PullRequest *struct {
-				Author         *gqlLogin
-				ReviewRequests struct {
-					Nodes []struct {
-						RequestedReviewer *struct {
-							Typename     string `json:"__typename"`
-							Login        string
-							CombinedSlug string
-						}
-					}
-				}
+				Author                   *gqlLogin
+				ReviewRequests           gqlReviewRequests
 				LatestReviews            struct{ Nodes []gqlVerdict }
 				LatestOpinionatedReviews struct{ Nodes []gqlVerdict }
 			}
@@ -102,16 +89,9 @@ func (g *GitHub) Reviewers(ctx context.Context, ref PRRef) ([]Reviewer, error) {
 		reviewed[who] = r
 	}
 	reviewers := []Reviewer{}
-	// A reviewer the token cannot see, as a secret team, is null.
-	for _, n := range pr.ReviewRequests.Nodes {
-		rr := n.RequestedReviewer
-		if rr == nil {
-			continue
-		}
-		r := Reviewer{Login: rr.Login}
-		if rr.Typename == "Team" {
-			r = Reviewer{Login: rr.CombinedSlug, Team: true}
-		}
+	// A team's name has its organization before a slash, a login never.
+	for _, name := range pr.ReviewRequests.names() {
+		r := Reviewer{Login: name, Team: strings.Contains(name, "/")}
 		// Asked again after a review: their last verdict shows with it.
 		if prev, ok := reviewed[r.Login]; ok && !r.Team {
 			r = prev

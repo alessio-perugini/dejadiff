@@ -2295,6 +2295,9 @@ dialog.keys dd { margin: 0; }
    follows the pointer down every line. */
 .file-body.takes-right td.ln[data-n]:hover::before,
 .file-body.takes-left td.ln[data-o]:hover::before { content: "+"; float: left; color: inherit; font-weight: 700; }
+/* The lines the composer is open on, one or a Shift-clicked range, keep an
+   accent bar on their numbers while it is. */
+.file-body td.ln.picked { box-shadow: inset 3px 0 0 var(--accent); color: var(--fg); font-weight: 600; }
 
 /* What the view takes of comments is short facts: in the diff note they
    join its row of facts; over a commit and the stack they are a row of
@@ -2453,7 +2456,8 @@ body:has(> dialog.composer[open]) .content { padding-bottom: calc(var(--composer
 .composer-title .fpath { display: contents; font: var(--fs-sm) var(--mono); }
 .composer-title .fpath .dir { flex-shrink: 10000000000; }
 .composer-title .fpath .base { flex: 0 1 auto; min-width: 0; font-weight: 500; }
-.composer-quote { margin: 0 0 6px; padding: 2px 8px; overflow-x: auto; border-left: 2px solid var(--border); background: var(--hover-bg); font: var(--code-fs)/var(--code-lh) var(--mono); white-space: pre; }
+/* A range quotes 6 lines and scrolls the rest, so the box leaves the diff in view. */
+.composer-quote { margin: 0 0 6px; padding: 2px 8px; max-height: calc(6lh + 4px); overflow: auto; border-left: 2px solid var(--border); background: var(--hover-bg); font: var(--code-fs)/var(--code-lh) var(--mono); white-space: pre; }
 /* Why a line takes no comment is an explanation, not an error: body text,
    set apart by an edge in the warning colour, as the quote above it is by
    its own. */

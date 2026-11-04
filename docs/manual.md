@@ -352,7 +352,8 @@ builder that keeps multi-platform images.
   Placing threads under their lines is still to come.
 - **Writing a review**: comment on a line, on a file, or answer a thread,
   and post it all to GitHub as one review. Clicking a line number opens a
-  box at the foot of the diff, over the keys at the bottom of the window,
+  box at the foot of the diff (`Shift`-click a second number on the same
+  side to comment on the lines between, within one hunk, as on GitHub), over the keys at the bottom of the window,
   *Comment* in a file's header comments on the file, *Reply* answers a
   thread; `Ctrl-Enter` saves, and `Esc` goes back to the diff with the box
   and its text kept. Each comment is a draft, kept with the pull request on

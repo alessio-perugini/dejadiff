@@ -128,6 +128,9 @@ type Draft struct {
 	// file, and the thread's path, to group them, for a reply.
 	Path string `json:"path,omitempty"`
 	Line int    `json:"line,omitempty"` // a comment on a line only
+	// StartLine is the first line of a comment on a range of lines, which
+	// ends at Line on the same side; none for a comment on one line.
+	StartLine int `json:"startLine,omitempty"`
 	// Side is LEFT for a removed line, numbered in the merge base, or RIGHT,
 	// and Blob is the blob the line is counted in: the head's on the right,
 	// the merge base's on the left.

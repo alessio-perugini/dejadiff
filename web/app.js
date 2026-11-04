@@ -5493,10 +5493,14 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     el('p', { class: 'tree-none', hidden: true }, 'No file matches the filter.'),
     moved > 0 && el('div', { class: 'tree-foot' }, `${num(moved)} moved ${moved === 1 ? 'line' : 'lines'} dimmed`),
   ].filter(Boolean));
-  // A long tree is built a slice per task, so the page shows at once. A
-  // folder line heads the files of each folder, as they come in their list.
+  // A long tree is built a slice per task, so the page shows at once. The
+  // files of each list hang under their folders, which folderRows lays out.
   const into = groups ? groups.flatMap((g) => g.files.map(() => g.ul)) : files.map((f, i) => (genGroup && i >= written.length ? genUl : ul));
-  const lastDir = new Map();
+  const layout = [];
+  const byList = new Map();
+  into.forEach((list, i) => byList.set(list, [...(byList.get(list) || []), i]));
+  for (const at of byList.values()) folderRows(at.map((i) => files[i].new)).forEach((r, k) => { layout[at[k]] = r; });
+  page.shutDirs ||= new Set();
   let next = 0;
   const fill = () => {
     if (page.observer !== near) return; // the view was replaced
@@ -5505,12 +5509,12 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     for (; next < end; next++) {
       if (genGroup && next === written.length) ul.append(genGroup);
       const list = into[next];
-      const dir = dirOf(files[next].new);
-      if (lastDir.get(list) !== dir) {
-        lastDir.set(list, dir);
-        list.append(el('li', { class: 'dir', title: dir || 'The top folder' }, el('bdi', {}, dir || '/')));
-      }
-      list.append(sections[next].listItem());
+      for (const r of layout[next].dirs) list.append(folderItem(page, r));
+      const li = sections[next].listItem();
+      li.dataset.dir = dirOf(files[next].new);
+      li.style.setProperty('--depth', layout[next].depth);
+      li.classList.toggle('away', foldedAway(page, li.dataset.dir));
+      list.append(li);
     }
     if (first) roveStop(page.tree);
     markFile();
@@ -5551,8 +5555,103 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   return box;
 }
 
+// folderRows lays the files of one list of the tree out as GitHub does: a
+// row for each folder, under its parent, and the files under their folder.
+// A chain of folders that hold nothing but the next one is one row,
+// src/main/java. The files come folder by folder (byFolder), so each folder's
+// files and subfolders are a run of the list. It gives, for each file in
+// order, the folder rows that come before it and how deep it sits.
+function folderRows(paths) {
+  const node = () => ({ kids: new Map(), files: 0 });
+  const root = node();
+  for (const p of paths) {
+    let n = root;
+    for (const s of dirOf(p).split('/').slice(0, -1)) {
+      if (!n.kids.has(s)) n.kids.set(s, node());
+      n = n.kids.get(s);
+    }
+    n.files++;
+  }
+  const rowOf = new Map();
+  const lay = (n, path, depth) => {
+    for (const [name, kid] of n.kids) {
+      let [label, at, k] = [name, `${path}${name}/`, kid];
+      while (k.files === 0 && k.kids.size === 1) {
+        const [[s, only]] = k.kids;
+        [label, at, k] = [`${label}/${s}`, `${at}${s}/`, only];
+      }
+      rowOf.set(at, { label, path: at, depth });
+      lay(k, at, depth + 1);
+    }
+  };
+  lay(root, '', 0);
+  let before = [];
+  return paths.map((p) => {
+    const dir = dirOf(p);
+    const chain = [];
+    for (let i = dir.indexOf('/'); i >= 0; i = dir.indexOf('/', i + 1)) {
+      const row = rowOf.get(dir.slice(0, i + 1));
+      if (row) chain.push(row);
+    }
+    let same = 0;
+    while (same < chain.length && chain[same] === before[same]) same++;
+    before = chain;
+    return { dirs: chain.slice(same), depth: chain.length };
+  });
+}
+
+// foldedAway tells whether a closed folder holds the path: a file's folder,
+// or a folder row's own path, which its own closing leaves shown.
+const foldedAway = (page, path, self = null) => [...page.shutDirs].some((p) => p !== self && path.startsWith(p));
+
+// folderItem is a folder's row of the tree: a click opens or closes it, and
+// it stays so while the page does, in each group the folder is in.
+function folderItem(page, r) {
+  const shut = page.shutDirs.has(r.path);
+  const li = el('li', { class: `dir${shut ? ' shut' : ''}`, 'data-path': r.path, style: `--depth: ${r.depth}` });
+  const button = el('button', {
+    type: 'button',
+    class: 'dir-row',
+    tabindex: '-1',
+    title: r.path,
+    'aria-expanded': String(!shut),
+    onclick: () => {
+      const open = page.shutDirs.has(r.path);
+      if (open) page.shutDirs.delete(r.path);
+      else page.shutDirs.add(r.path);
+      for (const row of page.tree.querySelectorAll(`li.dir[data-path="${CSS.escape(r.path)}"]`)) {
+        row.classList.toggle('shut', !open);
+        row.firstChild.setAttribute('aria-expanded', String(open));
+      }
+      for (const x of page.tree.querySelectorAll('li[data-dir], li[data-path]')) {
+        x.classList.toggle('away', x.dataset.path ? foldedAway(page, x.dataset.path, x.dataset.path) : foldedAway(page, x.dataset.dir));
+      }
+    },
+  }, el('span', { class: 'chevron', 'aria-hidden': 'true' }), el('span', { class: 'ficon', 'aria-hidden': 'true', html: ICON.folder }),
+  el('span', { class: 'name' }, el('bdi', {}, r.label)));
+  li.classList.toggle('away', foldedAway(page, r.path, r.path));
+  li.append(button);
+  return li;
+}
+
+// ICON holds the tree's glyphs, drawn in the colour of their text.
+const glyph = (d) => `<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor">${d}</svg>`;
+const ICON = {
+  folder: glyph('<path d="M1.75 2.5h3.9c.5 0 .97.24 1.25.65l.6.85h6.75c.97 0 1.75.78 1.75 1.75v6.5c0 .97-.78 1.75-1.75 1.75H1.75C.78 14 0 13.22 0 12.25v-8C0 3.28.78 2.5 1.75 2.5Z"/>'),
+  file: glyph('<path d="M3.75 1.5a.25.25 0 0 0-.25.25v12.5c0 .14.11.25.25.25h8.5a.25.25 0 0 0 .25-.25V5.5H9.75A1.75 1.75 0 0 1 8 3.75V1.5Zm5.75.56v1.69c0 .14.11.25.25.25h1.69ZM2 1.75C2 .78 2.78 0 3.75 0h5.09c.46 0 .9.18 1.23.51l3.42 3.42c.33.33.51.77.51 1.23v9.09A1.75 1.75 0 0 1 12.25 16h-8.5A1.75 1.75 0 0 1 2 14.25Z"/>'),
+};
+const SQUARE = '<path d="M2.75 1h10.5c.97 0 1.75.78 1.75 1.75v10.5A1.75 1.75 0 0 1 13.25 15H2.75A1.75 1.75 0 0 1 1 13.25V2.75C1 1.78 1.78 1 2.75 1Zm0 1.5a.25.25 0 0 0-.25.25v10.5c0 .14.11.25.25.25h10.5a.25.25 0 0 0 .25-.25V2.75a.25.25 0 0 0-.25-.25Z"/>';
+const STATUS_ICON = {
+  A: glyph(`${SQUARE}<path d="M8 4.5a.75.75 0 0 1 .75.75v2h2a.75.75 0 0 1 0 1.5h-2v2a.75.75 0 0 1-1.5 0v-2h-2a.75.75 0 0 1 0-1.5h2v-2A.75.75 0 0 1 8 4.5Z"/>`),
+  D: glyph(`${SQUARE}<path d="M4.5 8a.75.75 0 0 1 .75-.75h5.5a.75.75 0 0 1 0 1.5h-5.5A.75.75 0 0 1 4.5 8Z"/>`),
+  M: glyph(`${SQUARE}<circle cx="8" cy="8" r="2"/>`),
+  R: glyph(`${SQUARE}<path d="M8.47 4.97a.75.75 0 0 1 1.06 0l2.5 2.5a.75.75 0 0 1 0 1.06l-2.5 2.5a.75.75 0 1 1-1.06-1.06l1.22-1.22H4.75a.75.75 0 0 1 0-1.5h4.94L8.47 6.03a.75.75 0 0 1 0-1.06Z"/>`),
+};
+STATUS_ICON.C = STATUS_ICON.R;
+STATUS_ICON.T = STATUS_ICON.M;
+
 // filterTree shows the files of the tree whose path holds the text of its
-// filter box, in any case; the others hide, and so do the folder lines and
+// filter box, in any case; the others hide, and so do the folder rows and
 // the groups they leave empty. It filters the tree, not the diff.
 function filterTree(page) {
   const q = (page.treeQuery || '').trim().toLowerCase();
@@ -5560,19 +5659,21 @@ function filterTree(page) {
   if (!list) return;
   let any = false;
   for (const ul of [list, ...list.querySelectorAll('ul')]) {
-    let dir = null;
-    let inDir = false;
-    for (const li of ul.children) {
-      if (li.matches('.dir')) {
-        if (dir) dir.hidden = !inDir;
-        [dir, inDir] = [li, false];
-      } else if (li.firstChild?.section) {
-        li.hidden = Boolean(q) && !li.firstChild.section.path.toLowerCase().includes(q);
-        inDir ||= !li.hidden;
-        any ||= !li.hidden;
-      }
+    const rows = [...ul.children];
+    for (const li of rows) {
+      if (!li.firstChild?.section) continue;
+      li.hidden = Boolean(q) && !li.firstChild.section.path.toLowerCase().includes(q);
+      any ||= !li.hidden;
     }
-    if (dir) dir.hidden = !inDir;
+    // A folder shows while a file of its run of rows does.
+    rows.forEach((li, i) => {
+      if (!li.matches('.dir')) return;
+      let left = false;
+      for (let j = i + 1; j < rows.length && (rows[j].dataset.path ?? rows[j].dataset.dir ?? '').startsWith(li.dataset.path) && !left; j++) {
+        left = Boolean(rows[j].firstChild?.section) && !rows[j].hidden;
+      }
+      li.hidden = !left;
+    });
   }
   // A group the filter leaves files of says how many: 3 of 16. Its lines,
   // which count all 16, hide meanwhile, so no total stands beside the 3 it
@@ -5845,7 +5946,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     const a = li.firstChild;
     a.querySelector(':scope > .notes')?.remove();
     const tag = notesTag();
-    if (tag) a.lastChild.before(tag);
+    if (tag) a.querySelector(':scope > .fstat').before(tag);
     a.title = rowTitle(li.classList.contains('viewed'));
   };
   // drawReview shows the review as it is now: the count on the file's row,
@@ -5903,13 +6004,14 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
         scrollToFile(section);
         if (!fromKeys) section.focus({ preventScroll: true });
       },
-    }, el('span', { class: 'tick', 'aria-hidden': 'true' }), badge() || el('span', { class: 'fstatus-slot' }),
+    }, el('span', { class: 'ficon tick', 'aria-hidden': 'true', html: ICON.file }),
     el('span', { class: 'name' }, f.new.slice(dirOf(f.new).length)),
     prTags(false),
     conflict && el('span', { class: 'conflict-mark', 'aria-hidden': 'true' }, '!'),
     yours && el('span', { class: 'yours-dot', 'aria-hidden': 'true' }),
     notesTag(),
-    stat());
+    stat(),
+    el('span', { class: `ficon st-icon s-${f.status}`, 'aria-hidden': 'true', html: STATUS_ICON[f.status] || STATUS_ICON.M }));
     a.section = section;
     section.treeLink = a;
     return (li = el('li', { class: wasViewed ? 'viewed' : '' }, a));

@@ -788,7 +788,7 @@ ul.checks-list { list-style: none; margin: 6px 0 0; padding: 0; }
    and the review effort, then the files under the folder lines, and the
    moved lines in a foot. How the files are
    grouped is in the View menu, so the first file comes soon. */
-.tree { padding: 10px 10px 16px 12px; }
+.tree { --tree-pad: 6px; --tree-indent: 16px; padding: 10px 10px 16px 12px; }
 .tree-head { margin-bottom: 8px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .tree-head .tag { margin-left: 4px; }
 /* A part wraps whole, never "16" on one line and "yours" on the next; the
@@ -806,11 +806,26 @@ ul.checks-list { list-style: none; margin: 6px 0 0; padding: 0; }
 .tree-notice { margin-bottom: 6px; color: var(--muted); font-size: var(--fs-sm); }
 .tree-list, .tree-list ul { list-style: none; margin: 0; padding: 0; }
 .tree li[hidden] { display: none; }
-/* A folder line is cut from its start, so the folder's own name shows. */
-.tree li.dir { overflow: hidden; padding: 6px 6px 2px 10px; color: var(--muted); font: var(--fs-xs) var(--mono); direction: rtl; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-.tree li a { display: flex; align-items: center; gap: 8px; height: var(--tree-row-h); padding: 0 6px 0 10px; border-radius: var(--radius-md); color: var(--fg); font-size: var(--fs-md); }
-.tree li a:hover { background: var(--hover-bg); text-decoration: none; }
-.tree li a:focus-visible { outline: none; border-radius: 0 var(--radius-md) var(--radius-md) 0; background: var(--hover-bg); box-shadow: inset 2px 0 0 var(--accent); }
+/* The files hang under their folders, as on GitHub: each level steps in
+   by --tree-indent, and a thin guide runs down from each folder's chevron
+   along the rows it holds. A folder row folds its rows away (.away). */
+.tree li { --depth: 0; }
+.tree li:is(.dir, [data-dir]) {
+  background: repeating-linear-gradient(to right, var(--hairline) 0 1px, transparent 1px var(--tree-indent)) calc(var(--tree-pad) + 6.5px) 0 / calc(var(--depth) * var(--tree-indent)) 100% no-repeat;
+}
+.tree li.away { display: none; }
+.tree li a, .tree .dir-row { display: flex; align-items: center; gap: 6px; height: var(--tree-row-h); padding: 0 6px 0 calc(var(--tree-pad) + var(--depth) * var(--tree-indent)); border-radius: var(--radius-md); color: var(--fg); font-size: var(--fs-md); }
+.tree .dir-row { width: 100%; border: 0; background: none; font-family: inherit; text-align: left; cursor: pointer; }
+.tree li a:hover, .tree .dir-row:hover { background: var(--hover-bg); text-decoration: none; }
+/* A folder's chevron sits in the column of its files' icons; its name is
+   cut from its start, so a long chain keeps the folder it ends in. */
+.tree .dir-row .chevron { margin: 0 4px 0 3px; }
+.tree li.dir.shut .chevron { transform: rotate(-90deg); }
+.tree .dir-row .name { direction: rtl; }
+.tree .ficon { display: inline-flex; flex: none; color: var(--muted); }
+.tree .ficon svg { width: 16px; height: 16px; }
+.tree .dir-row .ficon { color: color-mix(in srgb, var(--accent) 55%, var(--muted)); }
+.tree :is(li a, .dir-row):focus-visible { outline: none; border-radius: 0 var(--radius-md) var(--radius-md) 0; background: var(--hover-bg); box-shadow: inset 2px 0 0 var(--accent); }
 /* The file under the bars: you are here, while the diff scrolls. It is a
    fill, as the nav's view shown is, never the accent: the bar is the keys'
    cursor's alone, and --selected-bg shows in every theme. Hover and the
@@ -820,25 +835,26 @@ ul.checks-list { list-style: none; margin: 6px 0 0; padding: 0; }
 .tree li a[aria-current] { border-radius: 0 var(--radius-md) var(--radius-md) 0; background: var(--selected-bg); }
 .tree li a[aria-current]:is(:hover, :focus-visible) { background: linear-gradient(var(--hover-bg), var(--hover-bg)), var(--selected-bg); }
 @media (forced-colors: active) { .tree li a[aria-current] { outline: 1px solid CanvasText; outline-offset: -1px; } }
-/* A viewed file has a check in its slot, muted, and its name steps back:
-   done recedes. The slot of a file not viewed is empty, not a box, since a
-   click on the row opens the file and marks nothing. */
-.tick { position: relative; flex: none; width: 12px; height: 12px; }
-.tree li.viewed .tick::after { content: ""; position: absolute; top: 0.5px; left: 3.5px; width: 4px; height: 8px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+/* A viewed file has a check in place of its icon, muted, and its name
+   steps back: done recedes. */
+.tick { position: relative; width: 16px; height: 16px; }
+.tree li.viewed .tick svg { visibility: hidden; }
+.tree li.viewed .tick::after { content: ""; position: absolute; top: 2.5px; left: 5.5px; width: 4px; height: 8px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 @media (forced-colors: active) { .tree li.viewed .tick::after { border-color: CanvasText; } }
-/* A file's status, as a letter in its colour in a slot of its own: a
-   modified file's slot is empty, so the names line up, and a column of
-   renames reads as letters, not a row of boxes. The header keeps its box. */
-.tree .fstatus-slot { flex: none; width: 10px; }
-.tree .fstatus { width: 10px; background: none; box-shadow: none; }
+/* A file's status at the end of its row, as on GitHub: a square in its
+   colour, a plus added, a minus deleted, a dot modified, an arrow renamed. */
+.tree .st-icon { margin-left: 2px; }
+.tree .st-icon.s-A { color: var(--add-fg); background: none; }
+.tree .st-icon.s-D { color: var(--del-fg); background: none; }
+.tree .st-icon:is(.s-M, .s-T) { color: var(--warn-fg); }
+.tree li.viewed .st-icon { opacity: 0.6; }
 .tree .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree li.viewed .name { color: var(--muted); }
 /* A file's counts and its letter are muted until its row is hovered or has
    the focus: a column of greens and reds would outshout the names, and the
    letter says added or deleted by itself. */
 .tree .fstat { font-size: var(--fs-xs); }
-.tree li a:not(:hover, :focus-visible) .fstat :is(.add, .del):not(.zero),
-.tree li a:not(:hover, :focus-visible) .fstatus { color: var(--muted); }
+.tree li a:not(:hover, :focus-visible) .fstat :is(.add, .del):not(.zero) { color: var(--muted); }
 /* A side that changed nothing, −0, is faint wherever counts are. */
 :is(.add, .del).zero { color: var(--fg-faint); }
 /* Dark high contrast's red reads at 4.3:1 on a hovered or focused row, too
@@ -1996,7 +2012,7 @@ pre.ansi { margin: 0; padding: 8px 12px; overflow-x: auto; font: var(--code-fs)/
    tree drawn again elsewhere than where it was scrolled to. */
 section.file { content-visibility: auto; contain-intrinsic-size: auto 40px; }
 .tree li { content-visibility: auto; contain-intrinsic-size: auto var(--tree-row-h); }
-.tree li:is(.gen-group, .owner-group, .dir) { content-visibility: visible; }
+.tree li:is(.gen-group, .owner-group) { content-visibility: visible; }
 
 /* ---------- theme picker ---------- */
 
@@ -2630,8 +2646,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="compact"] :is(.pr-sub, .stack-path) code { padding: 0 5px; }
 :root[data-style="compact"] .side-tabs { gap: 12px; padding: 0 10px; }
 :root[data-style="compact"] .tree { padding: 8px 8px 12px 10px; }
-:root[data-style="compact"] .tree li a { gap: 6px; padding: 0 6px 0 8px; }
-:root[data-style="compact"] .tree li.dir { padding: 4px 6px 1px 8px; }
+:root[data-style="compact"] .tree { --tree-pad: 4px; --tree-indent: 14px; }
 :root[data-style="compact"] .tree :is(.gen-group, .owner-group) > details > summary { padding: 6px 6px 1px 8px; }
 :root[data-style="compact"] .timeline { padding: 6px 6px 16px; }
 :root[data-style="compact"] .revs li.day { padding-top: 6px; }
@@ -2652,7 +2667,6 @@ dialog.review-box::backdrop { background: var(--backdrop); }
    shrink. */
 :root[data-style="compact"] .fstatus { width: 14px; height: 14px; font: 700 11px/14px var(--mono); }
 :root[data-style="compact"] .file-head .fstatus-slot { width: 14px; }
-:root[data-style="compact"] .tree .fstatus { width: 10px; }
 :root[data-style="compact"] .file { margin-bottom: 8px; }
 :root[data-style="compact"] .file-head { gap: 6px; }
 :root[data-style="compact"] label.viewed { padding: 0 6px; }
@@ -2779,7 +2793,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="terminal"] .rev-line .kind { font-size: var(--fs-xs); }
 :root[data-style="terminal"] .revs.members::before { left: 15px; }
 :root[data-style="terminal"] .revs.members .rev::before { left: 15.5px; top: 18.5px; }
-:root[data-style="terminal"] .tree li.viewed .tick::after { top: 0; }
+:root[data-style="terminal"] .tree li.viewed .tick::after { top: 2px; }
 :root[data-style="terminal"] .sliders::before,
 :root[data-style="terminal"] .sliders::after { border-radius: 0; }
 :root[data-style="terminal"] :is(.commits .dot, .label-dot, .theme-icon, .st, .yours-dot, .view > summary .dot, .tree-progress .meter) { border-radius: 0; }

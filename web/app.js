@@ -404,12 +404,14 @@ function sectionPage(f, counts, s) {
 }
 
 // apiQuery is the query the page asks the server for a page of the list
-// with: the filters, the login that tells your own pull requests and,
-// grouped by status, the sections not folded. With every section folded it
-// asks for status "none", which keeps no pull request, for the counts.
-function apiQuery(f, pageNo, me) {
+// with: the filters, the login that tells your own pull requests, your
+// teams, which tell the reviews asked of them, and, grouped by status, the
+// sections not folded. With every section folded it asks for status "none",
+// which keeps no pull request, for the counts.
+function apiQuery(f, pageNo, me, teams) {
   const qs = filterParams(f, pageNo);
   if (me) qs.set('me', me);
+  for (const t of teams) qs.append('team', t);
   if (prefs.flat) return qs;
   qs.set('group', 'status');
   const folded = foldedStatuses(f);
@@ -997,12 +999,13 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   // a second at most for it, and only while no login is known for the
   // repository; one that comes later lists the page again, once. loaded
   // says the page has drawn, so the nav and the list can be drawn again.
-  v.me = logins.get(key) || '';
+  v.me = logins.get(key)?.login || '';
+  v.teams = logins.get(key)?.teams || [];
   v.meError = '';
   let loaded = false;
   const viewer = viewerOf(owner, repo).then((me) => {
     if (view !== v || v.me) return;
-    if (me.login) v.me = me.login;
+    if (me.login) [v.me, v.teams] = [me.login, me.teams || []];
     else v.meError = me.error || 'GitHub did not say';
     if (!loaded) return;
     if (v.me) load(false);
@@ -1656,7 +1659,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     const live = () => view === v && mine === seq;
     // The query has what the page shows, the login and the sections, so a
     // page kept for one view is never drawn for another.
-    const query = apiQuery(f, pageNo, v.me);
+    const query = apiQuery(f, pageNo, v.me, v.teams);
     const pageKey = `${key}?${query}`;
     lastRepoPage = repoHash(owner, repo, f, pageNo);
     v.page = repoPages.get(pageKey);
@@ -1975,6 +1978,7 @@ function inboxRow(owner, repo, { sum, tracked, sync, seenNow }, { sinceOn, onLab
   const latest = tracked?.revisions?.at(-1);
   const statusLine = tracked?.reviewed && tracked.reviewed !== sum.headOid ? 'Pushed after the revision you marked reviewed'
     : seenTitle(tracked, seenState(tracked, sum.headOid, sum.forcePushes));
+  const asksWhy = sum.asks && (sum.asks === 'me' ? 'GitHub waits for your review' : `GitHub waits for a review of @${sum.asks}, a team you are in`);
   return el('tr', {
     class: `row st-${sum.status}${UNREAD.has(glyph) ? ' unread' : ''}`,
     'data-opens': opensTo(sum, tracked) || null,
@@ -1987,12 +1991,15 @@ function inboxRow(owner, repo, { sum, tracked, sync, seenNow }, { sinceOn, onLab
   el('td', { class: 'c-st' }, statusGlyph(glyph, `${STATUS_NAME[glyph]}: ${statusWhy(glyph)}`, true)),
   el('td', { class: 'c-title' }, el('div', { class: 't' },
     ciIcon(sum.ci),
-    el('a', { class: 'pr-title', href, title: `${sum.title}\n${statusLine}`, 'data-key': `#${sum.number}` }, titleParts(sum.title)),
+    el('a', { class: 'pr-title', href, title: [sum.title, statusLine, asksWhy].filter(Boolean).join('\n'), 'data-key': `#${sum.number}` }, titleParts(sum.title)),
     // The number, the pull request below and the labels give way to the
     // title, and are clipped whole. They are no stops for Tab: a clipped one
     // would take the focus out of sight, and Label ▾ and the stack strip
     // reach them.
     el('span', { class: 'extras' },
+      // Whose review it waits for, of yours, first of all: grouped, these
+      // rows come first in their section, yours before your teams'.
+      sum.asks && el('span', { class: `asks${sum.asks === 'me' ? ' me' : ''}`, title: asksWhy }, sum.asks === 'me' ? 'asks you' : `asks @${sum.asks.split('/').pop()}`),
       el('span', { class: 'n' }, `#${sum.number}`),
       // A draft says so after its number, a muted word, where neither its
       // section nor its mark does: a pill before the title would start
@@ -4348,9 +4355,10 @@ function stackRangeDiffView(page, d) {
 // you are in, to tell the files you own, yourself or through a team.
 
 const viewers = new Map(); // owner/repo: a promise of who you are there
-// logins keeps your login of every answer that has it, without your teams
-// too: the list needs only the login, and waits for it while it has none.
-const logins = new Map(); // owner/repo: your login there
+// logins keeps your login of every answer that has it, with your teams as
+// far as GitHub said them: the list waits for the login while it has none,
+// and puts the reviews asked of you and of your teams first.
+const logins = new Map(); // owner/repo: { login, teams } of you there
 
 // The tab shows how many pull requests got pushed to since you last opened
 // them, in its title and favicon. The page asks the server every minute, which
@@ -4400,7 +4408,7 @@ function drawFavicon(count) {
 }
 
 async function pollUpdates() {
-  const me = [...logins.values()][0] || '';
+  const me = [...logins.values()][0]?.login || '';
   let count;
   try {
     ({ count } = await api(`/updates?me=${encodeURIComponent(me)}`));
@@ -4432,7 +4440,7 @@ function viewerOf(owner, repo) {
   const key = `${owner}/${repo}`;
   if (!viewers.has(key)) {
     viewers.set(key, api(`/repos/${owner}/${repo}/viewer`).then((me) => {
-      if (me.login) logins.set(key, me.login);
+      if (me.login) logins.set(key, { login: me.login, teams: me.teams || [] });
       if (me.teamsError) viewers.delete(key);
       return me;
     }, (err) => {

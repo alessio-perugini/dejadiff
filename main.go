@@ -40,7 +40,7 @@ func run(ctx context.Context, addr, dataDir string, poll time.Duration) error {
 	if err != nil {
 		return err
 	}
-	tracker := NewTracker(NewGitHub(token), store, filepath.Join(dataDir, "repos"), gitEnv(token))
+	tracker := NewTracker(NewGitHub(token), store, filepath.Join(dataDir, "repos"), filepath.Join(dataDir, "lists.json"), gitEnv(token))
 	if poll > 0 {
 		go tracker.Poll(ctx, poll)
 	}

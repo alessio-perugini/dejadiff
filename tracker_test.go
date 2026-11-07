@@ -1300,3 +1300,72 @@ func TestForkPoint(t *testing.T) {
 		})
 	}
 }
+
+func TestSavedListings(t *testing.T) {
+	tests := []struct {
+		name       string
+		file       string // what lists.json holds before the first tracker starts, none when empty
+		list       bool   // whether the first tracker lists GitHub
+		wantListed bool   // whether a tracker started next knows the listing
+		wantAsked  string // which query that tracker's next listing asks GitHub, "updated" or "open"
+	}{
+		{name: "a listing is kept across a restart, and the next one asks for the updates since", list: true, wantListed: true, wantAsked: "updated"},
+		{name: "with no listing kept the next lists them all", wantAsked: "open"},
+		{name: "a file that does not parse is listed over", file: "{not json", list: true, wantListed: true, wantAsked: "updated"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "lists.json")
+			if tt.file != "" {
+				if err := os.WriteFile(path, []byte(tt.file), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var asked []string
+			gh := fakeGitHub(t, func(query string, _ map[string]any) string {
+				asked = append(asked, map[bool]string{true: "open", false: "updated"}[strings.Contains(query, "states: OPEN")])
+				return `{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[` +
+					`{"number":7,"title":"t","headRefName":"a","baseRefName":"main","headRefOid":"h","updatedAt":"2026-11-01T10:00:00Z",` +
+					`"reviewThreads":{"nodes":[{"isResolved":false}]}}]}}}}`
+			})
+			store, err := LoadStore(filepath.Join(dir, "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.list {
+				if _, err := NewTracker(gh, store, dir, path, nil).OpenPullRequests(context.Background(), "o", "r", false); err != nil {
+					t.Fatal(err)
+				}
+				// The listing kept is older than a fresh one by the time
+				// dejadiff starts again.
+				var saved map[string]savedList
+				if err := readJSONFile(path, &saved); err != nil {
+					t.Fatal(err)
+				}
+				l := saved["o/r"]
+				l.At = l.At.Add(-2 * listFresh)
+				saved["o/r"] = l
+				if err := writeJSONFile(path, saved); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			next := NewTracker(gh, store, dir, path, nil)
+			prs, listed, _ := next.KnownOpen("o", "r")
+			if listed != tt.wantListed {
+				t.Errorf("listed %t, want %t", listed, tt.wantListed)
+			}
+			if tt.wantListed && (len(prs) != 1 || prs[0].Number != 7 || prs[0].Unresolved != 1) {
+				t.Errorf("known %+v, want #7 with 1 thread not resolved", prs)
+			}
+			asked = nil
+			if _, err := next.OpenPullRequests(context.Background(), "o", "r", false); err != nil {
+				t.Fatal(err)
+			}
+			if len(asked) == 0 || asked[0] != tt.wantAsked {
+				t.Errorf("asked %v, want %s first", asked, tt.wantAsked)
+			}
+		})
+	}
+}

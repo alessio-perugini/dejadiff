@@ -161,12 +161,51 @@ type openRow struct {
 	Tracked *PR `json:"tracked,omitempty"`
 	// StackedOn is the open pull request whose branch this one is based on.
 	StackedOn int `json:"stackedOn,omitempty"`
+	// Stack are the pull requests stacked with it, itself among them, bottom
+	// first, as stackIndex.stack lists them; none when it is in no stack.
+	Stack []stackEntry `json:"stack,omitempty"`
 	// Status is the section of the inbox the pull request is in, as
 	// prStatus tells it.
 	Status string `json:"status"`
 	// Asks is "me" when GitHub waits for the viewer's own review, else the
 	// org/slug of a team of theirs it waits for, else empty, as asks tells it.
 	Asks string `json:"asks,omitempty"`
+}
+
+// listed is a tracked pull request as the list sends it: its revisions
+// without their commits, most of its size, which the list never shows and
+// the page of the pull request asks for itself.
+func (p PR) listed() PR {
+	revs := make([]Revision, len(p.Revisions))
+	for i, r := range p.Revisions {
+		r.Commits = nil
+		revs[i] = r
+	}
+	p.Revisions = revs
+	return p
+}
+
+// stackEntry is a member of a stack, as the list names it.
+type stackEntry struct {
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	Author string `json:"author,omitempty"`
+	Draft  bool   `json:"draft,omitempty"`
+}
+
+// stackEntries are the members of the stack of number, bottom first, from
+// the open pull requests by number; none when it is in no stack.
+func stackEntries(stacks stackIndex, byNumber map[int]PRSummary, number int) []stackEntry {
+	members := stacks.stack(number)
+	if len(members) < 2 {
+		return nil
+	}
+	entries := make([]stackEntry, 0, len(members))
+	for _, n := range members {
+		p := byNumber[n]
+		entries = append(entries, stackEntry{Number: n, Title: p.Title, Author: p.Author, Draft: p.Draft})
+	}
+	return entries
 }
 
 type openPage struct {
@@ -463,6 +502,10 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 	if listed {
 		stacks = newStackIndex(open)
 	}
+	byNumber := make(map[int]PRSummary, len(open))
+	for _, sum := range open {
+		byNumber[sum.Number] = sum
+	}
 	var rows []openRow
 	for _, sum := range open {
 		isOpen[sum.Number] = true
@@ -476,7 +519,9 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 			resp.Authors = append(resp.Authors, sum.Author)
 		}
 		row := openRow{PRSummary: sum, StackedOn: stacks.parent[sum.Number]}
+		row.Stack = stackEntries(stacks, byNumber, sum.Number)
 		if pr, ok := s.store.Get(PRRef{Owner: repo.Owner, Repo: repo.Repo, Number: sum.Number}.Key()); ok {
+			pr = pr.listed()
 			row.Tracked = &pr
 		}
 		row.Asks = asks(sum.Requested, filter.me, filter.teams)
@@ -529,7 +574,7 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 	slices.SortFunc(resp.Authors, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
 	for _, pr := range s.store.List() {
 		if pr.Owner == repo.Owner && pr.Repo == repo.Repo && !isOpen[pr.Number] {
-			resp.Closed = append(resp.Closed, pr)
+			resp.Closed = append(resp.Closed, pr.listed())
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)

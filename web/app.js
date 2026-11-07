@@ -865,7 +865,7 @@ addEventListener('resize', () => document.querySelectorAll(OPEN_PANEL).forEach(p
 function menu({ cls, key, title, label, summary, panel }) {
   const button = el('summary', { class: 'btn ctl', 'data-key': key, title, 'aria-label': label }, summary);
   const box = el('details', { class: `picker ${cls}` }, button, el('div', { class: 'picker-panel panel' }, panel));
-  const controls = () => [...box.querySelectorAll('.picker-panel :is(input, button)')].filter((c) => !c.disabled);
+  const controls = () => [...box.querySelectorAll('.picker-panel :is(input, button, a[href])')].filter((c) => !c.disabled);
   box.close = () => {
     box.open = false;
     button.focus();
@@ -1857,13 +1857,14 @@ function effortTitle(e, what) {
 }
 
 // effortChip shows the review effort of what: its level and, when there is
-// anything to read, about how long it takes. The list's column draws it as
-// text, without the tag (cls), its title led by lead. The dot between them
-// is apart, for a card of the list, whose line has dots of its own, to leave
-// out.
-function effortChip(e, what, { cls = 'tag effort', lead = '' } = {}) {
+// anything to read, about how long it takes, unless level asks for the
+// level alone, as the list's column has it, the time left to the title. The
+// list draws it as text, without the tag (cls), its title led by lead. The
+// dot between them is apart, for a card of the list, whose line has dots of
+// its own, to leave out.
+function effortChip(e, what, { cls = 'tag effort', lead = '', level = false } = {}) {
   return el('span', { class: cls, title: lead + effortTitle(e, what) },
-    el('b', {}, e.level), e.minutes > 0 && el('span', { class: 't' }, ' ', el('span', { class: 'sep' }, '·'), ` ${effortTime(e.minutes)}`));
+    el('b', {}, e.level), !level && e.minutes > 0 && el('span', { class: 't' }, ' ', el('span', { class: 'sep' }, '·'), ` ${effortTime(e.minutes)}`));
 }
 
 // effortBrief is a review effort in a few letters, where a size or a range
@@ -1898,41 +1899,114 @@ function shortAge(iso) {
   return 'now';
 }
 
-// rowSignal is what the revisions of a row say: what was pushed since your
-// review or since you looked, else how many revisions and force pushes it
-// has; or that it is not tracked, syncing or failed to sync.
-function rowSignal(sum, tracked, sync) {
-  if (sync === 'syncing') return el('span', { class: 'muted syncing' }, 'syncing');
+// avatar is the picture of a GitHub user on a row, from github.com, lazily;
+// one GitHub has no picture of, or that fails to load, becomes the first
+// letter of the login in a circle of the same size. It is decoration: the
+// login is written beside it.
+function avatar(login) {
+  const letter = () => el('span', { class: 'avatar', 'aria-hidden': 'true' }, (login || '?').replace(/^app\//, '').charAt(0));
+  if (!login || login === 'ghost') return letter();
+  const img = el('img', {
+    class: 'avatar',
+    src: `https://github.com/${encodeURIComponent(login.replace(/^app\//, ''))}.png?size=48`,
+    alt: '',
+    loading: 'lazy',
+    decoding: 'async',
+    referrerpolicy: 'no-referrer',
+    onerror: () => img.replaceWith(letter()),
+  });
+  return img;
+}
+
+// REVIEW_MARKS are the shapes of reviewMark: a filled circle with a tick
+// for a review of the head, its outline for a review of an earlier
+// revision, an empty ring for none.
+const REVIEW_MARKS = {
+  done: '<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.75 8.25l2.25 2.25 4.25-4.5" fill="none" stroke="var(--bg)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>',
+  stale: '<circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5 8.25l2 2 4-4.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  none: '<circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.25"/>',
+};
+
+// reviewMark tells, at the start of a row, whether you reviewed the pull
+// request: at its head, at an earlier revision (pushed to since), or not at
+// all. Your review is the revision marked reviewed in dejadiff or the commit
+// of your latest review on GitHub that approved or requested changes, the
+// later of them. A pull request of yours, which you do not review, has none.
+function reviewMark(sum, tracked) {
+  if (sum.status === 'mine') return el('span', { class: 'rv', role: 'img', 'aria-label': 'Your pull request', title: 'Your pull request' });
+  const revs = tracked?.revisions || [];
+  const at = (sha) => revs.findLastIndex((r) => r.sha === sha && !r.missing);
+  const marks = [tracked?.reviewed, sum.review].filter(Boolean);
+  const mark = marks.sort((a, b) => at(b) - at(a))[0];
+  const rev = mark && revs[at(mark)];
+  const [kind, text] = !mark ? ['none', 'You have not reviewed it']
+    : mark === sum.headOid ? ['done', `You reviewed it${rev ? ` at r${rev.n}` : ''}, its latest revision`]
+      : ['stale', `You reviewed ${rev ? `r${rev.n}` : 'an earlier revision'}; it was pushed to since`];
+  // The HTML parser puts the drawing in SVG's namespace, which
+  // createElement would not.
+  return el('span', { class: `rv rv-${kind}`, role: 'img', 'aria-label': text, title: text,
+    html: `<svg viewBox="0 0 16 16" aria-hidden="true">${REVIEW_MARKS[kind]}</svg>` });
+}
+
+// ROW_ICONS are the outlines of the counters of a row: a speech bubble for
+// its review threads, sheets on one another for its stack.
+const ROW_ICONS = {
+  threads: '<path d="M2.75 3.25h10.5v7.5h-5.5l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+  stack: '<path d="M8 2.25l5.75 2.9L8 8.05 2.25 5.15z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>'
+    + '<path d="M2.25 8.1L8 11l5.75-2.9M2.25 11L8 13.9l5.75-2.9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
+};
+
+// counter is an icon with a figure after it, named whole in its title and
+// to a screen reader; nothing when there is nothing to count.
+const counter = (kind, text, title) => text && el('span', { class: `counter ${kind}`, role: 'img', 'aria-label': title, title,
+  html: `<svg viewBox="0 0 16 16" aria-hidden="true">${ROW_ICONS[kind]}</svg>` }, el('span', { 'aria-hidden': 'true' }, text));
+
+// stackMenu is where a row stands in its stack, as "3/6" from the bottom,
+// a menu that lists the pull requests of the stack, top first, as stacks
+// are drawn, each a link to it; the row's own is marked. Its panel is fixed
+// to the window, out of the row's cell, which clips.
+function stackMenu(owner, repo, sum) {
+  const stack = sum.stack || [];
+  const at = stack.findIndex((m) => m.number === sum.number) + 1;
+  if (at < 1) return null;
+  const title = [`Stacked: ${at} of ${stack.length} from the bottom`, sum.stackedOn > 0 && `based on the branch of #${sum.stackedOn}`]
+    .filter(Boolean).join(', ');
+  const items = stack.map((m, i) => {
+    const here = m.number === sum.number;
+    return el('a', { class: `menu-item stack-item${here ? ' here' : ''}`, href: prHash({ owner, repo, number: m.number }), 'aria-current': here ? 'page' : null },
+      el('span', { class: 'pos' }, String(i + 1)),
+      el('span', { class: 'name' }, titleParts(m.title || `#${m.number}`)),
+      m.draft && el('span', { class: 'muted' }, 'draft'),
+      el('span', { class: 'n' }, `#${m.number}`));
+  }).reverse();
+  return fixedPanel(menu({
+    cls: 'stack-menu',
+    key: `stack:#${sum.number}`,
+    title: `${title}. Click for its pull requests`,
+    label: title,
+    summary: [el('span', { class: 'counter stack', html: `<svg viewBox="0 0 16 16" aria-hidden="true">${ROW_ICONS.stack}</svg>` },
+      el('span', { 'aria-hidden': 'true' }, `${at}/${stack.length}`))],
+    panel: [el('div', { class: 'menu-head' }, `Stack of ${plural(stack.length, 'pull request')}, top first`), items],
+  }), 'right');
+}
+
+// rowIcons are the counters of a row before its checks, each in a slot of
+// its own width so they line up down the list: the review threads not
+// resolved yet, then where it stands in its stack.
+function rowIcons(owner, repo, sum) {
+  const n = sum.unresolved || 0;
+  return el('span', { class: 'icons' },
+    el('span', { class: 'slot threads' }, n > 0 && counter('threads', num(n), plural(n, 'review thread') + ' not resolved')),
+    el('span', { class: 'slot stack' }, stackMenu(owner, repo, sum)),
+    el('span', { class: 'slot ci' }, ciIcon(sum.ci)));
+}
+
+// syncNote is what the line under a row's title says of its sync, when
+// there is anything to say: that it is syncing or that its sync failed.
+function syncNote(tracked, sync) {
+  if (sync === 'syncing') return el('span', { class: 'syncing' }, 'syncing');
   const failed = sync?.error || tracked?.syncError;
-  if (failed) return el('span', { class: 'error', title: failed }, 'sync failed');
-  if (!tracked) return el('span', { class: 'muted', title: 'Not tracked yet: open it to record its pushes' }, '—');
-  const revs = tracked.revisions || [];
-  const latest = revs.at(-1);
-  // A range ends at the latest revision dejadiff has: it says nothing of a
-  // push it has not synced yet. One that starts at a head that is no
-  // revision dejadiff has names its end alone.
-  // Under the section by status that names what the range is since, the
-  // range goes alone.
-  const ends = (from) => (from ? `r${from.n} → r${latest.n}` : `→ r${latest.n}`);
-  const range = (from, since, status) => [latest && from !== latest ? ends(from) : 'pushed',
-    (prefs.flat || sum.status !== status) && since].filter(Boolean).join(' ');
-  if (tracked.reviewed && tracked.reviewed !== sum.headOid) {
-    const since = sinceHolds(tracked) && tracked.sinceReview;
-    // The title carries the estimate too, for the styles that leave the
-    // column no room to show it.
-    const title = ['Pushed after the revision you marked reviewed',
-      since && `Left since your review: ${effortTitle(since, 'what changed since your review')}`].filter(Boolean).join('\n');
-    return el('span', { class: 'signal', title },
-      range(revs.findLast((r) => r.sha === tracked.reviewed), 'since review', 'changed'),
-      since && el('span', { class: 'since' }, ` · ${effortBrief(since)}`));
-  }
-  if (sum.status === 'updated') {
-    return el('span', { class: 'signal', title: seenTitle(tracked, 'updated') },
-      range(revs.findLast((r) => r.sha === tracked.seen?.head), 'since seen', 'updated'));
-  }
-  const forced = revs.filter((r) => r.kind === 'force-push').length;
-  return el('span', { class: 'muted', title: `${plural(revs.length, 'revision')}, ${plural(forced, 'force push', 'force pushes')}` },
-    el('span', { class: 'rev-count' }, `r${latest?.n ?? 0}`), forced > 0 && ` ↻ ${num(forced)}`);
+  return failed ? el('span', { class: 'error', title: failed }, 'sync failed') : null;
 }
 
 // sizeText is the size of a revision without its generated files, which its
@@ -1951,11 +2025,11 @@ function sizeText(r) {
 function effortCell(sum, tracked, sinceOn) {
   if (sinceOn && tracked?.reviewed) {
     if (tracked.reviewed === sum.headOid) return el('span', { class: 'muted', title: 'Nothing left since your review' }, '—');
-    if (sinceHolds(tracked)) return effortChip(tracked.sinceReview, 'what changed since your review', { cls: 'effort', lead: 'Left since your review: ' });
+    if (sinceHolds(tracked)) return effortChip(tracked.sinceReview, 'what changed since your review', { cls: 'effort', lead: 'Left since your review: ', level: true });
   }
   const sized = (tracked?.revisions || []).findLast((r) => !r.missing);
   if (!sized?.effort?.level) return el('span', { class: 'muted', title: sized ? NO_ESTIMATE : null }, '—');
-  return effortChip(sized.effort, `r${sized.n} against its base`, { cls: 'effort' });
+  return effortChip(sized.effort, `r${sized.n} against its base`, { cls: 'effort', level: true });
 }
 
 // opensTo is the section opening a pull request moves it to from the one
@@ -1981,39 +2055,39 @@ function inboxRow(owner, repo, { sum, tracked, sync, seenNow }, { sinceOn, onLab
     'data-opens': opensTo(sum, tracked) || null,
     // A click on the row opens it, unless it lands on a control or selects text.
     onclick: (e) => {
-      if (e.target.closest('a, button') || String(getSelection())) return;
+      if (e.target.closest('a, button, details') || String(getSelection())) return;
       location.hash = href;
     },
   },
-  el('td', { class: 'c-st' }, statusGlyph(glyph, `${STATUS_NAME[glyph]}: ${statusWhy(glyph)}`, true)),
+  // The first column says whether you reviewed it; its section says its
+  // status, and so does the title's tooltip.
+  el('td', { class: 'c-st' }, reviewMark(sum, tracked)),
+  // The title has a line of its own; under it, after who opened it, its
+  // number, whose review it waits for and its labels. The author's picture
+  // stands before both.
   el('td', { class: 'c-title' }, el('div', { class: 't' },
-    ciIcon(sum.ci),
-    el('a', { class: 'pr-title', href, title: [sum.title, statusLine, asksWhy].filter(Boolean).join('\n'), 'data-key': `#${sum.number}` }, titleParts(sum.title)),
-    // The number, the pull request below and the labels give way to the
-    // title, and are clipped whole. They are no stops for Tab: a clipped one
-    // would take the focus out of sight, and Label ▾ and the stack strip
-    // reach them.
-    el('span', { class: 'extras' },
-      // Whose review it waits for, of yours, first of all, which the
-      // sections Needs your review and Needs your teams' review tell, and
-      // the team's name, which they do not.
-      sum.asks && !(sum.asks === 'me' && glyph === 'review') && el('span', { class: `asks${sum.asks === 'me' ? ' me' : ''}`, title: asksWhy }, sum.asks === 'me' ? 'asks you' : `asks @${sum.asks.split('/').pop()}`),
-      el('span', { class: 'n' }, `#${sum.number}`),
+    avatar(sum.author),
+    el('div', { class: 'lines' },
+      el('a', { class: 'pr-title', href, title: [sum.title, `${STATUS_NAME[glyph]}: ${statusLine}`, asksWhy].filter(Boolean).join('\n'), 'data-key': `#${sum.number}` }, titleParts(sum.title)),
+      // The line under the title is clipped whole at its end. Its links are
+      // no stops for Tab: a clipped one would take the focus out of sight,
+      // and Label ▾ and the stack strip reach them.
+      el('span', { class: 'extras' },
+        el('span', { class: 'by', title: `Opened by ${sum.author || 'ghost'}` }, sum.author || 'ghost'),
+        el('span', { class: 'n' }, `#${sum.number}`),
+        syncNote(tracked, sync),
+        // Whose review it waits for, of yours, first of all, which the
+        // sections Needs your review and Needs your teams' review tell, and
+        // the team's name, which they do not.
+        sum.asks && !(sum.asks === 'me' && glyph === 'review') && el('span', { class: `asks${sum.asks === 'me' ? ' me' : ''}`, title: asksWhy }, sum.asks === 'me' ? 'asks you' : `asks @${sum.asks.split('/').pop()}`),
       // A draft says so after its number, a muted word, where neither its
       // section nor its mark does: a pill before the title would start
       // that title off the edge of the others.
       sum.draft && glyph !== 'draft' && (prefs.flat || sum.status === 'mine') && el('span', {}, 'draft'),
-      sum.stackedOn > 0 && el('a', {
-        class: 'on',
-        href: prHash({ owner, repo, number: sum.stackedOn }),
-        title: `Stacked: based on the branch of #${sum.stackedOn}`,
-        tabindex: '-1',
-      }, `on #${sum.stackedOn}`),
-      (sum.labels || []).filter((l) => !kept.has(l.name.toLowerCase())).map((l) => labelChip(l, { quiet: true, onclick: () => onLabel(l.name), title: `Filter by ${labelName(l.name)}`, tabindex: '-1' }))))),
-  el('td', { class: 'c-rev' }, rowSignal(sum, tracked, sync)),
-  el('td', { class: 'c-size' }, sized ? sizeText(sized) : el('span', { class: 'muted' }, '—')),
+      (sum.labels || []).filter((l) => !kept.has(l.name.toLowerCase())).map((l) => labelChip(l, { quiet: true, onclick: () => onLabel(l.name), title: `Filter by ${labelName(l.name)}`, tabindex: '-1' })))))),
+  el('td', { class: 'c-icons' }, rowIcons(owner, repo, sum)),
   el('td', { class: 'c-effort' }, effortCell(sum, tracked, sinceOn)),
-  el('td', { class: 'c-author', title: `Opened by ${sum.author || 'ghost'}` }, sum.author || 'ghost'),
+  el('td', { class: 'c-size' }, sized ? sizeText(sized) : el('span', { class: 'muted' }, '—')),
   el('td', {
     class: 'c-when',
     title: [`Updated ${when(sum.updatedAt)}`, latest?.at && `last push ${when(latest.at)}`, tracked?.syncedAt && `synced ${when(tracked.syncedAt)}`]
@@ -2021,8 +2095,10 @@ function inboxRow(owner, repo, { sum, tracked, sync, seenNow }, { sinceOn, onLab
   }, shortAge(sum.updatedAt)));
 }
 
-const INBOX_COLUMNS = [['c-st', ''], ['c-title', 'Pull request'], ['c-rev', 'Revisions'], ['c-size', 'Size'], ['c-effort', 'Effort'],
-  ['c-author', 'Author'], ['c-when', 'Updated']];
+// INBOX_COLUMNS are the class, the heading and, for a column headed by no
+// word, the name a screen reader gives it.
+const INBOX_COLUMNS = [['c-st', '', 'Your review'], ['c-title', 'Pull request'], ['c-icons', '', 'Review threads, stack and checks'],
+  ['c-effort', 'Effort'], ['c-size', 'Size'], ['c-when', 'Updated']];
 
 // inboxTable lays out a page of the list. Grouped by status, with two
 // sections shown or more, each section that has pull requests comes under
@@ -2071,7 +2147,10 @@ function inboxTable(owner, repo, page, f, { me, meError, onLabel, onFold }) {
         onFold(s);
       },
     }, el('span', { class: 'chevron', 'aria-hidden': 'true' }));
+    // Each section is a card of its own: a row of no content parts it from
+    // the one before, which no margin of a table's rows could.
     into = el('tbody', { class: `sec${open ? '' : ' folded'}`, 'data-status': s },
+      tbodies.length > 0 && el('tr', { class: 'sec-gap', 'aria-hidden': 'true' }, el('td', { colspan: INBOX_COLUMNS.length })),
       el('tr', { class: `sec-head${open ? '' : ' folded'}`, onclick: open ? null : () => onFold(s) },
         el('th', { colspan: INBOX_COLUMNS.length, scope: 'rowgroup' }, el('div', { class: 'sec-line' },
           fold, statusGlyph(s), el('span', { class: 'sec-name', title: `${why[0].toUpperCase()}${why.slice(1)}`, 'aria-description': why }, STATUS_NAME[s]),
@@ -2098,7 +2177,7 @@ function inboxTable(owner, repo, page, f, { me, meError, onLabel, onFold }) {
     }
   }
   return el('table', { class: `prs inbox${prefs.flat ? ' flat' : ''}` },
-    el('thead', {}, el('tr', {}, INBOX_COLUMNS.map(([c, h]) => el('th', { class: c, scope: 'col', 'aria-label': h ? null : 'Status' }, h)))),
+    el('thead', {}, el('tr', {}, INBOX_COLUMNS.map(([c, h, name]) => el('th', { class: c, scope: 'col', 'aria-label': name || null }, h)))),
     tbodies);
 }
 
@@ -2162,8 +2241,10 @@ function closedTable(closed, title, folds) {
     return el('tr', { class: 'row' },
       el('td', { class: 'c-st' }, el('span', { class: `state-dot state-${state}`, 'aria-hidden': 'true' })),
       el('td', { class: 'c-title' }, el('div', { class: 't' },
-        el('a', { class: 'pr-title', href: prHash(pr), title: pr.title, 'data-key': `#${pr.number}` }, titleParts(pr.title || '(untitled)')),
-        el('span', { class: 'extras' }, `#${pr.number} · ${pr.author || 'ghost'}`))),
+        avatar(pr.author),
+        el('div', { class: 'lines' },
+          el('a', { class: 'pr-title', href: prHash(pr), title: pr.title, 'data-key': `#${pr.number}` }, titleParts(pr.title || '(untitled)')),
+          el('span', { class: 'extras' }, el('span', { class: 'by' }, pr.author || 'ghost'), el('span', { class: 'n' }, `#${pr.number}`))))),
       el('td', { class: 'c-rev', title: plural(n, 'revision') }, `${state} · r${n}`),
       el('td', { class: 'c-act' }, remove));
   });

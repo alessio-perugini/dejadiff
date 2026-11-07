@@ -220,20 +220,12 @@ builder that keeps multi-platform images.
   the left revision is replayed onto the right one's base with
   `git merge-tree`, without touching a work tree, so renames on the base
   branch are followed. Files that don't replay cleanly are flagged and keep
-  git's conflict markers, so you see how the conflict was resolved; the
-  note over the diff counts them and lists them as the stack's does, the
-  first three and the others folded under their count, its tooltip saying
-  what the markers are. A
-  sentence over the diff says how many commits are new or rewritten and by
-  whom and about how long the review takes, after its preset when the
-  window is too narrow for the *Compare* button to name it (the button
-  always shows the range). The time is left to the meter of the *Files*
-  tab while that shows beside the diff. A
-  row of short facts under it says which base the left side was replayed
-  onto, or the base the whole pull request is against, what you marked
-  reviewed and where comments go, with a link to the whole pull request,
-  then the new commits follow. A rebase that changed no
-  file is one sentence, *Only rebased onto 956ac17, no change in content*.
+  git's conflict markers, so you see how the conflict was resolved: each
+  wears a *conflict* tag in its header and a `!` in the file tree. The
+  diff starts right under the bar: a line over it shows only what is out
+  of the ordinary, a range that only rebased (*Only rebased onto 956ac17,
+  no change in content*), where comments go when not on these lines, and
+  open review threads on files this diff does not show.
 - **Commits tab**, beside *Changes*, the files of the diff: `git range-diff` between two revisions, which pairs the
   commits and shows how each patch changed; the tab says how many commits
   of the right side are new. A line over them counts them by status,
@@ -278,7 +270,7 @@ builder that keeps multi-platform images.
   changes*. *Mark stack reviewed* marks every pull request shown. The pull requests of a
   stack get tracked when you open it.
 - **Commit-by-commit diffs** of any revision, from its commits in the
-  *Revisions* tab or the new commits listed over the diff, with prev/next
+  *Revisions* tab or the *Commits* tab, with prev/next
   navigation. Commits that are new or rewritten since the previous revision
   are marked. A commit's message keeps to 80 columns, and one of more
   than ten lines shows its first eight, the rest under *N more lines*.
@@ -344,7 +336,23 @@ builder that keeps multi-platform images.
   counts the failing or pending ones; an Actions job that did not pass
   folds its steps open with *Steps*, the ones that passed folded the same
   way. *Refresh* asks GitHub again.
-- **Reviewers**: a line under the header of the pull request says who
+- **Description**: the description of the pull request, as GitHub renders
+  it, is a card over the diff: who wrote it and when, a link to GitHub,
+  where it is edited, and *Viewed*, which folds it until the description
+  changes (`v` and `za` work on it when it has the focus). A click on its
+  header folds or unfolds it; a long one shows its first lines, the rest
+  under *Show more*. Read from GitHub when you open the pull request, at
+  each sync and after you post a review.
+- **Activity**: a column at the right of the diff, on windows 1360px wide
+  or more: the reviewers, then a timeline, latest first, of the comments,
+  the reviews with their verdict and revision, the pushes, each a link to
+  what it changed, the one you marked reviewed tagged, and the opening.
+  An app's entry, such as Copilot's, folds to its line, and goes when the
+  *View* menu hides the apps' threads. *Activity* in the header, or its ×,
+  shows or hides it, as the browser remembers. Long comments show their
+  first lines, the rest under *Show more*.
+- **Reviewers**: a line under the header of the pull request (in the
+  *Activity* column while that shows) says who
   reviewed it, with the verdict of their latest review, approved (✓),
   changes requested (✗), commented (○) or dismissed (–), and who GitHub
   still waits for (●), people and teams. An approval or a request for
@@ -577,7 +585,7 @@ box, and after `:` it names the usual commands until you type.
   opens it, the tab shown folds it again, and so do a file, a revision or
   a commit clicked in it and `l`.
 - **Folds**: `za` opens or closes the file, from the diff or from its row
-  in the file tree, the patch of a changed commit in the Commits tab, the
+  in the file tree, the description when it has the focus, the patch of a changed commit in the Commits tab, the
   commits of a revision in the *Revisions* tab, the
   section of the list the cursor is in, or the nav when the cursor is in
   it; `zo` and `zc` open and close it, `zR` and `zM` all the files or patches, all the
@@ -585,7 +593,7 @@ box, and after `:` it names the usual commands until you type.
   list that shows one section, or is not grouped by status, says so.
 - **Reviewing**: `]c`/`[c` go to the next or previous hunk, through the open
   files; with difftastic or delta, which draw no hunks, from file to file.
-  `v` ticks Viewed. `]r`/`[r`, or `J`/`K`, step through the pushes, showing
+  `v` ticks Viewed, of the file or, with the focus on it, the description. `]r`/`[r`, or `J`/`K`, step through the pushes, showing
   what each one changed; in a commit, through the commits of its revision.
   `c` opens the *Compare* menu: there `j`/`k` go down and up the column
   of the radio with the focus, `f` and `t` tick *From* and *To* on its

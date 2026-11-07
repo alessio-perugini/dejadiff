@@ -52,6 +52,9 @@ const prefs = {
   // those only apps wrote, as Copilot's reviewer, or not.
   threads: local.get('dejadiff:threads', 'open'),
   bots: local.get('dejadiff:bots', true),
+  // A pull request's page: its activity column hidden, kept as what was
+  // turned off, as local drops a false.
+  activityHidden: local.get('dejadiff:activity-hidden', false),
 };
 
 // A window that crosses the width takes the nav's fold of its side.
@@ -599,6 +602,76 @@ const VERDICTS = {
 
 // loadReviewers asks GitHub who reviewed the pull request and who it waits
 // for, and shows them in the header. A failed read keeps the ones shown.
+// safeHTML is HTML GitHub rendered from Markdown, as a fragment to insert:
+// GitHub sanitized it, and it is sanitized again here all the same. Scripts,
+// frames, forms, styles, SVG animations and handlers go; a link or a source
+// stays only as http, https or mailto, read as the browser would, relative
+// ones taken from github.com. Links open in a new tab, but a link to a place
+// in the text itself, as a footnote, scrolls to it. A template parses it
+// inert: nothing in it runs or loads before it is inserted.
+function safeHTML(html) {
+  const t = document.createElement('template');
+  t.innerHTML = html || '';
+  t.content.querySelectorAll('script, style, iframe, frame, object, embed, form, button, link, meta, base, '
+    + 'set, animate, animateMotion, animateTransform, input:not([type="checkbox"])').forEach((n) => n.remove());
+  const allowed = (v, schemes) => {
+    try {
+      return schemes.includes(new URL(v, 'https://github.com/').protocol);
+    } catch {
+      return false;
+    }
+  };
+  for (const n of t.content.querySelectorAll('*')) {
+    for (const a of [...n.attributes]) {
+      const name = a.name.toLowerCase();
+      const link = ['href', 'xlink:href'].includes(name);
+      const source = ['src', 'srcset', 'poster', 'action', 'formaction', 'srcdoc', 'data', 'background'].includes(name);
+      if (name.startsWith('on') || name === 'style' || name === 'srcdoc'
+        || (link && !a.value.startsWith('#') && !allowed(a.value, ['http:', 'https:', 'mailto:']))
+        || (source && !allowed(name === 'srcset' ? a.value.trim().split(/\s+/)[0] : a.value, ['http:', 'https:']))) {
+        n.removeAttribute(a.name);
+      }
+    }
+    if (n.tagName === 'A' && n.getAttribute('href')?.startsWith('#')) {
+      const id = decodeURIComponent(n.getAttribute('href').slice(1));
+      n.addEventListener('click', (e) => {
+        e.preventDefault();
+        (n.closest('.md') || document).querySelector(`[id="${CSS.escape(id)}"], [name="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'center' });
+      });
+    } else if (n.tagName === 'A' && n.getAttribute('href')) {
+      n.href = new URL(n.getAttribute('href'), 'https://github.com/').href;
+      n.target = '_blank';
+      n.rel = 'noopener noreferrer';
+    }
+    if (n.tagName === 'IMG') n.loading = 'lazy';
+    if (n.tagName === 'INPUT') n.disabled = true; // a task list's box, which only GitHub ticks
+  }
+  return t.content;
+}
+
+// loadConversation asks GitHub for the description of the pull request and
+// the comments and reviews under it, for the description's card and the
+// activity column. A failed read keeps what was shown, with the error.
+async function loadConversation(page) {
+  const seq = (page.convSeq = (page.convSeq || 0) + 1);
+  let conv;
+  try {
+    conv = await api(prPath(page.pr) + '/conversation');
+  } catch (err) {
+    conv = { ...(page.conversation || {}), error: err.message };
+  }
+  if (current !== page || page.convSeq !== seq) return;
+  // What did not change is not drawn again: what the reader unfolded or
+  // asked to see whole stays so.
+  const same = JSON.stringify(conv) === JSON.stringify(page.conversation);
+  // The Markdown tells an edit: the HTML's image links change on each read.
+  const sameBody = conv.body === page.conversation?.body && conv.createdAt === page.conversation?.createdAt
+    && Boolean(conv.error) === Boolean(page.conversation?.error);
+  page.conversation = conv;
+  if (!sameBody) renderDescription(page);
+  if (!same) renderActivity(page, 'timeline');
+}
+
 async function loadReviewers(page) {
   const seq = (page.reviewersSeq = (page.reviewersSeq || 0) + 1);
   let reviewers;
@@ -610,6 +683,7 @@ async function loadReviewers(page) {
   if (current !== page || page.reviewersSeq !== seq) return;
   page.reviewers = reviewers;
   renderHeader(page);
+  renderActivity(page, 'reviewers');
 }
 
 // reviewersLine says under the header who reviewed the pull request, with
@@ -646,7 +720,10 @@ function reviewerChip(page, r) {
     title,
     'aria-label': title,
   },
-  el('span', { class: 'ci', 'aria-hidden': 'true' }, r.requested ? GLYPHS.wait : verdict[1]),
+  // Their picture, a team's first letter, with the glyph of their verdict
+  // on its corner.
+  el('span', { class: 'face' }, r.team ? el('span', { class: 'avatar team', 'aria-hidden': 'true' }, r.login.split('/').pop().charAt(0)) : avatar(r.login),
+    el('span', { class: 'ci', 'aria-hidden': 'true' }, r.requested ? GLYPHS.wait : verdict[1])),
   r.team ? el('span', {}, r.login) : el('b', {}, r.login),
   rev && el('span', { class: 'reviewer-rev' }, `r${rev.n}`));
 }
@@ -2313,6 +2390,7 @@ async function openPR(owner, repo, number) {
   showSelection();
   loadThreads(page);
   loadReviewers(page);
+  loadConversation(page);
   markSeen(page.pr);
   if (Date.now() - Date.parse(page.pr.syncedAt) > 60_000) syncNow(page, false);
   else pullViewed(page, page.pr);
@@ -2374,13 +2452,229 @@ function renderPage(page) {
   rove(page.tree);
   rove(page.timeline);
   page.bar = el('div', { class: 'bar' });
+  // The description goes over the diff, in a card of its own that folds,
+  // and the conversation in a column at the right, which hides.
+  page.desc = el('div', { class: 'pr-desc-slot' });
   page.content = el('div', { class: 'content' });
+  page.activity = el('aside', { class: 'pr-activity', 'aria-label': 'Activity', hidden: prefs.activityHidden });
+  page.actReviewers = null;
   page.shown = null;
   app.replaceChildren(page.header, page.stackStrip,
-    el('div', { class: 'layout' }, page.side, el('div', { class: 'main' }, page.bar, page.content)));
+    el('div', { class: 'layout' }, page.side, el('div', { class: 'main' }, page.bar, page.desc, page.content), page.activity));
   barSize.disconnect();
   barSize.observe(page.bar);
   renderHeader(page);
+  renderDescription(page);
+  renderActivity(page);
+}
+
+// clampBox cuts a long text to limit pixels under a fade, with a button
+// that shows it all; a text up to a few lines longer stays whole. It
+// measures the text drawn: one out of sight, in a folded card or a hidden
+// column, stays whole until it is measured again, when it shows.
+function clampBox(box, limit = box.closest('.pr-activity') ? 200 : 320) {
+  requestAnimationFrame(() => {
+    if (!box.isConnected || box.matches('.clamped, .unclamped') || !box.offsetParent || box.scrollHeight <= limit + 48) return;
+    box.style.setProperty('--clamp', `${limit}px`);
+    box.classList.add('clamped');
+    const more = el('button', {
+      class: 'show-more',
+      type: 'button',
+      onclick: () => {
+        box.classList.replace('clamped', 'unclamped');
+        more.remove();
+      },
+    }, 'Show more');
+    box.after(more);
+  });
+}
+
+// DESC_VIEWED keeps, for each pull request whose description was marked
+// Viewed, a hash of the Markdown it was: one edited since shows again.
+// The latest DESC_KEPT of them are kept.
+const DESC_VIEWED = 'dejadiff:desc-viewed';
+const DESC_KEPT = 200;
+const textHash = (t) => {
+  let h = 0;
+  for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+};
+// descViewed tells whether the description was marked Viewed as it is; until
+// it is read, whether it was marked at all, so that it is drawn folded from
+// the start rather than folding when it comes.
+const descViewed = (page) => {
+  const mark = local.get(DESC_VIEWED, {})[page.key];
+  return page.conversation ? mark === textHash(page.conversation.body || '') : mark !== undefined;
+};
+function setDescViewed(page, on) {
+  const all = local.get(DESC_VIEWED, {});
+  delete all[page.key];
+  if (on) all[page.key] = textHash(page.conversation?.body || '');
+  for (const k of Object.keys(all).slice(0, -DESC_KEPT)) delete all[k];
+  local.set(DESC_VIEWED, Object.keys(all).length ? all : null);
+}
+
+// renderDescription draws the description of the pull request over the
+// diff, a card of its own, as a document rather than a file: its header
+// names it, who wrote it and when, with a link to GitHub, where it is
+// edited, and Viewed, which folds it until it changes; a click elsewhere
+// on the header folds or unfolds it. Its text is GitHub's rendering, set
+// larger than the diff's, a long one cut short until asked for.
+function renderDescription(page) {
+  const conv = page.conversation;
+  const author = conv?.author || page.pr.author;
+  const text = !conv ? el('p', { class: 'muted' }, 'Loading the description…')
+    : conv.error && conv.bodyHTML == null ? el('p', { class: 'error' }, `Could not read the description from GitHub: ${conv.error}`)
+      : conv.bodyHTML ? el('div', { class: 'md clampable' }, safeHTML(conv.bodyHTML))
+        : el('p', { class: 'muted' }, 'No description provided.');
+  const viewed = descViewed(page);
+  const card = el('section', { class: `pr-desc${viewed ? ' folded' : ''}`, 'aria-label': 'Description' });
+  const fold = (on) => {
+    card.classList.toggle('folded', on);
+    toggle.setAttribute('aria-expanded', String(!on));
+    if (!on && text.matches('.clampable')) clampBox(text);
+  };
+  const toggle = el('button', {
+    class: 'desc-fold ctl',
+    type: 'button',
+    'data-key': 'desc',
+    'aria-expanded': String(!viewed),
+    title: 'Fold or unfold the description',
+    onclick: (e) => {
+      e.stopPropagation();
+      fold(!card.classList.contains('folded'));
+    },
+  }, el('span', { class: 'chevron', 'aria-hidden': 'true' }));
+  const box = el('input', {
+    type: 'checkbox',
+    'data-key': 'desc-viewed',
+    disabled: !conv,
+    onchange: () => {
+      setDescViewed(page, box.checked);
+      fold(box.checked);
+    },
+  });
+  box.checked = viewed;
+  card.append(
+    el('div', {
+      class: 'desc-head',
+      onclick: (e) => !e.target.closest('a, button, label, input') && fold(!card.classList.contains('folded')),
+    },
+    toggle,
+    el('span', { class: 'desc-icon', 'aria-hidden': 'true', html: '<svg viewBox="0 0 16 16"><path d="M4 1.75h5.5L12.25 4.5v9.75H4z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6 7.25h4.25M6 9.5h4.25M6 11.75h2.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>' }),
+    el('h2', { class: 'desc-title' }, 'Description'),
+    conv?.createdAt && el('span', { class: 'desc-by' }, avatar(author), el('b', {}, author), ' opened ',
+      el('span', { title: when(conv.createdAt) }, ago(conv.createdAt))),
+    el('span', { class: 'spacer' }),
+    el('a', { class: 'gh', href: page.pr.url, target: '_blank', rel: 'noopener', title: 'The pull request on GitHub, where its description is edited' }, 'GitHub ↗'),
+    el('label', { class: 'viewed', title: 'Fold the description until it changes' }, box, 'Viewed')),
+    el('div', { class: 'pr-desc-body' }, text));
+  keepFocus(page.desc, () => page.desc.replaceChildren(card));
+  if (!viewed && text.matches('.clampable')) clampBox(text);
+}
+
+// REVIEW_WORDS are what a review did, in the activity column.
+const REVIEW_WORDS = { APPROVED: 'approved', CHANGES_REQUESTED: 'requested changes', COMMENTED: 'reviewed', DISMISSED: 'review dismissed' };
+
+// face is a picture with the glyph of a verdict on its corner, as the
+// reviewers have it, or the picture alone.
+function face(login, result, glyph) {
+  return el('span', { class: `face checks-${result || 'none'}` }, avatar(login), glyph && el('span', { class: 'ci', 'aria-hidden': 'true' }, glyph));
+}
+
+// activityItem is an entry of the activity column: a line of who did what
+// and when, and under it what they wrote, cut short when long. An app's
+// entry folds to its line.
+function activityItem({ who, pic, what, at, url, body, bot, cls = '' }) {
+  const head = el('div', { class: 'act-line' }, pic,
+    el('span', { class: 'act-what' }, el('b', {}, who || 'ghost'), ' ', what,
+      bot && el('span', { class: 'tag bot', title: 'An app wrote it' }, 'bot')),
+    el('span', { class: 'act-when', title: when(at) }, shortAge(at)),
+    url && el('a', { class: 'gh', href: url, target: '_blank', rel: 'noopener', title: 'See it on GitHub', 'aria-label': 'See it on GitHub' }, '↗'));
+  const text = body && el('div', { class: 'md clampable' }, safeHTML(body));
+  if (bot && text) {
+    return el('li', { class: `act-item card bot ${cls}` }, el('details', { ontoggle: (e) => e.target.open && clampBox(text) },
+      el('summary', {}, head), el('div', { class: 'act-body' }, text)));
+  }
+  return el('li', { class: `act-item${text ? ' card' : ''} ${cls}` }, head, text && el('div', { class: 'act-body' }, text));
+}
+
+// renderActivity draws the activity column, whole or one part of it: who
+// reviewed it and who GitHub waits for, then what happened, latest first:
+// the comments and the reviews, the pushes, each a link to its diff, and
+// the opening. The apps' entries fold, and go when the view hides their
+// threads.
+function renderActivity(page, part) {
+  if (!page.activity) return;
+  if (!page.actReviewers) {
+    page.actReviewers = el('section', { class: 'act-section act-reviewers-section' });
+    page.actTimeline = el('section', { class: 'act-section' });
+    page.activity.replaceChildren(el('div', { class: 'act-head' }, el('h2', {}, 'Activity'),
+      el('button', {
+        class: 'icon-btn',
+        type: 'button',
+        'data-key': 'activity-close',
+        title: 'Hide the activity column',
+        'aria-label': 'Hide the activity column',
+        onclick: () => setActivity(page, false),
+      }, '×')), page.actReviewers, page.actTimeline);
+  }
+  if (part !== 'timeline') {
+    const list = page.reviewers?.list;
+    keepFocus(page.actReviewers, () => page.actReviewers.replaceChildren(el('h3', {}, 'Reviewers'),
+      !list ? el('p', { class: 'muted' }, page.reviewers?.error ? `Could not read them: ${page.reviewers.error}` : 'Loading…')
+        : list.length === 0 ? el('p', { class: 'muted' }, 'No reviewers yet')
+          : el('ul', { class: 'act-reviewers' }, list.map((r) => el('li', {}, reviewerChip(page, r),
+            el('span', { class: 'muted' }, r.requested ? 'waiting' : REVIEW_WORDS[r.state] || ''))))));
+  }
+  if (part === 'reviewers') return;
+  const { pr } = page;
+  const conv = page.conversation;
+  const revs = pr.revisions || [];
+  const items = [];
+  if (conv?.createdAt) {
+    items.push({ at: conv.createdAt, node: activityItem({ who: conv.author || pr.author, pic: face(conv.author || pr.author), what: 'opened it', at: conv.createdAt, cls: 'opened' }) });
+  }
+  revs.forEach((r, j) => {
+    if (!r.at) return;
+    const from = j > 0 ? revs[j - 1].n : 'base';
+    const mark = r.sha === pr.reviewed && el('span', { class: 'tag reviewed', title: 'The revision you marked reviewed' }, 'reviewed');
+    items.push({ at: r.at, node: el('li', { class: `act-item push kind-${r.kind}` },
+      el('span', { class: 'push-dot', 'aria-hidden': 'true' }),
+      el('span', { class: 'act-what' }, el('b', {}, r.actor || pr.author || 'ghost'), r.kind === 'force-push' ? ' force-pushed ' : ' pushed ',
+        el('a', { href: prHash(pr, { from, to: r.n }), title: `Show what r${r.n} changed` }, `r${r.n}`), mark),
+      el('span', { class: 'act-when', title: when(r.at) }, shortAge(r.at))) });
+  });
+  for (const e of conv?.events || []) {
+    if (e.bot && !prefs.bots) continue;
+    const verdict = e.kind === 'review' ? VERDICTS[e.state] : null;
+    const rev = e.commit && revs.find((v) => v.sha === e.commit);
+    const what = e.kind === 'comment' ? 'commented'
+      : [el('span', { class: `act-verdict checks-${verdict?.[2] || 'skip'}` }, REVIEW_WORDS[e.state] || 'reviewed'), rev && ` r${rev.n}`];
+    items.push({ at: e.at, key: e.url, node: activityItem({ who: e.author, pic: face(e.author, verdict?.[2], verdict?.[1]), what, at: e.at, url: e.url, body: e.bodyHTML, bot: e.bot }) });
+  }
+  items.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  keepFocus(page.actTimeline, () => page.actTimeline.replaceChildren(...[el('h3', {}, 'Timeline'),
+    conv?.error && el('p', { class: 'error' }, `Could not read the conversation from GitHub: ${conv.error}`),
+    !conv && el('p', { class: 'muted' }, 'Loading…'),
+    el('ol', { class: 'act-list' }, items.map((i) => i.node)),
+    conv?.more > 0 && el('a', { class: 'act-more', href: pr.url, target: '_blank', rel: 'noopener' },
+      `${plural(conv.more, 'older comment or review', 'older comments and reviews')} on GitHub ↗`)].filter(Boolean)));
+  page.actTimeline.querySelectorAll('.act-item:not(.bot) .clampable').forEach((b) => clampBox(b));
+}
+
+// setActivity shows or hides the activity column, as the browser remembers.
+function setActivity(page, on) {
+  prefs.activityHidden = !on;
+  local.set('dejadiff:activity-hidden', prefs.activityHidden);
+  page.activity.hidden = !on;
+  const toggle = page.header.querySelector('.act-toggle');
+  toggle?.setAttribute('aria-pressed', String(on));
+  toggle?.classList.toggle('on', on);
+  // Texts drawn while it was hidden measure now.
+  if (on) page.activity.querySelectorAll('.act-item:not(.bot) .clampable').forEach((b) => clampBox(b));
+  if (on) page.activity.querySelector('button')?.focus();
+  else page.header.querySelector('.act-toggle')?.focus();
 }
 
 // renderHeader draws the header: the state, the title and the ⋯ menu, which
@@ -2430,10 +2724,21 @@ function renderHeader(page) {
       el('span', { class: `state state-${state}` }, state),
       checksToggle(page),
       el('h1', { title: pr.title }, titleParts(pr.title), el('span', { class: 'num' }, ` #${pr.number}`)),
+      el('button', {
+        class: `btn small ctl act-toggle${prefs.activityHidden ? '' : ' on'}`,
+        type: 'button',
+        'data-key': 'activity',
+        'aria-pressed': String(!prefs.activityHidden),
+        title: 'Show or hide the activity column: reviewers, comments and pushes',
+        onclick: () => setActivity(page, prefs.activityHidden),
+      }, el('span', { class: 'ico', 'aria-hidden': 'true', html: '<svg viewBox="0 0 16 16"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 3v10" stroke="currentColor" stroke-width="1.4"/></svg>' }), 'Activity'),
       el('a', { class: 'btn small ctl', href: pr.url, target: '_blank', rel: 'noopener' }, 'Open on GitHub ↗'),
       actions),
     el('div', { class: 'pr-sub' }, el('div', {},
-      el('span', {}, el('b', {}, pr.author || 'ghost'), ' wants to merge ', el('code', {}, pr.headRef), ' into ', el('code', {}, pr.baseRef)),
+      el('span', { class: 'by' }, avatar(pr.author), el('b', {}, pr.author || 'ghost')),
+      // Its branch into the base, as an arrow; the words are read out.
+      el('span', { class: 'branches', title: `${pr.author || 'ghost'} wants to merge ${pr.headRef} into ${pr.baseRef}` },
+        el('code', { class: 'branch' }, pr.headRef), el('span', { class: 'into', 'aria-label': 'into' }, ' → '), el('code', { class: 'branch' }, pr.baseRef)),
       // The Revisions tab counts the revisions: the line says only how
       // many of them rewrote the branch.
       el('span', { title: plural(revs.length, 'revision') }, plural(forced, 'force push', 'force pushes')),
@@ -2507,6 +2812,7 @@ async function syncNow(page, force) {
     if (moved && current === page) markSeen(pr);
     if (rebuilt && current === page) loadThreads(page);
     if (current === page) loadReviewers(page);
+    if (current === page) loadConversation(page);
     pullViewed(page, pr);
   } catch (err) {
     page.pr = { ...page.pr, syncError: err.message };
@@ -3487,6 +3793,7 @@ function setBots(page, on) {
   prefs.bots = on;
   local.set('dejadiff:bots', on);
   showThreads(page);
+  renderActivity(page);
 }
 
 function showThreads(page) {
@@ -3771,92 +4078,16 @@ document.addEventListener('pointerdown', (e) => {
   if (a) prefetch(a);
 });
 
-// authorsOf names the authors of commits: "A", "A and B", "A, B and 3 others".
-function authorsOf(commits) {
-  const names = [...new Set(commits.map((c) => c.author).filter(Boolean))];
-  return names.length <= 2 ? names.join(' and ') : `${names.slice(0, 2).join(', ')} and ${plural(names.length - 2, 'other')}`;
-}
 
-// diffNote sums the diff up over it in one sentence of change: how many
-// commits are new or rewritten, across how many pushes and by whom, and
-// about how long it takes to review, after the preset it is, which only a
-// window too narrow for the Compare button to name it shows: the button
-// always shows the range. The time is left to the meter's line in the
-// file tree while that shows (style.css).
-// A row of short facts follows it: the base the left side was replayed
-// onto, or the whole pull request's base; what you marked reviewed; takes,
-// what of the diff takes review comments; and the way to the whole pull
-// request. Their explanations are in their titles. Under it the new
-// commits, then how many files did not replay cleanly, folded as a warning
-// does. From the base it is the whole pull request, with all its commits; a
-// rebase that changed no file is said as such, with no commits, as none has
-// a change to read.
+// diffNote is a line over the diff that says only what is out of the
+// ordinary: a range that only rebased, and where comments go when not on
+// these lines or which open threads are on other files (takes). With
+// nothing to say it shows nothing (style.css): the diff starts at once. A
+// file that did not replay cleanly says so in its own header.
 function diffNote(page, from, to, d, takes) {
-  const { pr } = page;
-  const fig = (t) => el('span', { class: 'n' }, t);
-  const code = (t) => el('code', {}, t);
-  const time = d.effort?.minutes > 0 && el('span', { class: 'sum-time' }, ', about ', fig(readingTime(d.effort.minutes)), ' to review');
-  const marked = reviewedRev(pr);
-  // The name the Compare button gives the selection: with one revision, the
-  // whole pull request is its latest push.
-  const name = selectionName(presets(page), page.sel);
-  const head = name ? [el('b', {}, name), ': '] : null;
-  // Nothing marked reviewed goes unsaid: the bar's Mark button says it.
-  const review = !pr.reviewed ? null
-    : !marked ? el('span', { title: 'The revision you marked reviewed is no longer on GitHub' }, 'Your reviewed revision is gone')
-      : el('span', {}, marked.n === from?.n ? `You reviewed r${from.n}` : `You marked r${marked.n} reviewed`);
-  const by = (commits) => commits.length > 0 && [' by ', authorsOf(commits)];
-  let sentence;
-  let commits;
-  let base = null;
-  if (!from) {
-    commits = to.commits || [];
-    sentence = [fig(plural(commits.length, 'commit')), by(commits), time, '.'];
-    // The header says the base branch: its sha is what this adds.
-    base = el('span', { title: `r${to.n} against ${pr.baseRef} at ${to.base}` }, 'against ', code(short(to.base)));
-  } else {
-    if (d.rebased && !d.files?.length) {
-      commits = [];
-      sentence = ['Only rebased onto ', code(short(to.base)), ', no change in content.'];
-    } else {
-      commits = newCommits(from, to);
-      const pushes = available(pr).filter((r) => r.n > from.n && r.n <= to.n).length;
-      sentence = commits.length > 0
-        ? [fig(num(commits.length)), ` new or rewritten ${commits.length === 1 ? 'commit' : 'commits'}`, pushes > 1 && [' across ', fig(num(pushes)), ' pushes'],
-          by(commits), time, '.']
-        : ['No new commits.'];
-      if (d.rebased) {
-        base = el('span', { title: `Rebased in between (${short(from.base)} → ${short(to.base)}): r${from.n} is replayed onto the new base first, so what came from ${pr.baseRef} is left out.` },
-          `r${from.n} replayed onto `, code(short(to.base)));
-      }
-    }
-  }
-  // Every commit listed is new: the sentence says so, and no tag on each.
-  // A single one more is listed rather than counted.
-  const shown = commits.length <= 6 ? commits : commits.slice(0, 5);
-  const lines = [
-    el('p', { class: 'sum-line' }, head && el('span', { class: 'sum-head' }, head), sentence),
-    el('div', { class: 'sum-meta' }, base, review, takes,
-      from && el('a', { href: prHash(pr, { from: 'base', to: to.n }), 'data-key': 'whole' }, 'Show the whole pull request')),
-    shown.length > 0 && el('ul', { class: 'new-commits' }, shown.map((c) => el('li', {},
-      el('code', {}, short(c.sha)),
-      el('a', { href: prHash(pr, { commit: c.sha, rev: to.n }), 'data-key': `new@${c.sha}`, title: c.subject }, c.subject),
-      el('span', { class: 'by', title: when(c.date) }, ` — ${c.author} · ${ago(c.date)}`))),
-    commits.length > shown.length && el('li', { class: 'more' }, from
-      ? el('a', { href: prHash(pr, { from: from.n, to: to.n, tab: 'commits' }) }, `+${num(commits.length - shown.length)} more in the Commits tab`)
-      : `+${num(commits.length - shown.length)} more in the Revisions tab`)),
-  ];
-  const conflicts = d.conflicts || [];
-  if (conflicts.length) {
-    // Each of them wears a conflict tag in its header: the warning counts
-    // them and folds their paths, and what the markers are is its title.
-    lines.push(el('div', {
-      class: 'warn why',
-      title: `There the left side holds git's conflict markers between the new base (<<<<<<< ${short(to.base)}) and r${from.n} (>>>>>>> ${short(from.sha)}), `
-        + `so you can see how r${to.n} resolved them`,
-    }, `${plural(conflicts.length, 'file')} did not replay cleanly`, pathList(page, d, conflicts)));
-  }
-  return el('div', { class: 'note summary' }, lines);
+  const rebasedOnly = from && d.rebased && !d.files?.length
+    && el('span', {}, 'Only rebased onto ', el('code', {}, short(to.base)), ', no change in content');
+  return el('div', { class: 'note facts' }, rebasedOnly, takes);
 }
 
 // commitHead shows a commit's message and author and, on a line of its own
@@ -4920,6 +5151,7 @@ function threadBox(page, t, replies) {
     first?.url && el('a', { class: 'gh', href: first.url, target: '_blank', rel: 'noopener', title: 'This thread on GitHub' }, 'GitHub ↗')];
   const body = [t.comments.map((c) => el('div', { class: 'tc' },
     el('div', { class: 'tc-head' },
+      avatar(c.author),
       el('b', {}, c.author || 'ghost'),
       // An app's mark goes with the age, so that the two wrap as one and
       // no line starts with its dot.
@@ -5333,6 +5565,7 @@ function openReview(page) {
     say('Review posted to GitHub.');
     loadThreads(page);
     loadReviewers(page);
+    loadConversation(page);
   });
   reviewBox.page = page;
   reviewBox.text = text;
@@ -7399,6 +7632,12 @@ function fold(how) {
     toggle.click();
     return;
   }
+  // On the description, its own fold.
+  const desc = keyFocus()?.closest('.pr-desc');
+  if (desc) {
+    if (change(!desc.classList.contains('folded'))) desc.querySelector('.desc-fold').click();
+    return;
+  }
   const file = currentFile();
   if (!file?.setOpen || !change(file.isOpen())) return;
   if (keyFocus()?.section) file.setOpen(!file.isOpen()); // the cursor stays in the file tree
@@ -7491,6 +7730,12 @@ function setFileOpen(file, open) {
 
 // viewed ticks Viewed on the current file, or clears it.
 function viewed() {
+  // On the description, its own Viewed.
+  const desc = keyFocus()?.closest('.pr-desc');
+  if (desc) {
+    desc.querySelector('[data-key="desc-viewed"]')?.click();
+    return;
+  }
   const file = currentFile();
   if (!file?.prepare) return;
   const fromList = Boolean(keyFocus()?.section);

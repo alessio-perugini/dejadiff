@@ -751,23 +751,170 @@ ul.checks-list { list-style: none; margin: 6px 0 0; padding: 0; }
 .pr-sub > div > :not(.labels) { padding-left: 16px; text-indent: -16px; }
 .pr-sub > div > *::before { content: "·"; display: inline-block; width: 16px; color: var(--fg-faint); text-align: center; text-indent: 0; }
 .pr-sub b { color: var(--fg); font-weight: 500; }
+/* Who opened it leads with their picture. */
+.pr-sub .by .avatar { width: 20px; height: 20px; margin-right: 6px; vertical-align: middle; }
+/* The branches are pills in the accent, as GitHub draws them. */
+.pr-sub code.branch { padding: 1px 7px; border-radius: var(--radius-pill); background: var(--accent-bg); color: var(--accent); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 :is(.pr-sub, .stack-path) code { padding: 0 5px; border-radius: var(--radius-sm); background: var(--bg-subtle); color: var(--fg); font-size: var(--fs-sm); }
 .pr-sub .labels { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; padding-left: 16px; }
 .pr-sub .labels::before { margin-left: -16px; margin-right: -10px; }
 .pr-sub .label.quiet { color: var(--fg); }
 /* Who reviewed and who GitHub waits for, on a line of their own under it:
-   each group leads with its name, each reviewer with the glyph of their
-   verdict in the colour the checks use. */
-.pr-sub .reviewers { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 4px 0 0; }
-.reviewers-group { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+   each group leads with its name, each reviewer with their picture and the
+   glyph of their verdict on its corner, a badge in the colour the checks
+   use. */
+.pr-sub .reviewers { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 8px 0 0; }
+.reviewers-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .reviewers-head { color: var(--muted); }
-.reviewer { display: inline-flex; align-items: baseline; gap: 4px; color: var(--fg); text-decoration: none; }
+.reviewer { display: inline-flex; align-items: center; gap: 6px; color: var(--fg); text-decoration: none; }
 a.reviewer:hover b { text-decoration: underline; }
-.reviewer .ci { font-weight: 600; }
-.reviewer.checks-pass .ci { color: var(--add-fg); }
-.reviewer.checks-skip .ci { color: var(--muted); }
+.face { position: relative; display: inline-flex; flex: none; }
+.face .avatar { width: 22px; height: 22px; }
+.face .ci {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid var(--face-ring, var(--bg));
+  border-radius: 50%;
+  background: var(--muted);
+  color: var(--bg);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+}
+:is(.reviewer.checks-pass .face, .face.checks-pass) .ci { background: var(--add-fg); }
+:is(.reviewer.checks-fail .face, .face.checks-fail) .ci { background: var(--del-fg); }
+:is(.reviewer.checks-wait .face, .face.checks-wait) .ci { background: var(--warn-fg); }
 .reviewer-rev { color: var(--muted); font-size: var(--fs-sm); }
 .pr-header .warn { margin-bottom: 0; }
+.pr-sub .branches .into { color: var(--fg-faint); }
+/* The toggle of the activity column, lit while it shows. */
+.act-toggle { display: inline-flex; align-items: center; gap: 6px; }
+.act-toggle .ico svg { display: block; width: 14px; height: 14px; }
+.act-toggle[aria-pressed="true"] { background: var(--selected-bg); color: var(--fg); }
+
+/* ---------- the description and the activity ----------
+
+   The description is a card over the diff that folds. The activity is a
+   column at the right of the diff, as tall as the window and scrolled on
+   its own, as the files' column is at the left: who reviews it, then a
+   timeline of the opening, the pushes, the comments and the reviews. It
+   needs room: under 1360px it is not drawn, and the header names the
+   reviewers again, as it does while the column is hidden. */
+.pr-desc { margin: 16px 24px 4px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); box-shadow: 0 1px 2px light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.3)); }
+.desc-head { display: flex; align-items: center; gap: 8px; min-height: var(--sec-h); padding: 4px 12px 4px 6px; border-bottom: 1px solid var(--hairline); color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
+.pr-desc.folded .desc-head { border-bottom: 0; }
+.pr-desc.folded .pr-desc-body { display: none; }
+.desc-fold { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; background: none; }
+.pr-desc.folded .chevron { transform: rotate(-90deg); }
+.desc-icon { display: inline-flex; flex: none; color: var(--accent); }
+.desc-icon svg { width: 16px; height: 16px; }
+.desc-title { margin: 0; color: var(--fg); font-size: var(--fs-base); font-weight: 600; }
+.desc-by { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin-left: 4px; overflow: hidden; white-space: nowrap; }
+.desc-by .avatar { width: 18px; height: 18px; }
+.desc-by b { color: var(--fg); font-weight: 500; }
+.desc-head .gh { flex: none; color: var(--muted); }
+.desc-head .gh:hover { color: var(--accent); text-decoration: none; }
+.desc-head label.viewed { flex: none; }
+/* Its text reads as a document: a size up from the diff's, in roomy
+   margins and lines no longer than the eye takes in. */
+.pr-desc-body { padding: 18px 24px 20px; }
+.pr-desc-body > p { margin: 0; }
+.pr-desc-body .md { max-width: 92ch; font-size: var(--fs-base); line-height: 1.6; }
+.pr-desc-body .md :is(h1, h2) { font-size: var(--fs-xl); }
+.pr-desc-body .md h1:first-child, .pr-desc-body .md h2:first-child { margin-top: 0; }
+
+.pr-activity {
+  position: sticky;
+  top: var(--topbar-h);
+  flex: 0 0 var(--act-w, 300px);
+  height: calc(100vh - var(--topbar-h) - var(--cmdline-h));
+  overflow-y: auto;
+  border-left: 1px solid var(--hairline);
+  background: var(--bg-subtle);
+  overscroll-behavior: contain;
+  --face-ring: var(--bg-subtle);
+}
+.act-item.card { --face-ring: var(--bg); }
+.pr-activity[hidden] { display: none; }
+@media (width < 1360px) { .pr-activity, .act-toggle { display: none; } }
+@media (width >= 1360px) {
+  #app:has(.pr-activity:not([hidden])) .pr-header .reviewers { display: none; }
+  /* The composer stands over the diff, clear of the column too. */
+  body:has(.pr-activity:not([hidden])) dialog.composer { right: calc(var(--act-w, 300px) + var(--gutter)); }
+}
+.act-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; height: var(--bar-h); padding: 0 12px 0 16px; border-bottom: 1px solid var(--hairline); background: var(--bg-subtle); }
+.act-head h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.act-head .icon-btn { display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-xl); }
+.act-section { padding: 12px 16px 4px; }
+.act-section + .act-section { border-top: 1px solid var(--hairline); }
+.act-section h3 { margin: 0 0 8px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+.act-section > p { margin: 0 0 8px; font-size: var(--fs-sm); }
+.act-reviewers { display: grid; gap: 8px; margin: 0 0 8px; padding: 0; list-style: none; font-size: var(--fs-md); }
+.act-reviewers li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.act-reviewers li > .muted { flex: none; font-size: var(--fs-sm); }
+.act-reviewers .reviewer { min-width: 0; padding-block: 3px; }
+.act-reviewers .reviewer b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-more { display: block; margin-bottom: 8px; font-size: var(--fs-sm); }
+.act-list { display: flex; flex-direction: column; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+.act-item { min-width: 0; font-size: var(--fs-sm); }
+/* A comment or a review with words is a card; the opening, a push and a
+   verdict without words are a line, its mark where a card has its face. */
+.act-item.card { padding: 8px 10px; border: 1px solid var(--border-muted); border-radius: var(--radius-lg); background: var(--bg); }
+.act-item:not(.card) { padding: 0 10px; color: var(--muted); }
+.act-item:not(.card) b { color: var(--fg); font-weight: 500; }
+.act-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.act-what { flex: 1; min-width: 0; color: var(--muted); }
+.act-what b { color: var(--fg); font-weight: 600; }
+.act-when { flex: none; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.act-line .gh { flex: none; color: var(--muted); }
+.act-line .gh:hover { color: var(--accent); text-decoration: none; }
+.act-item .tag { margin-left: 6px; padding: 0 5px; font-size: var(--fs-xs); line-height: 16px; }
+.act-verdict { font-weight: 500; }
+.act-verdict.checks-pass { color: var(--add-fg); }
+.act-verdict.checks-fail { color: var(--del-fg); }
+.push-dot { flex: none; box-sizing: border-box; width: 10px; height: 10px; margin: 0 6px; border: 2px solid var(--push); border-radius: 50%; }
+.act-item.push { display: flex; align-items: center; gap: 8px; }
+.act-item.kind-force-push .push-dot { border-color: var(--force); }
+.act-item.opened .face .avatar { width: 22px; height: 22px; }
+.act-body { margin: 6px 0 0 30px; color: var(--fg); }
+.act-item.bot > details > summary { list-style: none; cursor: pointer; }
+.act-item.bot > details > summary::-webkit-details-marker { display: none; }
+.act-item.bot:not(:has(details[open])) { background: transparent; }
+
+/* What GitHub renders from Markdown. */
+.md { overflow-wrap: anywhere; font-size: var(--fs-md); line-height: var(--lh); }
+.act-body .md { font-size: var(--fs-sm); }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md :is(p, ul, ol, pre, table, blockquote) { margin: 0 0 10px; }
+.md :is(h1, h2, h3, h4) { margin: 16px 0 8px; font-weight: 600; line-height: 1.25; }
+.md h1 { font-size: var(--fs-2xl); }
+.md h2 { padding-bottom: 4px; border-bottom: 1px solid var(--hairline); font-size: var(--fs-xl); }
+.md :is(h3, h4) { font-size: var(--fs-lg); }
+.md :is(ul, ol) { padding-left: 22px; }
+.md li + li { margin-top: 2px; }
+.md code { padding: 1px 5px; border-radius: var(--radius-sm); background: var(--bg-subtle); font: 0.9em var(--mono); }
+.md pre { overflow: auto; padding: 10px 12px; border-radius: var(--radius-md); background: var(--bg-subtle); }
+.md pre code { padding: 0; background: none; }
+.md blockquote { margin-left: 0; padding: 0 12px; border-left: 3px solid var(--border); color: var(--muted); }
+.md img { max-width: 100%; height: auto; }
+.md table { display: block; overflow: auto; border-collapse: collapse; }
+.md :is(th, td) { padding: 4px 10px; border: 1px solid var(--border-muted); }
+.md th { background: var(--bg-subtle); font-weight: 600; }
+.md hr { border: 0; border-top: 1px solid var(--hairline); }
+.md details > summary { cursor: pointer; }
+.md input[type="checkbox"] { margin-right: 6px; }
+/* A long text is cut short under a fade until asked for (clampBox), once
+   it was measured: one not measured yet shows whole. */
+.clampable.clamped { max-height: var(--clamp, 320px); overflow: hidden; mask-image: linear-gradient(to bottom, black 65%, transparent); }
+.show-more { margin-top: 4px; padding: 0; border: 0; background: none; color: var(--accent); font: var(--fs-sm) var(--sans); cursor: pointer; }
+.show-more:hover { text-decoration: underline; }
 /* A note under a menu's rows keeps to one line, as they do: it widens the
    menu rather than wrap under rows a mono style draws narrower. */
 .menu-note { margin: 2px 8px 4px; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
@@ -837,7 +984,7 @@ a.reviewer:hover b { text-decoration: underline; }
 .tree .dir-row .name { direction: rtl; }
 .tree .ficon { display: inline-flex; flex: none; color: var(--muted); }
 .tree .ficon svg { width: 16px; height: 16px; }
-.tree .dir-row .ficon { color: color-mix(in srgb, var(--accent) 55%, var(--muted)); }
+.tree .dir-row .ficon { color: var(--muted); }
 .tree :is(li a, .dir-row):focus-visible { outline: none; border-radius: 0 var(--radius-md) var(--radius-md) 0; background: var(--hover-bg); box-shadow: inset 2px 0 0 var(--accent); }
 /* The file under the bars: you are here, while the diff scrolls. It is a
    fill, as the nav's view shown is, never the accent: the bar is the keys'
@@ -1166,37 +1313,31 @@ label.view-row:has(input:disabled):hover { background: none; }
   .pr-header { padding-inline: 16px; }
   .bar { padding-left: 16px; }
   .content { padding-inline: 16px; }
+  .pr-desc { margin-inline: 16px; }
+  .pr-desc-body { padding: 14px 16px 16px; }
+  .desc-by { display: none; }
 }
 
 /* The words over a diff, with no box: what it is and what it holds. A
    paragraph starts where a summary does. */
 .note { margin: 0 0 16px; font-size: var(--fs-md); color: var(--muted); }
+/* Over a diff only what is out of the ordinary, a line of short facts; with
+   none of them, nothing. */
+.note.facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; margin-bottom: 12px; font-size: var(--fs-sm); }
+.note.facts:not(:has(> :not(:empty))) { display: none; }
 .note p { margin: 0 0 4px; }
 .note b { color: var(--fg); font-weight: 600; }
 .note code { color: var(--fg); }
-/* The note is a sentence of change, then a row of short facts, spaced
-   rather than punctuated: what of the diff takes review comments joins
-   that row, and on its own line is a row of its own. Its preset is left to
-   the Compare button where that names it; the range the button always
-   shows. Its review time is left to the meter's line of the file tree
-   where that shows, beside it: under 901px the left column folds to its
-   tabs, and on the Revisions tab there is no meter. */
+/* The stack's note is a sentence, then a row of short facts, spaced rather
+   than punctuated. */
 .summary .sum-line { margin: 0; }
-@media (min-width: 1280px) { .summary .sum-head { display: none; } }
-@media (min-width: 901px) { .layout:has(#side-files:not([hidden])) .summary .sum-time { display: none; } }
 .summary .n { color: inherit; font-weight: 500; }
 .sum-meta, .takes { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
 .sum-meta { margin-top: 2px; font-size: var(--fs-sm); }
 .sum-meta code { color: inherit; }
 .sum-meta .takes { display: contents; }
-.new-commits { list-style: none; margin: 8px 0 0; padding: 0; font-size: var(--fs-sm); }
-.new-commits li { display: flex; align-items: baseline; gap: 8px; min-width: 0; line-height: 22px; white-space: nowrap; }
-.new-commits code { flex: none; color: var(--muted); }
-.new-commits a { min-width: 0; overflow: hidden; color: var(--fg); text-overflow: ellipsis; }
 /* Who and when give way before the subject does, down to the room of a
    short name: a row never ends in a lone dash. */
-.new-commits .by { flex: 0 1000 auto; min-width: 12ch; overflow: hidden; color: var(--muted); text-overflow: ellipsis; }
-.new-commits .more { color: var(--muted); }
 
 /* ---------- commit header ---------- */
 
@@ -1753,7 +1894,8 @@ table.prs .extras > :not(.label) + .label { margin-left: 6px; }
 table.prs tr.unread .extras .by { color: color-mix(in srgb, var(--fg) 70%, var(--muted)); }
 /* The picture of who opened it, or the first letter of their login. */
 .avatar { flex: none; box-sizing: border-box; width: 24px; height: 24px; border: 1px solid var(--border-muted); border-radius: 50%; background: var(--bg-inset); object-fit: cover; }
-span.avatar { display: inline-flex; align-items: center; justify-content: center; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; line-height: 1; text-transform: uppercase; }
+/* A letter keeps to its circle whatever indent the text around it has. */
+span.avatar { display: inline-flex; align-items: center; justify-content: center; text-indent: 0; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; line-height: 1; text-transform: uppercase; }
 table.prs .extras .n { font-variant-numeric: tabular-nums; }
 table.prs .extras a { color: var(--muted); }
 /* A review asked of you by name is in the text colour, one asked of a team
@@ -2463,6 +2605,10 @@ details.thread:not([open]) .thread-head .excerpt { display: block; flex: 0 1 aut
 .tc + .tc { border-top: 1px solid var(--hairline); }
 .tc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-sm); }
 .tc-head b { color: var(--fg); font-weight: 600; }
+/* Each comment leads with its author's picture; its text starts under
+   their name. */
+.tc-head .avatar { width: 20px; height: 20px; }
+.tc > .tc-body { margin-left: 26px; }
 /* A comment keeps a measure the eye can follow, however wide the diff. */
 .tc-body, .draft-body { max-width: 96ch; margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tc-body { color: var(--fg); }
@@ -2713,6 +2859,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="compact"] .btn.small { padding: 0 6px; }
 :root[data-style="compact"] kbd { padding: 0 4px; line-height: 14px; }
 :root[data-style="compact"] .tag { padding: 0 5px; line-height: 16px; }
+:root[data-style="compact"] .pr-sub code.branch { padding: 0 6px; }
 :root[data-style="compact"] .tag.effort { min-width: 24px; }
 /* In the file tree a tag is only its dot, as in every style: no padding,
    or the dots would sit apart rather than overlap. */
@@ -2774,6 +2921,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="compact"] .tab { padding: 0 8px; }
 :root[data-style="compact"] .view-row { min-height: 32px; }
 :root[data-style="compact"] .content { padding: 10px 16px 48px; }
+:root[data-style="compact"] .pr-desc { margin: 10px 16px 0; }
 :root[data-style="compact"] .note { margin: 0 0 10px; }
 :root[data-style="compact"] .commit-head { margin-bottom: 10px; }
 
@@ -3518,9 +3666,6 @@ dialog.review-box::backdrop { background: var(--backdrop); }
   .pr-title { flex-wrap: wrap; row-gap: 6px; }
   .pr-title h1 { order: 1; flex: 1 1 100%; font-size: var(--fs-xl); }
   .pr-title > a.btn { margin-left: auto; }
-  /* The new commits keep their subjects: who wrote them and when, cut at
-     a different letter on each row, leave, and the Revisions tab has them. */
-  .new-commits .by { display: none; }
   /* The box starts at its narrowest and takes the room left, up to its
      widest; where there is none, as beside terminal's and cyber's wide
      brands at 360px, the crumb gives up its end, not the window. */

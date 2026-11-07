@@ -43,10 +43,11 @@
      and the columns of a fixed width, which fit the widest of their texts. */
   --nav-w: 232px;
   --row-h: 36px;
+  /* A row of the inbox, two lines: its title, then who opened it, its
+     number and its labels. */
+  --row2-h: 52px;
   --cols-h: 30px;
   --sec-h: 40px;
-  --col-rev-w: 240px;
-  --col-rev-grouped-w: 176px;
   --col-size-w: 104px;
   --col-effort-w: 104px;
   --col-when-w: 52px;
@@ -1639,13 +1640,17 @@ table.diff td.code.moved [class^="t-"],
 
 /* ---------- the inbox ----------
 
-   A table of one line a row, with no box around it: its column header
-   sticks under the top bar, which a box that clips would stop. Each section
-   is a body of the table under its header row; a folded one is its header
-   alone. The columns that matter least go first as the window narrows. */
+   A table of two lines a row: the title, and under it who opened it, the
+   number and the labels. Each section is a body of the table, drawn as a
+   card of its own: its header row on top, a rounded border around it, a gap
+   before the next. The border is drawn by the cells, as a table's rows take
+   no box of their own, and no box clips the column header, which sticks
+   under the top bar. A folded section is its header alone. The columns that
+   matter least go first as the window narrows. */
 
 table.prs { width: 100%; table-layout: fixed; border: 0; border-collapse: separate; border-spacing: 0; }
-table.prs td { height: var(--row-h); padding: 0 8px; overflow: hidden; border-bottom: 1px solid var(--hairline); font-size: var(--fs-md); text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+table.prs { --card-b: var(--border); --card-r: var(--radius-lg); --card-head: color-mix(in srgb, var(--fg) 2.5%, var(--bg)); }
+table.prs td { height: var(--row2-h); padding: 0 8px; overflow: hidden; border-bottom: 1px solid var(--hairline); font-size: var(--fs-md); text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 table.prs tbody tr.row:hover { background: var(--hover-bg); }
 table.inbox thead th {
   position: sticky;
@@ -1653,9 +1658,9 @@ table.inbox thead th {
   z-index: 5;
   height: var(--cols-h);
   padding: 0 8px;
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: 0;
   background: var(--bg);
-  color: var(--muted);
+  color: var(--fg-faint);
   font-size: var(--fs-xs);
   font-weight: 500;
   text-align: left;
@@ -1664,32 +1669,61 @@ table.inbox thead th {
 /* With no row under it, the list all folded headers, the head names no
    column. */
 table.inbox:not(:has(tr.row)) thead { display: none; }
-table.prs .c-st { width: 28px; padding-right: 0; }
-table.prs .c-rev { width: var(--col-rev-w); }
+table.prs .c-st { width: 28px; padding-right: 0; padding-left: 12px; }
+table.prs .c-icons { width: 136px; padding-inline: 0 4px; }
+/* The counters of a row and its checks, each in a slot of its own width,
+   so that a column of each runs down the list; an empty slot keeps its
+   room. */
+table.prs .icons { display: flex; align-items: center; justify-content: flex-end; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+table.prs .icons .slot { display: flex; flex: none; align-items: center; }
+table.prs .icons .slot.threads { width: 48px; }
+table.prs .icons .slot.stack { width: 56px; }
+table.prs .icons .slot.ci { justify-content: center; width: 24px; }
+.counter { display: inline-flex; align-items: center; gap: 4px; line-height: 1; white-space: nowrap; }
+.counter svg { flex: none; width: 14px; height: 14px; }
+/* A thread not resolved waits on someone: its count is in the text colour. */
+.counter.threads { color: var(--fg); }
+/* The stack's counter is the button of its menu, drawn as the counter. */
+table.prs .stack-menu > summary.btn { height: 22px; margin-left: -5px; padding: 0 5px; border-color: transparent; background: none; color: var(--muted); font: inherit; }
+table.prs .stack-menu > summary.btn:hover, table.prs .stack-menu[open] > summary.btn { background: var(--hover-bg); color: var(--fg); }
+/* 100vw takes in the scrollbar: the panel keeps 16px from the page's edge
+   past it too. */
+.stack-menu > .picker-panel.panel { width: min(440px, 100vw - 48px); padding: 4px; }
+.stack-item { gap: 10px; }
+.stack-item:hover { background: var(--hover-bg); text-decoration: none; }
+.stack-item .pos { flex: none; width: 16px; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: right; }
+.stack-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.stack-item .name .pre { color: var(--muted); }
+.stack-item .name .pre .scope { display: none; }
+.stack-item .n { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.stack-item.here { background: var(--selected-bg); font-weight: 600; }
+table.prs td.c-when, table.inbox thead th.c-when { padding-right: 14px; }
 /* Grouped by status, a section names what its ranges are since, and the
    ranges go alone: the column keeps to their room and leaves the rest to
    the titles. In a section that does not name it, an estimate after the
    range is cut short, whole in its title. */
-table.inbox:not(.flat) { --col-rev-w: var(--col-rev-grouped-w); }
+/* The list's effort is its level alone, a column of a few letters. */
+table.inbox { --col-effort-w: 56px; }
 table.prs .c-size { width: var(--col-size-w); }
 table.prs .c-effort { width: var(--col-effort-w); }
 table.prs :is(.c-size, .c-effort) { text-align: right; }
-table.prs .c-author { width: 136px; color: var(--muted); }
-table.prs .c-when { width: var(--col-when-w); padding-left: 0; text-align: right; }
+table.prs .c-when { width: calc(var(--col-when-w) + 8px); padding-left: 0; text-align: right; }
 table.prs td:is(.c-size, .c-when) { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 table.prs .c-when { color: var(--muted); }
-/* Every row has a size, so its colours would only add noise: they show on
-   the row under the pointer or the keys' cursor. */
-table.prs tr.row:not(:hover, :has(a.pr-title:focus-visible)) td.c-size :is(.add, .del) { color: var(--muted); }
+/* The size keeps its colours, a pair of small figures at the end of the
+   row; one that is nothing steps back. */
+table.prs td.c-size .zero { color: var(--fg-faint); }
 /* The title gives way last: the number, the pull request below and the
    labels after it take only the room the title leaves, clipped whole under
    a fade. They grow from nothing rather than shrink first: shrinking
    shares the shortfall by size, and the title's share, a fraction of a
    pixel, would put an ellipsis on a title that fits. A short title keeps
    its own width, so its number follows it close. */
-table.prs td.c-title > .t { display: flex; align-items: center; gap: 8px; min-width: 0; }
+table.prs td.c-title > .t { display: flex; align-items: center; gap: 10px; min-width: 0; }
 table.prs td.c-title .tag { flex: none; }
-table.prs a.pr-title { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--muted); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+/* The title and the line under it, one over the other. */
+table.prs .lines { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
+table.prs a.pr-title { display: block; min-width: 0; overflow: hidden; color: var(--muted); font-weight: 400; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
 table.prs a.pr-title:hover { text-decoration: none; color: var(--fg); }
 table.prs .pr-title .pre { color: var(--muted); font-weight: 400; }
 /* A row shows the ticket of its prefix, not its scope, which the labels
@@ -1701,28 +1735,30 @@ table.prs .pr-title .pre .scope { position: absolute; width: 1px; height: 1px; o
 table.prs tr.unread a.pr-title { color: var(--fg); font-weight: 600; }
 table.prs .extras {
   display: flex;
-  flex: 1 1 0;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
   font-size: var(--fs-sm);
+  line-height: 16px;
+  white-space: nowrap;
   mask-image: linear-gradient(to right, black calc(100% - 32px), transparent);
 }
 table.prs .extras > * { flex: none; }
+/* Who opened it, the number and the asks go with a dot between them; the
+   labels after them have dots of their own, and a wider gap. */
+table.prs .extras > :not(.label) + :not(.label)::before { content: "·"; margin-right: 6px; color: var(--fg-faint); }
+table.prs .extras > :not(.label) + .label { margin-left: 6px; }
+table.prs tr.unread .extras .by { color: color-mix(in srgb, var(--fg) 70%, var(--muted)); }
+/* The picture of who opened it, or the first letter of their login. */
+.avatar { flex: none; box-sizing: border-box; width: 24px; height: 24px; border: 1px solid var(--border-muted); border-radius: 50%; background: var(--bg-inset); object-fit: cover; }
+span.avatar { display: inline-flex; align-items: center; justify-content: center; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; line-height: 1; text-transform: uppercase; }
 table.prs .extras .n { font-variant-numeric: tabular-nums; }
 table.prs .extras a { color: var(--muted); }
 /* A review asked of you by name is in the text colour, one asked of a team
    of yours stays muted, as the order of the section has them. */
 table.prs .extras .asks.me { color: var(--fg); font-weight: 500; }
-/* How far a row moved, in the text colour: the section header's glyph,
-   or in the flat list the row's own, gives the status its accent, and the
-   range only says how far. */
-.signal { color: var(--fg); font-weight: 500; }
-/* The revisions of a row read in the face of the ranges above and below it,
-   its figures as wide as theirs. */
-.rev-count { font: inherit; font-variant-numeric: tabular-nums; }
 .effort b { color: var(--fg); font-weight: 600; }
 .effort .t { color: var(--muted); }
 /* In the list the level is no heavier than an unread title, and a row read
@@ -1753,66 +1789,71 @@ table.prs tr.row { cursor: pointer; }
 .st.st-mine { border: 1.5px solid currentColor; background: linear-gradient(to right, currentColor 50%, transparent 50%); }
 .st.st-draft { border: 1.5px dashed currentColor; }
 @media (forced-colors: active) { .st { forced-color-adjust: none; } }
-/* Under its section's header, which shows the same glyph, a row's own
-   steps back: the same mark on every row would only repeat the header.
-   Changed and updated go from the accent to muted; the others are muted
-   anyway. Not grouped, a row's glyph is all that tells its status, and
-   keeps its colour. */
-table.inbox tbody.sec tr.row .c-st .st { color: var(--muted); }
-/* What tells a row's section is a stripe down its left edge, from under
-   the section's header to its last row, in the accent for the statuses
-   whose glyph has it and in the border's colour for the others. */
-tbody.sec { --sec-c: var(--border); }
-tbody.sec:is([data-status="review"], [data-status="team"], [data-status="changed"], [data-status="updated"], [data-status="unreviewed"]) { --sec-c: var(--accent); }
+/* Whether you reviewed a row: done in the colour of what was added, an
+   earlier revision in the accent, as the sections that ask you to look
+   again have it, and none a faint ring. */
+.rv { display: inline-flex; flex: none; width: 16px; height: 16px; vertical-align: middle; }
+.rv svg { display: block; width: 16px; height: 16px; }
+.rv-done { color: var(--add-fg); }
+.rv-stale { color: var(--accent); }
+.rv-none { color: var(--fg-faint); }
+@media (forced-colors: active) { .rv { forced-color-adjust: auto; } .rv-done svg path { stroke: Canvas; } }
 /* The link at the foot of a section that has more rows than it shows. */
-table.inbox tr.sec-more td { padding: 6px 12px; box-shadow: inset 3px 0 0 var(--sec-c); font-size: var(--fs-sm); }
+table.inbox tr.sec-more td { height: auto; padding: 8px 12px 8px 70px; font-size: var(--fs-sm); }
 table.inbox tr.sec-more a { color: var(--accent); }
-table.inbox tbody.sec tr.row td.c-st { box-shadow: inset 3px 0 0 var(--sec-c); }
+
+/* The card: the first and last cells of a row draw its sides, the header
+   its top, the last row its bottom, with the corners rounded there. The
+   row that parts two cards draws nothing. A list not grouped is one card,
+   its first row its top. */
+table.inbox tbody > tr > :first-child { border-left: 1px solid var(--card-b); }
+table.inbox tbody > tr > :last-child { border-right: 1px solid var(--card-b); }
+table.inbox tbody:not(.sec) > tr:first-child > td { border-top: 1px solid var(--card-b); }
+table.inbox tbody:not(.sec) > tr:first-child > :first-child { border-top-left-radius: var(--card-r); }
+table.inbox tbody:not(.sec) > tr:first-child > :last-child { border-top-right-radius: var(--card-r); }
+table.inbox tbody > tr:last-child > * { border-bottom-color: var(--card-b); }
+table.inbox tbody > tr:last-child > :first-child { border-bottom-left-radius: var(--card-r); }
+table.inbox tbody > tr:last-child > :last-child { border-bottom-right-radius: var(--card-r); }
+table.inbox tr.sec-gap > td { height: 16px; padding: 0; border: 0; background: none; }
+table.prs tbody.sec.folded + tbody.sec.folded tr.sec-gap > td { height: 8px; }
+/* A folded card is its header alone, which closes it at the bottom too. */
+table.inbox tbody > tr.sec-head:last-child > th { border-bottom-color: var(--card-b); border-radius: var(--card-r); }
 
 /* A section's header: its fold button, glyph, name and count; what the
    status means is the name's title. Folded, its name steps back and a click
    anywhere on it opens it. */
-/* A size up from the rows and on a band of the subtle background, between
-   the border's lines, so a header never reads as one of them; the room
-   above a header, a border of the page's background, parts it from the
-   section before, and a cell's height takes in its border. The stripe of
-   its rows starts on it. */
+/* The top of its card, a size up from the rows, on a tint of the text
+   colour, so a header never reads as one of them. Folded sections one
+   after another are a list of their headers: they keep closer. */
 table.prs tr.sec-head th {
-  --sec-gap: 16px;
-  height: calc(var(--sec-h) + var(--sec-gap));
-  padding: 0 8px 0 0;
-  border-top: var(--sec-gap) solid var(--bg);
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-subtle) padding-box;
-  box-shadow: inset 3px 0 0 var(--sec-c), inset 0 1px 0 var(--border);
+  height: var(--sec-h);
+  padding: 0 12px;
+  border-top: 1px solid var(--card-b);
+  border-bottom: 1px solid var(--hairline);
+  border-radius: var(--card-r) var(--card-r) 0 0;
+  background: var(--card-head);
   font-size: var(--fs-base);
   font-weight: 400;
   text-align: left;
   vertical-align: middle;
 }
-table.prs tbody.sec:first-of-type tr.sec-head th { --sec-gap: 0px; }
-/* Folded sections one after another are a list of their headers: they
-   keep close, a gap of a few pixels. */
-table.prs tbody.sec.folded + tbody.sec.folded tr.sec-head th { --sec-gap: 4px; }
 .sec-line { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
 .sec-fold { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; }
 .sec-head.folded .chevron, section.closed details:not([open]) .chevron { transform: rotate(-90deg); }
 .sec-name { color: var(--fg); font-size: var(--fs-lg); font-weight: 600; }
-.sec-count { flex: none; padding: 0 7px; border-radius: var(--radius-pill); background: var(--selected-bg); color: var(--fg); font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 18px; }
+.sec-count { flex: none; color: var(--muted); font-size: var(--fs-md); font-weight: 400; font-variant-numeric: tabular-nums; }
 .sec-why { min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; }
 .sec-why::before { content: "·"; margin-right: 8px; color: var(--fg-faint); }
 .sec-head.folded { cursor: pointer; }
-.sec-head.folded :is(.sec-name, .sec-count) { color: var(--muted); }
-.sec-head.folded:hover > th { background-color: color-mix(in srgb, var(--fg) 6%, var(--bg-subtle)); }
-/* The title column has one left edge: a section's name and the column's
-   head start where a row's title does, after the glyph of its checks, and
-   a header's glyph stands over that one. The wider fold takes the room of
-   the status column. A card, on a narrow window, has no head, and its
-   title already starts under the name with the narrower fold. */
+.sec-head.folded .sec-name { color: var(--muted); }
+.sec-head.folded:hover > th { background-color: var(--hover-bg); }
+/* The title column has one left edge: a section's name, the column's head
+   and the link to a whole section start where a row's title does, after
+   its author's picture. A card, on a narrow window, has no head. */
 @media (min-width: 721px) {
   .sec-fold { width: 28px; }
   .sec-line > .st { margin-inline: 1px; }
-  table.inbox thead th.c-title { padding-left: 30px; }
+  table.inbox thead th.c-title { padding-left: 42px; }
 }
 
 /* The tracked pull requests no longer open fold away under the list, under
@@ -1820,7 +1861,11 @@ table.prs tbody.sec.folded + tbody.sec.folded tr.sec-head th { --sec-gap: 4px; }
    the room of a glyph. */
 section.closed { margin-top: 24px; }
 section.closed > h2 { margin-bottom: 8px; color: var(--muted); font-size: var(--fs-base); }
-section.closed summary { display: flex; align-items: center; gap: 8px; height: var(--sec-h); padding: 0 8px 0 0; border-bottom: 1px solid var(--hairline); color: var(--muted); font-size: var(--fs-md); list-style: none; cursor: pointer; }
+/* Under the list they are one more card, folded like a section. */
+section.closed details { --card-b: var(--border); overflow: hidden; border: 1px solid var(--card-b); border-radius: var(--radius-lg); background: var(--bg); }
+section.closed summary { display: flex; align-items: center; gap: 8px; height: var(--sec-h); padding: 0 12px; border-radius: calc(var(--radius-lg) - 1px); background: color-mix(in srgb, var(--fg) 2.5%, var(--bg)); color: var(--muted); font-size: var(--fs-md); list-style: none; cursor: pointer; }
+section.closed details[open] > summary { border-bottom: 1px solid var(--hairline); border-end-start-radius: 0; border-end-end-radius: 0; }
+section.closed details table.closed-prs tr:last-child > td { border-bottom: 0; }
 section.closed summary::-webkit-details-marker { display: none; }
 section.closed summary:hover { background: var(--hover-bg); }
 section.closed summary .sec-name { margin-left: 20px; color: var(--muted); }
@@ -1835,22 +1880,17 @@ table.closed-prs .c-rev { width: 112px; color: var(--muted); font-size: var(--fs
 table.closed-prs .c-act { width: 96px; text-align: right; }
 table.closed-prs tr.row:not(:hover, :focus-within) .c-act .btn { color: var(--muted); }
 
-/* Under 1280px the author goes, under 1100px the size: their columns keep
-   no width, since a column the cells leave would still be spanned by the
-   section headers and take a share of the room. At 720px a row is a card of
-   two lines: the glyph and the title, then the revisions, the effort and
+/* Under 1100px the size goes: its column keeps no width, since a column the
+   cells leave would still be spanned by the section headers and take a
+   share of the room. At 720px a row is a card of three lines: the glyph
+   and the title, the line under it, then the revisions, the effort and
    when it was updated. */
-@media (max-width: 1280px) { table.prs .c-author { width: 0; padding: 0; visibility: hidden; } }
 @media (max-width: 1100px) { table.prs .c-size { width: 0; padding: 0; visibility: hidden; } }
 /* There, beside the nav, the title would keep little more than its ticket
    prefix: the prefix leaves the row, not its accessible name (the tooltip
-   has the whole title), and classic's Revisions column narrows, its
-   estimate since your review left to the tooltip, as terminal and cyber,
-   whose signals need their wider column, always do. */
+   has the whole title). */
 @media (max-width: 1100px) {
-  :root { --col-rev-w: 200px; }
   table.prs .pr-title .pre { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .signal .since { display: none; }
 }
 
 /* ---------- filters and labels ---------- */
@@ -1999,20 +2039,41 @@ button.label.quiet:hover { color: var(--fg); }
   /* A section's name that does not fit gives up its end, not its count. */
   table.prs .sec-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   table.prs .sec-why { display: none; }
-  table.inbox tbody.sec tr.row td.c-st { box-shadow: none; }
-  table.inbox tbody.sec tr.row { box-shadow: inset 3px 0 0 var(--sec-c); }
+  /* A card is its body, a block here, which draws its border whole. */
+  table.inbox tbody { overflow: hidden; border: 1px solid var(--card-b); border-radius: var(--card-r); }
+  table.inbox tbody > tr > :nth-child(n) { border-inline: 0; border-radius: 0; }
+  table.inbox tbody > tr:last-child > :nth-child(n), table.inbox tbody:not(.sec) > tr:first-child > td { border-block: 0; }
+  table.inbox tr.sec-gap { display: none; }
+  table.inbox tbody + tbody { margin-top: 12px; }
+  table.prs tbody.sec.folded + tbody.sec.folded { margin-top: 6px; }
+  table.prs tr.sec-head th { border-top: 0; }
+  table.prs tbody.folded tr.sec-head th { border-bottom: 0; }
   table.prs tr.row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 6px 8px; border-bottom: 1px solid var(--hairline); }
   table.prs tr.row td { display: block; width: auto; height: auto; padding: 0; border: 0; text-align: left; }
   /* The title has its line to itself: the revisions, the effort and the
      age go under it. */
   table.prs tr.row td.c-title { flex: 1 1 100%; min-width: 0; }
-  table.prs tr.row :is(.c-size, .c-author) { display: none; }
+  table.prs tr.row .c-size { display: none; }
+  table.prs tbody > tr:last-child { border-bottom: 0; }
+  /* The counters go on the card's last line with nothing kept for an empty
+     slot, the line starting under the title's text. */
+  table.prs .icons { justify-content: flex-start; gap: 8px; }
+  table.prs .icons .slot:is(.threads, .stack, .ci) { width: auto; }
+  table.prs .icons .slot:not(:has([role], details)) { display: none; }
+  table.prs tr.row td.c-icons:not(:has([role], details)) { display: none; }
+  /* The line under the title's lines starts under its text, with the
+     checks or, with none, the effort. */
+  table.inbox tr.row td.c-icons, table.inbox tr.row td.c-icons:not(:has([role], details)) + td.c-effort { margin-left: 34px; }
+  table.inbox tr.row td.c-icons:not(:has([role], details)) + td.c-effort::before { content: none; }
   table.prs tr.row td:is(.c-rev, .c-effort, .c-when) { font-size: var(--fs-sm); }
   /* The lines under the title start where its text does: the status
      glyph stands in the row's padding, its margin taking back its width
      and the gap after it, which leave the title the whole line. */
   table:is(.inbox, .closed-prs) tr.row { padding-left: 28px; }
   table:is(.inbox, .closed-prs) tr.row td.c-st { margin-left: -20px; }
+  /* The review mark is wider than a closed row's dot: its margins take
+     back all of its width and the gap after it. */
+  table.inbox tr.row td.c-st { margin-inline: -22px -2px; }
   table.inbox tr.row td:is(.c-effort, .c-when)::before { content: "·"; margin-right: 8px; color: var(--fg-faint); }
   /* Between the dots that part a card's line, the effort's own would read
      as one more part: its level and time go with a space. */
@@ -2635,6 +2696,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
   --cmdline-h: 22px;
   --nav-w: 208px;
   --row-h: 28px;
+  --row2-h: 42px;
   --cols-h: 26px;
   --sec-h: 32px;
   --side-w: 272px;
@@ -2788,9 +2850,9 @@ dialog.review-box::backdrop { background: var(--backdrop); }
   --cmdline-h: 24px;
   --nav-w: 264px;
   --row-h: 32px;
+  --row2-h: 46px;
   --cols-h: 28px;
   --sec-h: 36px;
-  --col-rev-w: 232px;
   --col-size-w: 120px;
   --col-when-w: 64px;
   --side-w: 300px;
@@ -2809,7 +2871,6 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 /* Monospace leaves the Revisions column of the list no room for the
    estimate since your review, which the title has, and the title column
    needs the room more. */
-:root[data-style="terminal"] .signal .since { display: none; }
 /* Monospace is wider: the search box grows until its placeholder fits. */
 :root[data-style="terminal"] .search-box { max-width: 380px; }
 /* Under 1100px the toolbar of the list keeps to one row: its buttons
@@ -2919,10 +2980,9 @@ dialog.review-box::backdrop { background: var(--backdrop); }
   --cmdline-h: 28px;
   --nav-w: 264px;
   --row-h: 38px;
+  --row2-h: 54px;
   --cols-h: 32px;
   --sec-h: 42px;
-  --col-rev-w: 232px;
-  --col-rev-grouped-w: 184px;
   --col-size-w: 120px;
   --col-effort-w: 112px;
   --col-when-w: 64px;
@@ -3321,7 +3381,6 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="cyber"] table.prs tr.unread .pr-title { font-weight: 600; -webkit-text-stroke: 0.3px currentColor; }
 :root[data-style="cyber"] table.prs tbody tr.row:hover { background: color-mix(in srgb, var(--bg-subtle), var(--accent) 5%); }
 /* As in terminal, the estimate since your review is in the title only. */
-:root[data-style="cyber"] .signal .since { display: none; }
 /* The search box grows until its placeholder fits, and under 1100px the
    toolbar keeps to one row, as in terminal. */
 :root[data-style="cyber"] .search-box { max-width: 380px; }

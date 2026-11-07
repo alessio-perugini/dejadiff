@@ -1036,3 +1036,69 @@ func TestCountPushed(t *testing.T) {
 		})
 	}
 }
+
+func TestStackEntries(t *testing.T) {
+	pr := func(n int, base, head string) PRSummary {
+		return PRSummary{Number: n, Title: fmt.Sprintf("PR %d", n), Author: "alice", BaseRef: base, HeadRef: head, Draft: n == 3}
+	}
+	entry := func(n int) stackEntry {
+		return stackEntry{Number: n, Title: fmt.Sprintf("PR %d", n), Author: "alice", Draft: n == 3}
+	}
+	tests := []struct {
+		name   string
+		prs    []PRSummary
+		number int
+		want   []stackEntry
+	}{
+		{name: "in no stack", prs: []PRSummary{pr(1, "main", "a"), pr(2, "main", "b")}, number: 1, want: nil},
+		{
+			name:   "middle of a stack names every member, bottom first",
+			prs:    []PRSummary{pr(3, "b", "c"), pr(1, "main", "a"), pr(2, "a", "b"), pr(9, "main", "z")},
+			number: 2,
+			want:   []stackEntry{entry(1), entry(2), entry(3)},
+		},
+		{
+			name:   "one branch of a branching stack leaves the other out",
+			prs:    []PRSummary{pr(1, "main", "a"), pr(4, "a", "d"), pr(2, "a", "b"), pr(3, "b", "c")},
+			number: 4,
+			want:   []stackEntry{entry(1), entry(4)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			byNumber := map[int]PRSummary{}
+			for _, p := range tt.prs {
+				byNumber[p.Number] = p
+			}
+			if got := stackEntries(newStackIndex(tt.prs), byNumber, tt.number); !slices.Equal(got, tt.want) {
+				t.Errorf("got %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestListedDropsCommits(t *testing.T) {
+	tests := []struct {
+		name string
+		pr   PR
+	}{
+		{name: "no revisions", pr: PR{Number: 1}},
+		{name: "commits of every revision", pr: PR{Number: 2, Revisions: []Revision{
+			{N: 1, SHA: "a", Commits: []Commit{{SHA: "a"}}}, {N: 2, SHA: "b", Commits: []Commit{{SHA: "a"}, {SHA: "b"}}}}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.pr.listed()
+			for i, r := range got.Revisions {
+				if r.Commits != nil || r.SHA != tt.pr.Revisions[i].SHA || r.N != tt.pr.Revisions[i].N {
+					t.Errorf("revision %d is %+v, want r%d %s without commits", i, r, tt.pr.Revisions[i].N, tt.pr.Revisions[i].SHA)
+				}
+			}
+			for i, r := range tt.pr.Revisions {
+				if r.Commits == nil {
+					t.Errorf("revision %d of the stored pull request lost its commits", i)
+				}
+			}
+		})
+	}
+}

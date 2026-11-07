@@ -123,6 +123,9 @@ type PRSummary struct {
 	// Requested are who GitHub waits for a review from: people by login,
 	// teams as org/slug. A listing has them, a sync does not.
 	Requested []string `json:"requested,omitempty"`
+	// Unresolved counts the review threads not resolved yet, among the first
+	// hundred a listing reads.
+	Unresolved int `json:"unresolved,omitempty"`
 }
 
 // reviewsField selects the latest reviews that approved or requested changes,
@@ -179,6 +182,7 @@ fragment Summary on PullRequest {
   labels(first: 50) { nodes { name color } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { filteredCount }
+  reviewThreads(first: 100) { nodes { isResolved } }
   ` + reviewsField + `
   ` + reviewRequestsField + `
 }`
@@ -316,6 +320,23 @@ func (r gqlReviews) mine() string {
 		}
 	}
 	return ""
+}
+
+// gqlThreadStates are whether each review thread of a pull request is
+// resolved.
+type gqlThreadStates struct {
+	Nodes []struct{ IsResolved bool }
+}
+
+// unresolved counts the threads not resolved yet.
+func (t gqlThreadStates) unresolved() int {
+	n := 0
+	for _, th := range t.Nodes {
+		if !th.IsResolved {
+			n++
+		}
+	}
+	return n
 }
 
 type gqlPageInfo struct {
@@ -538,6 +559,7 @@ func (g *GitHub) listPullRequests(ctx context.Context, query, owner, repo string
 						TimelineItems            struct{ FilteredCount int }
 						Reviews                  gqlReviews
 						ReviewRequests           gqlReviewRequests
+						ReviewThreads            gqlThreadStates
 					}
 				}
 			}
@@ -570,7 +592,7 @@ func (g *GitHub) listPullRequests(ctx context.Context, query, owner, repo string
 				Author: login(n.Author), UpdatedAt: n.UpdatedAt, BaseRef: n.BaseRefName, HeadRef: n.HeadRefName, HeadOID: n.HeadRefOid,
 				Labels: n.Labels.Nodes, CI: n.Commits.checks(), ForcePushes: n.TimelineItems.FilteredCount,
 				CrossRepo: n.IsCrossRepository, DefaultHead: !n.IsCrossRepository && n.HeadRefName == trunk,
-				Review: n.Reviews.mine(), Requested: n.ReviewRequests.names(),
+				Review: n.Reviews.mine(), Requested: n.ReviewRequests.names(), Unresolved: n.ReviewThreads.unresolved(),
 			})
 			// A pull request opened or updated while paging can shift a page and show up twice.
 			if !seen[n.Number] {

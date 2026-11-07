@@ -191,24 +191,29 @@ func TestOpenPullRequests(t *testing.T) {
 	type pr struct {
 		number, forcePushes int
 		updated             string
+		threads             string // whether each review thread is resolved, as "rru"
 	}
 	tests := []struct {
-		name       string
-		prs        []pr // in creation order
-		wantOrder  []int
-		wantCounts map[int]int
+		name           string
+		prs            []pr // in creation order
+		wantOrder      []int
+		wantCounts     map[int]int
+		wantUnresolved map[int]int
 	}{
 		{
-			name:       "sorted by last update",
-			prs:        []pr{{1, 0, "2026-10-01"}, {2, 3, "2026-10-03"}, {3, 1, "2026-10-02"}},
-			wantOrder:  []int{2, 3, 1},
-			wantCounts: map[int]int{1: 0, 2: 3, 3: 1},
+			name:           "sorted by last update, with the review threads not resolved counted",
+			prs:            []pr{{1, 0, "2026-10-01", ""}, {2, 3, "2026-10-03", "rur"}, {3, 1, "2026-10-02", "uu"}},
+			wantOrder:      []int{2, 3, 1},
+			wantCounts:     map[int]int{1: 0, 2: 3, 3: 1},
+			wantUnresolved: map[int]int{1: 0, 2: 1, 3: 2},
 		},
 		{
-			name:       "page over GitHub's timeline limit is read again in smaller pages",
-			prs:        []pr{{1, 120, "2026-10-01"}, {2, 120, "2026-10-02"}, {3, 120, "2026-10-03"}, {4, 2, "2026-10-04"}, {5, 2, "2026-10-05"}},
-			wantOrder:  []int{5, 4, 3, 2, 1},
-			wantCounts: map[int]int{1: 120, 2: 120, 3: 120, 4: 2, 5: 2},
+			name: "page over GitHub's timeline limit is read again in smaller pages",
+			prs: []pr{{1, 120, "2026-10-01", ""}, {2, 120, "2026-10-02", ""}, {3, 120, "2026-10-03", ""}, {4, 2, "2026-10-04", ""},
+				{5, 2, "2026-10-05", ""}},
+			wantOrder:      []int{5, 4, 3, 2, 1},
+			wantCounts:     map[int]int{1: 120, 2: 120, 3: 120, 4: 2, 5: 2},
+			wantUnresolved: map[int]int{1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
 		},
 	}
 	for _, tt := range tests {
@@ -224,8 +229,12 @@ func TestOpenPullRequests(t *testing.T) {
 				for _, p := range tt.prs[start:end] {
 					count := min(p.forcePushes, budget)
 					budget -= count
-					nodes = append(nodes, fmt.Sprintf(`{"number":%d,"title":"t","updatedAt":"%sT00:00:00Z","headRefOid":"h","timelineItems":{"filteredCount":%d}}`,
-						p.number, p.updated, count))
+					var threads []string
+					for _, c := range p.threads {
+						threads = append(threads, fmt.Sprintf(`{"isResolved":%t}`, c == 'r'))
+					}
+					nodes = append(nodes, fmt.Sprintf(`{"number":%d,"title":"t","updatedAt":"%sT00:00:00Z","headRefOid":"h","timelineItems":{"filteredCount":%d},`+
+						`"reviewThreads":{"nodes":[%s]}}`, p.number, p.updated, count, strings.Join(threads, ",")))
 				}
 				return fmt.Sprintf(`{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":%t,"endCursor":"%d"},"nodes":[%s]}}}}`,
 					end < len(tt.prs), end, strings.Join(nodes, ","))
@@ -237,13 +246,14 @@ func TestOpenPullRequests(t *testing.T) {
 			}
 
 			var order []int
-			counts := map[int]int{}
+			counts, unresolved := map[int]int{}, map[int]int{}
 			for _, p := range prs {
 				order = append(order, p.Number)
 				counts[p.Number] = p.ForcePushes
+				unresolved[p.Number] = p.Unresolved
 			}
-			if !reflect.DeepEqual(order, tt.wantOrder) || !reflect.DeepEqual(counts, tt.wantCounts) {
-				t.Errorf("got order %v counts %v, want %v %v", order, counts, tt.wantOrder, tt.wantCounts)
+			if !reflect.DeepEqual(order, tt.wantOrder) || !reflect.DeepEqual(counts, tt.wantCounts) || !reflect.DeepEqual(unresolved, tt.wantUnresolved) {
+				t.Errorf("got order %v counts %v unresolved %v, want %v %v %v", order, counts, unresolved, tt.wantOrder, tt.wantCounts, tt.wantUnresolved)
 			}
 		})
 	}

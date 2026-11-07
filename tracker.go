@@ -448,6 +448,11 @@ type Tracker struct {
 	syncMu   sync.Mutex // one sync at a time keeps concurrent fetches off the same mirror; GitHub is asked outside it
 	listMu   sync.Mutex
 	lists    map[RepoRef]openList // the latest listing of each repository
+	// listsPath is the file the listings are kept in across restarts, none
+	// when empty; saveMu keeps one write of it at a time, each of the
+	// listings as they were when it began.
+	listsPath string
+	saveMu    sync.Mutex
 	// unwatches counts the Unwatch calls of each repository: a sync that
 	// asked GitHub before one leaves that repository's pull requests out.
 	unwatchMu sync.Mutex
@@ -465,8 +470,49 @@ type openList struct {
 	expired time.Time
 }
 
-func NewTracker(gh *GitHub, store *Store, reposDir string, gitEnv []string) *Tracker {
-	return &Tracker{gh: gh, store: store, reposDir: reposDir, gitEnv: gitEnv}
+// savedList is a listing as listsPath keeps it.
+type savedList struct {
+	PRs  []PRSummary `json:"prs"`
+	At   time.Time   `json:"at"`
+	UpTo time.Time   `json:"upTo"`
+}
+
+// NewTracker makes a tracker that starts from the listings kept in
+// listsPath: a page draws the latest one at once after a restart, and the
+// next listing asks GitHub only for the pull requests updated since. A file
+// that does not parse is left for the next listing to write over.
+func NewTracker(gh *GitHub, store *Store, reposDir, listsPath string, gitEnv []string) *Tracker {
+	t := &Tracker{gh: gh, store: store, reposDir: reposDir, gitEnv: gitEnv, listsPath: listsPath, lists: map[RepoRef]openList{}}
+	var saved map[string]savedList
+	if err := readJSONFile(listsPath, &saved); err != nil {
+		log.Printf("listings: %v", err)
+	}
+	for key, l := range saved {
+		if owner, repo, ok := strings.Cut(key, "/"); ok && !l.At.IsZero() {
+			t.lists[RepoRef{Owner: owner, Repo: repo}] = openList{prs: l.PRs, at: l.At, upTo: l.UpTo}
+		}
+	}
+	return t
+}
+
+// saveLists writes the latest listing of every repository to listsPath.
+func (t *Tracker) saveLists() {
+	if t.listsPath == "" {
+		return
+	}
+	t.saveMu.Lock()
+	defer t.saveMu.Unlock()
+	t.listMu.Lock()
+	saved := make(map[string]savedList, len(t.lists))
+	for r, l := range t.lists {
+		if !l.at.IsZero() {
+			saved[r.Owner+"/"+r.Repo] = savedList{PRs: l.prs, At: l.at, UpTo: l.upTo}
+		}
+	}
+	t.listMu.Unlock()
+	if err := writeJSONFile(t.listsPath, saved); err != nil {
+		log.Printf("save listings: %v", err)
+	}
 }
 
 func (t *Tracker) Repo(ctx context.Context, ref PRRef) (*Repo, error) {
@@ -949,13 +995,17 @@ func (t *Tracker) OpenPullRequests(ctx context.Context, owner, repo string, full
 	t.listMu.Lock()
 	cur, had := t.lists[r]
 	next.expired = cur.expired
-	if !had || cur.at.Before(next.at) {
+	newer := !had || cur.at.Before(next.at)
+	if newer {
 		if t.lists == nil {
 			t.lists = map[RepoRef]openList{}
 		}
 		t.lists[r] = next
 	}
 	t.listMu.Unlock()
+	if newer {
+		t.saveLists()
+	}
 
 	checked := map[string]func(*PR){}
 	for _, s := range next.prs {
@@ -974,7 +1024,7 @@ func (t *Tracker) OpenPullRequests(ctx context.Context, owner, repo string, full
 
 // KnownOpen lists the open pull requests of a repository as dejadiff knows
 // them, without asking GitHub, for a page to draw while it asks: the latest
-// listing, however old, or before the first one since dejadiff started, the
+// listing, however old, kept across restarts, or before the first one, the
 // tracked pull requests last synced open, latest push first. listed is false
 // for those, which tell no stack: their branches may be a fork's or the
 // default one. ok is false when there is no listing and none is tracked open.

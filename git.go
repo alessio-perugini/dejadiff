@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -527,21 +528,54 @@ func (r *Repo) DiffPaths(ctx context.Context, from, to string, paths []string, o
 	if o.PathsOnly {
 		args = append(args, "--max-depth=0")
 	}
-	args = append(append(args, from, to, "--"), literalPathspecs(paths)...)
+	specs, loose := pathspecs(paths)
+	args = append(append(args, from, to, "--"), specs...)
 	out, err := r.run(ctx, []string{"GIT_LITERAL_PATHSPECS=0"}, nil, args...)
-	return string(out), err
+	if err != nil || !loose {
+		return string(out), err
+	}
+	// A glob may have matched other files too: only the ones asked for stay.
+	var kept strings.Builder
+	for _, section := range diffSections(string(out)) {
+		if oldPath, newPath := sectionPaths(section); slices.Contains(paths, oldPath) || slices.Contains(paths, newPath) {
+			kept.WriteString(section)
+		}
+	}
+	return kept.String(), nil
 }
 
-// literalPathspecs makes paths pathspecs git takes byte for byte from the top
-// of the tree. A plain path is normalized first: Git for Windows reads "\" as
+// lossyArgs is set where a program's arguments cannot carry every byte of a
+// path: Windows hands them over as UTF-16, where a byte that is not UTF-8
+// turns into U+FFFD.
+var lossyArgs = runtime.GOOS == "windows"
+
+// pathspecs makes paths pathspecs git takes byte for byte from the top of
+// the tree. A plain path is normalized first: Git for Windows reads "\" as
 // "/", and "x:..." or "\..." as an absolute path outside the repository. The
-// magic needs GIT_LITERAL_PATHSPECS=0.
-func literalPathspecs(paths []string) []string {
-	specs := make([]string, len(paths))
+// magic needs GIT_LITERAL_PATHSPECS=0. Where the arguments are lossy, a path
+// that is not UTF-8 is a glob instead, each such byte and each of the glob's
+// own characters any one byte: loose says so, and the caller keeps, of what
+// git answers, the paths it asked for alone.
+func pathspecs(paths []string) (specs []string, loose bool) {
+	specs = make([]string, len(paths))
 	for i, p := range paths {
-		specs[i] = ":(top,literal)" + p
+		if !lossyArgs || utf8.ValidString(p) {
+			specs[i] = ":(top,literal)" + p
+			continue
+		}
+		var glob strings.Builder
+		for len(p) > 0 {
+			r, n := utf8.DecodeRuneInString(p)
+			if r == utf8.RuneError && n <= 1 || strings.ContainsRune(`*?[\`, r) {
+				glob.WriteByte('?')
+			} else {
+				glob.WriteString(p[:n])
+			}
+			p = p[n:]
+		}
+		specs[i], loose = ":(top,glob)"+glob.String(), true
 	}
-	return specs
+	return specs, loose
 }
 
 // TreePaths tells which of paths are a directory in from or in to.

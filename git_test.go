@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -90,7 +91,8 @@ func (g *testRepo) commit(files map[string]string) string {
 
 func (g *testRepo) checkout(rev string) {
 	g.t.Helper()
-	g.git("read-tree", rev)
+	// Git for Windows refuses names like "a*b" here too unless told otherwise.
+	g.git("-c", "core.protectNTFS=false", "read-tree", rev)
 	g.git("update-ref", "--no-deref", "HEAD", rev)
 	g.head = rev
 }
@@ -362,6 +364,32 @@ func TestRangeDiff(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("got %v, want %v:\n%s", got, tt.want, text)
+			}
+		})
+	}
+}
+
+func TestPathspecs(t *testing.T) {
+	tests := []struct {
+		name      string
+		lossy     bool
+		paths     []string
+		want      []string
+		wantLoose bool
+	}{
+		{name: "UTF-8 is literal", lossy: true, paths: []string{"a/b*c.go", "café.go"}, want: []string{":(top,literal)a/b*c.go", ":(top,literal)café.go"}},
+		{name: "not UTF-8 is literal where arguments carry any byte", paths: []string{"\xff.go"}, want: []string{":(top,literal)\xff.go"}},
+		{name: "not UTF-8 is a glob where arguments are lossy", lossy: true, paths: []string{"é\xff*[?\\.go", "a.go"},
+			want: []string{":(top,glob)é?????.go", ":(top,literal)a.go"}, wantLoose: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			was := lossyArgs
+			lossyArgs = tt.lossy
+			t.Cleanup(func() { lossyArgs = was })
+			got, loose := pathspecs(tt.paths)
+			if !slices.Equal(got, tt.want) || loose != tt.wantLoose {
+				t.Errorf("pathspecs(%q) = %q, %v; want %q, %v", tt.paths, got, loose, tt.want, tt.wantLoose)
 			}
 		})
 	}

@@ -38,6 +38,9 @@ func TestMarkMoved(t *testing.T) {
 		name       string
 		base, head map[string]string
 		ws         bool
+		// lossy gives git its paths as Windows does, where a byte that is not
+		// UTF-8 does not reach it.
+		lossy bool
 		// want are the moves of every file, as "path side line,lines other-path side line".
 		want []string
 	}{
@@ -170,9 +173,23 @@ func TestMarkMoved(t *testing.T) {
 			head: map[string]string{"\xff.go": "package x\n" + calls("a", 4), "b.go": "package x\n" + calls("b", 4) + block},
 			want: []string{`"\xff.go" -2,4 b.go +6`, `b.go +6,4 "\xff.go" -2`},
 		},
+		{
+			// The glob "?.go" matches "\xff.go" too, whose patch git writes
+			// after the one asked for: it must not stand in for its lines.
+			name:  "path not UTF-8 where the arguments are lossy",
+			base:  map[string]string{"\xfe.go": "package x\n" + block + calls("a", 4), "\xff.go": "package y\n" + calls("c", 4), "b.go": "package x\n" + calls("b", 4)},
+			head:  map[string]string{"\xfe.go": "package x\n" + calls("a", 4), "\xff.go": "package y\n" + calls("d", 4), "b.go": "package x\n" + calls("b", 4) + block},
+			lossy: true,
+			want:  []string{`"\xfe.go" -2,4 b.go +6`, `b.go +6,4 "\xfe.go" -2`},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.lossy {
+				was := lossyArgs
+				lossyArgs = true
+				t.Cleanup(func() { lossyArgs = was })
+			}
 			g := newTestRepo(t)
 			base := g.commit(tt.base)
 			head := g.commit(tt.head)

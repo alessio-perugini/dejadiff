@@ -4119,6 +4119,7 @@ function viewOf(page, sel) {
         what: from ? `what changed from r${from.n} to r${to.n}` : `r${to.n} against its base`,
         conflicts: d.conflicts,
         comments,
+        summary: Boolean(from),
       })];
     },
   };
@@ -6215,7 +6216,7 @@ const byFolder = (a, b) => byteOrder(dirOf(a.new), dirOf(b.new)) || byteOrder(a.
 // conflict markers. With code owners, the files come by owner, the ones you
 // own first, in the tree and in the diff. comments is what the diff takes
 // of review comments (commentsOf).
-function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [], replays = [], empty = 'No changes.', prTag, comments }) {
+function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [], replays = [], empty = 'No changes.', prTag, comments, summary = false }) {
   const near = nearObserver(page);
   // The tree drawn again for the same diff (load) keeps where it was
   // scrolled to and the file the keys were on; another diff starts at its top.
@@ -6443,11 +6444,95 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
       el('div', { class: 'gen-divider', title: 'Generated files are closed until you open them' }, 'Generated', el('span', { class: 'n' }, num(generated.length))),
       sections.slice(written.length)];
   }
-  const box = el('div', { class: 'diff-box' }, body);
+  const box = el('div', { class: 'diff-box' }, summary && changeSummary(page, d, sectionOf), body);
   map = diffMap(box, files, sections, viewed);
   box.append(map.strip);
   pinKeeper.disconnect();
   pinKeeper.observe(box);
+  return box;
+}
+
+// changeSummary lists, over the diff of one revision against another, each
+// run of changes in it: its file, the function git names it in, or its line,
+// and its lines added and deleted. It reads them from the server once
+// shown, as git diff with no context gives them. A click on one opens its
+// file there; its box ticks it off, for this page only, and the head counts
+// how many are left. A long list shows its first ones and the rest on ask.
+const SUMMARY_FIRST = 12;
+function changeSummary(page, d, sectionOf) {
+  const box = el('section', { class: 'change-summary', 'aria-label': 'What changed' });
+  const key = `${d.from}..${d.to}`;
+  page.summaryTicks ||= new Map();
+  if (!page.summaryTicks.has(key)) page.summaryTicks.set(key, new Set());
+  const ticks = page.summaryTicks.get(key);
+  const byPath = new Map(d.files.map((f) => [f.new, f]));
+  const draw = (files, all) => {
+    const hunks = files.flatMap((f) => f.hunks.map((h) => ({ f, h, id: `${f.new}\0${h.side}${h.line}` })));
+    const count = el('span', { class: 'muted' });
+    const counted = () => {
+      const left = hunks.filter((x) => !ticks.has(x.id)).length;
+      count.textContent = left ? `${num(left)} of ${num(hunks.length)} left` : 'all checked';
+      box.classList.toggle('done', left === 0);
+    };
+    const open = page.summaryOpen ?? true;
+    const head = el('button', {
+      type: 'button',
+      class: 'cs-head',
+      'aria-expanded': String(open),
+      onclick: () => {
+        page.summaryOpen = !open;
+        draw(files, all);
+      },
+    }, el('span', { class: 'chevron', 'aria-hidden': 'true' }), el('b', {}, 'What changed'),
+    el('span', { class: 'muted' }, `${plural(hunks.length, 'change')} in ${plural(files.length, 'file')}`), ' · ', count);
+    counted();
+    if (!open) {
+      box.replaceChildren(head);
+      return;
+    }
+    const shown = all || hunks.length <= SUMMARY_FIRST + 3 ? hunks : hunks.slice(0, SUMMARY_FIRST);
+    const list = el('ul', { class: 'cs-list' });
+    let last = null;
+    for (const { f, h, id } of shown) {
+      if (f !== last) {
+        last = f;
+        list.append(el('li', { class: 'cs-file' }, el('span', { class: 'muted' }, dirOf(f.new)), f.new.slice(dirOf(f.new).length)));
+      }
+      const tick = el('input', {
+        type: 'checkbox',
+        checked: ticks.has(id) || null,
+        'aria-label': `Checked ${f.new}:${h.line}`,
+        onchange: (e) => {
+          if (e.target.checked) ticks.add(id);
+          else ticks.delete(id);
+          e.target.closest('li').classList.toggle('ticked', e.target.checked);
+          counted();
+        },
+      });
+      const section = sectionOf.get(byPath.get(f.new));
+      list.append(el('li', { class: `cs-item${ticks.has(id) ? ' ticked' : ''}` }, tick,
+        el('button', {
+          type: 'button',
+          class: 'cs-go',
+          disabled: !section || null,
+          title: `Go to ${f.new}:${h.line}`,
+          onclick: () => section?.reveal((body) => body.revealLine?.(h.side, h.line)),
+        }, el('span', { class: 'cs-fn' }, h.func || (h.side === '-' ? `deleted at line ${h.line}` : `line ${h.line}`)),
+        el('span', { class: 'fstat' }, h.add > 0 && el('span', { class: 'add' }, `+${num(h.add)}`), h.add > 0 && h.del > 0 && ' ',
+          h.del > 0 && el('span', { class: 'del' }, `−${num(h.del)}`)),
+        el('span', { class: 'cs-line muted' }, `:${h.line}`))));
+    }
+    box.replaceChildren(head, list, shown.length < hunks.length && el('button', {
+      type: 'button',
+      class: 'btn small cs-more',
+      onclick: () => draw(files, true),
+    }, `Show all ${num(hunks.length)}`));
+  };
+  box.append(el('div', { class: 'cs-head muted' }, 'Reading what changed…'));
+  fetchView(page.cache ||= new Map(), `${prPath(page.pr)}/hunks?from=${d.from}&to=${d.to}${prefs.ws ? '&ws=1' : ''}`).then(
+    (res) => box.isConnected && (res.files?.length ? draw(res.files, false) : box.remove()),
+    (err) => box.isConnected && box.replaceChildren(el('div', { class: 'cs-head muted' }, `Could not list what changed: ${err.message}`)),
+  );
   return box;
 }
 
@@ -7193,11 +7278,12 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
     body.onLines?.();
   };
   body.append(...boxes);
-  // revealLine draws the chunk that holds the first line of a move, scrolls to it and flashes it.
+  // revealLine draws the chunk that holds a line of a side, the first line
+  // of a move or any changed one, scrolls to it and flashes it.
   body.revealLine = (side, line) => {
     const box = boxes[chunkOf(model, side, line)];
     box?.onNear(true);
-    const row = box?.querySelector(`[data-mv="${side}${line}"]`)?.closest('tr');
+    const row = (box?.querySelector(`[data-mv="${side}${line}"]`) || box?.querySelector(`td.ln[data-${side === '-' ? 'o' : 'n'}="${line}"]`))?.closest('tr');
     if (!row) return;
     scrollToLine(row);
     row.classList.add('flash');

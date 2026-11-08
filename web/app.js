@@ -2051,6 +2051,38 @@ const ROW_ICONS = {
 const counter = (kind, text, title) => text && el('span', { class: `counter ${kind}`, role: 'img', 'aria-label': title, title,
   html: `<svg viewBox="0 0 16 16" aria-hidden="true">${ROW_ICONS[kind]}</svg>` }, el('span', { 'aria-hidden': 'true' }, text));
 
+// ROW_LABELS is how many labels a row shows; the others wait in a menu.
+const ROW_LABELS = 3;
+
+// rowLabels shows a row's labels, each a filter: the first ROW_LABELS, then,
+// when there are more, a "+N" button, as the stack's counter is, whose menu
+// lists them all, so the ones the line would cut are a click away. Its
+// panel is fixed to the window, out of the line, which clips.
+function rowLabels(sum, labels, onLabel) {
+  const chip = (l) => labelChip(l, { quiet: true, onclick: () => onLabel(l.name), title: `Filter by ${labelName(l.name)}`, tabindex: '-1' });
+  if (labels.length <= ROW_LABELS) return labels.map(chip);
+  const rest = labels.length - ROW_LABELS;
+  const title = `${plural(labels.length, 'label')}: ${labels.map((l) => labelName(l.name)).join(', ')}`;
+  const box = menu({
+    cls: 'labels-menu',
+    key: `labels:#${sum.number}`,
+    title: `${title}. Click for all of them`,
+    label: `${plural(rest, 'more label')}, ${title}`,
+    summary: [`+${rest}`],
+    panel: [el('div', { class: 'menu-head' }, `${plural(labels.length, 'label')}: click one to filter by it`),
+      labels.map((l) => el('button', {
+        class: 'menu-item label-item', type: 'button', style: labelColor(l), title: `Filter by ${labelName(l.name)}`,
+        onclick: () => {
+          box.open = false;
+          onLabel(l.name);
+        },
+      }, el('span', { class: 'label-dot' }), labelText(l.name)))],
+  });
+  // As the labels on the line, it is no stop for Tab: Label ▾ reaches them.
+  box.querySelector(':scope > summary').tabIndex = -1;
+  return [...labels.slice(0, ROW_LABELS).map(chip), fixedPanel(box, 'left')];
+}
+
 // stackMenu is where a row stands in its stack, as "3/6" from the bottom,
 // a menu that lists the pull requests of the stack, top first, as stacks
 // are drawn, each a link to it; the row's own is marked. Its panel is fixed
@@ -2174,7 +2206,7 @@ function inboxRow(owner, repo, { sum, tracked, sync, seenNow }, { sinceOn, onLab
       // section nor its mark does: a pill before the title would start
       // that title off the edge of the others.
       sum.draft && glyph !== 'draft' && (prefs.flat || sum.status === 'mine') && el('span', {}, 'draft'),
-      (sum.labels || []).filter((l) => !kept.has(l.name.toLowerCase())).map((l) => labelChip(l, { quiet: true, onclick: () => onLabel(l.name), title: `Filter by ${labelName(l.name)}`, tabindex: '-1' })))))),
+      rowLabels(sum, (sum.labels || []).filter((l) => !kept.has(l.name.toLowerCase())), onLabel))))),
   el('td', { class: 'c-icons' }, rowIcons(owner, repo, sum)),
   el('td', { class: 'c-effort' }, effortCell(sum, tracked, sinceOn)),
   el('td', { class: 'c-size' }, sized ? sizeText(sized) : el('span', { class: 'muted' }, '—')),

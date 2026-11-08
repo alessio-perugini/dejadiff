@@ -1904,6 +1904,15 @@ table.prs .stack-menu > summary.btn:hover, table.prs .stack-menu[open] > summary
    past it too. */
 .stack-menu > .picker-panel.panel { width: min(440px, 100vw - 48px); padding: 4px; }
 .stack-item { gap: 10px; }
+/* The labels a row leaves out: "+N", drawn as the stack's counter, a
+   button of the line's size; open, the line lets its panel show. */
+table.prs .labels-menu > summary.btn { height: 18px; padding: 0 5px; border-color: transparent; border-radius: var(--radius-sm); background: var(--bg-subtle); color: var(--muted); font: inherit; font-variant-numeric: tabular-nums; }
+table.prs .labels-menu > summary.btn:hover, table.prs .labels-menu[open] > summary.btn { background: var(--hover-bg); color: var(--fg); }
+table.prs .extras:has(> .labels-menu[open]) { mask-image: none; }
+.labels-menu > .picker-panel.panel { width: min(320px, 100vw - 48px); padding: 4px; }
+.label-item { gap: 8px; width: 100%; border: 0; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.label-item:hover { background: var(--hover-bg); }
+.label-item .label-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stack-item:hover { background: var(--hover-bg); text-decoration: none; }
 .stack-item .pos { flex: none; width: 16px; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: right; }
 .stack-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

@@ -1319,7 +1319,14 @@ type diffResponse struct {
 	// the "to" revision, hiding the changes that came from the base branch.
 	Rebased   bool     `json:"rebased"`
 	Conflicts []string `json:"conflicts"`
-	Effort    Effort   `json:"effort"`
+	// BaseFiles, when Rebased, is how many files the base branch changed
+	// between the two merge bases, which the replay left out of the diff,
+	// and BaseTouched are the files of the diff among them, by their path
+	// on the right side: the lines round the author's change there may
+	// have moved under it.
+	BaseFiles   int      `json:"baseFiles,omitempty"`
+	BaseTouched []string `json:"baseTouched,omitempty"`
+	Effort      Effort   `json:"effort"`
 	// Codeowners is the CODEOWNERS file the owners of the files come from,
 	// none when the base of the pull request has none.
 	Codeowners *Codeowners `json:"codeowners,omitempty"`
@@ -1358,6 +1365,9 @@ func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp, err := compare(r.Context(), repo, from, to, opts)
+	if err == nil && resp.Rebased {
+		err = markBaseTouched(r.Context(), repo, from.Base, to.Base, &resp)
+	}
 	if err == nil {
 		err = markOwners(r.Context(), repo, pr.ownersBase(), &resp)
 	}
@@ -1390,6 +1400,27 @@ func compare(ctx context.Context, repo *Repo, from *Revision, to Revision, o Dif
 	}
 	resp.Files, resp.Effort = files, EstimateEffort(files)
 	return resp, nil
+}
+
+// markBaseTouched counts the files the base branch changed from oldBase to
+// newBase, and names the files of resp among them, by either of their
+// paths. It is a list of paths with no patch, as cheap as the diff's own.
+func markBaseTouched(ctx context.Context, repo *Repo, oldBase, newBase string, resp *diffResponse) error {
+	changed, err := repo.Changes(ctx, oldBase, newBase, DiffOptions{})
+	if err != nil {
+		return err
+	}
+	paths := make(map[string]bool, 2*len(changed))
+	for _, c := range changed {
+		paths[c.Old], paths[c.New] = true, true
+	}
+	resp.BaseFiles = len(changed)
+	for _, f := range resp.Files {
+		if paths[f.Old] || paths[f.New] {
+			resp.BaseTouched = append(resp.BaseTouched, f.New)
+		}
+	}
+	return nil
 }
 
 // pushStat is what one push changed: its revision against the previous

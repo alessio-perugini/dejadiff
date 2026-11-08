@@ -142,7 +142,9 @@ builder that keeps multi-platform images.
   by effort while the page syncs them, 100 at a time, and lists them again;
   the count says how many still wait, and which failed, and the counts of
   the sections leave them out until they are sized. Clicking a label on a
-  row filters by it too. Labels show as a dot in their GitHub colour and
+  row filters by it too. A row shows its first three labels; with more,
+  *+N* after them opens a list of them all, where a click filters by one
+  too. Labels show as a dot in their GitHub colour and
   their name, whose `:emoji:` codes show as emoji; the chips of the filters
   keep the tint. Sort by the last update, the least recent first too; by
   number, which follows creation, newest or oldest first; or by review

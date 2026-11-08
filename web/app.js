@@ -4266,7 +4266,14 @@ document.addEventListener('pointerdown', (e) => {
 function diffNote(page, from, to, d, takes) {
   const rebasedOnly = from && d.rebased && !d.files?.length
     && el('span', {}, 'Only rebased onto ', el('code', {}, short(to.base)), ', no change in content');
-  return el('div', { class: 'note facts' }, rebasedOnly, takes);
+  // A rebase with changes says what the replay left out: the files the base
+  // changed in between, and which of them the diff has too.
+  const touched = d.baseTouched?.length || 0;
+  const rebased = from && d.rebased && d.files?.length > 0 && d.baseFiles > 0 && el('span', { class: 'base-note' },
+    'Rebased onto ', el('code', {}, short(to.base)), `: the ${plural(d.baseFiles, 'file')} the base changed in between are left out`,
+    touched > 0 && [`, ${touched === 1 ? 'one is' : `${num(touched)} are`} in this diff too, marked `,
+      el('span', { class: 'base-mark', role: 'img', 'aria-label': 'base changed too' }, '⟲')]);
+  return el('div', { class: 'note facts' }, rebasedOnly, rebased, takes);
 }
 
 // commitHead shows a commit's message and author and, on a line of its own
@@ -6370,6 +6377,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   // Where each file stands in the review, for the tree's triage: viewed,
   // generated, viewed once and changed since, or not viewed yet.
   const triage = (f) => (viewed.has(f) ? 'viewed' : f.generated ? 'generated' : viewed.before?.(f) ? 'again' : 'new');
+  const touched = new Set(d.baseTouched || []);
   let budget = AUTO_OPEN_TOTAL;
   const sections = files.map((f) => {
     const lines = f.add + f.del;
@@ -6379,7 +6387,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     const conflict = (conflicted.has(f.new) && 'Did not replay cleanly onto the new base: the left side holds conflict markers')
       || (replayed.has(f.new) && 'Did not replay cleanly onto the pull request below: the right side holds conflict markers, or the side git kept');
     const section = fileSection(f, { viewed, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves, owners, inGroup: Boolean(groups), lines: lineSource(page, d), onViewed: countViewed, comments, most,
-      again: !viewed.has(f) && Boolean(viewed.before?.(f)) });
+      again: !viewed.has(f) && Boolean(viewed.before?.(f)), baseTouched: touched.has(f.new) });
     section.triage = () => triage(f);
     sectionOf.set(f, section);
     return section;
@@ -6903,10 +6911,13 @@ function filterTree(page) {
   page.tree.querySelector('.tree-none').hidden = any || !(q || status);
 }
 
+// BASE_TOUCHED says why a file wears the base's mark.
+const BASE_TOUCHED = 'The base branch changed this file too between the two revisions, and the replay left its changes out: the code round the author\'s change may have moved under it.';
+
 // fileSection is one file of a diff. Its header and body are built when it
 // first comes near the screen or is jumped to: until then a file costs one
 // empty element, however many files the diff has.
-function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previous, prTag, moves, owners, inGroup, lines, onViewed, comments, most = 1, again = false }) {
+function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previous, prTag, moves, owners, inGroup, lines, onViewed, comments, most = 1, again = false, baseTouched = false }) {
   const wasViewed = marks.has(f);
   // What the file stands for before it is drawn: its height when this diff
   // was last drawn, else a guess from its line counts.
@@ -6972,6 +6983,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
   // A modified file, most of them, wears no badge: the others stand out.
   const badge = () => f.status !== 'M' && el('span', { class: `fstatus s-${f.status}`, title: STATUS[f.status] }, f.status);
   const conflictTag = () => conflict && el('span', { class: 'tag conflict', title: conflict }, 'conflict');
+  const baseTag = () => baseTouched && el('span', { class: 'tag base-touched', title: BASE_TOUCHED }, '⟲ base');
   const genTag = () => f.generated && el('span', {
     class: 'tag generated',
     title: `${f.generated.detail}\nGenerated files start closed; open one to load it.`,
@@ -7030,7 +7042,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
   };
   // The tree's row is named by the file's path and its tags, in words.
   const rowTitle = (viewedNow) => [f.new, f.old !== f.new && `Renamed from ${f.old}`, f.status !== 'M' && f.status !== 'R' && STATUS[f.status],
-    conflict && 'conflict', again && !viewedNow && 'changed since you viewed it', f.generated && 'generated',
+    conflict && 'conflict', baseTouched && 'base changed too', again && !viewedNow && 'changed since you viewed it', f.generated && 'generated',
     yours && 'yours', viewedNow && 'viewed', notesLine()].filter(Boolean).join('\n');
   section.prepare = () => {
     if (body) return;
@@ -7085,7 +7097,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
         if (!e.target.closest('label, a')) setOpen(!isOpen());
       },
     }, fold, badge() || el('span', { class: 'fstatus-slot' }), pathLabel(f, name),
-    prTags(true), ownerTags(), conflictTag(), genTag(), big, loadHint,
+    prTags(true), ownerTags(), conflictTag(), baseTag(), genTag(), big, loadHint,
     movedLines > 0 && el('span', { class: 'moved', title: `${plural(movedLines, 'line')} moved within the diff are dimmed` }, `${num(movedLines)} moved`),
     stat(), comment,
     el('label', {
@@ -7228,6 +7240,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     el('span', { class: 'name' }, f.new.slice(dirOf(f.new).length)),
     prTags(false),
     conflict && el('span', { class: 'conflict-mark', 'aria-hidden': 'true' }, '!'),
+    baseTouched && el('span', { class: 'base-mark', 'aria-hidden': 'true' }, '⟲'),
     yours && el('span', { class: 'yours-dot', 'aria-hidden': 'true' }),
     notesTag(),
     stat(),

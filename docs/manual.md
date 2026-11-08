@@ -79,15 +79,9 @@ builder that keeps multi-platform images.
   your pull requests and the drafts start folded, a header alone where
   their rows would be. A click on a folded header opens it, a click on the
   arrow of an open one folds it, `za` does either, and the browser
-  remembers. Resting the pointer on a section's name says what it holds. A row is marked with its status. The marks of the two
-  sections of the reviews asked, *Changed since
-  your review*, *Updated since you looked* and *Not reviewed yet* are in the accent on their
-  sections' headers, and muted on the rows under them, where they would
-  only repeat the header; those of *Not opened yet*, *Up to date*, your
-  pull requests and the drafts are muted throughout. *Group by status* off
-  shows them all in one list by the sort, each row still marked with its
-  status, those three in the accent. A draft its section or its mark
-  does not name, as your own, says *draft* after its number. In sections,
+  remembers. Resting the pointer on a section's name says what it holds. A section is its name and its count, with no mark
+  of its own. *Group by status* off shows them all in one list by the
+  sort. A draft its section does not name, as your own, says *draft* after its number. In sections,
   the list is one page with the first 10 pull requests of every open
   section, so each shows however long the ones before it; a section with
   more ends in a link that shows it alone. A section alone, or the list not

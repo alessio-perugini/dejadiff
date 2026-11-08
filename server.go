@@ -75,6 +75,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/stack", s.stack)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/diff", s.diff)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/pushes", s.pushes)
+	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/hunks", s.hunks)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/files", s.fileDiffs)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/lines", s.fileLines)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/rangediff", s.rangeDiff)

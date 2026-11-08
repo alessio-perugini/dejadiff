@@ -2482,6 +2482,7 @@ async function markSeen(pr) {
 function renderPage(page) {
   page.header = el('div');
   page.stackStrip = el('div');
+  page.revStrip = el('div', { class: 'rev-strip-slot' });
   page.sideTabs = el('div', { class: 'side-tabs', role: 'tablist', 'aria-label': 'Left column' });
   page.tree = el('div', { class: 'tree', id: 'side-files', role: 'tabpanel', 'aria-labelledby': 'side-tab-files' });
   page.timeline = el('div', { class: 'timeline', id: 'side-revs', role: 'tabpanel', 'aria-labelledby': 'side-tab-revs' });
@@ -2515,7 +2516,7 @@ function renderPage(page) {
   page.activity = el('aside', { class: 'pr-activity', 'aria-label': 'Activity', hidden: prefs.activityHidden });
   page.actReviewers = null;
   page.shown = null;
-  app.replaceChildren(page.header, page.stackStrip,
+  app.replaceChildren(page.header, page.stackStrip, page.revStrip,
     el('div', { class: 'layout' }, page.side, el('div', { class: 'main' }, page.bar, page.desc, page.content), page.activity));
   barSize.disconnect();
   barSize.observe(page.bar);
@@ -3462,6 +3463,7 @@ const barEnd = (...items) => el('div', { class: 'bar-end' }, ...items);
 // has Submit review: the diff of a stack takes no comments.
 function drawBar(page) {
   const { pr, sel } = page;
+  drawRevStrip(page);
   const view = viewMenu(page);
   page.reviewButton = null;
   if (sel.stack) {
@@ -3515,6 +3517,90 @@ function drawBar(page) {
     onclick: () => markReviewed(page, reviewed ? '' : to.sha),
   }, reviewed ? `✓ r${to.n} reviewed` : `Mark r${to.n} reviewed`);
   page.bar.replaceChildren(compareMenu(page), tabs, barEnd(view, reviewButton(page), mark));
+}
+
+// drawRevStrip draws the revisions as points on a line under the header,
+// the base first, and the two compared joined by a band, so what the diff
+// shows reads at a glance. A click on a point shows what that push changed,
+// from the revision before it; a drag from one point to another compares
+// the two, and a click with Shift moves the left end only. The revision you
+// marked as reviewed says so under it. It shows only while two revisions or
+// a revision and its base are compared, and there are at least two.
+function drawRevStrip(page) {
+  const { pr, sel } = page;
+  const revs = pr.revisions || [];
+  if (sel.stack || sel.commit || sel.empty || revs.length < 2) {
+    page.revStrip.replaceChildren();
+    return;
+  }
+  const go = (from, to) => {
+    if (from !== sel.from || to !== sel.to) location.hash = prHash(pr, { from, to, tab: sel.tab === 'commits' && from !== 'base' ? 'commits' : null });
+  };
+  // The revision a click on r shows from: the one before it GitHub still has.
+  const before = (n) => available(pr).findLast((r) => r.n < n)?.n ?? 'base';
+  const pos = (n) => (n === 'base' ? 0 : revs.findIndex((r) => r.n === n) + 1);
+  const at = (n) => `${(100 * pos(n)) / revs.length}%`;
+  let drag = null;
+  let dragged = false; // the click a drag ends with picks nothing
+  const pick = (n, e) => {
+    if (n === 'base') go('base', sel.to);
+    else if (e.shiftKey) go(n < sel.to ? n : 'base', sel.to);
+    else go(before(n), n);
+  };
+  const point = (n, r) => {
+    const reviewed = r && r.sha === pr.reviewed;
+    const label = n === 'base' ? 'base' : `r${n}`;
+    const kind = !r ? short(revs[0].base) : r.missing ? 'gone' : [KIND_LABEL[r.kind] || r.kind, r.rebased && 'rebased'].filter(Boolean).join(', ');
+    const end = n === sel.to || n === sel.from;
+    const b = el('button', {
+      type: 'button',
+      class: `rs-point${end ? ' end' : ''}${reviewed ? ' reviewed' : ''}`,
+      style: `left: ${at(n)}`,
+      disabled: r?.missing || null,
+      title: n === 'base' ? 'Compare with the base' : `${label}: ${kind}${reviewed ? '; you reviewed it' : ''}. Click for what it changed, drag to another to compare, Shift-click to compare from it`,
+      'aria-label': n === 'base' ? 'Compare with the base' : `${label}, ${kind}${reviewed ? ', you reviewed it' : ''}`,
+      'aria-pressed': String(end),
+      onclick: (e) => !dragged && pick(n, e),
+    }, el('i', { 'aria-hidden': 'true' }), el('b', {}, label), el('span', { class: 'rs-kind' }, reviewed ? 'your review' : kind));
+    b.addEventListener('pointerdown', (e) => {
+      if (e.button === 0 && !b.disabled) drag = { from: n, to: n };
+    });
+    b.addEventListener('pointerenter', () => {
+      if (!drag || b.disabled) return;
+      drag.to = n;
+      paint(drag.from, drag.to);
+    });
+    return b;
+  };
+  const band = el('span', { class: 'rs-band', 'aria-hidden': 'true' });
+  const paint = (a, b) => {
+    const [lo, hi] = pos(a) <= pos(b) ? [a, b] : [b, a];
+    band.style.left = at(lo);
+    band.style.width = `${(100 * (pos(hi) - pos(lo))) / revs.length}%`;
+  };
+  paint(sel.from, sel.to);
+  const line = el('div', { class: 'rs-line' }, el('span', { class: 'rs-rail', 'aria-hidden': 'true' }), band,
+    point('base', null), revs.map((r) => point(r.n, r)));
+  // A drag ends wherever the button goes up: on another point it compares
+  // the two, older on the left; elsewhere it puts the band back.
+  line.addEventListener('pointerup', () => {
+    const d = drag;
+    drag = null;
+    if (!d || d.from === d.to) return;
+    dragged = true;
+    setTimeout(() => {
+      dragged = false;
+    });
+    const [lo, hi] = pos(d.from) <= pos(d.to) ? [d.from, d.to] : [d.to, d.from];
+    if (hi !== 'base') go(lo, hi);
+  });
+  line.addEventListener('pointerleave', () => {
+    if (!drag) return;
+    drag = null;
+    paint(sel.from, sel.to);
+  });
+  page.revStrip.replaceChildren(el('nav', { class: 'rev-strip', 'aria-label': 'Revisions compared' },
+    el('span', { class: 'rs-head' }, 'Revisions'), line));
 }
 
 // reviewButton is the bar's Submit review, which opens the review dialog,

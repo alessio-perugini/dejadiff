@@ -2297,7 +2297,9 @@ function closedTable(closed, title, folds) {
       type: 'button',
       title: `Stop tracking #${pr.number}`,
       onclick: async () => {
-        if (!confirm(`Stop tracking ${pr.owner}/${pr.repo}#${pr.number}? dejadiff forgets its review marks and review comments not posted yet.`)) return;
+        // A merged pull request is done with: it goes at once. A closed
+        // one may still be opened again, so that asks first.
+        if (pr.state !== 'MERGED' && !confirm(`Stop tracking ${pr.owner}/${pr.repo}#${pr.number}? dejadiff forgets its review marks and review comments not posted yet.`)) return;
         try {
           await api(prPath(pr), { method: 'DELETE' });
           route();

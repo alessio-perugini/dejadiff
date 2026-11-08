@@ -1034,6 +1034,9 @@ button.triage.t-viewed::before { background: var(--muted); }
 /* A file viewed once and changed since has its icon in the warning's
    colour, until it is viewed again. */
 .tree li.again:not(.viewed) .tick { color: var(--warn-fg); }
+/* The base changed the file too between the two revisions (app.js). */
+.base-mark { flex: none; color: var(--accent); font-size: var(--fs-sm); }
+.tag.base-touched { color: var(--accent); }
 /* A viewed file has a check in place of its icon, muted, and its name
    steps back: done recedes. */
 .tick { position: relative; width: 16px; height: 16px; }

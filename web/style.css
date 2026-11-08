@@ -935,7 +935,8 @@ a.reviewer:hover b { text-decoration: underline; }
 /* The left column of a pull request: its tabs stay at its top, as tall as
    the bar beside it, and each tab keeps its own scroll. */
 .sidebar.pr-side { flex-basis: var(--side-w); padding: 0; border-right-color: var(--hairline); }
-.side-tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 16px; height: var(--bar-h); padding: 0 12px; border-bottom: 1px solid var(--hairline); background: var(--bg-subtle); }
+/* Three tabs keep to the column: past its width they scroll, never spill. */
+.side-tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 14px; overflow-x: auto; scrollbar-width: none; height: var(--bar-h); padding: 0 12px; border-bottom: 1px solid var(--hairline); background: var(--bg-subtle); }
 .side-tabs .ctl { display: inline-flex; align-items: center; gap: 6px; height: 100%; padding: 0 2px; border: 0; border-radius: 0; background: none; color: var(--muted); font: 500 var(--fs-md) var(--sans); white-space: nowrap; }
 .side-tabs .ctl:hover { background: none; color: var(--fg); }
 .side-tabs .ctl[aria-selected="true"] { color: var(--fg); box-shadow: inset 0 -2px 0 var(--fg); }
@@ -1051,6 +1052,57 @@ a.reviewer:hover b { text-decoration: underline; }
    in a ring, a revision no longer on GitHub a dashed ring. The range
    compared is a band, its nodes in the accent. */
 .timeline { padding: 8px 8px 24px; }
+
+/* The Comments tab: the search box and Filters on a row, the state below
+   them, then the filters when shown, or the ones set as chips; the threads
+   by file, each a button of three lines: who started it, where and when,
+   its first words, what it holds. A resolved one is muted. */
+.thread-panel { padding: 10px 10px 24px 12px; }
+.tf-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 12px; }
+.tf-row { display: flex; gap: 6px; }
+.thread-panel .tf-search { flex: 1; width: auto; min-width: 0; height: var(--ctl); }
+.tf-toggle { flex: none; gap: 6px; height: var(--ctl); }
+.tf-toggle.on { border-color: var(--accent); color: var(--accent); }
+.tf-toggle .n, .tf-seg .n { color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.tf-seg { display: flex; padding: 2px; border: 1px solid var(--border-muted); border-radius: var(--radius-md); background: var(--bg); }
+.tf-seg .ctl { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 5px; height: 24px; padding: 0 6px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); font-size: var(--fs-sm); }
+.tf-seg .ctl:hover { color: var(--fg); }
+.tf-seg .ctl[aria-pressed="true"] { background: var(--bg-subtle); color: var(--fg); font-weight: 600; box-shadow: 0 0 0 1px var(--border-muted); }
+.tf-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px; border: 1px solid var(--border-muted); border-radius: var(--radius-lg); background: var(--bg); }
+.tf-field { display: grid; gap: 3px; min-width: 0; color: var(--muted); font-size: var(--fs-xs); font-weight: 500; }
+.tf-field select { width: 100%; min-width: 0; height: var(--ctl-sm); padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--fg); font: var(--fs-sm) var(--sans); }
+.tf-checks { display: grid; gap: 4px; padding-top: 2px; }
+.tf-check { display: flex; align-items: center; gap: 6px; color: var(--fg); font-size: var(--fs-sm); cursor: pointer; }
+.tf-clear { justify-self: start; font-size: var(--fs-sm); }
+.tf-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.tf-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 22px; padding: 0 4px 0 8px; border: 1px solid var(--border-muted); border-radius: var(--radius-pill); background: var(--bg); color: var(--fg); font-size: var(--fs-xs); cursor: pointer; }
+.tf-chip:hover { border-color: var(--border); }
+.tf-chip .x { color: var(--muted); font-size: var(--fs-md); line-height: 1; }
+.tf-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.tf-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+.tf-group h3 { display: flex; align-items: baseline; gap: 0; min-width: 0; margin: 0; padding: 0 2px; font: 400 var(--fs-xs)/1.4 var(--mono); }
+.tf-group h3 .dir { flex: 0 100 auto; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.tf-group h3 b { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--fg); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.tf-group h3 .n { flex: none; margin-left: 6px; color: var(--muted); font-family: var(--sans); }
+.tf-item { display: grid; gap: 4px; width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-muted); border-radius: var(--radius-lg); background: var(--bg); color: var(--fg); font: var(--fs-sm)/var(--lh) var(--sans); text-align: left; cursor: pointer; }
+.tf-item:hover { border-color: var(--border); box-shadow: 0 1px 2px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.3)); }
+.tf-item.resolved { background: transparent; }
+.tf-item.resolved :is(.tf-excerpt, .tf-item-head b) { color: var(--muted); }
+.tf-item-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tf-item-head .avatar { flex: none; width: 18px; height: 18px; }
+.tf-item-head b { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.tf-item .lref { flex: none; font: 600 var(--fs-xs) var(--mono); }
+.tf-item .lref.add { color: var(--add-fg); }
+.tf-item .lref.del { color: var(--del-fg); }
+.tf-item .lref.old { color: var(--muted); }
+.tf-when { flex: none; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
+.tf-excerpt { display: -webkit-box; overflow: hidden; color: var(--fg); -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+.tf-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted); font-size: var(--fs-xs); }
+.tf-tag { padding: 0 6px; border: 1px solid var(--border-muted); border-radius: var(--radius-pill); line-height: 16px; }
+.tf-tag.waiting { border-color: var(--accent); color: var(--accent); }
+/* A thread gone to from the Comments tab flashes, as a moved line does. */
+details.thread.flash { animation: thread-flash 1.6s ease-out; }
+@keyframes thread-flash { from { box-shadow: 0 0 0 3px var(--accent); } }
 .revs { --rail-x: 20px; --node-bg: var(--bg-subtle); position: relative; list-style: none; margin: 0; padding: 0; }
 .revs::before { content: ""; position: absolute; left: calc(var(--rail-x) - 0.75px); top: 12px; bottom: 12px; border-left: 1.5px solid var(--fg-faint); }
 .rev { --node: var(--muted); position: relative; }
@@ -2462,7 +2514,7 @@ section.file:focus-visible > .file-head, .rd-entry:focus-visible > .rd-head { ba
    toggles that are on take the highlight. */
 @media (forced-colors: active) {
   .tab.on, .side-tabs .ctl[aria-selected="true"], .saved-item.on > a .name { text-decoration: underline 2px; text-underline-offset: 6px; }
-  .seg .btn.on, .btn.toggle.on, .btn.ctl.on { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  .seg .btn.on, .btn.toggle.on, .btn.ctl.on, .tf-seg .ctl[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
 }
 .pr-side:has(:focus-visible) .side-tabs [aria-selected="true"] { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
 html { scroll-padding-top: calc(var(--topbar-h) + 8px); scroll-padding-bottom: calc(var(--cmdline-h) + 8px); }
@@ -2578,61 +2630,113 @@ dialog.keys dd { margin: 0; }
 .takes { color: var(--muted); }
 .takes-line { margin: 6px 0 0; color: var(--muted); font-size: var(--fs-sm); }
 
-/* The threads and drafts at the top of a file: quiet cards on the page,
-   apart by hairlines. A resolved thread is dashed, its text muted, and
-   folds to its head, which then ends in the first words of its first
-   comment. The threads the View menu hides are counted on a line. */
-.file-comments { display: grid; gap: 8px; padding: 8px var(--row-px); border-bottom: 1px solid var(--hairline); background: var(--bg); font-size: var(--fs-md); }
+/* Review threads are cards: under the line they are on in the diff, or at
+   the top of their file when the diff does not draw it (on the file, on a
+   line that is outdated, or in another engine). A head says whether the
+   thread is open, in the text's colour, or resolved, muted, and the lines
+   in the colour of their side, with the faces of who wrote in it; it folds
+   the card, and folded ends in the first words of its first comment. The
+   comments sit in a box of their own, each under its author's picture,
+   name and age; Reply spans the foot. Under a line only the base tokens
+   hold: the cards there take the diff theme, as the code does. */
+.file-comments { display: grid; gap: 10px; padding: 10px var(--row-px) 12px; border-bottom: 1px solid var(--hairline); background: var(--bg-subtle); font-size: var(--fs-md); }
 .file-comments:empty,
 .file.collapsed .file-comments { display: none; }
-.thread { min-width: 0; border: 1px solid var(--hairline); border-radius: var(--radius-md); }
-.thread.resolved { border-style: dashed; }
-.thread.resolved .tc-body { color: var(--muted); }
-.thread-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 30px; padding: 2px 6px 2px 10px; border-bottom: 1px solid var(--hairline); color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
-.thread :is(.thread-head, .thread-foot) .gh { color: var(--muted); }
-.thread :is(.thread-head, .thread-foot) .gh:hover { color: var(--fg); }
-.thread-foot { display: flex; align-items: center; gap: 6px; padding: 0 10px 8px; font-size: var(--fs-sm); }
-summary.thread-head { flex-wrap: nowrap; cursor: pointer; list-style: none; }
-summary.thread-head::-webkit-details-marker { display: none; }
-summary.thread-head > :not(.excerpt) { flex: none; }
-details.thread:not([open]) > .thread-head { border-bottom: 0; }
+.thread { min-width: 0; max-width: 880px; border: 1px solid var(--border-muted); border-radius: var(--radius-lg); background: var(--bg); color: var(--fg);
+  font: var(--fs-md)/var(--lh) var(--sans); white-space: normal; box-shadow: 0 1px 2px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.3)); }
+.thread-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; min-height: 40px; padding: 4px 10px 4px 12px; color: var(--muted); font-size: var(--fs-md); cursor: pointer; list-style: none; -webkit-user-select: none; user-select: none; }
+.thread-head::-webkit-details-marker { display: none; }
+.thread-head > :not(.excerpt) { flex: none; }
+/* Folded, the head is one line that ends in the first words; open, it
+   wraps where the card is narrow. */
+details.thread:not([open]) > .thread-head { flex-wrap: nowrap; }
+.thread-head:hover .thread-state { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-muted); }
 details.thread:not([open]) .chevron { transform: rotate(-90deg); }
+.thread-state { color: var(--fg); font-weight: 600; }
+.thread.resolved .thread-state { color: var(--muted); font-weight: 500; }
+.thread .lref { font: 600 var(--fs-sm) var(--mono); font-variant-numeric: tabular-nums; }
+.thread .lref.add { color: var(--add-fg); }
+.thread .lref.del { color: var(--del-fg); }
+.thread .outdated, .tc-head .bot { padding: 0 6px; border: 1px solid var(--border-muted); border-radius: var(--radius-pill); color: var(--muted); font-size: var(--fs-xs); font-weight: 500; line-height: 16px; }
 .thread-head .excerpt { display: none; }
-details.thread:not([open]) .thread-head .excerpt { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+details.thread:not([open]) .thread-head .excerpt { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-head .excerpt b { color: var(--fg); font-weight: 600; }
+/* The faces of who wrote in it, overlapping, at the end of the head. */
+.faces { display: inline-flex; align-items: center; margin-left: auto; padding-left: 8px; }
+.faces .avatar { width: 22px; height: 22px; box-shadow: 0 0 0 2px var(--bg); }
+.faces .avatar + .avatar { margin-left: -6px; }
+.faces-more { margin-left: 4px; color: var(--muted); font-size: var(--fs-xs); }
+.thread-comments { margin: 0 10px; border: 1px solid var(--border-muted); border-radius: var(--radius-md); background: var(--bg); }
+.thread.resolved .thread-comments { border-style: dashed; }
+.thread.resolved .tc-body { color: var(--muted); }
+.thread-foot { display: flex; align-items: center; gap: 8px; padding: 10px; }
+.thread-foot .btn { height: 32px; }
+.thread-foot .reply { flex: 1; justify-content: center; gap: 6px; border-color: transparent; background: var(--bg-subtle); color: var(--fg); font-weight: 500; }
+.thread-foot .reply:hover { background: color-mix(in srgb, var(--fg) 9%, var(--bg)); }
+.reply-icon { width: 14px; height: 14px; background: currentColor; -webkit-mask: var(--reply-icon) center / contain no-repeat; mask: var(--reply-icon) center / contain no-repeat; }
+:root { --reply-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.8 3.2 2.5 7.5l4.3 4.3V9.1c3 0 5.1.9 6.7 3.4-.6-3.5-2.6-6.3-6.7-6.9z'/%3E%3C/svg%3E"); }
+.thread-foot .gh { border-color: transparent; background: transparent; color: var(--muted); }
+.thread-foot .gh:hover { background: var(--bg-subtle); color: var(--fg); }
+/* A reply is written at the card's foot: the box, then a line with the
+   keys that save and leave it, Cancel and Save draft. */
+.thread-reply { padding: 10px; }
+/* Under a line the diff theme sets the accent: the text on it follows. */
+.thread-reply { --on-accent: var(--bg); }
+.thread-reply .comment-text { min-height: 72px; }
+.thread-reply .error { margin: 6px 0 0; }
+.reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.reply-hint { color: var(--muted); font-size: var(--fs-xs); }
+.reply-hint kbd { padding: 0 4px; font-size: var(--fs-xs); line-height: 14px; }
+@media (max-width: 600px) { .reply-hint { display: none; } }
 .threads-more { justify-self: start; font-size: var(--fs-sm); }
-.tc { padding: 6px 10px; }
-.tc + .tc { border-top: 1px solid var(--hairline); }
-.tc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-sm); }
-.tc-head b { color: var(--fg); font-weight: 600; }
-/* Each comment leads with its author's picture; its text starts under
-   their name. */
-.tc-head .avatar { width: 20px; height: 20px; }
-.tc > .tc-body { margin-left: 26px; }
-/* A comment keeps a measure the eye can follow, however wide the diff. */
+.tc { padding: 10px 12px; }
+.tc + .tc { border-top: 1px solid var(--border-muted); }
+.tc.more { color: var(--muted); font-size: var(--fs-sm); }
+/* The name gives way before the age does: the head stays one line. */
+.tc-head { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.tc-head > :is(.avatar, .bot, .tag, .tc-when) { flex: none; }
+.tc-head b { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--fg); font-size: var(--fs-md); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.tc-head .avatar { width: 24px; height: 24px; }
+.tc-when { white-space: nowrap; }
+/* A comment keeps a measure the eye can follow, however wide the diff; its
+   text starts under its author's name. */
 .tc-body, .draft-body { max-width: 96ch; margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.tc-body { color: var(--fg); }
+.tc > .tc-body { margin: 6px 0 0 32px; color: var(--fg); }
 /* Inline code in a comment, from its backticks: a quiet chip, as in the
    pull request's description, in the text's own colour, muted in a
    resolved thread. Under a line the base tokens make it the diff theme's. */
 :is(.tc-body, .draft-body) code { padding: 0 4px; border-radius: var(--radius-sm); background: var(--bg-subtle); }
 /* Under forced colours the chevrons keep their triangle. */
-@media (forced-colors: active) { .chevron { forced-color-adjust: none; border-top-color: CanvasText; } }
+@media (forced-colors: active) {
+  .chevron { forced-color-adjust: none; border-top-color: CanvasText; }
+  .reply-icon { forced-color-adjust: none; background: ButtonText; }
+}
 /* A reply drafted in a thread is one more part of it, under a hairline as
    its comments are, not a box in a box. */
-.thread .comment-draft { border-width: 1px 0 0; border-top-color: var(--hairline); border-radius: 0; }
+.thread .comment-draft { padding: 10px 12px; border-width: 1px 0 0; border-radius: 0; box-shadow: none; }
 /* A draft, under its line in the diff or in its thread: read only, with its
    buttons; the composer edits it. Base tokens only, so under its line it
    follows the diff theme, buttons too: a ghost control's hover is the
    page's. A draft needs you, to post it, but its accent is the one count
    on Submit review, beside the action that posts it: here its box is a
-   hairline and its tag stays neutral. A review pending on GitHub stops the
-   post: its tag is a warning, tinted with the other statuses. */
-.comment-draft { padding: 6px 10px; border: 1px solid var(--border-muted); border-radius: var(--radius-md); background: var(--bg); color: var(--fg); font: var(--fs-md)/var(--lh) var(--sans); }
+   card as a thread is and its tag stays neutral. A review pending on
+   GitHub stops the post: its tag is a warning, tinted with the other
+   statuses. */
+.comment-draft { max-width: 880px; padding: 8px 12px; border: 1px solid var(--border-muted); border-radius: var(--radius-lg); background: var(--bg); color: var(--fg);
+  font: var(--fs-md)/var(--lh) var(--sans); white-space: normal; box-shadow: 0 1px 2px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.3)); }
 .draft-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-sm); }
 .comment-draft .btn { border-color: transparent; background: transparent; }
 .comment-draft .btn:hover { background: var(--bg-subtle); color: var(--fg); }
-table.diff tr.draft-row td { padding: 4px 10px; background: var(--bg); }
+/* What goes under a line, its threads and drafts, sits on a band of the
+   subtle background between the code above and below, its cards lined up
+   with the code: in split view under its side. */
+table.diff tr.note-row > td { padding: 10px 16px 12px; border-block: 1px solid var(--border-muted); background: var(--bg-subtle); }
+table.diff:not(.split) tr.note-row > td { padding-left: 64px; }
+table.diff tr.note-row > td > * + * { margin-top: 8px; }
+@media (max-width: 600px) {
+  table.diff tr.note-row > td, table.diff:not(.split) tr.note-row > td { padding-inline: 8px; }
+  .thread-reply { padding: 8px; }
+}
 
 /* All the file's drafts, a row each. One the diff draws under its line is
    an entry of an index: its line a link to it, its buttons there. */
@@ -2950,11 +3054,13 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 
 /* Review: the comment areas, the drafts, the composer and the dialog a size down. */
 :root[data-style="compact"] .file-comments { gap: 6px; padding: 6px var(--row-px); }
-:root[data-style="compact"] .thread-head { padding: 3px 8px; }
-:root[data-style="compact"] .tc { padding: 4px 8px; }
-:root[data-style="compact"] .thread-foot { padding: 0 8px 6px; }
+:root[data-style="compact"] .thread-head { min-height: 32px; padding: 2px 8px; }
+:root[data-style="compact"] .thread-comments { margin-inline: 8px; }
+:root[data-style="compact"] .tc { padding: 6px 8px; }
+:root[data-style="compact"] .thread-foot { padding: 8px; }
+:root[data-style="compact"] .thread-foot .btn { height: var(--ctl-sm); }
 :root[data-style="compact"] .comment-draft { padding: 4px 8px; }
-:root[data-style="compact"] table.diff tr.draft-row td { padding: 3px 8px; }
+:root[data-style="compact"] table.diff tr.note-row > td { padding-block: 6px 8px; }
 :root[data-style="compact"] dialog.composer { --gutter: 16px; }
 :root[data-style="compact"] .composer-body { padding: 8px 10px; }
 :root[data-style="compact"] .review-body { --review-px: 12px; gap: 8px; padding: 10px var(--review-px) 0; }
@@ -3062,7 +3168,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="terminal"] .state-dot { border-radius: 0; }
 /* Labels and table headers in small, spaced-out capitals. */
 :root[data-style="terminal"] :is(table.prs thead th, .sidebar h2, .nav h2, .sec-name, .stack-label, dialog.keys h3, .closed h2, .gen-divider,
-  .tree :is(.gen-group, .owner-group) > details > summary, .side-tabs .ctl, .hist th, .pop-head b, .state, .thread-head > .where, .review-text) {
+  .tree :is(.gen-group, .owner-group) > details > summary, .side-tabs .ctl, .hist th, .pop-head b, .state, .thread-state, .review-text) {
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -3632,8 +3738,10 @@ dialog.review-box::backdrop { background: var(--backdrop); }
    which are the tinted edge here. */
 :root[data-style="cyber"] dialog.composer { --edge: var(--line); border-color: var(--line); }
 :root[data-style="cyber"] dialog.composer:focus-within { --edge: var(--accent); border-color: var(--accent); }
-:root[data-style="cyber"] .comment-draft { border-color: var(--line); }
-:root[data-style="cyber"] .comment-draft .btn { --edge: transparent; border-color: transparent; }
+:root[data-style="cyber"] :is(.comment-draft, .thread, .thread-comments) { border-color: var(--line); }
+:root[data-style="cyber"] :is(.comment-draft, .thread-foot) .btn { --edge: transparent; border-color: transparent; }
+:root[data-style="cyber"] .thread-foot .reply { background-color: var(--bg-subtle); }
+:root[data-style="cyber"] .thread-foot .gh { background-color: transparent; }
 :root[data-style="cyber"] .review-body h2 { font: 600 var(--fs-xl) var(--display); font-stretch: condensed; letter-spacing: 0.04em; text-transform: uppercase; }
 
 @media (max-width: 720px) {

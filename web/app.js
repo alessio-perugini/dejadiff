@@ -6235,8 +6235,10 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   // to its tabs keeps the meter as a line under them (--viewed).
   const viewedText = el('span');
   const meter = el('i');
+  let map = null;
   const countViewed = () => {
     const n = d.files.filter((f) => viewed.has(f)).length;
+    map?.queue();
     viewedText.textContent = `${num(n)} of ${num(d.files.length)} viewed`;
     meter.style.width = `${(100 * n) / d.files.length}%`;
     page.side?.style.setProperty('--viewed', meter.style.width);
@@ -6414,10 +6416,110 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
       el('div', { class: 'gen-divider', title: 'Generated files are closed until you open them' }, 'Generated', el('span', { class: 'n' }, num(generated.length))),
       sections.slice(written.length)];
   }
-  const box = el('div', {}, body);
+  const box = el('div', { class: 'diff-box' }, body);
+  map = diffMap(box, files, sections, viewed);
+  box.append(map.strip);
   pinKeeper.disconnect();
   pinKeeper.observe(box);
   return box;
+}
+
+// diffMap is the strip along the right edge of a diff, the whole diff
+// scaled to the window's height: each file a band as tall as it stands,
+// green as far as its lines are added and red for the rest, faint once
+// viewed, and the part on the screen framed. A click or a drag on it scrolls
+// there. It draws on a canvas, at most once a frame, so a diff of thousands
+// of files costs one pass; a diff that fits in about a screen and a half
+// draws none.
+function diffMap(box, files, sections, viewed) {
+  const canvas = el('canvas', { 'aria-hidden': 'true' });
+  const strip = el('div', { class: 'diff-map', title: 'Map of the diff: click or drag to go there', hidden: true }, canvas);
+  let queued = false;
+  const queue = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(draw);
+  };
+  const sized = new ResizeObserver(queue);
+  const stop = () => {
+    sized.disconnect();
+    window.removeEventListener('scroll', queue);
+    window.removeEventListener('resize', queue);
+  };
+  const frame = () => {
+    const top = stickyOffset();
+    return { top, shown: screenBottom() - top, at: box.getBoundingClientRect().top, total: box.offsetHeight };
+  };
+  function draw() {
+    queued = false;
+    if (!box.isConnected) {
+      stop();
+      return;
+    }
+    const { top, shown, at, total } = frame();
+    strip.hidden = total < shown * 1.5;
+    if (strip.hidden) return;
+    const [w, h] = [canvas.clientWidth, canvas.clientHeight];
+    const dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    const g = canvas.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const css = getComputedStyle(strip);
+    const [add, del, none, edge] = ['--map-add', '--map-del', '--map-none', '--map-frame'].map((v) => css.getPropertyValue(v).trim());
+    const k = h / total;
+    sections.forEach((s, i) => {
+      const f = files[i];
+      const lines = f.add + f.del;
+      const tall = s.offsetHeight * k;
+      const [y, bh] = [s.offsetTop * k, Math.max(1, tall >= 4 ? tall - 1 : tall)];
+      const aw = lines ? (w * f.add) / lines : 0;
+      g.globalAlpha = viewed.has(f) ? 0.2 : 0.6;
+      if (!lines) {
+        g.fillStyle = none;
+        g.fillRect(0, y, w, bh);
+        return;
+      }
+      g.fillStyle = add;
+      g.fillRect(0, y, aw, bh);
+      g.fillStyle = del;
+      g.fillRect(aw, y, w - aw, bh);
+    });
+    // The part on the screen: veiled and framed, at least a few pixels tall.
+    const vh = Math.max(6, shown * k);
+    const vy = Math.min(Math.max(0, (top - at) * k), h - vh);
+    g.fillStyle = edge;
+    g.globalAlpha = 0.18;
+    g.fillRect(0, vy, w, vh);
+    g.globalAlpha = 1;
+    g.strokeStyle = edge;
+    g.lineWidth = 1.5;
+    g.strokeRect(0.75, vy + 0.75, w - 1.5, vh - 1.5);
+  }
+  // A point of the strip scrolls the diff so that place stands in the
+  // middle of the screen.
+  const go = (e) => {
+    const { top, shown, at, total } = frame();
+    const r = canvas.getBoundingClientRect();
+    const share = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+    window.scrollTo({ top: window.scrollY + at + share * total - top - shown / 2 });
+  };
+  strip.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    strip.setPointerCapture(e.pointerId);
+    go(e);
+  });
+  strip.addEventListener('pointermove', (e) => {
+    if (strip.hasPointerCapture(e.pointerId)) go(e);
+  });
+  sized.observe(box);
+  window.addEventListener('scroll', queue, { passive: true });
+  window.addEventListener('resize', queue, { passive: true });
+  return { strip, queue };
 }
 
 // folderRows lays the files of one list of the tree out as GitHub does: a

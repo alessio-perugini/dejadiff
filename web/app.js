@@ -368,21 +368,10 @@ const statusEmpty = (s) => ({
   draft: 'No pull request by someone else is a draft.',
 })[s] || `No pull request is ${STATUS_NAME[s].toLowerCase()}.`;
 
-// statusGlyph is the mark of a status, a shape of its own, in the accent for
-// the ones that changed since you looked. Beside the status's name it is decoration; with
-// label, where no name is written, as on a row, it is an image of that name.
-const statusGlyph = (s, title, label = false) => el('span', {
-  class: `st st-${s}`,
-  role: label ? 'img' : null,
-  'aria-label': label ? STATUS_NAME[s] : null,
-  'aria-hidden': label ? null : 'true',
-  title,
-});
-
 // statusChip is a status the list is filtered by; a click stops filtering by it.
 const statusChip = (s, onclick) => el('button', {
   class: 'chip status-chip', type: 'button', 'data-key': `chip:${s}`, title: `Stop filtering by ${STATUS_NAME[s]}`, onclick,
-}, statusGlyph(s), STATUS_NAME[s], el('span', { class: 'x', 'aria-hidden': 'true' }, '×'));
+}, STATUS_NAME[s], el('span', { class: 'x', 'aria-hidden': 'true' }, '×'));
 
 // shownStatuses are the sections the list shows: the statuses picked, else
 // all of them, in section order.
@@ -1520,7 +1509,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
         'data-key': `inbox:${s || 'all'}`,
         'aria-current': on ? 'page' : null,
         title: s ? `${STATUS_NAME[s]}: ${statusWhy(s, v.me)}` : `Every open pull request of ${key} the other filters keep`,
-      }, s ? statusGlyph(s) : el('span', { class: 'st', 'aria-hidden': 'true' }), el('span', { class: 'name' }, s ? STATUS_NAME[s] : 'All open'),
+      }, el('span', { class: 'name' }, s ? STATUS_NAME[s] : 'All open'),
       unknown ? el('span', { class: 'count', title: `Who you are on GitHub is not known: ${v.meError || 'GitHub has not said yet'}` }, '—')
         : countOf(n)));
   };
@@ -2237,7 +2226,7 @@ function inboxTable(owner, repo, page, f, { me, meError, onLabel, onFold }) {
       tbodies.length > 0 && el('tr', { class: 'sec-gap', 'aria-hidden': 'true' }, el('td', { colspan: INBOX_COLUMNS.length })),
       el('tr', { class: `sec-head${open ? '' : ' folded'}`, onclick: open ? null : () => onFold(s) },
         el('th', { colspan: INBOX_COLUMNS.length, scope: 'rowgroup' }, el('div', { class: 'sec-line' },
-          fold, statusGlyph(s), el('span', { class: 'sec-name', title: `${why[0].toUpperCase()}${why.slice(1)}`, 'aria-description': why }, STATUS_NAME[s]),
+          fold, el('span', { class: 'sec-name', title: `${why[0].toUpperCase()}${why.slice(1)}`, 'aria-description': why }, STATUS_NAME[s]),
           el('span', { class: 'sec-count' }, num(counts[s] || 0)),
           el('span', { class: 'sec-why', 'aria-hidden': 'true' }, why)))));
     tbodies.push(into);

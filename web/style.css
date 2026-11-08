@@ -1760,7 +1760,7 @@ table.diff td.code.moved [class^="t-"],
 .saved-item.here .count { color: var(--fg); }
 /* An inbox entry with nothing in it steps back: its name, glyph and count
    go muted, unless the list shows it. */
-.saved-item.zero:not(.on) > a, .saved-item.zero:not(.on) .st { color: var(--muted); }
+.saved-item.zero:not(.on) > a { color: var(--muted); }
 /* The keys' cursor on an entry: the hover's fill and a bar in the accent,
    the lit one keeping its fill. */
 .saved-item:has(> a:focus-visible) { background: var(--hover-bg); box-shadow: inset 2px 0 0 var(--accent); }
@@ -1968,27 +1968,6 @@ table.prs tr.row:not(.unread) .effort b { color: var(--muted); }
 /* A click on a row opens it: the row says so. */
 table.prs tr.row { cursor: pointer; }
 
-/* The glyph of a status, a shape of its own: changed a dot and updated a
-   ring around a dot, in the accent; not opened a plain ring, up to date a
-   tick, yours a ring half filled and a draft a dashed ring, muted; not
-   reviewed an empty box, the tick yet to come, in the accent. Not
-   opened is the commonest status of a flat list: in the accent it would
-   ring nearly every row. */
-.st { position: relative; display: inline-block; flex: none; box-sizing: border-box; width: 12px; height: 12px; border-radius: 50%; color: var(--accent); vertical-align: -1px; }
-/* The reviews GitHub asks: yours a filled diamond, your teams' an outlined one. */
-.st:is(.st-review, .st-team) { width: 10px; height: 10px; margin: 1px; border-radius: 1px; transform: rotate(45deg); }
-.st.st-review { background: currentColor; }
-.st.st-team { border: 1.5px solid currentColor; }
-.st.st-changed { background: currentColor; }
-.st.st-updated { border: 1.5px solid currentColor; background: radial-gradient(circle, currentColor 2px, transparent 2.5px); }
-.st.st-unopened { border: 1.5px solid currentColor; }
-.st.st-unreviewed { border: 1.5px solid currentColor; border-radius: 2px; }
-.st.st-seen, .st.st-mine, .st.st-draft, .st.st-unopened { color: var(--muted); }
-.st.st-seen { border-radius: 0; }
-.st.st-seen::before { content: ""; position: absolute; top: 1px; left: 3.5px; width: 4px; height: 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
-.st.st-mine { border: 1.5px solid currentColor; background: linear-gradient(to right, currentColor 50%, transparent 50%); }
-.st.st-draft { border: 1.5px dashed currentColor; }
-@media (forced-colors: active) { .st { forced-color-adjust: none; } }
 /* Whether you reviewed a row: done in the colour of what was added, an
    earlier revision in the accent, as the sections that ask you to look
    again have it, and none a faint ring. */
@@ -2052,7 +2031,6 @@ table.prs tr.sec-head th {
    its author's picture. A card, on a narrow window, has no head. */
 @media (min-width: 721px) {
   .sec-fold { width: 28px; }
-  .sec-line > .st { margin-inline: 1px; }
   table.inbox thead th.c-title { padding-left: 42px; }
 }
 
@@ -3169,7 +3147,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="terminal"] .tree li.viewed .tick::after { top: 2px; }
 :root[data-style="terminal"] .sliders::before,
 :root[data-style="terminal"] .sliders::after { border-radius: 0; }
-:root[data-style="terminal"] :is(.commits .dot, .label-dot, .theme-icon, .st, .yours-dot, .view > summary .dot, .tree-progress .meter) { border-radius: 0; }
+:root[data-style="terminal"] :is(.commits .dot, .label-dot, .theme-icon, .yours-dot, .view > summary .dot, .tree-progress .meter) { border-radius: 0; }
 :root[data-style="terminal"] :is(.stack-chip, .pr-tag, .rd-member h3, .state)::before { border-radius: 0; }
 :root[data-style="terminal"] .state-dot { border-radius: 0; }
 /* Labels and table headers in small, spaced-out capitals. */
@@ -3612,9 +3590,6 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="cyber"] .tree .tag.pr-tag { --c1: 0px; --c2: 0px; padding: 0; background-image: none; clip-path: none; }
 /* The theme switch stays a half-filled square. */
 :root[data-style="cyber"] .theme-icon { border-radius: 0; }
-/* The glyphs of the statuses are diamonds too; the tick stays a tick. */
-:root[data-style="cyber"] .st { border-radius: 0; transform: rotate(45deg) scale(0.85); }
-:root[data-style="cyber"] .st.st-seen { transform: none; }
 
 /* ---------- list of pull requests ---------- */
 

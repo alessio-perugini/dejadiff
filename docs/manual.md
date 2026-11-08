@@ -395,7 +395,7 @@ builder that keeps multi-platform images.
   you* and with your drafts; its count is of the open ones. *Open*,
   *Resolved* and *All* pick the threads by state, with their counts, and
   the search box finds words in the comments, their authors and the
-  files. *Filters* adds the rest: *Started by* and *Commented by* someone,
+  files. The funnel beside it, *Filters*, adds the rest: *Started by* and *Commented by* someone,
   a *File*, *Outdated* and *Bots* (any, hide, or only), *Waiting on you*
   (open, the last word someone else's, on your pull request or in a
   thread you wrote in), *You wrote in it* and *Your drafts*; the states,

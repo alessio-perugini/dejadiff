@@ -5043,12 +5043,14 @@ function renderThreadPanel(page) {
   });
   const toggle = el('button', {
     class: `btn small ctl tf-toggle${set ? ' on' : ''}`, type: 'button', 'aria-expanded': String(page.threadFiltersOpen), 'data-key': 'tf:toggle',
-    title: 'Filter by author, file, outdated, bots and more',
+    title: `Filters${set ? `: ${plural(set, 'filter')} set` : ''}. By author, file, outdated, bots and more`,
+    'aria-label': set ? `Filters, ${plural(set, 'filter')} set` : 'Filters',
     onclick: () => {
       page.threadFiltersOpen = !page.threadFiltersOpen;
       renderThreadPanel(page);
     },
-  }, 'Filters', set > 0 && el('span', { class: 'n' }, num(set)));
+  }, el('span', { class: 'funnel', 'aria-hidden': 'true', html: '<svg viewBox="0 0 16 16"><path d="M2.25 3h11.5L9.25 8.6v4.15l-2.5 1.25V8.6z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>' }),
+  set > 0 && el('span', { class: 'n', 'aria-hidden': 'true' }, num(set)));
   const filters = page.threadFiltersOpen && el('div', { class: 'tf-filters' },
     select('by', 'Started by', people('by').map(([a, n]) => [a, name(a), n]), 'Anyone'),
     select('in', 'Commented by', people('in').map(([a, n]) => [a, name(a), n]), 'Anyone'),

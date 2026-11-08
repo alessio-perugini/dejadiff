@@ -438,13 +438,22 @@ kbd {
 .crumb { color: var(--muted); font: var(--fs-md) var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .crumb a { color: var(--muted); }
 .crumb a:hover { color: var(--fg); text-decoration: none; }
-.crumb > :last-child { color: var(--fg); font-weight: 500; }
+.crumb > :is(:last-child:not(.crumb-status), :has(+ .crumb-status)) { color: var(--fg); font-weight: 500; }
 .crumb .sep { color: var(--fg-faint); }
 /* Once the title of a pull request has scrolled under the top bar, the
    breadcrumb names it after the number, muted: the page still says what
    it is, and the number stays what reads first. */
 .crumb-title { display: none; margin-left: 8px; color: var(--muted); font-weight: 400; }
 body:has(> #app > [data-head-gone]) .crumb-title { display: inline; }
+/* With the title, what decides a review: the checks' glyph and the
+   reviewers by verdict, in their colours, approvals muted as passing checks
+   are. A button, back up to the header. */
+.crumb-status { display: none; gap: 8px; margin-left: 12px; padding: 0 6px; border: 0; border-radius: var(--radius-sm); background: none; font: var(--fs-sm) var(--mono); color: var(--muted); cursor: pointer; vertical-align: 1px; }
+.crumb-status:hover { background: var(--hover-bg); }
+.crumb-status .count.checks-pass { color: color-mix(in srgb, var(--add-fg) 55%, var(--muted)); }
+.crumb-status .count.checks-fail { color: var(--del-fg); }
+.crumb-status .count.checks-wait { color: var(--warn-fg); }
+body:has(> #app > [data-head-gone]) .crumb-status:not([hidden]) { display: inline-flex; }
 .topbar .track-form { position: relative; flex: 0 1 280px; min-width: 140px; margin: 0; }
 body:has(main .track-form) .topbar .track-form { display: none; }
 /* The box in the top bar has the command that does the same at its end, for
@@ -3820,7 +3829,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
      brands at 360px, the crumb gives up its end, not the window. */
   .crumb { flex: 0 1 auto; min-width: 0; max-width: 30vw; }
   .topbar .track-form { flex: 100 1 88px; min-width: 88px; max-width: 280px; }
-  .crumb > :not(:last-child) { display: none; }
+  .crumb > :not(:last-child, :has(+ .crumb-status)) { display: none; }
   /* The title the crumb takes once the header is gone shows its subject,
      of which the room left fits a word or two; its prefix stays for a
      screen reader, as in the list. */

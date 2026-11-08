@@ -996,6 +996,21 @@ a.reviewer:hover b { text-decoration: underline; }
 .tree li a[aria-current] { border-radius: 0 var(--radius-md) var(--radius-md) 0; background: var(--selected-bg); }
 .tree li a[aria-current]:is(:hover, :focus-visible) { background: linear-gradient(var(--hover-bg), var(--hover-bg)), var(--selected-bg); }
 @media (forced-colors: active) { .tree li a[aria-current] { outline: 1px solid CanvasText; outline-offset: -1px; } }
+/* A file's bar, under its name: its lines against the biggest file's,
+   green as far as they are added, red for the rest (app.js). It stays
+   faint until the row is hovered, focused or under the bars, and fainter
+   once the file is viewed. */
+.tree li a.sized { position: relative; }
+.tree li a.sized::after {
+  --from: calc(var(--tree-pad) + var(--depth) * var(--tree-indent) + 22px);
+  content: ""; position: absolute; left: var(--from); bottom: 3px; height: 2px; border-radius: 1px;
+  width: calc((100% - var(--from) - 8px) * var(--size));
+  background: linear-gradient(to right, var(--add-fg) var(--adds), var(--del-fg) var(--adds));
+  opacity: 0.35; pointer-events: none;
+}
+.tree li a.sized:is(:hover, :focus-visible, [aria-current])::after { opacity: 0.8; }
+.tree li.viewed a.sized::after { opacity: 0.15; }
+@media (forced-colors: active) { .tree li a.sized::after { display: none; } }
 /* A viewed file has a check in place of its icon, muted, and its name
    steps back: done recedes. */
 .tick { position: relative; width: 16px; height: 16px; }

@@ -1381,6 +1381,22 @@ label.view-row:has(input:disabled):hover { background: none; }
 .view .picker-foot { margin: 4px 8px 2px; }
 
 .content { padding: 16px 24px 64px; }
+/* The map of the diff runs down its right edge, in the gutter, and its
+   canvas sticks under the bars, the window's height (app.js draws it).
+   Where the left column stacks above the diff, it goes: the page is a
+   phone's or a narrow window's, and the scrollbar does. */
+.diff-box { position: relative; }
+.diff-map {
+  --map-add: var(--add-fg); --map-del: var(--del-fg); --map-none: var(--muted); --map-frame: var(--fg);
+  position: absolute; top: 0; bottom: 0; right: -13px; width: 8px; cursor: pointer; touch-action: none;
+}
+.diff-map canvas {
+  position: sticky; display: block; width: 100%;
+  top: calc(var(--topbar-h) + var(--bar-stick) + 8px);
+  height: calc(100vh - var(--topbar-h) - var(--bar-stick) - var(--cmdline-h) - 16px);
+  border-radius: 2px; background: var(--bg-inset);
+}
+@media (max-width: 900px), (forced-colors: active) { .diff-map { display: none; } }
 /* Under 1100px the page's gutters narrow, as the list's do. */
 @media (max-width: 1100px) {
   .pr-header { padding-inline: 16px; }

@@ -6242,6 +6242,10 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     page.side?.style.setProperty('--viewed', meter.style.width);
   };
   countViewed();
+  // The tree draws each file's lines as a bar under its row, against the
+  // biggest file written by hand, so where the work is shows before any file
+  // opens. A generated file bigger than that fills its row.
+  const most = written.reduce((n, f) => Math.max(n, f.add + f.del), 1);
   let budget = AUTO_OPEN_TOTAL;
   const sections = files.map((f) => {
     const lines = f.add + f.del;
@@ -6250,7 +6254,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     if (autoOpen) budget -= lines;
     const conflict = (conflicted.has(f.new) && 'Did not replay cleanly onto the new base: the left side holds conflict markers')
       || (replayed.has(f.new) && 'Did not replay cleanly onto the pull request below: the right side holds conflict markers, or the side git kept');
-    const section = fileSection(f, { viewed, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves, owners, inGroup: Boolean(groups), lines: lineSource(page, d), onViewed: countViewed, comments });
+    const section = fileSection(f, { viewed, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves, owners, inGroup: Boolean(groups), lines: lineSource(page, d), onViewed: countViewed, comments, most });
     sectionOf.set(f, section);
     return section;
   });
@@ -6553,7 +6557,7 @@ function filterTree(page) {
 // fileSection is one file of a diff. Its header and body are built when it
 // first comes near the screen or is jumped to: until then a file costs one
 // empty element, however many files the diff has.
-function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previous, prTag, moves, owners, inGroup, lines, onViewed, comments }) {
+function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previous, prTag, moves, owners, inGroup, lines, onViewed, comments, most = 1 }) {
   const wasViewed = marks.has(f);
   // What the file stands for before it is drawn: its height when this diff
   // was last drawn, else a guess from its line counts.
@@ -6878,6 +6882,13 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     notesTag(),
     stat(),
     el('span', { class: `ficon st-icon s-${f.status}`, 'aria-hidden': 'true', html: STATUS_ICON[f.status] || STATUS_ICON.M }));
+    // Its bar: a square root of its share, so a small file still shows,
+    // green as far as its lines are added and red for the rest.
+    if (f.add + f.del > 0) {
+      a.classList.add('sized');
+      a.style.setProperty('--size', Math.min(1, Math.sqrt((f.add + f.del) / most)).toFixed(3));
+      a.style.setProperty('--adds', `${((100 * f.add) / (f.add + f.del)).toFixed(1)}%`);
+    }
     a.section = section;
     section.treeLink = a;
     return (li = el('li', { class: wasViewed ? 'viewed' : '' }, a));

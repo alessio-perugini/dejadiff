@@ -346,12 +346,16 @@ func (r *Repo) pairMoved(ctx context.Context, from, to string, o DiffOptions, fi
 // renamed file, with its counts; ok is false when git does not pair them.
 func (r *Repo) renamed(ctx context.Context, from, to string, o DiffOptions, old, new string) (f FileChange, ok bool, err error) {
 	args := append(changesArgs(DiffOptions{IgnoreSpace: o.IgnoreSpace, AnyRename: true}, "--numstat"), from, to, "--")
-	args = append(args, literalPathspecs([]string{gitPath(old), gitPath(new)})...)
-	out, err := r.run(ctx, []string{"GIT_LITERAL_PATHSPECS=0"}, nil, args...)
+	paths := []string{gitPath(old), gitPath(new)}
+	specs, loose := pathspecs(paths)
+	out, err := r.run(ctx, []string{"GIT_LITERAL_PATHSPECS=0"}, nil, append(args, specs...)...)
 	if err != nil {
 		return f, false, err
 	}
 	changes, err := parseChanges(string(out))
+	if loose { // a glob may have matched other files too
+		changes = slices.DeleteFunc(changes, func(c FileChange) bool { return c.Old != paths[0] || c.New != paths[1] })
+	}
 	if err != nil || len(changes) != 1 || changes[0].Status != "R" {
 		return f, false, err
 	}

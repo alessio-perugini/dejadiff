@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -112,12 +113,17 @@ func (r *Repo) renderSection(ctx context.Context, from, to, section string, o Re
 		if oldPath != newPath {
 			paths = []string{oldPath, newPath}
 		}
+		specs, loose := pathspecs(paths)
+		if loose {
+			// Its answer is drawn text, which cannot be told apart by file.
+			return "", errors.New("difftastic cannot be given this file's name here: it is not UTF-8")
+		}
 		env := []string{"GIT_LITERAL_PATHSPECS=0", "DFT_COLOR=always", "DFT_DISPLAY=" + display,
 			"DFT_WIDTH=" + strconv.Itoa(o.Width), "DFT_BACKGROUND=" + background}
 		// A pair pairMoved made is a rename at any likeness; the two paths
 		// alone pair nothing else.
 		args := append([]string{"-c", "diff.external=difft", "diff", "--ext-diff", renameFlag(DiffOptions{AnyRename: oldPath != newPath}), "--max-depth=0", from, to, "--"},
-			literalPathspecs(paths)...)
+			specs...)
 		out, err := r.run(ctx, env, nil, args...)
 		// difftastic starts with its own header line; the page has one already.
 		_, body, _ := strings.Cut(string(out), "\n")

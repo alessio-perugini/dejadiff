@@ -2996,6 +2996,8 @@ const prViewed = (page, from, label) => ({
   whole: wholeFrom(page.pr, from),
   label,
   has: (f) => isViewed(page.pr, f),
+  // before tells a file viewed once at another blob: it changed since.
+  before: (f) => Boolean(page.pr?.viewed?.[f.new]?.length),
   set: (f, on) => postViewed(page, page.pr, f, from, on),
 });
 
@@ -3007,6 +3009,7 @@ const prViewed = (page, from, label) => ({
 const stackViewed = (page, range, from) => ({
   whole: true,
   has: (f) => range.some((m) => isViewed(m.tracked, f)),
+  before: (f) => range.some((m) => Boolean(m.tracked?.viewed?.[f.new]?.length)),
   set: async (f, on) => {
     const members = on ? range.filter((m) => !f.prs?.length || f.prs.includes(m.number)) : range;
     for (const m of members) await postViewed(page, m.tracked, f, from.find((r) => r.number === m.number)?.rev.sha || 'base', on);
@@ -6350,9 +6353,11 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   const viewedText = el('span');
   const meter = el('i');
   let map = null;
+  let onTriage = null;
   const countViewed = () => {
     const n = d.files.filter((f) => viewed.has(f)).length;
     map?.queue();
+    onTriage?.();
     viewedText.textContent = `${num(n)} of ${num(d.files.length)} viewed`;
     meter.style.width = `${(100 * n) / d.files.length}%`;
     page.side?.style.setProperty('--viewed', meter.style.width);
@@ -6362,6 +6367,9 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   // biggest file written by hand, so where the work is shows before any file
   // opens. A generated file bigger than that fills its row.
   const most = written.reduce((n, f) => Math.max(n, f.add + f.del), 1);
+  // Where each file stands in the review, for the tree's triage: viewed,
+  // generated, viewed once and changed since, or not viewed yet.
+  const triage = (f) => (viewed.has(f) ? 'viewed' : f.generated ? 'generated' : viewed.before?.(f) ? 'again' : 'new');
   let budget = AUTO_OPEN_TOTAL;
   const sections = files.map((f) => {
     const lines = f.add + f.del;
@@ -6370,7 +6378,9 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     if (autoOpen) budget -= lines;
     const conflict = (conflicted.has(f.new) && 'Did not replay cleanly onto the new base: the left side holds conflict markers')
       || (replayed.has(f.new) && 'Did not replay cleanly onto the pull request below: the right side holds conflict markers, or the side git kept');
-    const section = fileSection(f, { viewed, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves, owners, inGroup: Boolean(groups), lines: lineSource(page, d), onViewed: countViewed, comments, most });
+    const section = fileSection(f, { viewed, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves, owners, inGroup: Boolean(groups), lines: lineSource(page, d), onViewed: countViewed, comments, most,
+      again: !viewed.has(f) && Boolean(viewed.before?.(f)) });
+    section.triage = () => triage(f);
     sectionOf.set(f, section);
     return section;
   });
@@ -6464,11 +6474,39 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     noneYours && el('span', { class: 'muted', title: groupNote(owners, { yours: true }) }, 'none yours'),
   ].filter(Boolean);
   facts.slice(0, -1).forEach((f) => f.append(el('span', { class: 'muted' }, ' · ')));
+  // The triage: a chip for each place a file can stand that some file does,
+  // with how many do; one pressed shows only those files in the tree, and
+  // pressed again, all. A file viewed meanwhile moves to Viewed.
+  const triageRow = el('div', { class: 'tree-triage', role: 'group', 'aria-label': 'Show the files by where they stand in the review' });
+  const drawTriage = () => {
+    const n = {};
+    for (const f of d.files) n[triage(f)] = (n[triage(f)] || 0) + 1;
+    if (page.treeStatus && !n[page.treeStatus]) page.treeStatus = null;
+    const shown = TRIAGE.filter(([k]) => n[k]);
+    triageRow.hidden = shown.length < 2;
+    triageRow.replaceChildren(...shown.map(([k, label, title]) => el('button', {
+      type: 'button',
+      class: `triage t-${k}`,
+      'aria-pressed': String(page.treeStatus === k),
+      title,
+      onclick: () => {
+        page.treeStatus = page.treeStatus === k ? null : k;
+        drawTriage();
+        filterTree(page);
+      },
+    }, label, el('span', { class: 'n' }, num(n[k])))));
+  };
+  drawTriage();
+  onTriage = () => {
+    drawTriage();
+    if (page.treeStatus) filterTree(page);
+  };
   page.tree.replaceChildren(...[
     el('div', { class: 'tree-head' }, facts),
     filter,
     el('div', { class: 'tree-progress' }, viewedText, el('span', { class: 'meter', 'aria-hidden': 'true' }, meter),
       d.effort?.level && effortChip(d.effort, what)),
+    triageRow,
     notice && el('div', { class: 'tree-notice' }, notice),
     ul,
     el('p', { class: 'tree-none', hidden: true }, 'No file matches the filter.'),
@@ -6499,7 +6537,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     }
     if (first) roveStop(page.tree);
     markFile();
-    if (page.treeQuery) filterTree(page);
+    if (page.treeQuery || page.treeStatus) filterTree(page);
     // The tree drawn again puts the focus back once the file is there, and
     // the scroll once the tree is that long.
     if (keep?.key) {
@@ -6537,6 +6575,15 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   pinKeeper.observe(box);
   return box;
 }
+
+// TRIAGE are the places a file can stand in the review, as the tree's chips
+// name them, in the order a reviewer takes them.
+const TRIAGE = [
+  ['again', 'Changed', 'Viewed once, and changed since: look at it again'],
+  ['new', 'Not viewed', 'Not viewed yet'],
+  ['viewed', 'Viewed', 'Viewed at what the diff shows'],
+  ['generated', 'Generated', 'Generated files, closed until opened'],
+];
 
 // changeSummary lists, over the diff of one revision against another, each
 // run of changes in it: its file, the function git names it in, or its line,
@@ -6820,6 +6867,7 @@ STATUS_ICON.T = STATUS_ICON.M;
 // the groups they leave empty. It filters the tree, not the diff.
 function filterTree(page) {
   const q = (page.treeQuery || '').trim().toLowerCase();
+  const status = page.treeStatus;
   const list = page.tree.querySelector('.tree-list');
   if (!list) return;
   let any = false;
@@ -6827,7 +6875,8 @@ function filterTree(page) {
     const rows = [...ul.children];
     for (const li of rows) {
       if (!li.firstChild?.section) continue;
-      li.hidden = Boolean(q) && !li.firstChild.section.path.toLowerCase().includes(q);
+      li.hidden = (Boolean(q) && !li.firstChild.section.path.toLowerCase().includes(q))
+        || (Boolean(status) && li.firstChild.section.triage?.() !== status);
       any ||= !li.hidden;
     }
     // A folder shows while a file of its run of rows does.
@@ -6847,17 +6896,17 @@ function filterTree(page) {
   for (const g of list.querySelectorAll(':scope > :is(.owner-group, .gen-group)')) {
     const left = g.querySelectorAll('li:not(.dir, [hidden])').length;
     const n = g.querySelector('summary > .n');
-    n.textContent = ` ${q ? `${num(left)} of ` : ''}${num(Number(n.dataset.n))}`;
-    g.querySelector('summary > .fstat').hidden = Boolean(q);
+    n.textContent = ` ${q || status ? `${num(left)} of ` : ''}${num(Number(n.dataset.n))}`;
+    g.querySelector('summary > .fstat').hidden = Boolean(q || status);
     g.hidden = !left;
   }
-  page.tree.querySelector('.tree-none').hidden = any || !q;
+  page.tree.querySelector('.tree-none').hidden = any || !(q || status);
 }
 
 // fileSection is one file of a diff. Its header and body are built when it
 // first comes near the screen or is jumped to: until then a file costs one
 // empty element, however many files the diff has.
-function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previous, prTag, moves, owners, inGroup, lines, onViewed, comments, most = 1 }) {
+function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previous, prTag, moves, owners, inGroup, lines, onViewed, comments, most = 1, again = false }) {
   const wasViewed = marks.has(f);
   // What the file stands for before it is drawn: its height when this diff
   // was last drawn, else a guess from its line counts.
@@ -6981,7 +7030,8 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
   };
   // The tree's row is named by the file's path and its tags, in words.
   const rowTitle = (viewedNow) => [f.new, f.old !== f.new && `Renamed from ${f.old}`, f.status !== 'M' && f.status !== 'R' && STATUS[f.status],
-    conflict && 'conflict', f.generated && 'generated', yours && 'yours', viewedNow && 'viewed', notesLine()].filter(Boolean).join('\n');
+    conflict && 'conflict', again && !viewedNow && 'changed since you viewed it', f.generated && 'generated',
+    yours && 'yours', viewedNow && 'viewed', notesLine()].filter(Boolean).join('\n');
   section.prepare = () => {
     if (body) return;
     section.style.minHeight = '';
@@ -7191,7 +7241,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     }
     a.section = section;
     section.treeLink = a;
-    return (li = el('li', { class: wasViewed ? 'viewed' : '' }, a));
+    return (li = el('li', { class: wasViewed ? 'viewed' : again ? 'again' : '' }, a));
   };
   setOpen(previous ? previous.open : autoOpen && !wasViewed);
   near.observe(section);

@@ -81,10 +81,10 @@ const DIFF_THEMES = [['auto', 'Auto'], ['light', 'GitHub light'], ['dark', 'GitH
   ['light-hc', 'Light high contrast'], ['dark-hc', 'Dark high contrast'], ['solarized-light', 'Solarized light'],
   ['solarized-dark', 'Solarized dark'], ['dracula', 'Dracula']];
 // STYLES are the shapes of the page, apart from its colours: fonts, sizes,
-// corners and density (style.css). Compact fits more on screen, Cyber is a
-// heads-up display with cut corners and a glow, Terminal is all monospace
-// and square.
-const STYLES = [['classic', 'Classic'], ['compact', 'Compact'], ['cyber', 'Cyber'], ['terminal', 'Terminal']];
+// corners and density (style.css). Compact fits more on screen, Pro is dark,
+// compact and crisp with an indigo accent, Carta draws white space where the
+// others draw edges.
+const STYLES = [['classic', 'Classic'], ['compact', 'Compact'], ['pro', 'Pro'], ['carta', 'Carta']];
 const DARK_THEMES = new Set(['dark', 'dark-dimmed', 'dark-hc', 'solarized-dark', 'dracula']);
 // DELTA_SYNTAX is the syntax theme delta colours code with in each diff theme.
 // The Coldark ones keep the most code readable; ansi has delta use the
@@ -7940,7 +7940,7 @@ const COMMANDS = [
   [':q', 'Go up, as -'],
   [':e owner/repo#123', 'Open a pull request or a repository; :e alone syncs this one, :e! rebuilds every revision'],
   [':12', 'Item 12'],
-  [':set', 'split, nosplit, ws, nows (hide whitespace), threads=all|open|none, nobots, nogroupowners, nogroupgen (leave the files in place), engine=delta, theme=dark, difftheme=dracula, style=terminal; alone, list them'],
+  [':set', 'split, nosplit, ws, nows (hide whitespace), threads=all|open|none, nobots, nogroupowners, nogroupgen (leave the files in place), engine=delta, theme=dark, difftheme=dracula, style=carta; alone, list them'],
   [':colo dracula', 'The diff theme'],
   [':h', 'These keys'],
 ];

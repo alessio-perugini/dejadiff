@@ -2411,8 +2411,13 @@ async function openPR(owner, repo, number) {
   // The title after the number shows once the header has scrolled away
   // (watchTitle); the header fills it in.
   page.crumbTitle = el('span', { class: 'crumb-title' });
+  page.crumbStatus = el('button', {
+    type: 'button',
+    class: 'crumb-status',
+    onclick: () => window.scrollTo({ top: 0 }),
+  });
   crumb.replaceChildren(el('a', { href: listHash, title: 'Back to the open pull requests (-)' }, `${owner}/${repo}`),
-    el('span', { class: 'sep', 'aria-hidden': 'true' }, ' / '), el('span', {}, `#${number}`, page.crumbTitle));
+    el('span', { class: 'sep', 'aria-hidden': 'true' }, ' / '), el('span', {}, `#${number}`, page.crumbTitle), page.crumbStatus);
   setPageTitle(key);
   app.replaceChildren(el('div', { class: 'loading' }, 'Loading'));
   try {
@@ -2747,6 +2752,7 @@ function renderHeader(page) {
   setPageTitle(`${pr.title} · ${page.key}`);
   page.crumbTitle.replaceChildren(...titleParts(pr.title));
   page.crumbTitle.title = pr.title;
+  drawHeadStatus(page);
   // Sync with GitHub closes the menu before it syncs, so the header shows
   // the sync; the header redraws with the focus kept on the menu's button.
   // While it syncs, the button says so by a dot, and its names in words.
@@ -2807,6 +2813,27 @@ function renderHeader(page) {
     pendingOnGitHub(page) && el('div', { class: 'warn' },
       'You have a review pending on GitHub: dejadiff can’t post yours until you submit or discard that one there.'))));
   watchTitle(page);
+}
+
+// drawHeadStatus puts what decides a review in the breadcrumb, which shows
+// it once the header has scrolled away (style.css): the glyph of the checks,
+// then how many reviewers approved, asked for changes and are still waited
+// for. A click goes back up to the header, where they are listed.
+function drawHeadStatus(page) {
+  const check = CHECKS[page.pr.ci];
+  const list = page.reviewers?.list || [];
+  const count = (result) => list.filter((r) => (r.requested ? 'wait' : VERDICTS[r.state]?.[2]) === result).length;
+  const reviews = [['pass', 'approved'], ['fail', 'asked for changes'], ['wait', 'still waited for']]
+    .map(([result, word]) => [result, count(result), word]).filter(([, n]) => n > 0);
+  const words = [check?.[0], ...reviews.map(([, n, word]) => `${plural(n, 'reviewer')} ${word}`)].filter(Boolean);
+  page.crumbStatus.hidden = words.length === 0;
+  page.crumbStatus.title = `${upFirst(words.join('; '))}. Click to go back to the header`;
+  page.crumbStatus.setAttribute('aria-label', page.crumbStatus.title);
+  // replaceChildren would write a missing glyph out as text.
+  page.crumbStatus.replaceChildren(...[
+    check && el('span', { class: `ci checks-${check[1]}`, 'aria-hidden': 'true' }, GLYPHS[check[1]]),
+    ...reviews.map(([result, n]) => el('span', { class: `count checks-${result}`, 'aria-hidden': 'true' }, `${GLYPHS[result]} ${num(n)}`)),
+  ].filter(Boolean));
 }
 
 // watchTitle marks the header gone (data-head-gone) while its title is

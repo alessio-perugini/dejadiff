@@ -1018,6 +1018,22 @@ a.reviewer:hover b { text-decoration: underline; }
 .tree li a.sized:is(:hover, :focus-visible, [aria-current])::after { opacity: 0.8; }
 .tree li.viewed a.sized::after { opacity: 0.15; }
 @media (forced-colors: active) { .tree li a.sized::after { display: none; } }
+/* The triage under the meter: a chip for each place files stand in the
+   review, with how many; the one pressed fills, as a pick does, and the
+   tree shows only its files. A dot gives each its colour: changed since
+   viewed in the warning's, not viewed in the accent, viewed muted. */
+.tree-triage { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; }
+button.triage { display: inline-flex; align-items: center; gap: 5px; height: var(--ctl-sm); padding: 0 8px; border: 1px solid var(--border-muted); border-radius: var(--radius-pill); background: none; color: var(--muted); font: var(--fs-xs) var(--sans); cursor: pointer; }
+button.triage:hover { background: var(--hover-bg); color: var(--fg); }
+button.triage[aria-pressed="true"] { border-color: var(--border); background: var(--selected-bg); color: var(--fg); }
+button.triage .n { color: var(--fg); font-variant-numeric: tabular-nums; }
+button.triage:is(.t-again, .t-new, .t-viewed)::before { content: ""; width: 6px; height: 6px; border-radius: 50%; }
+button.triage.t-again::before { background: var(--warn-fg); }
+button.triage.t-new::before { background: var(--accent); }
+button.triage.t-viewed::before { background: var(--muted); }
+/* A file viewed once and changed since has its icon in the warning's
+   colour, until it is viewed again. */
+.tree li.again:not(.viewed) .tick { color: var(--warn-fg); }
 /* A viewed file has a check in place of its icon, muted, and its name
    steps back: done recedes. */
 .tick { position: relative; width: 16px; height: 16px; }

@@ -112,7 +112,8 @@ builder that keeps multi-platform images.
   they stay, with the error. The tracked pull requests that are no longer
   open fold away under the list, in *Closed, still tracked*, which the
   nav's entry of that name opens: each with a dot of its state's colour,
-  its state and revisions, and *Remove*, which stops tracking it. *Stop
+  its state and revisions, and *Remove*, which stops tracking it: at once
+  for a merged one, after asking for one closed unmerged. *Stop
   watching*, in the ⋯ menu at the head of the list, forgets the tracked
   pull requests of a repository; its mirror and saved views stay. Each row
   shows the title, its number, the pull request it is stacked on and its

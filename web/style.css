@@ -372,7 +372,6 @@
    outshine the titles next to it. */
 :root:is([data-theme="dark"], [data-theme="dark-dimmed"]) { --label-dot-lmin: 45; --label-dot-lmax: 80; }
 :root[data-theme="dark-hc"] { --label-dot-lmin: 55; --label-dot-lmax: 88; }
-:root[data-style="cyber"] { --hairline: var(--line); }
 
 * { box-sizing: border-box; }
 
@@ -431,7 +430,7 @@ kbd {
   letter-spacing: -0.2px;
 }
 /* The brand's second half steps back rather than spending the accent,
-   which is kept for what needs the reader; cyber's lit brand is its own. */
+   which is kept for what needs the reader. */
 .brand span { color: var(--muted); }
 .brand:hover { text-decoration: none; }
 /* Where the page is: the repository, then the pull request, the last in the text colour. */
@@ -499,8 +498,7 @@ body:has(main .track-form) .topbar .track-form { display: none; }
    the flat list, failing checks, the new and
    updated tags, and the count of drafts on Submit review. Everything else
    is the text colour and its weight, muted, or --selected-bg; a status, a
-   hover or a "you are here" is never the accent. Cyber's accent headers
-   and edges are its own look, noted in its block.
+   hover or a "you are here" is never the accent.
    What is picked, a toggle on or a segment, is the fill of a pick and the
    text colour, by that rule. The overlay
    lies on the button's own fill, not in its place, and the edge stays the
@@ -1866,8 +1864,8 @@ table.diff td.code.moved [class^="t-"],
 /* It stands centred on the Inbox heading: under the nav's 4px padding
    and the heading's top margin, by half of what the heading's line, its
    size times --lh, is taller than the button. The heading takes its
-   margin from here; compact and cyber, whose own rules for the nav's
-   headings win, set the two to match them. */
+   margin from here; compact, whose own rules for the nav's
+   headings win, sets the two to match them. */
 .btn.side-toggle { position: absolute; top: calc(var(--nav-pad) + 1px + (var(--nav-head-h) - var(--ctl-sm)) / 2); right: 16px; padding: 0 6px; }
 .saved-filters.folded .side-toggle { right: auto; left: 50%; transform: translateX(-50%); }
 /* The list needs its width more than the pull request page does: below
@@ -1888,8 +1886,6 @@ table.diff td.code.moved [class^="t-"],
   .saved-filters.folded .side-toggle { top: 20px; right: auto; left: 16px; transform: none; }
   .layout:has(> .saved-filters.folded) .inbox-head h1 { margin-left: 36px; }
   :root[data-style="compact"] .saved-filters.folded .side-toggle { top: 14px; }
-  /* Cyber's button is wider, 34px: the heading keeps the same 8px off it. */
-  :root[data-style="cyber"] .layout:has(> .saved-filters.folded) .inbox-head h1 { margin-left: 42px; }
 }
 
 /* ---------- the inbox ----------
@@ -2501,8 +2497,8 @@ ul.stack-sides li { display: inline-flex; align-items: center; gap: 6px; }
 /* ---------- keyboard ----------
 
    The keyboard's focus is a ring in the accent. Where a box clips what
-   overflows it, by scrolling (the bar, the sidebars, lists), by a card's
-   rounding or by the cut corners of cyber, the ring goes inside the edge.
+   overflows it, by scrolling (the bar, the sidebars, lists) or by a card's
+   rounding, the ring goes inside the edge.
    The row of the list with the focus is lit whole, as vim's cursorline,
    with a bar down its left edge, and a file or commit by the same on its
    header. The bar is the cursor's alone: what is picked or shown is a
@@ -2858,8 +2854,7 @@ dialog.composer {
 @media (max-width: 900px) { dialog.composer { --left: 0px; } }
 html:has(> body > dialog.composer[open]) { scroll-padding-bottom: calc(var(--cmdline-h) + var(--composer-h, 240px) + 16px); }
 body:has(> dialog.composer[open]) .content { padding-bottom: calc(var(--composer-h, 240px) + var(--cmdline-h) + 24px); }
-/* The body scrolls, not the box: cyber's corners reach a pixel past the
-   box's padding, which would always scroll it. It stops 8px under the bar,
+/* The body scrolls, not the box. It stops 8px under the bar,
    less the box's borders. */
 .composer-body { max-height: calc(100vh - var(--topbar-h) - var(--bar-stick) - var(--cmdline-h) - 18px); padding: 10px 12px; overflow-y: auto; }
 /* The title is one line, muted but for what the comment is on. It gives
@@ -3118,695 +3113,141 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="compact"] .review-actions { padding-block: 8px; }
 :root[data-style="compact"] .review-file li { padding-block: 4px; }
 
-/* ---------- style: terminal ---------- */
+/* ---------- style: carta ----------
 
-/* A terminal's look: one monospace face for everything, square corners, no
-   shadows, hairline rules, small spaced-out capitals for labels, a little
-   denser than classic, and a shell prompt before the brand. Monospace is
-   wide, so the list gets more room and the controls a little less padding. */
-:root[data-style="terminal"] {
-  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", monospace;
-  --sans: var(--mono);
-  --lh: 1.45;
+   Paper: white space where classic draws edges. No boxes round the files,
+   the description, the inbox's sections or the nav's groups, and no grey
+   grounds under the columns or the file heads: the page is one sheet, and
+   size, weight and distance set what belongs with what. Rows and bars are
+   taller and files further apart, so the gaps do the work the lines did.
+   Only what sticks over the page while it scrolls, the bars and a file's
+   head, keeps a hairline, as faint as a fold, so the text under it never
+   seems to run into it. Every colour is a theme token. */
+:root[data-style="carta"] {
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --lh: 1.55;
   --fs-xs: 11px;
   --fs-sm: 12px;
-  --fs-md: 12px;
+  --fs-md: 13px;
+  --fs-base: 14px;
+  --fs-lg: 15px;
+  --fs-xl: 17px;
+  --fs-2xl: 20px;
+  --fs-3xl: 26px;
+  --code-lh: 20px;
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 10px;
+  --row-px: 14px;
+  --head-py: 8px;
+  --topbar-h: 50px;
+  --bar-h: 52px;
+  --nav-w: 240px;
+  --row2-h: 58px;
+  --sec-h: 44px;
+  --side-w: 296px;
+  --rev-row-h: 28px;
+  --tree-row-h: 30px;
+  --shadow-card: none;
+  --hairline: color-mix(in srgb, var(--border-muted) 50%, var(--bg));
+}
+:root[data-style="carta"][data-theme$="-hc"] { --hairline: var(--border-muted); }
+
+/* One sheet: the columns and the top bar take the page's ground, with no
+   edge between them and the diff. */
+:root[data-style="carta"] .topbar { border-bottom-color: var(--hairline); }
+:root[data-style="carta"] .sidebar { border-right-color: transparent; background: var(--bg); }
+:root[data-style="carta"] .pr-activity { border-left-color: transparent; background: var(--bg); --face-ring: var(--bg); }
+:root[data-style="carta"] .pr-header { padding-block: 22px 16px; border-bottom-color: transparent; }
+:root[data-style="carta"] .stack-strip { border-bottom-color: transparent; }
+:root[data-style="carta"] .side-tabs { border-bottom-color: transparent; }
+:root[data-style="carta"] .pr-title h1 { font-weight: 500; }
+/* The description is text on the page, set off by the room round it. */
+:root[data-style="carta"] .pr-desc { border-color: transparent; box-shadow: none; }
+:root[data-style="carta"] .desc-head { border-bottom-color: transparent; }
+/* A file is its head and its lines: no box, a wide gap to the next one.
+   The head keeps the page's ground, which it needs to stick over the
+   lines, and a hairline under it while open. */
+:root[data-style="carta"] .file { margin-bottom: 28px; border-color: transparent; }
+:root[data-style="carta"] .file-head { padding-inline: 4px; background: var(--bg); border-bottom-color: var(--hairline); }
+:root[data-style="carta"] .rd-entry { margin-bottom: 20px; border-color: transparent; }
+/* The inbox's sections and the nav's groups lose their cards; the rows
+   keep their faint separators, which the eye follows across. */
+:root[data-style="carta"] table.prs { --card-b: transparent; --card-head: var(--bg); }
+:root[data-style="carta"] .nav { --card-b: transparent; --card-head: var(--bg); }
+:root[data-style="carta"] .nav h2 { padding-inline: 10px; border-bottom-color: transparent; color: var(--muted); font-size: var(--fs-sm); }
+:root[data-style="carta"] section.closed details { --card-b: transparent; }
+
+/* ---------- style: pro ----------
+
+   Dark, compact and crisp, for long sessions on big diffs: a type scale a
+   step under classic's, lower rows and bars, small corners, hairline edges
+   and no card shadows, numbers in tabular figures and keys drawn as caps.
+   On the dark theme it deepens the ground towards the inset black and draws
+   its edges finer; on every theme but high contrast the accent leans from
+   the theme's blue towards its violet, a soft indigo. Every colour is mixed
+   from the theme's tokens, so no hex value lives here either. */
+:root[data-style="pro"] {
+  --sans: "Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  --mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  --lh: 1.45;
+  --fs-xs: 11px;
+  --fs-sm: 11.5px;
+  --fs-md: 12.5px;
   --fs-base: 13px;
   --fs-lg: 14px;
   --fs-xl: 15px;
-  --fs-2xl: 18px;
-  --fs-3xl: 20px;
+  --fs-2xl: 17px;
+  --fs-3xl: 22px;
   --code-fs: 12px;
   --code-lh: 18px;
   --ansi-lh: 17px;
-  --radius-xs: 0;
-  --radius-sm: 0;
-  --radius-md: 0;
-  --radius-lg: 0;
-  --radius-pill: 0;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 5px;
+  --radius-lg: 6px;
   --row-px: 10px;
-  --head-py: 4px;
+  --head-py: 5px;
   --ctl-sm: 22px;
   --ctl: 26px;
+  --pill-h: 20px;
   --ctl-md: 28px;
   --ctl-lg: 30px;
-  --topbar-h: 38px;
+  --topbar-h: 40px;
   --bar-h: 42px;
   --cmdline-h: 24px;
-  --nav-w: 264px;
+  --nav-w: 220px;
   --row-h: 32px;
   --row2-h: 46px;
   --cols-h: 28px;
   --sec-h: 36px;
-  --col-size-w: 120px;
-  --col-when-w: 64px;
-  --side-w: 300px;
+  --side-w: 280px;
   --rev-row-h: 24px;
   --tree-row-h: 24px;
-  --pop-w: 400px;
-  /* The Compare menu is wide enough for "force-pushed, rebased" in monospace. */
-  --compare-w: min(920px, 100vw - 32px);
+  --pop-w: 360px;
   --shadow-card: none;
-  --shadow-pop: none;
+  --shadow-pop: 0 0 0 1px var(--border-muted), 0 12px 32px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.55));
+  --accent: color-mix(in oklch, var(--ansi-4) 55%, var(--ansi-5));
+  --accent-bg: color-mix(in srgb, var(--accent) 14%, var(--bg));
 }
-:root[data-style="terminal"] .brand { flex: none; white-space: nowrap; letter-spacing: 0; }
-:root[data-style="terminal"] .brand::before { content: "$ "; color: var(--add-fg); }
-:root[data-style="terminal"] .btn { padding: 0 8px; }
-:root[data-style="terminal"] .btn.small { padding: 0 6px; }
-/* Monospace leaves the Revisions column of the list no room for the
-   estimate since your review, which the title has, and the title column
-   needs the room more. */
-/* Monospace is wider: the search box grows until its placeholder fits. */
-:root[data-style="terminal"] .search-box { max-width: 380px; }
-/* Under 1100px the toolbar of the list keeps to one row: its buttons
-   tighten, and the search box makes do with less room, though never so
-   little that the toolbar should rather wrap. */
-@media (max-width: 1100px) {
-  :root[data-style="terminal"] .toolbar .btn { padding: 0 6px; }
-  :root[data-style="terminal"] .search-box { min-width: 160px; }
-}
-:root[data-style="terminal"] .bar { column-gap: 6px; }
-/* Under 1100px the bar of the whole stack, its widest, keeps to the
-   window: its buttons and tabs tighten. */
-@media (max-width: 1100px) {
-  :root[data-style="terminal"] .bar { column-gap: 4px; }
-  :root[data-style="terminal"] .bar .btn { padding: 0 6px; }
-  :root[data-style="terminal"] .tab { padding: 0 6px; }
-}
-:root[data-style="terminal"] .filter-text { text-overflow: ellipsis; }
-/* In monospace the open box's placeholder fits only a size down. */
-:root[data-style="terminal"] .track-form.compact input { font-size: var(--fs-xs); }
-/* The face sits its text a little high: the check boxes follow it. */
-:root[data-style="terminal"] :is(label.viewed, .view-row) input { translate: 0 -1px; }
-/* Hairlines, and squares where classic draws dots. */
-:root[data-style="terminal"] kbd { border-bottom-width: 1px; }
-/* The rails are a pixel wide, and the squares on them an odd number of
-   pixels, so both centre on the same half pixel; a revision's square sits
-   on the middle of its line, a member's on its entry's first line. */
-:root[data-style="terminal"] .revs { --rail-x: 19.5px; }
-:root[data-style="terminal"] .revs::before { left: calc(var(--rail-x) - 0.5px); border-left-width: 1px; }
-:root[data-style="terminal"] .rev::before { top: calc(var(--rev-row-h) / 2 + 0.5px); border-radius: 0; }
-/* Its small size is the base size, and monospace is wide: the kind takes
-   the labels' size, so "force-pushed, rebased" fits. */
-:root[data-style="terminal"] .rev-line .kind { font-size: var(--fs-xs); }
-:root[data-style="terminal"] .revs.members::before { left: 15px; }
-:root[data-style="terminal"] .revs.members .rev::before { left: 15.5px; top: 18.5px; }
-:root[data-style="terminal"] .tree li.viewed .tick::after { top: 2px; }
-:root[data-style="terminal"] .sliders::before,
-:root[data-style="terminal"] .sliders::after { border-radius: 0; }
-:root[data-style="terminal"] :is(.commits .dot, .label-dot, .theme-icon, .yours-dot, .view > summary .dot, .tree-progress .meter) { border-radius: 0; }
-:root[data-style="terminal"] :is(.stack-chip, .pr-tag, .rd-member h3, .state)::before { border-radius: 0; }
-:root[data-style="terminal"] .state-dot { border-radius: 0; }
-/* Labels and table headers in small, spaced-out capitals. */
-:root[data-style="terminal"] :is(table.prs thead th, .sidebar h2, .nav h2, .sec-name, .stack-label, dialog.keys h3, .closed h2, .gen-divider,
-  .tree :is(.gen-group, .owner-group) > details > summary, .side-tabs .ctl, .hist th, .pop-head b, .state, .thread-state, .review-text) {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-@media (max-width: 720px) {
-  /* The counts of a narrow row keep to one line. */
-  :root[data-style="terminal"] table.prs tr.row { column-gap: 8px; }
-  /* A path keeps at least 16 columns: what does not fit beside it goes
-     under it, Viewed on the right. */
-  :root[data-style="terminal"] .file:not(.generated) .file-head { flex-wrap: wrap; row-gap: 2px; }
-  :root[data-style="terminal"] .file:not(.generated) .file-head .fpath { flex: 1 1 16ch; }
-  /* A rename keeps the first row, as in the other styles: in 16 columns
-     its new name alone would not fit. */
-  :root[data-style="terminal"] .file:not(.generated) .file-head .fpath:has(.old) { flex-basis: calc(100% - 40px); }
-  :root[data-style="terminal"] .file-head label.viewed { margin-left: auto; }
+:root[data-style="pro"][data-theme$="-hc"] { --accent: initial; --accent-bg: initial; }
+:root[data-style="pro"][data-theme="dark"] {
+  --bg: color-mix(in srgb, var(--bg-inset) 55%, var(--bg-subtle));
+  --border: color-mix(in srgb, var(--border-muted) 80%, var(--muted));
+  --selection: color-mix(in srgb, var(--accent) 25%, transparent);
 }
 
-/* ---------- style: cyber ----------
-
-   A neon heads-up display: cut corners where classic rounds them, thin edges
-   tinted with the display's light (--hud, the accent leaning to the theme's
-   cyan) and bright at the cuts, a soft glow on the brand, the active
-   controls and the revision shown, a lamp on states, condensed spaced-out
-   capitals in brackets for headings, a monospace face for the chrome and its
-   numbers, and a faint grid behind the page. Every colour is a theme token;
-   text keeps to the accent, glows are mixed down in light themes and off in
-   light high contrast. The diff's code stays as plain as classic's: no
-   glow, texture or cut reaches its lines.
-
-   Its selectors end in a class or a tag, never in an :is() list: with a
-   data-style on the root, a rule ending in a list would be tried on every
-   cell of a big diff. */
-:root[data-style="cyber"] {
-  --mono: ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", monospace;
-  --sans: var(--mono);
-  --display: "Bahnschrift", "DIN Condensed", "Avenir Next Condensed", "Roboto Condensed", "Ubuntu Condensed", "Arial Narrow", "Liberation Sans Narrow", "Nimbus Sans Narrow", sans-serif;
-  --lh: 1.5;
-  --fs-xs: 11px;
-  --fs-sm: 12px;
-  --fs-md: 12.5px;
-  --fs-base: 13px;
-  --fs-lg: 14px;
-  --fs-xl: 16px;
-  --fs-2xl: 24px;
-  --fs-3xl: 28px;
-  --code-fs: 12px;
-  --code-lh: 20px;
-  --ansi-lh: 18px;
-  --radius-xs: 0;
-  --radius-sm: 0;
-  --radius-md: 0;
-  --radius-lg: 0;
-  --radius-pill: 0;
-  --row-px: 12px;
-  --head-py: 6px;
-  --ctl-sm: 24px;
-  --ctl: 28px;
-  --ctl-md: 30px;
-  --ctl-lg: 34px;
-  --topbar-h: 48px;
-  --bar-h: 48px;
-  --cmdline-h: 28px;
-  --nav-w: 264px;
-  --row-h: 38px;
-  --row2-h: 54px;
-  --cols-h: 32px;
-  --sec-h: 42px;
-  --col-size-w: 120px;
-  --col-effort-w: 112px;
-  --col-when-w: 64px;
-  --side-w: 300px;
-  --rev-row-h: 28px;
-  --tree-row-h: 28px;
-  --pop-w: 400px;
-  /* The Compare menu is wide enough for "force-pushed, rebased" in monospace. */
-  --compare-w: min(920px, 100vw - 32px);
-  --shadow-card: none;
-  --shadow-pop: inset 0 0 24px color-mix(in srgb, var(--accent) 10%, transparent);
-  /* How deep the cuts are: panels, controls, tags. */
-  --cut: 10px;
-  --cut-ctl: 6px;
-  --cut-tag: 4px;
-  /* The display's light, the accent leaning to the theme's cyan: edges
-     tinted with it, its glow and the grid. Text keeps to the accent. */
-  --hud: color-mix(in oklch, var(--accent) 55%, var(--ansi-6));
-  --line: color-mix(in srgb, var(--hud) 38%, var(--border));
-  --glow-a: 55%;
-  --glow-ta: 40%;
-  --glow: color-mix(in srgb, var(--hud) var(--glow-a), transparent);
-  --glow-text: 0 0 6px color-mix(in srgb, currentColor var(--glow-ta), transparent);
-  /* Inside a control the glow keeps to the edges, off the text, on a
-     ground darker than accent-bg so the text keeps its contrast. */
-  --glow-in: inset 0 0 5px var(--glow);
-  --lit-bg: color-mix(in srgb, var(--accent-bg) 55%, var(--bg));
-  --grid: color-mix(in srgb, var(--hud) 8%, transparent);
-  scrollbar-color: color-mix(in srgb, var(--accent) 45%, var(--border)) var(--bg-subtle);
-}
-/* On white a glow is a haze: it stays a hint, and high contrast drops it. */
-:root[data-style="cyber"][data-theme="light"],
-:root[data-style="cyber"][data-theme="light-hc"] {
-  --glow-a: 22%;
-  --glow-ta: 16%;
-  --grid: color-mix(in srgb, var(--hud) 6%, transparent);
-}
-:root[data-style="cyber"][data-theme="light-hc"] { --glow-a: 0%; --glow-ta: 0%; --line: var(--border); }
-:root[data-style="cyber"][data-theme="dark-hc"] { --line: color-mix(in srgb, var(--hud) 45%, var(--border)); }
-
-/* The grid, and a glow from the top, behind the page only: panels, bars and
-   the diff stand on it with backgrounds of their own. */
-:root[data-style="cyber"] body {
-  background-image:
-    radial-gradient(1200px 360px at 50% -140px, color-mix(in srgb, var(--accent) 14%, transparent), transparent),
-    linear-gradient(var(--grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-  background-size: 100% 600px, 32px 32px, 32px 32px;
-  background-repeat: no-repeat, repeat, repeat;
-}
-
-/* ---------- cut corners ----------
-
-   Panels, controls and tags lose their top left and bottom right corners to
-   a clip-path, --c1 and --c2 deep (--c by default). The clip takes the
-   border with it, so the cut is drawn again as a line in --edge: on panels
-   by two small corner pieces above their children, on controls and tags by
-   two gradients on their own background. The clip reaches half a pixel
-   past the right and bottom edges: Firefox snaps an edge that ends on a
-   half pixel outward and would clip its border away. Inline code that
-   wraps keeps its square corners: a clip would take its second line. */
-:root[data-style="cyber"] .file,
-:root[data-style="cyber"] .rd-entry,
-:root[data-style="cyber"] .picker-panel,
-:root[data-style="cyber"] .panel,
-:root[data-style="cyber"] .warn,
-:root[data-style="cyber"] .error-box,
-:root[data-style="cyber"] dialog.composer,
-:root[data-style="cyber"] dialog.review-box,
-:root[data-style="cyber"] .btn,
-:root[data-style="cyber"] .ctl,
-:root[data-style="cyber"] label.viewed,
-:root[data-style="cyber"] .track-form input,
-:root[data-style="cyber"] .filter-text,
-:root[data-style="cyber"] .comment-text,
-:root[data-style="cyber"] .tag,
-:root[data-style="cyber"] .label,
-:root[data-style="cyber"] .chip,
-:root[data-style="cyber"] .state,
-:root[data-style="cyber"] .ci-toggle,
-:root[data-style="cyber"] .stack-chip,
-:root[data-style="cyber"] .side,
-:root[data-style="cyber"] kbd {
-  --c1: var(--c);
-  --c2: var(--c);
-  clip-path: polygon(var(--c1) 0, calc(100% + 0.5px) 0, calc(100% + 0.5px) calc(100% - var(--c2)), calc(100% - var(--c2)) calc(100% + 0.5px), 0 calc(100% + 0.5px), 0 var(--c1));
-}
-
-/* Panels: the corner pieces sit over the border, where the cut is. */
-:root[data-style="cyber"] .file,
-:root[data-style="cyber"] .rd-entry,
-:root[data-style="cyber"] .picker-panel,
-:root[data-style="cyber"] .panel,
-:root[data-style="cyber"] .warn,
-:root[data-style="cyber"] .error-box {
-  --c: var(--cut);
-  --edge: var(--hud);
-  position: relative;
-}
-:root[data-style="cyber"] .picker-panel { position: absolute; }
-/* The dialogs stay where they float. */
-:root[data-style="cyber"] dialog.composer,
-:root[data-style="cyber"] dialog.review-box { --c: var(--cut); --edge: var(--hud); border-color: var(--line); }
-/* The bar's are fixed to the window; their corner pieces reach a pixel
-   out, which would scroll them sideways. */
-:root[data-style="cyber"] .picker-panel.fixed { position: fixed; overflow-x: hidden; }
-:root[data-style="cyber"] .file::before,
-:root[data-style="cyber"] .rd-entry::before,
-:root[data-style="cyber"] .picker-panel::before,
-:root[data-style="cyber"] .panel::before,
-:root[data-style="cyber"] .warn::before,
-:root[data-style="cyber"] .error-box::before,
-:root[data-style="cyber"] dialog.composer::before,
-:root[data-style="cyber"] dialog.review-box::before {
-  content: "";
-  position: absolute;
-  z-index: 11;
-  top: -1px;
-  left: -1px;
-  width: var(--c);
-  height: var(--c);
-  background: linear-gradient(135deg, var(--edge) calc(50% + 1px), transparent 0);
-  pointer-events: none;
-}
-:root[data-style="cyber"] .file::after,
-:root[data-style="cyber"] .rd-entry::after,
-:root[data-style="cyber"] .picker-panel::after,
-:root[data-style="cyber"] .panel::after,
-:root[data-style="cyber"] .warn::after,
-:root[data-style="cyber"] .error-box::after,
-:root[data-style="cyber"] dialog.composer::after,
-:root[data-style="cyber"] dialog.review-box::after {
-  content: "";
-  position: absolute;
-  z-index: 11;
-  right: -1px;
-  bottom: -1px;
-  width: var(--c);
-  height: var(--c);
-  background: linear-gradient(315deg, var(--edge) calc(50% + 1px), transparent 0);
-  pointer-events: none;
-}
-/* Opaque, so the grid stays behind them. */
-:root[data-style="cyber"] .rd-entry { background-color: var(--bg); }
-
-/* Controls and tags: the cut is a gradient in each corner of the
-   background, in the edge's colour; a corner not cut draws nothing. */
-:root[data-style="cyber"] .btn,
-:root[data-style="cyber"] .ctl,
-:root[data-style="cyber"] label.viewed,
-:root[data-style="cyber"] .track-form input,
-:root[data-style="cyber"] .filter-text,
-:root[data-style="cyber"] .comment-text,
-:root[data-style="cyber"] .tag,
-:root[data-style="cyber"] .label,
-:root[data-style="cyber"] .chip,
-:root[data-style="cyber"] .state,
-:root[data-style="cyber"] .ci-toggle,
-:root[data-style="cyber"] .stack-chip,
-:root[data-style="cyber"] .side,
-:root[data-style="cyber"] kbd {
-  --c: var(--cut-ctl);
-  --edge: currentColor;
-  background-image:
-    linear-gradient(135deg, var(--edge) calc(var(--c1) * 0.7071 + min(1px, var(--c1))), transparent 0),
-    linear-gradient(315deg, var(--edge) calc(var(--c2) * 0.7071 + min(1px, var(--c2))), transparent 0);
-  background-origin: border-box;
-  background-repeat: no-repeat;
-}
-:root[data-style="cyber"] .btn,
-:root[data-style="cyber"] .ctl,
-:root[data-style="cyber"] label.viewed,
-:root[data-style="cyber"] .track-form input,
-:root[data-style="cyber"] .filter-text,
-:root[data-style="cyber"] .comment-text { --edge: var(--line); border-color: var(--line); }
-:root[data-style="cyber"] .tag,
-:root[data-style="cyber"] .label,
-:root[data-style="cyber"] .chip,
-:root[data-style="cyber"] .state,
-:root[data-style="cyber"] .ci-toggle,
-:root[data-style="cyber"] .side,
-:root[data-style="cyber"] kbd { --c: var(--cut-tag); }
-/* A state's edge is its tint's, and so is a status's. */
-:root[data-style="cyber"] :is(.state, .ci-toggle) { --edge: color-mix(in srgb, var(--state) 35%, transparent); }
-:root[data-style="cyber"] .tag.new,
-:root[data-style="cyber"] .tag.updated,
-:root[data-style="cyber"] .tag.conflict,
-:root[data-style="cyber"] .tag.behind,
-:root[data-style="cyber"] .tag.pending,
-:root[data-style="cyber"] .tag.rd-changed,
-:root[data-style="cyber"] .tag.rd-dropped { --edge: color-mix(in srgb, var(--state) 35%, transparent); }
-/* The clip would cut a focus ring drawn outside: it goes inside. */
-:root[data-style="cyber"] .btn:focus-visible,
-:root[data-style="cyber"] .track-form input:focus,
-:root[data-style="cyber"] .filter-text:focus,
-:root[data-style="cyber"] .comment-text:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
-:root[data-style="cyber"] .track-form input:focus,
-:root[data-style="cyber"] .filter-text:focus,
-:root[data-style="cyber"] .comment-text:focus { box-shadow: var(--glow-in); }
-
-/* ---------- type ---------- */
-
-/* Headings in a condensed face; the chrome in monospace (--sans). */
-:root[data-style="cyber"] .home h1,
-:root[data-style="cyber"] .pr-title h1,
-:root[data-style="cyber"] .commit-head h2,
-:root[data-style="cyber"] .sidebar h2,
-:root[data-style="cyber"] .closed h2,
-:root[data-style="cyber"] .stack-label,
-:root[data-style="cyber"] .brand,
-:root[data-style="cyber"] table.prs .pr-title {
-  font-family: var(--display);
-  font-stretch: condensed;
-}
-/* Section labels: spaced-out capitals in brackets. */
-:root[data-style="cyber"] .sidebar h2,
-:root[data-style="cyber"] .closed h2,
-:root[data-style="cyber"] .stack-label {
-  font-size: var(--fs-lg);
-  font-weight: 600;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-:root[data-style="cyber"] .sidebar h2::before,
-:root[data-style="cyber"] .closed h2::before,
-:root[data-style="cyber"] .stack-label::before,
-:root[data-style="cyber"] .sec-name::before,
-:root[data-style="cyber"] table.prs th.c-title::before { content: "[ "; color: var(--accent); }
-:root[data-style="cyber"] .sidebar h2::after,
-:root[data-style="cyber"] .closed h2::after,
-:root[data-style="cyber"] .stack-label::after,
-:root[data-style="cyber"] .sec-name::after,
-:root[data-style="cyber"] table.prs th.c-title::after { content: " ]"; color: var(--accent); }
-/* A section's name: spaced-out capitals in the condensed face. */
-:root[data-style="cyber"] .sec-name { font-family: var(--display); font-stretch: condensed; letter-spacing: 0.12em; text-transform: uppercase; }
-/* Small labels: capitals, spaced out. */
-:root[data-style="cyber"] table.prs thead th,
-:root[data-style="cyber"] dialog.keys h3,
-:root[data-style="cyber"] .gen-divider,
-:root[data-style="cyber"] .tree :is(.gen-group, .owner-group) > details > summary,
-:root[data-style="cyber"] .side-tabs .ctl,
-:root[data-style="cyber"] .tab,
-:root[data-style="cyber"] .hist th,
-:root[data-style="cyber"] .rev-links,
-:root[data-style="cyber"] .kind {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-:root[data-style="cyber"] :is(.rev-links, .kind) { font-weight: 400; }
-
-/* ---------- top bar and brand ---------- */
-
-:root[data-style="cyber"] .topbar {
-  gap: 14px;
-  /* Its rule runs bright from the brand and fades across the bar. */
-  border-image: linear-gradient(90deg, var(--hud), var(--line) 35%, var(--line) 85%, color-mix(in srgb, var(--hud) 60%, var(--line))) 1;
-  box-shadow: 0 8px 20px -14px var(--glow);
-}
-/* The brand glows, after a diamond: DEJA/DIFF. */
-:root[data-style="cyber"] .brand {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  font-size: 21px;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  text-shadow: 0 0 10px var(--glow);
-}
-:root[data-style="cyber"] .brand::before {
-  content: "";
-  width: 9px;
-  height: 9px;
-  margin: 0 12px 0 3px;
-  background: var(--hud);
-  box-shadow: 0 0 8px var(--glow), 0 0 0 3px var(--bg-subtle), 0 0 0 4px var(--accent);
-  transform: rotate(45deg);
-}
-:root[data-style="cyber"] .brand span { color: var(--accent); text-shadow: 0 0 6px var(--glow), 0 0 18px var(--glow); }
-:root[data-style="cyber"] .brand span::before { content: "/"; color: var(--muted); text-shadow: none; }
-:root[data-style="cyber"] kbd { padding: 0 5px; border-color: var(--line); border-bottom-width: 1px; font-size: var(--fs-xs); }
-
-/* ---------- controls ---------- */
-
-:root[data-style="cyber"] .btn {
-  padding: 0 12px;
-  font-size: var(--fs-xs);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-:root[data-style="cyber"] .btn:hover { border-color: var(--accent); }
-:root[data-style="cyber"] .btn:not(.primary):hover { color: var(--accent); }
-/* A button that deletes keeps its red edge, hovered too. */
-:root[data-style="cyber"] .btn.danger,
-:root[data-style="cyber"] .btn.danger:hover { --edge: var(--del-fg); border-color: var(--del-fg); color: var(--del-fg); }
-:root[data-style="cyber"] .btn.small { padding: 0 9px; }
-:root[data-style="cyber"] .btn.primary { --edge: var(--accent); font-weight: 700; }
-:root[data-style="cyber"] .btn.primary:is(:disabled, .disabled) { --edge: var(--line); background-color: var(--bg-subtle); color: var(--fg-faint); font-weight: 500; }
-/* The active controls light up. */
-:root[data-style="cyber"] .btn.on {
-  --edge: var(--accent);
-  background-color: var(--lit-bg);
-  font-weight: 700;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), var(--glow-in);
-  text-shadow: var(--glow-text);
-}
-/* A ghost toggle that is on, as Group by status, is lit but does not glow:
-   it is the reader's own pick, no state that needs them. */
-:root[data-style="cyber"] .btn.ctl.on { --edge: var(--line); font-weight: 500; box-shadow: none; text-shadow: none; }
-/* The button of a closed pull request's row keeps its edge for the row
-   under the pointer or with the focus, as its colour: a column of them
-   would be a ladder. */
-:root[data-style="cyber"] table.closed-prs tr.row:not(:hover, :focus-within) .c-act .btn { --edge: transparent; border-color: transparent; }
-/* A segmented control is cut on its outer corners only. */
-:root[data-style="cyber"] .seg .btn { --c1: 0px; --c2: 0px; }
-:root[data-style="cyber"] .seg .btn:first-child { --c1: var(--c); }
-:root[data-style="cyber"] .seg .btn:last-child { --c2: var(--c); }
-:root[data-style="cyber"] .track-form input,
-:root[data-style="cyber"] .filter-text,
-:root[data-style="cyber"] .comment-text,
-:root[data-style="cyber"] label.viewed { background-color: var(--bg); }
-/* In monospace the open box's placeholder fits only a size down. */
-:root[data-style="cyber"] .track-form.compact input { font-size: var(--fs-xs); }
-:root[data-style="cyber"] label.viewed { font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
-/* Viewed steps back here too: a neutral edge and the fill of a pick. */
-:root[data-style="cyber"] label.viewed:has(input:checked) { --edge: var(--line); background-color: color-mix(in srgb, var(--fg) 10%, var(--bg)); }
-
-/* Tags, labels and chips: small capitals in mono, with a cut. */
-:root[data-style="cyber"] .tag { padding: 0 6px; letter-spacing: 0.06em; text-transform: uppercase; }
-/* The reading time, the diff a mark holds in and the revisions compared are
-   written as the page writes them: "~45 min", "r17→r18", "r18". */
-:root[data-style="cyber"] :is(.tag.effort .t, label.viewed .scope, .compare > summary b) { letter-spacing: 0; text-transform: none; }
-:root[data-style="cyber"] .tag.effort { min-width: 30px; }
-:root[data-style="cyber"] .label { padding: 0 8px; font-size: var(--fs-xs); }
-/* The quiet label of a row is a dot and a name: no edge to cut. */
-:root[data-style="cyber"] .label.quiet { --c1: 0px; --c2: 0px; padding: 0; clip-path: none; background-image: none; }
-:root[data-style="cyber"] .state { padding: 0 9px; font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
-:root[data-style="cyber"] .state.small { gap: 4px; padding: 0 6px; }
-/* A state wears a lamp. */
-:root[data-style="cyber"] .state::before,
-:root[data-style="cyber"] .state-dot { width: 5px; height: 5px; border-radius: 0; transform: rotate(45deg); }
-:root[data-style="cyber"] .state-dot { margin: 0 3.5px; }
-:root[data-style="cyber"] .side { padding: 0 6px; letter-spacing: 0.06em; text-transform: uppercase; }
-:root[data-style="cyber"] .pr-sub code,
-:root[data-style="cyber"] .stack-path code { padding: 1px 7px; border-radius: 0; }
-:root[data-style="cyber"] .stack-chip { padding: 0 9px; border-radius: 0; }
-:root[data-style="cyber"] .stack-chip.behind { --edge: var(--warn-fg); }
-/* This pull request's chip takes the text colour for its edge, the high
-   contrast themes' one, and draws it twice as thick: beside the others'
-   bright edges a colour alone hardly tells it. No accent, no glow: where
-   the reader is needs nothing of them. */
-:root[data-style="cyber"] .stack-chip.here { border-color: var(--fg); box-shadow: inset 0 0 0 1px var(--fg); }
-:root[data-style="cyber"] .stack-fork { border-color: var(--line); border-radius: 0; }
-/* Dots become diamonds. */
-:root[data-style="cyber"] .stack-chip::before,
-:root[data-style="cyber"] .pr-tag::before,
-:root[data-style="cyber"] .rd-member h3::before,
-:root[data-style="cyber"] .commits .dot,
-:root[data-style="cyber"] .label-dot { border-radius: 0; transform: rotate(45deg) scale(0.85); }
-/* In the file tree a tag is only its dot: no padding, which would part
-   the dots, no cut corners to draw, none to clip the diamonds that
-   overlap. */
-:root[data-style="cyber"] .tree .tag.pr-tag { --c1: 0px; --c2: 0px; padding: 0; background-image: none; clip-path: none; }
-/* The theme switch stays a half-filled square. */
-:root[data-style="cyber"] .theme-icon { border-radius: 0; }
-
-/* ---------- list of pull requests ---------- */
-
-/* Monospace is wide: the list gets more room. */
-:root[data-style="cyber"] .sidebar.nav h2 { margin: 0; font-size: var(--fs-md); }
-/* The head is a row of parts, which would drop the spaces inside the brackets. */
-:root[data-style="cyber"] .sidebar.nav h2::before,
-:root[data-style="cyber"] .sidebar.nav h2::after { white-space: pre; }
-:root[data-style="cyber"] .home h1 {
-  font-size: var(--fs-3xl);
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  line-height: 1.1;
-  text-transform: uppercase;
-  text-shadow: 0 0 14px var(--glow);
-}
-:root[data-style="cyber"] table.prs thead th { color: var(--accent); border-bottom-color: var(--line); }
-:root[data-style="cyber"] table.prs .pr-title { font-size: var(--fs-xl); font-weight: 400; letter-spacing: 0.02em; }
-/* A section's name stays a size above the titles under it. */
-:root[data-style="cyber"] .sec-name { font-size: calc(var(--fs-xl) + 2px); }
-/* The condensed faces come in one weight: an unread title is stroked
-   rather than only turning bold, and that stroke is all that tells it. It
-   neither glows nor takes a bar: most rows of a list are unread, a glow
-   on each would leave none to the brand and the controls that are on, and
-   the bar stays the keys' cursor's. */
-:root[data-style="cyber"] table.prs tr.unread .pr-title { font-weight: 600; -webkit-text-stroke: 0.3px currentColor; }
-:root[data-style="cyber"] table.prs tbody tr.row:hover { background: color-mix(in srgb, var(--bg-subtle), var(--accent) 5%); }
-/* As in terminal, the estimate since your review is in the title only. */
-/* The search box grows until its placeholder fits, and under 1100px the
-   toolbar keeps to one row, as in terminal. */
-:root[data-style="cyber"] .search-box { max-width: 380px; }
-@media (max-width: 1100px) {
-  :root[data-style="cyber"] .toolbar .btn { padding: 0 6px; letter-spacing: 0; }
-  :root[data-style="cyber"] .search-box { min-width: 160px; }
-}
-
-/* ---------- pull request page ---------- */
-
-:root[data-style="cyber"] .pr-header,
-:root[data-style="cyber"] .stack-strip,
-:root[data-style="cyber"] .bar { border-bottom-color: var(--line); }
-/* The header's rule runs bright under its first words, as the top bar's
-   does from the brand; over a stack strip, the strip's rule, which closes
-   them both. */
-:root[data-style="cyber"] :is(.pr-header, .stack-strip) { position: relative; }
-:root[data-style="cyber"] :is(:not(.stacked) > .pr-header, .stacked + div > .stack-strip)::after {
-  content: "";
-  position: absolute;
-  left: 24px;
-  bottom: -1px;
-  width: 72px;
-  height: 2px;
-  background: var(--accent);
-  box-shadow: 0 0 8px var(--glow);
-  pointer-events: none;
-}
-:root[data-style="cyber"] .pr-title h1 { font-size: var(--fs-2xl); font-weight: 600; letter-spacing: 0.02em; line-height: 1.2; }
-:root[data-style="cyber"] .pr-title h1 .num { font: 500 var(--fs-xl) var(--mono); letter-spacing: 0; }
-:root[data-style="cyber"] .sidebar,
-:root[data-style="cyber"] .side-tabs { border-color: var(--line); }
-/* The diff bar holds a lot, the stack's most: monospace is wide, so its
-   controls sit closer, their capitals unspaced, and its title is condensed. */
-:root[data-style="cyber"] .bar { column-gap: 4px; }
-:root[data-style="cyber"] .sidebar,
-:root[data-style="cyber"] .picker-list,
-:root[data-style="cyber"] .picker-panel.fixed { scrollbar-width: thin; }
-:root[data-style="cyber"] .bar .btn { padding: 0 7px; letter-spacing: 0; }
-:root[data-style="cyber"] .bar-title { font: 600 var(--fs-lg) var(--display); font-stretch: condensed; letter-spacing: 0.04em; }
-
-/* The revisions: a thin rail, diamonds on it, centred on a revision's line
-   and on a member's first line, and the range compared glowing. A diamond
-   is wider than a dot: the rail moves left, clear of the numbers. The kind
-   keeps its capitals unspaced, so "force-pushed, rebased" fits. */
-:root[data-style="cyber"] .revs { --rail-x: 16px; }
-:root[data-style="cyber"] .rev-line .kind { letter-spacing: 0; }
-:root[data-style="cyber"] .revs::before { left: calc(var(--rail-x) - 0.5px); border-left: 1px solid var(--line); }
-:root[data-style="cyber"] .rev::before { width: 11px; height: 11px; border-radius: 0; transform: rotate(45deg); }
-:root[data-style="cyber"] .rev.kind-force-push::before { width: 9px; height: 9px; }
-:root[data-style="cyber"] .revs.members::before { left: 16px; }
-:root[data-style="cyber"] .revs.members .rev::before { left: 16.5px; top: 20.5px; }
-:root[data-style="cyber"] .rev:is(.in-range, .is-to) > .rev-line,
-:root[data-style="cyber"] .revs li.day.in-range { background-color: var(--lit-bg); }
-:root[data-style="cyber"] .rev.is-to > .rev-line { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), inset 0 0 18px var(--glow); }
-/* The glow must not hide the focus bar. */
-:root[data-style="cyber"] .rev.is-to > .rev-line:has(> .rev-main:focus-visible) { box-shadow: inset 2px 0 0 var(--accent), inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), inset 0 0 18px var(--glow); }
-:root[data-style="cyber"] .rev.is-to::before { box-shadow: 0 0 0 1px var(--accent), 0 0 10px var(--glow); }
-:root[data-style="cyber"] .rev.kind-force-push.is-to::before { box-shadow: 0 0 0 1.5px var(--bg-subtle), 0 0 0 3px var(--accent), 0 0 10px var(--glow); }
-:root[data-style="cyber"] .rev.is-to .rev-n { text-shadow: var(--glow-text); }
-
-/* Panels: edges tinted, heads marked on the left. */
-:root[data-style="cyber"] .file,
-:root[data-style="cyber"] .rd-entry,
-:root[data-style="cyber"] .file-head { border-color: var(--line); }
-:root[data-style="cyber"] .file.generated { border-color: var(--border); }
-:root[data-style="cyber"] .file-head { box-shadow: inset 2px 0 0 var(--accent); }
-:root[data-style="cyber"] .file.generated .file-head { box-shadow: inset 2px 0 0 var(--border); }
-/* Every file's header has the bar, so the keys' cursor widens it, over the
-   lift that marks the cursor in every style. */
-:root[data-style="cyber"] section.file:focus-visible > .file-head { box-shadow: inset 4px 0 0 var(--accent); }
-/* A commit with no patch is a line here too: no frame, cut or corner
-   pieces. */
-:root[data-style="cyber"] .rd-entry.rd-line { clip-path: none; border-color: transparent; background-color: transparent; }
-:root[data-style="cyber"] .rd-entry.rd-line::before,
-:root[data-style="cyber"] .rd-entry.rd-line::after { content: none; }
-:root[data-style="cyber"] .rd-line .tag { --edge: transparent; }
-:root[data-style="cyber"] .commit-head h2 { font-size: var(--fs-xl); font-weight: 600; letter-spacing: 0.02em; }
-:root[data-style="cyber"] .warn { --edge: var(--warn-fg); box-shadow: inset 2px 0 0 var(--warn-fg); }
-/* A warning that explains is its edge alone here too: no cut or corners. */
-:root[data-style="cyber"] .warn.why { clip-path: none; box-shadow: none; }
-:root[data-style="cyber"] .warn.why::before,
-:root[data-style="cyber"] .warn.why::after { content: none; }
-:root[data-style="cyber"] .error-box { --edge: var(--del-fg); }
-:root[data-style="cyber"] .gen-divider::after { border-top-color: var(--line); }
-/* The tabs of the left column are underlined, with no cut corners. */
-:root[data-style="cyber"] .side-tabs .ctl { --c1: 0px; --c2: 0px; border-color: transparent; background-image: none; clip-path: none; }
-:root[data-style="cyber"] .side-tabs .ctl[aria-selected="true"],
-:root[data-style="cyber"] .tab.on { text-shadow: var(--glow-text); }
-:root[data-style="cyber"] .compare > summary b { text-shadow: var(--glow-text); }
-:root[data-style="cyber"] .ctl.preset { --c: var(--cut-ctl); border-color: var(--line); }
-:root[data-style="cyber"] .ctl.preset:disabled { --c1: 0px; --c2: 0px; border-color: transparent; background-image: none; clip-path: none; }
-:root[data-style="cyber"] .hist th { color: var(--accent); }
-/* The meter's track stays apart from the edges, which glow like a fill. */
-:root[data-style="cyber"] .tree-progress .meter { background: var(--border-muted); }
-:root[data-style="cyber"] .picker-panel { border-color: var(--accent); }
-
-/* Review: the composer in the tinted edge, lit while it has the focus; a
-   draft keeps the tinted edge, as the count on Submit review is its one
-   lit cue. The comment areas and threads are in hairlines,
-   which are the tinted edge here. */
-:root[data-style="cyber"] dialog.composer { --edge: var(--line); border-color: var(--line); }
-:root[data-style="cyber"] dialog.composer:focus-within { --edge: var(--accent); border-color: var(--accent); }
-:root[data-style="cyber"] :is(.comment-draft, .thread, .thread-comments) { border-color: var(--line); }
-:root[data-style="cyber"] :is(.comment-draft, .thread-foot) .btn { --edge: transparent; border-color: transparent; }
-:root[data-style="cyber"] .thread-foot .reply { background-color: var(--bg-subtle); }
-:root[data-style="cyber"] .thread-foot .gh { background-color: transparent; }
-:root[data-style="cyber"] .review-body h2 { font: 600 var(--fs-xl) var(--display); font-stretch: condensed; letter-spacing: 0.04em; text-transform: uppercase; }
-
-@media (max-width: 720px) {
-  /* The brand and the bar make room for the address field. */
-  :root[data-style="cyber"] .topbar { gap: 10px; padding: 0 12px; }
-  :root[data-style="cyber"] .brand { font-size: 16px; letter-spacing: 0.06em; }
-  /* Its ring reaches 11px out from its centre on the diagonal: the margin
-     is all on the right, clear of the D. */
-  :root[data-style="cyber"] .brand::before { width: 8px; height: 8px; margin: 0 10px 0 0; }
-  :root[data-style="cyber"] .home h1 { font-size: var(--fs-2xl); }
-  /* A section's name spaces out less, so that the longest, with its
-     count, fits a 360px phone. */
-  :root[data-style="cyber"] .sec-name { letter-spacing: 0.04em; }
-  :root[data-style="cyber"] .pr-title h1 { font-size: var(--fs-xl); }
-}
+/* Chrome a size down, as compact's, with room left to breathe. */
+:root[data-style="pro"] .topbar { gap: 12px; padding: 0 14px; }
+:root[data-style="pro"] .btn { padding: 0 10px; }
+:root[data-style="pro"] .btn.small { padding: 0 7px; }
+:root[data-style="pro"] .brand { letter-spacing: -0.3px; }
+:root[data-style="pro"] .pr-title h1 { font-weight: 600; letter-spacing: -0.2px; }
+/* Keys as caps: a raised face on a darker edge under it. */
+:root[data-style="pro"] kbd { padding: 0 5px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--radius-sm); background: var(--bg-subtle); line-height: 14px; }
+/* Counts line up down a column. */
+:root[data-style="pro"] .fstat { font-variant-numeric: tabular-nums; }
+:root[data-style="pro"] .n { font-variant-numeric: tabular-nums; }
 
 /* ---------- phones ----------
 
@@ -3825,8 +3266,8 @@ dialog.review-box::backdrop { background: var(--backdrop); }
   .pr-title h1 { order: 1; flex: 1 1 100%; font-size: var(--fs-xl); }
   .pr-title > a.btn { margin-left: auto; }
   /* The box starts at its narrowest and takes the room left, up to its
-     widest; where there is none, as beside terminal's and cyber's wide
-     brands at 360px, the crumb gives up its end, not the window. */
+     widest; where there is none, the crumb gives up its end, not the
+     window. */
   .crumb { flex: 0 1 auto; min-width: 0; max-width: 30vw; }
   .topbar .track-form { flex: 100 1 88px; min-width: 88px; max-width: 280px; }
   .crumb > :not(:last-child, :has(+ .crumb-status)) { display: none; }
@@ -3871,8 +3312,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
   .preset [data-as="size"] { display: none; }
 }
 /* Down to 360px, a small phone's, the menus that filter keep to one row
-   with their counts: their buttons and the gaps tighten, terminal's and
-   cyber's too, which the rules name for. */
+   with their counts: their buttons and the gaps tighten. */
 @media (max-width: 400px) {
   .toolbar { column-gap: 4px; }
   :is(:root, :root[data-style]) .toolbar .btn { padding: 0 5px; }

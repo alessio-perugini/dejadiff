@@ -24,6 +24,11 @@
       const diff = saved('dejadiff:diff-theme');
       if (diff) root.dataset.diffTheme = diff;
       else delete root.dataset.diffTheme;
+      // Pro took the place of the cyber style, and Carta of terminal.
+      const renamed = { cyber: 'pro', terminal: 'carta' }[saved('dejadiff:style')];
+      try {
+        if (renamed) localStorage.setItem('dejadiff:style', JSON.stringify(renamed));
+      } catch {}
       const style = saved('dejadiff:style');
       if (style) root.dataset.style = style;
       else delete root.dataset.style;

@@ -1041,10 +1041,22 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   }, el('span', { class: 'side-icon', 'aria-hidden': 'true' }));
   const sideBody = el('div', { class: 'side-body' });
   const side = el('aside', { class: 'sidebar saved-filters nav' }, sideToggle, sideBody);
+  // Open, the button sits in the head of the Inbox card, whose groups may
+  // stand side by side above the list; folded, at the top of the strip.
+  const placeToggle = () => {
+    const head = !prefs.savedHidden && sideBody.querySelector('.nav-inbox > h2');
+    const to = head || side;
+    if (sideToggle.parentElement === to) return;
+    const had = document.activeElement === sideToggle;
+    if (head) head.append(sideToggle);
+    else side.prepend(sideToggle);
+    if (had) sideToggle.focus({ preventScroll: true });
+  };
   const showSide = () => {
     side.classList.toggle('folded', prefs.savedHidden);
     sideToggle.setAttribute('aria-expanded', String(!prefs.savedHidden));
     sideToggle.title = prefs.savedHidden ? 'Show the views (za)' : 'Hide the views (za)';
+    placeToggle();
   };
   side.show = showSide;
   showSide();
@@ -1526,9 +1538,12 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     const data = v.page?.data;
     const lit = litView();
     const here = (r) => r.owner === owner && r.repo === repo;
+    const toggleFocused = document.activeElement === sideToggle;
     sideBody.replaceChildren(...[
       el('nav', { class: 'saved-list nav-inbox', 'aria-label': 'Inbox' },
-        el('h2', {}, 'Inbox'), inboxEntry('', lit), STATUS_KEYS.map((s) => inboxEntry(s, lit))),
+        // The heading is named by its word alone: the button that folds the
+        // nav goes in it while it is open.
+        el('h2', { 'aria-labelledby': 'nav-inbox-title' }, el('span', { id: 'nav-inbox-title' }, 'Inbox')), inboxEntry('', lit), STATUS_KEYS.map((s) => inboxEntry(s, lit))),
       el('nav', { class: 'saved-list nav-views', 'aria-label': 'Saved views' },
         el('h2', {}, 'Saved views'),
         saved.map(savedEntry),
@@ -1548,6 +1563,8 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
         el('button', { class: 'nav-act', type: 'button', 'data-key': 'nav:closed', title: 'The pull requests dejadiff tracks that are no longer open', onclick: showClosed },
           el('span', { class: 'name' }, 'Closed, still tracked'), countOf(data.closed.length)))),
     ].filter(Boolean));
+    placeToggle();
+    if (toggleFocused) sideToggle.focus({ preventScroll: true });
     if (!was) return;
     const back = was[0] !== undefined ? side.querySelector(`[data-name="${CSS.escape(was[0])}"] [data-act="${was[1]}"]`)
       : was[2] && side.querySelector(`[data-key="${CSS.escape(was[2])}"]`);

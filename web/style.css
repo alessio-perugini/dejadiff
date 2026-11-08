@@ -1733,10 +1733,17 @@ table.diff td.code.moved [class^="t-"],
    buttons that make it the default, rename it and delete it: they take the
    place of its count on hover and focus, and the default's star always.
    Renaming and deleting take the entry's place. */
-.sidebar.saved-filters { display: flex; flex-direction: column; flex-basis: var(--nav-w); padding: 4px 8px 12px; }
-.nav .side-body { display: flex; flex: 1; flex-direction: column; }
-.nav h2 { margin: 16px 8px 4px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0; text-transform: none; }
-.nav .nav-inbox h2 { margin-top: var(--inbox-h2-top); padding-right: 32px; }
+/* The nav has the inbox's look: on the page's background, each group a
+   card as a section of the list is, its name the card's head on the same
+   tint, its entries rows parted by hairlines. */
+.sidebar.saved-filters { --nav-pad: 12px; --nav-head-h: 34px; display: flex; flex-direction: column; flex-basis: var(--nav-w); padding: var(--nav-pad) 10px 12px; background: var(--bg); }
+.nav { --card-b: var(--border); --card-r: var(--radius-lg); --card-head: color-mix(in srgb, var(--fg) 2.5%, var(--bg)); }
+.nav .side-body { display: flex; flex: 1; flex-direction: column; gap: 12px; }
+.nav .saved-list { overflow: hidden; border: 1px solid var(--card-b); border-radius: var(--card-r); background: var(--bg); }
+.nav h2 { display: flex; align-items: center; height: var(--nav-head-h); margin: 0; padding: 0 12px; border-bottom: 1px solid var(--hairline); background: var(--card-head); color: var(--fg); font-size: var(--fs-md); font-weight: 600; letter-spacing: 0; text-transform: none; }
+.nav .nav-inbox h2 { padding-right: 6px; }
+/* Open, the button that folds the nav ends the Inbox card's head. */
+.nav h2 > .btn.side-toggle { order: 1; position: static; margin-left: auto; transform: none; }
 /* The keys' cursor lights the heading of its group only; a box typed in,
    renaming a view, lights none. */
 .nav .saved-list:has(> .saved-item > :is(a, .nav-act):focus-visible) > h2 { color: var(--accent); }
@@ -1745,6 +1752,10 @@ table.diff td.code.moved [class^="t-"],
 .saved-filters.folded .side-body { display: none; }
 .saved-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
 .saved-item { display: flex; align-items: center; gap: 2px; min-height: var(--ctl-md); padding-right: 4px; border-radius: var(--radius-md); font-size: var(--fs-md); }
+.nav .saved-list { gap: 0; }
+.nav .saved-item { min-height: 34px; padding-right: 8px; border-radius: 0; }
+.nav .saved-item + .saved-item { border-top: 1px solid var(--hairline); }
+.nav .saved-item > a, .nav .nav-act { padding-left: 12px; }
 .saved-item:hover { background: var(--hover-bg); }
 /* The view shown is a fill: the bar is the keys' cursor's alone. */
 .saved-item.on { background: var(--selected-bg); }
@@ -1768,13 +1779,14 @@ table.diff td.code.moved [class^="t-"],
 /* The bar runs straight down the left edge, as a row's does, not round its
    corners. */
 .saved-item:has(> a:focus-visible) { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
+.nav .saved-item:has(> :is(a, .nav-act):focus-visible) { border-radius: 0; }
 .saved-item > a:focus-visible { outline: none; }
 .nav-act { border: 0; background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
 .nav-act:hover { color: var(--fg); }
 .nav-act:focus-visible { outline-offset: -2px; }
 /* The closed pull requests are an action, as Open another repository is,
    at the foot, under a line that closes the groups above. */
-.nav-closed { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--hairline); }
+.nav .nav-closed { margin-top: auto; }
 /* The icons are symbols, not text: a monospace style would draw them half
    as tall, so they keep the system's face, at the size of the names. The
    default's star is lit in the text's colour: it marks, it does not call. */
@@ -1795,8 +1807,14 @@ table.diff td.code.moved [class^="t-"],
 .sidebar .saved-item.editing .filter-text { min-width: 0; height: var(--ctl-sm); }
 .saved-item.deleting { flex-wrap: wrap; gap: 4px; padding: 4px 4px 4px 8px; background: var(--del-bg); }
 .saved-item.deleting .name { flex: 1 1 100%; color: var(--del-fg); }
+.nav .saved-item.deleting { padding-left: 12px; }
+:root[data-style="compact"] .nav .saved-item.deleting { padding-left: 10px; }
 .btn.danger { border-color: var(--del-fg); color: var(--del-fg); }
 .saved-filters p { margin: 4px 8px; }
+/* A message in a card starts where its rows' names do, under a hairline. */
+.nav .saved-list > p { margin: 0; padding: 8px 12px; }
+.nav .saved-list > .saved-item + p { border-top: 1px solid var(--hairline); }
+:root[data-style="compact"] .nav .saved-list > p { padding-inline: 10px; }
 
 /* The box that names the view to save, in place of Save view…. */
 .name-form { display: flex; align-items: center; gap: 6px; }
@@ -1810,8 +1828,7 @@ table.diff td.code.moved [class^="t-"],
    size times --lh, is taller than the button. The heading takes its
    margin from here; compact and cyber, whose own rules for the nav's
    headings win, set the two to match them. */
-.saved-filters { --inbox-h2-top: 12px; --inbox-h2-fs: var(--fs-xs); }
-.btn.side-toggle { position: absolute; top: calc(4px + var(--inbox-h2-top) + (var(--inbox-h2-fs) * var(--lh) - var(--ctl-sm)) / 2); right: 6px; padding: 0 6px; }
+.btn.side-toggle { position: absolute; top: calc(var(--nav-pad) + 1px + (var(--nav-head-h) - var(--ctl-sm)) / 2); right: 16px; padding: 0 6px; }
 .saved-filters.folded .side-toggle { right: auto; left: 50%; transform: translateX(-50%); }
 /* The list needs its width more than the pull request page does: below
    900px the nav goes above it, its groups side by side, each as wide as
@@ -1820,10 +1837,8 @@ table.diff td.code.moved [class^="t-"],
   .layout:has(> .saved-filters) { display: block; }
   /* Opened, it is as tall as its groups: the page scrolls past it, rather
      than a box of half the window scrolling inside it. */
-  .sidebar.saved-filters { position: relative; top: 0; height: auto; max-height: none; overflow: visible; padding: 4px 12px 12px; border-right: 0; border-bottom: 1px solid var(--border); }
+  .sidebar.saved-filters { position: relative; top: 0; height: auto; max-height: none; overflow: visible; padding: var(--nav-pad) 12px 12px; border-right: 0; border-bottom: 1px solid var(--border); }
   .nav .side-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--nav-w), 1fr)); align-items: start; column-gap: 16px; }
-  .saved-filters { --inbox-h2-top: 16px; }
-  .nav .nav-inbox h2 { padding-right: 0; }
   /* The closed pull requests stay under the Inbox, clear of the button. */
   .nav-closed { grid-column: 1; margin-top: 0; }
   /* Folded above the list, it takes no height: its button sits before the
@@ -2971,11 +2986,14 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="compact"] .filter-row { gap: 6px; }
 :root[data-style="compact"] .filter-text { min-width: 200px; padding: 0 8px; }
 :root[data-style="compact"] .search-box .filter-text { min-width: 0; }
-:root[data-style="compact"] .layout > .sidebar.nav:not(.folded) { flex-basis: var(--nav-w); padding: 4px 6px 8px; }
+:root[data-style="compact"] .layout > .sidebar.nav:not(.folded) { flex-basis: var(--nav-w); padding: var(--nav-pad) 6px 8px; }
 :root[data-style="compact"] .saved-item > a { padding-left: 6px; }
+:root[data-style="compact"] .nav :is(.saved-item > a, .nav-act) { padding-left: 10px; }
+:root[data-style="compact"] .nav h2 { padding-left: 10px; }
 :root[data-style="compact"] .label.quiet { padding: 0; }
-:root[data-style="compact"] .sidebar.nav h2 { margin: 12px 8px 4px; }
-:root[data-style="compact"] .saved-filters { --inbox-h2-top: 12px; }
+:root[data-style="compact"] .saved-filters { --nav-pad: 8px; --nav-head-h: 30px; }
+:root[data-style="compact"] .nav .side-body { gap: 8px; }
+:root[data-style="compact"] .nav .saved-item { min-height: 30px; }
 :root[data-style="compact"] .pager { margin: 8px 0; }
 :root[data-style="compact"] .menu-item { height: 26px; }
 :root[data-style="compact"] section.closed { margin-top: 16px; }
@@ -3594,8 +3612,10 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 /* ---------- list of pull requests ---------- */
 
 /* Monospace is wide: the list gets more room. */
-:root[data-style="cyber"] .sidebar.nav h2 { margin: 16px 8px 6px; font-size: var(--fs-md); }
-:root[data-style="cyber"] .saved-filters { --inbox-h2-top: 16px; --inbox-h2-fs: var(--fs-md); }
+:root[data-style="cyber"] .sidebar.nav h2 { margin: 0; font-size: var(--fs-md); }
+/* The head is a row of parts, which would drop the spaces inside the brackets. */
+:root[data-style="cyber"] .sidebar.nav h2::before,
+:root[data-style="cyber"] .sidebar.nav h2::after { white-space: pre; }
 :root[data-style="cyber"] .home h1 {
   font-size: var(--fs-3xl);
   font-weight: 600;

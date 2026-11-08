@@ -1102,3 +1102,48 @@ func TestListedDropsCommits(t *testing.T) {
 		})
 	}
 }
+
+func TestMarkBaseTouched(t *testing.T) {
+	tests := []struct {
+		name        string
+		upstream    map[string]string // what the base branch changed between the two merge bases
+		files       []FileChange      // the files of the diff
+		wantFiles   int
+		wantTouched []string
+	}{
+		{
+			name:        "a file of the diff the base changed too is named",
+			upstream:    map[string]string{"f": "f2\n", "h": "h2\n"},
+			files:       []FileChange{{Old: "f", New: "f"}, {Old: "k", New: "k"}},
+			wantFiles:   2,
+			wantTouched: []string{"f"},
+		},
+		{
+			name:        "a renamed file counts by its old path",
+			upstream:    map[string]string{"g": "g2\n"},
+			files:       []FileChange{{Old: "g", New: "moved/g"}},
+			wantFiles:   1,
+			wantTouched: []string{"moved/g"},
+		},
+		{
+			name:      "the base changed none of the diff's files",
+			upstream:  map[string]string{"h": "h2\n"},
+			files:     []FileChange{{Old: "f", New: "f"}},
+			wantFiles: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newTestRepo(t)
+			oldBase := g.commit(map[string]string{"f": "f\n", "g": "g\n", "h": "h\n"})
+			newBase := g.commit(tt.upstream)
+			resp := diffResponse{Files: tt.files}
+			if err := markBaseTouched(t.Context(), g.repo, oldBase, newBase, &resp); err != nil {
+				t.Fatal(err)
+			}
+			if resp.BaseFiles != tt.wantFiles || !slices.Equal(resp.BaseTouched, tt.wantTouched) {
+				t.Errorf("got %d files, touched %q; want %d, %q", resp.BaseFiles, resp.BaseTouched, tt.wantFiles, tt.wantTouched)
+			}
+		})
+	}
+}

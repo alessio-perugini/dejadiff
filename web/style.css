@@ -2380,6 +2380,31 @@ section.file { content-visibility: auto; contain-intrinsic-size: auto 40px; }
   .theme-picker .picker-panel { max-height: calc(100vh - var(--topbar-h) - 12px); overflow: hidden auto; }
 }
 
+/* ---------- what changed ----------
+
+   Over the diff of one revision against another, its runs of changes as a
+   list to tick off: each file's path, then a row for each run, its box,
+   the function git names it in, its lines and where it starts. A row
+   ticked steps back; the list all ticked does too. The head folds it. */
+.change-summary { margin-bottom: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
+.change-summary.done { border-color: var(--hairline); }
+.cs-head { display: flex; align-items: center; gap: 6px; width: 100%; min-height: var(--sec-h); padding: 4px 12px 4px 8px; border: 0; border-radius: var(--radius-lg); background: none; color: var(--fg); font: var(--fs-md) var(--sans); text-align: left; }
+button.cs-head { cursor: pointer; }
+button.cs-head:hover { background: var(--hover-bg); }
+.cs-head[aria-expanded="false"] .chevron { transform: rotate(-90deg); }
+.cs-list { margin: 0; padding: 0 12px 8px; list-style: none; }
+.cs-file { padding: 8px 0 2px 26px; overflow: hidden; font: var(--fs-sm) var(--mono); text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.cs-item { display: flex; align-items: center; gap: 8px; min-height: 26px; padding-left: 4px; border-radius: var(--radius-sm); }
+.cs-item:hover { background: var(--hover-bg); }
+.cs-item input { flex: none; margin: 0; }
+.cs-go { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 2px 4px; border: 0; background: none; color: var(--fg); font: var(--fs-sm) var(--mono); text-align: left; cursor: pointer; }
+.cs-go:disabled { cursor: default; }
+.cs-fn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cs-line { flex: none; font-variant-numeric: tabular-nums; }
+.cs-item.ticked .cs-go { color: var(--muted); }
+.cs-item.ticked .cs-fn { text-decoration: line-through; text-decoration-color: var(--fg-faint); }
+.cs-more { margin: 0 12px 10px 38px; }
+
 /* ---------- generated files ---------- */
 
 /* Generated files wear a dashed tag and border, start closed, and by default

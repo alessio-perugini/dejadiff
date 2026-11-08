@@ -186,7 +186,7 @@ const barSize = new ResizeObserver(([e]) => {
 // presses a key.
 let pinned = null;
 const pinKeeper = new ResizeObserver(() => {
-  if (pinned?.isConnected) (pinned.matches('tr') ? scrollToLine : scrollToFile)(pinned);
+  if (pinned?.isConnected) (pinned.matches('section.file') ? scrollToFile : scrollToLine)(pinned);
 });
 for (const type of ['wheel', 'touchstart', 'mousedown', 'keydown']) {
   window.addEventListener(type, () => {
@@ -200,8 +200,8 @@ function scrollToFile(section) {
   window.scrollTo({ top: window.scrollY + section.getBoundingClientRect().top - stickyOffset() });
 }
 
-// scrollToLine puts a row of a diff under its file's header, a few lines
-// down, and keeps it there as scrollToFile keeps a file.
+// scrollToLine puts a row of a diff, or a thread's card, under its file's
+// header, a few lines down, and keeps it there as scrollToFile keeps a file.
 function scrollToLine(row) {
   pinned = row;
   const head = row.closest('section.file')?.querySelector('.file-head');
@@ -1981,19 +1981,26 @@ function shortAge(iso) {
 // letter of the login in a circle of the same size. It is decoration: the
 // login is written beside it.
 function avatar(login) {
-  const letter = () => el('span', { class: 'avatar', 'aria-hidden': 'true' }, (login || '?').replace(/^app\//, '').charAt(0));
-  if (!login || login === 'ghost') return letter();
-  const img = el('img', {
+  if (!login || login === 'ghost') return avatarLetter(login);
+  return el('img', {
     class: 'avatar',
     src: `https://github.com/${encodeURIComponent(login.replace(/^app\//, ''))}.png?size=48`,
     alt: '',
     loading: 'lazy',
     decoding: 'async',
     referrerpolicy: 'no-referrer',
-    onerror: () => img.replaceWith(letter()),
+    'data-login': login,
   });
-  return img;
 }
+
+const avatarLetter = (login) => el('span', { class: 'avatar', 'aria-hidden': 'true' }, (login || '?').replace(/^app\//, '').charAt(0));
+
+// A picture that does not load gives way to its letter. The diff draws the
+// threads under its lines as HTML, which keeps no handler: one listener
+// hears them all.
+document.addEventListener('error', (e) => {
+  if (e.target instanceof HTMLImageElement && e.target.matches('img.avatar')) e.target.replaceWith(avatarLetter(e.target.dataset.login));
+}, true);
 
 // REVIEW_MARKS are the shapes of reviewMark: a filled circle with a tick
 // for a review of the head, its outline for a review of an earlier
@@ -2356,6 +2363,8 @@ async function openPR(owner, repo, number) {
   // A diff drawn before GitHub said who you are is drawn again once it has.
   page.viewer = viewerOf(owner, repo).then((me) => {
     page.me = me;
+    // The Comments tab tells your threads once it knows you.
+    if (current === page && page.threadPanel) renderThreadPanel(page);
     if (current === page && page.blind) load(page, true);
   });
   const listHash = lastRepoPage?.startsWith(`#/r/${owner}/${repo}?`) ? lastRepoPage : `#/r/${owner}/${repo}`;
@@ -2431,12 +2440,13 @@ function renderPage(page) {
   page.sideTabs = el('div', { class: 'side-tabs', role: 'tablist', 'aria-label': 'Left column' });
   page.tree = el('div', { class: 'tree', id: 'side-files', role: 'tabpanel', 'aria-labelledby': 'side-tab-files' });
   page.timeline = el('div', { class: 'timeline', id: 'side-revs', role: 'tabpanel', 'aria-labelledby': 'side-tab-revs' });
+  page.threadPanel = el('div', { class: 'thread-panel', id: 'side-threads', role: 'tabpanel', 'aria-labelledby': 'side-tab-threads', hidden: true });
   // Where the column stands above the diff, below 900px, it starts folded
   // to its row of tabs, so the first screen shows a change: h or a tab
   // opens it, and a file, a revision or a commit picked from it with a
   // click, or l, folds it again (openPR). Beside the diff the fold changes
   // nothing (style.css).
-  page.side = el('aside', { class: 'sidebar pr-side folded' }, page.sideTabs, page.tree, page.timeline);
+  page.side = el('aside', { class: 'sidebar pr-side folded' }, page.sideTabs, page.tree, page.timeline, page.threadPanel);
   page.sideScroll = {};
   // The arrows, Home and End move the focus along the tabs, as tabs do;
   // Enter or Space shows the one with the focus.
@@ -2451,6 +2461,7 @@ function renderPage(page) {
   });
   rove(page.tree);
   rove(page.timeline);
+  rove(page.threadPanel);
   page.bar = el('div', { class: 'bar' });
   // The description goes over the diff, in a card of its own that folds,
   // and the conversation in a column at the right, which hides.
@@ -2986,7 +2997,9 @@ function defaultFrom(pr, revs, to) {
 function renderSideTabs(page) {
   const { pr, sel, stack } = page;
   const noFiles = sel.tab === 'commits';
-  const shown = noFiles ? 'revs' : prefs.sideTab;
+  // A stack has no review threads of its own: its column has no Comments.
+  let shown = sel.stack && prefs.sideTab === 'threads' ? 'files' : prefs.sideTab;
+  if (noFiles && shown === 'files') shown = 'revs';
   const tab = (id, label, n, title, disabled) => el('button', {
     class: 'ctl',
     type: 'button',
@@ -3014,7 +3027,9 @@ function renderSideTabs(page) {
   keepFocus(page.sideTabs, () => page.sideTabs.replaceChildren(
     tab('files', 'Files', page.fileCount, noFiles ? 'The Commits tab pairs commits: switch to Changes to list the files' : 'The files of the diff (gt)', noFiles),
     sel.stack ? tab('revs', 'Stack', stack?.members.length, 'The pull requests of the stack (gt)')
-      : tab('revs', 'Revisions', (pr.revisions || []).length, 'Every push of the pull request (gt)')));
+      : tab('revs', 'Revisions', (pr.revisions || []).length, 'Every push of the pull request (gt)'),
+    !sel.stack && tab('threads', 'Comments', threadsOf(page).filter((t) => !t.resolved).length || null,
+      'The review threads of the pull request, the open ones first, to filter and go to (gt)')));
   showSideTab(page, shown);
 }
 
@@ -3035,6 +3050,8 @@ function showSideTab(page, id) {
   page.sideShown = id;
   page.tree.hidden = id !== 'files';
   page.timeline.hidden = id !== 'revs';
+  page.threadPanel.hidden = id !== 'threads';
+  if (id === 'threads') renderThreadPanel(page);
   page.side.scrollTop = page.sideScroll[id] || 0;
   revealSelected(page);
   showPushes(page);
@@ -3044,7 +3061,7 @@ function showSideTab(page, id) {
 // and k step through: its files, its revisions and their commits, with the
 // line that unfolds the unchanged ones, the members of a stack. Its other
 // links, as "Whole pull request at r18" or "from here up", keep a stop each.
-const ROVING = '.tree-list a, a.rev-main, .commits a, .commits-more';
+const ROVING = '.tree-list a, a.rev-main, .commits a, .commits-more, .tf-item';
 
 // rove makes the links of a list one stop of Tab, the one with tabindex 0,
 // and moves that stop to the link the focus goes to; the keys reach the
@@ -3799,7 +3816,7 @@ function setBots(page, on) {
 function showThreads(page) {
   if (!page?.sel) return;
   updateView(page);
-  drawReview(page, new Set());
+  drawReview(page);
 }
 
 // diffTheme is the diff theme in use: the one picked, or the page's.
@@ -3996,6 +4013,11 @@ async function load(page, rerender = false) {
   showFileCount(page, data.files ? data.files.length : null);
   if (!rerender) window.scrollTo({ top: 0 });
   else if (readingKey) scrollToFile([...page.content.querySelectorAll('section.file')].find((sec) => sec.fileKey === readingKey));
+  // A thread picked in the Comments tab that brought this diff goes on to
+  // it; the diff of any other address drops it.
+  const go = page.goThread?.hash === location.hash && threadsOf(page).find((t) => t.id === page.goThread.id);
+  page.goThread = null;
+  if (go) goThread(page, go, false);
 }
 
 // viewOf is what load asks the server for to show a selection, and how it
@@ -4895,23 +4917,252 @@ async function loadThreads(page) {
   page.threads = threads;
   renderHeader(page);
   drawReview(page);
+  renderSideTabs(page);
+}
+
+// ---------- the Comments tab ----------
+//
+// The Comments tab of the left column lists the review threads of the pull
+// request, grouped by file, the open ones by default, to filter and go to:
+// by words in them or their file, by state, by who started them or wrote in
+// them, by file, outdated or not, by bots or people, the ones waiting on
+// you (open, the last word someone else's, on your pull request or in a
+// thread you wrote in) and the ones with a draft of yours. A thread picked
+// opens in the diff, under its line or over its file; one the diff does
+// not show is in the diff from the base at the latest push, which the tab
+// goes to first. The filters last while the page does.
+
+const THREAD_FILTER = { q: '', state: 'open', by: '', in: '', file: '', outdated: 'any', bots: 'any', waiting: false, mine: false, drafts: false };
+
+// threadFacts is what the filters read of a thread.
+function threadFacts(page, t) {
+  const me = page.me?.login?.toLowerCase();
+  const authors = t.comments.map((c) => c.author || 'ghost');
+  const last = authors.at(-1);
+  const isMe = (a) => Boolean(me) && a.toLowerCase() === me;
+  const drafts = draftsOf(page.pr).filter((d) => d.thread === t.id);
+  return {
+    starter: authors[0] || 'ghost',
+    authors: [...new Set(authors)],
+    bot: botThread(t),
+    mine: authors.some(isMe),
+    drafts: drafts.length,
+    waiting: !t.resolved && Boolean(last) && !isMe(last) && (authors.some(isMe) || isMe(page.pr.author || '')),
+    last: t.comments.at(-1)?.at,
+  };
+}
+
+// threadMatches tells whether a thread passes the filters, all of them, or
+// all but the one named by but, to count what each choice would show.
+function threadMatches(page, t, f, but) {
+  const x = threadFacts(page, t);
+  const q = f.q.trim().toLowerCase();
+  const test = {
+    q: () => !q || [t.path, ...t.comments.map((c) => `${c.author} ${c.body}`)].some((s) => s.toLowerCase().includes(q)),
+    state: () => f.state === 'all' || (f.state === 'open') !== Boolean(t.resolved),
+    by: () => !f.by || x.starter === f.by,
+    in: () => !f.in || x.authors.includes(f.in),
+    file: () => !f.file || t.path === f.file,
+    outdated: () => f.outdated === 'any' || (f.outdated === 'only') === Boolean(t.outdated),
+    bots: () => f.bots === 'any' || (f.bots === 'only') === x.bot,
+    waiting: () => !f.waiting || x.waiting,
+    mine: () => !f.mine || x.mine,
+    drafts: () => !f.drafts || x.drafts > 0,
+  };
+  return Object.entries(test).every(([k, ok]) => k === but || ok());
+}
+
+// filterCount counts the filters set apart from the words and the state,
+// which show on their own.
+const filterCount = (f) => Object.keys(THREAD_FILTER).filter((k) => !['q', 'state'].includes(k) && f[k] !== THREAD_FILTER[k]).length;
+
+// setThreadFilter changes the filters and draws the tab again.
+function setThreadFilter(page, change) {
+  page.threadFilter = { ...page.threadFilter, ...change };
+  renderThreadPanel(page);
+}
+
+// renderThreadPanel draws the Comments tab: the search box with the button
+// that shows the filters, the filters, the ones set as chips that clear
+// them, and the threads they leave.
+function renderThreadPanel(page) {
+  const box = page.threadPanel;
+  if (!box || box.hidden) return;
+  const f = (page.threadFilter ||= { ...THREAD_FILTER });
+  const all = threadsOf(page);
+  if (page.threads?.error) {
+    box.replaceChildren(el('div', { class: 'empty error' }, `Could not read the review threads from GitHub: ${page.threads.error}`));
+    return;
+  }
+  if (!Array.isArray(page.threads)) {
+    box.replaceChildren(el('div', { class: 'loading' }, 'Reading the review threads'));
+    return;
+  }
+  const me = page.me?.login;
+  const name = (a) => (me && a.toLowerCase() === me.toLowerCase() ? `${a} (you)` : a);
+  // A choice counts the threads it would show with the other filters kept.
+  const count = (key, value) => all.filter((t) => threadMatches(page, t, { ...f, [key]: value }, null)).length;
+  const seg = (key, options, label) => el('div', { class: 'tf-seg', role: 'group', 'aria-label': label },
+    options.map(([value, text]) => el('button', {
+      class: 'ctl', type: 'button', 'aria-pressed': String(f[key] === value), 'data-key': `tf:${key}:${value}`,
+      onclick: () => setThreadFilter(page, { [key]: value }),
+    }, text, el('span', { class: 'n' }, num(count(key, value))))));
+  const people = (key) => {
+    const counts = new Map();
+    for (const t of all.filter((x) => threadMatches(page, x, f, key))) {
+      const x = threadFacts(page, t);
+      for (const a of key === 'by' ? [x.starter] : x.authors) counts.set(a, (counts.get(a) || 0) + 1);
+    }
+    if (f[key] && !counts.has(f[key])) counts.set(f[key], 0);
+    return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  };
+  const select = (key, label, options, any) => el('label', { class: 'tf-field' }, el('span', {}, label),
+    el('select', { 'data-key': `tf:${key}`, onchange: (e) => setThreadFilter(page, { [key]: e.target.value }) },
+      el('option', { value: '' }, any),
+      options.map(([value, text, n]) => el('option', { value, selected: f[key] === value }, `${text} (${num(n)})`))));
+  const check = (key, label, title) => el('label', { class: 'tf-check', title },
+    el('input', { type: 'checkbox', checked: f[key], 'data-key': `tf:${key}`, onchange: (e) => setThreadFilter(page, { [key]: e.target.checked }) }), label);
+  const files = (() => {
+    const counts = new Map();
+    for (const t of all.filter((x) => threadMatches(page, x, f, 'file'))) counts.set(t.path, (counts.get(t.path) || 0) + 1);
+    if (f.file && !counts.has(f.file)) counts.set(f.file, 0);
+    return [...counts].sort((a, b) => a[0].localeCompare(b[0])).map(([p, n]) => [p, p.split('/').pop(), n]);
+  })();
+  const set = filterCount(f);
+  page.threadFiltersOpen ??= false;
+  const search = el('input', {
+    type: 'search', class: 'filter-text tf-search', placeholder: 'Search comments and files', 'aria-label': 'Search the review threads', value: f.q, 'data-key': 'tf:q',
+    // The text is kept as typed, so a draw on its way keeps it too; the
+    // list follows once the typing pauses, and a word being composed is
+    // left alone until it is done.
+    oninput: (e) => {
+      f.q = e.target.value;
+      clearTimeout(page.threadSearch);
+      if (!e.isComposing) page.threadSearch = setTimeout(() => renderThreadPanel(page), 150);
+    },
+  });
+  const toggle = el('button', {
+    class: `btn small ctl tf-toggle${set ? ' on' : ''}`, type: 'button', 'aria-expanded': String(page.threadFiltersOpen), 'data-key': 'tf:toggle',
+    title: 'Filter by author, file, outdated, bots and more',
+    onclick: () => {
+      page.threadFiltersOpen = !page.threadFiltersOpen;
+      renderThreadPanel(page);
+    },
+  }, 'Filters', set > 0 && el('span', { class: 'n' }, num(set)));
+  const filters = page.threadFiltersOpen && el('div', { class: 'tf-filters' },
+    select('by', 'Started by', people('by').map(([a, n]) => [a, name(a), n]), 'Anyone'),
+    select('in', 'Commented by', people('in').map(([a, n]) => [a, name(a), n]), 'Anyone'),
+    select('file', 'File', files, 'Any file'),
+    el('div', { class: 'tf-field' }, el('span', {}, 'Outdated'), seg('outdated', [['any', 'Any'], ['hide', 'Hide'], ['only', 'Only']], 'Outdated threads')),
+    el('div', { class: 'tf-field' }, el('span', {}, 'Bots'), seg('bots', [['any', 'Any'], ['hide', 'Hide'], ['only', 'Only']], 'Threads only apps wrote')),
+    el('div', { class: 'tf-checks' },
+      check('waiting', 'Waiting on you', 'Open, and the last word is someone else’s, on your pull request or in a thread you wrote in'),
+      check('mine', 'You wrote in it', 'Threads with a comment of yours'),
+      check('drafts', 'Your drafts', 'Threads with a reply of yours not posted yet')),
+    set > 0 && el('button', { class: 'linkish tf-clear', type: 'button', 'data-key': 'tf:clear', onclick: () => setThreadFilter(page, { ...THREAD_FILTER, q: f.q, state: f.state }) }, 'Clear filters'));
+  // The filters set, as chips that clear them, while the filters are folded.
+  const chipText = { by: () => `Started by ${f.by}`, in: () => `With ${f.in}`, file: () => f.file.split('/').pop(), outdated: () => (f.outdated === 'only' ? 'Outdated only' : 'No outdated'),
+    bots: () => (f.bots === 'only' ? 'Bots only' : 'No bots'), waiting: () => 'Waiting on you', mine: () => 'You wrote in it', drafts: () => 'Your drafts' };
+  const chips = !page.threadFiltersOpen && set > 0 && el('div', { class: 'tf-chips' },
+    Object.keys(chipText).filter((k) => f[k] !== THREAD_FILTER[k]).map((k) => el('button', {
+      class: 'tf-chip', type: 'button', 'data-key': `tf:chip:${k}`, title: 'Clear this filter',
+      onclick: () => setThreadFilter(page, { [k]: THREAD_FILTER[k] }),
+    }, chipText[k](), el('span', { class: 'x', 'aria-hidden': 'true' }, '×'))));
+  const shown = all.filter((t) => threadMatches(page, t, f, null));
+  const byFile = new Map();
+  for (const t of shown) byFile.set(t.path, [...(byFile.get(t.path) || []), t]);
+  const at = (t) => (t.file ? 0 : t.line || t.originalLine || 0);
+  const list = shown.length ? el('div', { class: 'tf-list' }, [...byFile].sort((a, b) => a[0].localeCompare(b[0])).map(([path, ts]) => el('section', { class: 'tf-group' },
+    el('h3', { title: path }, el('span', { class: 'dir' }, el('bdi', {}, path.slice(0, path.lastIndexOf('/') + 1))), el('b', {}, path.split('/').pop()),
+      el('span', { class: 'n' }, num(ts.length))),
+    ts.sort((a, b) => at(a) - at(b)).map((t) => threadItem(page, t)))))
+    : el('div', { class: 'empty' }, all.length ? 'No review thread matches these filters.' : 'No review threads yet.');
+  const had = box.contains(document.activeElement);
+  keepFocus(box, () => box.replaceChildren(
+    el('div', { class: 'tf-head' }, el('div', { class: 'tf-row' }, search, toggle),
+      seg('state', [['open', 'Open'], ['resolved', 'Resolved'], ['all', 'All']], 'State of the threads'), filters, chips),
+    list));
+  roveStop(box);
+  // A chip or a thread a filter took away gives the focus to Filters.
+  if (had && !box.contains(document.activeElement)) box.querySelector('[data-key="tf:toggle"]').focus({ preventScroll: true });
+}
+
+// threadItem is a thread in the Comments tab: who started it, where, how
+// long ago its last word was, its first words, and what else it holds.
+function threadItem(page, t) {
+  const x = threadFacts(page, t);
+  const first = t.comments[0];
+  const n = t.comments.length + (t.more || 0);
+  return el('button', {
+    class: `tf-item${t.resolved ? ' resolved' : ''}`, type: 'button', 'data-key': `tf:item:${t.id}`,
+    title: `Go to the thread on ${t.path}, ${threadWhere(t)}`,
+    onclick: () => goThread(page, t, true),
+  },
+  el('span', { class: 'tf-item-head' }, avatar(x.starter), el('b', {}, x.starter),
+    el('span', { class: `lref ${t.file ? 'old' : t.outdated ? 'old' : t.side === 'LEFT' ? 'del' : 'add'}` }, t.file ? 'file' : threadLines(t)),
+    el('span', { class: 'spacer' }), el('span', { class: 'tf-when', title: when(x.last) }, ago(x.last))),
+  first && el('span', { class: 'tf-excerpt' }, noTicks(first.body.slice(0, 400))),
+  el('span', { class: 'tf-meta' },
+    el('span', {}, plural(n, 'comment')),
+    t.resolved && el('span', { class: 'tf-tag' }, 'resolved'),
+    t.outdated && el('span', { class: 'tf-tag' }, 'outdated'),
+    x.bot && el('span', { class: 'tf-tag' }, 'bot'),
+    x.waiting && el('span', { class: 'tf-tag waiting' }, 'waiting on you'),
+    x.drafts > 0 && el('span', { class: 'tf-tag' }, plural(x.drafts, 'draft'))));
+}
+
+// goThread opens a thread in the diff and puts the eye on it: its file,
+// then its card, opened, under its line or over the file. A thread the
+// diff does not show is in the diff from the base at the latest push: the
+// tab goes there first, unless it is there already. From a click on a
+// narrow screen the column folds, as a file picked from it does.
+function goThread(page, t, picked) {
+  const section = [...page.content.querySelectorAll('section.file')].find((s) => s.newPath === t.path);
+  const head = reviewHead(page.pr);
+  const atBase = page.sel?.from === 'base' && page.sel?.to === head?.n && !page.sel?.commit && page.sel?.tab !== 'commits';
+  if (!section) {
+    if (atBase || !head) {
+      say('This thread’s file is not in the diff.');
+      return;
+    }
+    location.hash = prHash(page.pr, { from: 'base', to: head.n });
+    page.goThread = { id: t.id, hash: location.hash };
+    return;
+  }
+  if (picked && narrowNav.matches) page.side.classList.add('folded');
+  // A thread the View menu hides shows in its file, with the others it hides.
+  if (threadHidden(t)) {
+    (page.threadsShown ||= new Set()).add(t.path);
+    drawReview(page);
+  }
+  (page.threadsOpen ||= new Map()).set(t.id, true);
+  section.reveal((body) => {
+    const card = body.revealThread?.(t) || section.querySelector(`details.thread[data-thread="${CSS.escape(t.id)}"]`);
+    if (!card) return;
+    card.open = true;
+    scrollToLine(card);
+    card.classList.add('flash');
+    card.addEventListener('animationend', () => card.classList.remove('flash'), { once: true });
+    card.querySelector('summary')?.focus({ preventScroll: true });
+  });
 }
 
 // drawReview shows the review as it is now in the diff shown: in the
-// sentence over it, in each file's comment area and on its row of the tree.
-// The drafts under their lines are drawn again in the files of paths, the
-// ones whose drafts changed, or in every file when paths is null.
-function drawReview(page, paths = new Set()) {
+// sentence over it, in each file's comment area, under its lines and on its
+// row of the tree. A file draws its lines again only where what goes under
+// them changed.
+function drawReview(page) {
   page.reviewNote?.draw();
-  for (const section of page.content.querySelectorAll('section.file')) section.drawReview?.(!paths || paths.has(section.newPath));
+  for (const section of page.content.querySelectorAll('section.file')) section.drawReview?.();
+  if (page.sideShown === 'threads') renderThreadPanel(page);
 }
 
-// showReview shows a change of the review's drafts, of the file at path or
-// of any when it is not known: their count in the bar, and the diff.
-function showReview(page, path) {
+// showReview shows a change of the review's drafts: their count in the bar,
+// and the diff.
+function showReview(page) {
   if (current !== page) return;
   renderHeader(page);
-  drawReview(page, path ? new Set([path]) : null);
+  drawReview(page);
 }
 
 // reviewNote says what of a diff takes review comments, and how many review
@@ -4964,18 +5215,52 @@ function takesText(page, c, d) {
 
 // lineDrafts maps the lines of a file that drafts are on, as R12 or L12, to
 // those drafts: the ones counted in the blob the file has on that side here,
-// so on the same line of the same code. It is null when there are none.
+// so on the same line of the same code. A reply goes in its thread. It is
+// null when there are none.
 function lineDrafts(c, f) {
   if (c.stack) return null;
   let drafts = null;
   for (const d of draftsOf(c.page.pr)) {
-    if (!d.line || d.path !== f.new || d.blob !== (d.side === 'LEFT' ? f.oldBlob : f.blob)) continue;
+    if (d.thread || !d.line || d.path !== f.new || d.blob !== (d.side === 'LEFT' ? f.oldBlob : f.blob)) continue;
     const key = `${d.side === 'LEFT' ? 'L' : 'R'}${d.line}`;
     drafts ||= new Map();
     drafts.set(key, [...(drafts.get(key) || []), d]);
   }
   return drafts;
 }
+
+// threadShown tells whether a file shows a review thread: the View menu's
+// threads do, or the file was asked to show them all, or a reply of yours
+// is in it.
+const threadShown = (page, t, replies) => !threadHidden(t) || replies.length > 0 || Boolean(page.threadsShown?.has(t.path));
+
+// lineThread tells whether a review thread goes under its line in the
+// diff: one on a line GitHub finds in its diff at the latest push, on a side
+// the built-in view shows as GitHub numbers it, the head on the right or
+// its merge base on the left, as the lines that take comments.
+const lineThread = (c, t) => !c.stack && c.builtin && !t.file && t.line > 0 && (t.side === 'LEFT' ? c.left : c.right);
+
+// lineNotes maps the lines of a file that comments go under, as R12 or
+// L12, to what goes there: the review threads shown on the line, each with
+// your replies, then your drafts on it. It is null when there are none.
+// They are drawn as their chunk is, so a card drawn again shows the
+// thread as you left it, folded or open, and its age as of then.
+function lineNotes(c, f) {
+  if (c.stack) return null;
+  const notes = new Map();
+  const add = (key, note) => notes.set(key, [...(notes.get(key) || []), note]);
+  const drafts = draftsOf(c.page.pr).filter((d) => d.path === f.new);
+  for (const t of threadsOf(c.page)) {
+    const replies = drafts.filter((d) => d.thread === t.id);
+    if (t.path === f.new && lineThread(c, t) && threadShown(c.page, t, replies)) add(`${t.side === 'LEFT' ? 'L' : 'R'}${t.line}`, { thread: t, replies });
+  }
+  for (const [key, ds] of lineDrafts(c, f) || []) for (const d of ds) add(key, { draft: d });
+  return notes.size ? notes : null;
+}
+
+// noteHTML draws a note under a line: a thread, or a draft of yours.
+const noteHTML = (page, n) => (n.thread ? threadBox(page, n.thread, n.replies)
+  : draftBox(n.draft, `Your comment on ${linesWhere(n.draft.startLine, n.draft.line)}`)).outerHTML;
 
 // inHunks tells whether a line of a side is in one of a file's hunks on
 // GitHub, each [oldStart, oldCount, newStart, newCount].
@@ -5132,48 +5417,198 @@ const withCode = (text) => text.split(FENCE).map((part, i) => (i % 2 ? part
   : part.split(INLINE_CODE).map((s, j) => (j % 3 === 2 ? el('code', {}, unpad(s)) : j % 3 ? '' : s))));
 const noTicks = (text) => text.replace(INLINE_CODE, (_, ticks, s) => unpad(s));
 
-// threadBox shows a review thread of GitHub: where it is, its comments, your
-// replies not posted yet, and Reply, unless the thread is in a review still
-// pending on GitHub, which takes no reply from here. A resolved one folds
-// to its head line and the first words of its first comment, unless it holds
-// a reply of yours. Bodies are text, never HTML. That a thread is resolved
-// or outdated, or that a bot wrote a comment, is a muted word after a dot,
-// not a chip: the head is already muted, and a row of chips beside the
-// names drew the eye from them. Pending on GitHub stays a chip, in the
-// warning colour, as it stops the post.
+// threadLines names the lines a review thread is on as a diff numbers them,
+// +21 on the right side, −21 on the left, +18–21 for a range; on a line
+// GitHub no longer finds in the diff, the one it was on.
+function threadLines(t) {
+  const [a, b] = t.line ? [t.startLine, t.line] : [t.originalStartLine, t.originalLine];
+  const sign = t.side === 'LEFT' ? '−' : '+';
+  return a && a !== b ? `${sign}${a}–${b}` : `${sign}${b}`;
+}
+
+// threadOpen tells whether a thread shows its comments, or only its head:
+// one with a reply of yours is open, to show it; any other is as you left
+// it while the page lasts, or at first open when not resolved and folded
+// when it is.
+const threadOpen = (page, t, replies) => replies.length > 0 || (page.threadsOpen?.get(t.id) ?? !t.resolved);
+
+// A thread opened or folded keeps its state as the diff draws it again: the
+// threads under the lines are drawn as HTML, so one listener hears them all.
+document.addEventListener('toggle', (e) => {
+  const box = e.target;
+  if (!(box instanceof HTMLDetailsElement) || !box.matches('details.thread') || !current) return;
+  (current.threadsOpen ||= new Map()).set(box.dataset.thread, box.open);
+}, true);
+
+// threadBox shows a review thread of GitHub as a card: a head that says
+// whether it is open or resolved and the lines it is on, with the faces of
+// who wrote in it; its comments, each under its author's picture, name and
+// age; your replies not posted yet; and Reply, unless the thread is in a
+// review still pending on GitHub, which takes no reply from here. Its head
+// folds it, and folded it ends in the first words of its first comment.
+// Bodies are text, never HTML. That it is outdated, or that a bot wrote a
+// comment, is a muted word, not a chip; pending on GitHub stays a chip, in
+// the warning colour, as it stops the post. The summary holds no control:
+// the buttons are at the foot. It is drawn as HTML under its line, so its
+// buttons act by their data-act, wherever it is.
 function threadBox(page, t, replies) {
   const pending = t.comments.some((c) => c.pending);
   const first = t.comments[0];
-  const where = el('span', { class: 'where' }, `On ${threadWhere(t)}`,
-    t.resolved && ' · resolved',
-    t.outdated && el('span', { title: 'The code it is on changed since: it shows the line it was on' }, ' · outdated'));
-  const actions = [t.canReply && !pending && el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'reply', 'data-thread': t.id, 'data-key': `reply:${t.id}` }, 'Reply'),
-    first?.url && el('a', { class: 'gh', href: first.url, target: '_blank', rel: 'noopener', title: 'This thread on GitHub' }, 'GitHub ↗')];
-  const body = [t.comments.map((c) => el('div', { class: 'tc' },
+  const authors = [...new Set(t.comments.map((c) => c.author || 'ghost'))];
+  const writing = page.replying?.get(t.id);
+  const open = Boolean(writing) || threadOpen(page, t, replies);
+  const lines = !t.file && threadLines(t);
+  const head = el('summary', { class: 'thread-head', title: 'Open or fold the thread', 'data-key': `thread:${t.id}` },
+    el('span', { class: 'chevron', 'aria-hidden': 'true' }),
+    el('b', { class: 'thread-state' }, t.resolved ? 'Resolved thread' : 'Open thread'),
+    el('span', { class: 'where' }, t.file ? 'on the file' : [lines.includes('–') ? 'lines ' : 'line ',
+      el('span', { class: `lref ${t.outdated ? 'old' : t.side === 'LEFT' ? 'del' : 'add'}` }, lines)]),
+    t.outdated && el('span', { class: 'outdated', title: 'The code it is on changed since: it shows the line it was on' }, 'outdated'),
+    first && el('span', { class: 'excerpt', 'aria-hidden': 'true' }, el('b', {}, first.author || 'ghost'), ` ${noTicks(first.body.slice(0, 300))}`),
+    el('span', { class: 'faces', 'aria-hidden': 'true', title: authors.join(', ') }, authors.slice(0, 3).map((a) => avatar(a)),
+      authors.length > 3 && el('span', { class: 'faces-more' }, `+${authors.length - 3}`)));
+  const comments = t.comments.map((c) => el('div', { class: 'tc' },
     el('div', { class: 'tc-head' },
       avatar(c.author),
       el('b', {}, c.author || 'ghost'),
-      // An app's mark goes with the age, so that the two wrap as one and
-      // no line starts with its dot.
-      el('span', { title: when(c.at) }, ago(c.at), c.bot && el('span', { title: 'An app wrote it' }, ' · bot')),
-      c.pending && el('span', { class: 'tag pending', title: 'In your review pending on GitHub, which only you see until you submit it there' }, 'pending on GitHub')),
-    el('div', { class: 'tc-body' }, withCode(c.body)))),
-  t.more > 0 && el('div', { class: 'tc muted small' }, `${plural(t.more, 'more comment')} on GitHub`),
-  replies.map((d) => draftBox(d, 'Your reply'))];
-  if (!t.resolved) return el('div', { class: 'thread' }, el('div', { class: 'thread-head' }, where, el('span', { class: 'spacer' }), actions), body);
-  // The summary holds no control, and names the thread by where it is; the
-  // first words show on it to the eye. Its buttons go at the foot. A thread
-  // opened stays open as the file draws its threads again.
-  page.threadsOpen ||= new Set();
+      c.bot && el('span', { class: 'bot', title: 'An app wrote it' }, 'bot'),
+      c.pending && el('span', { class: 'tag pending', title: 'In your review pending on GitHub, which only you see until you submit it there' }, 'pending on GitHub'),
+      el('span', { class: 'spacer' }),
+      el('span', { class: 'tc-when', title: when(c.at) }, ago(c.at))),
+    el('div', { class: 'tc-body' }, withCode(c.body))));
+  const reply = t.canReply && !pending && el('button', { class: 'btn small reply', type: 'button', 'data-act': 'reply', 'data-thread': t.id, 'data-key': `reply:${t.id}` },
+    el('span', { class: 'reply-icon', 'aria-hidden': 'true' }), 'Reply');
+  const gh = first?.url && el('a', { class: 'btn small ghost gh', href: first.url, target: '_blank', rel: 'noopener', title: 'This thread on GitHub' }, 'GitHub ↗');
   return el('details', {
-    class: 'thread resolved',
-    open: replies.length > 0 || page.threadsOpen.has(t.id),
-    ontoggle: (e) => (e.target.open ? page.threadsOpen.add(t.id) : page.threadsOpen.delete(t.id)),
-  }, el('summary', { class: 'thread-head', title: 'Open or fold the resolved thread', 'data-key': `thread:${t.id}` },
-    el('span', { class: 'chevron', 'aria-hidden': 'true' }), where,
-    first && el('span', { class: 'excerpt', 'aria-hidden': 'true' }, el('b', {}, first.author || 'ghost'), ` ${noTicks(first.body.slice(0, 300))}`)),
-  body, actions.some(Boolean) && el('div', { class: 'thread-foot' }, actions));
+    class: `thread${t.resolved ? ' resolved' : ''}`,
+    open,
+    'data-thread': t.id,
+  }, head,
+  el('div', { class: 'thread-comments' }, comments,
+    t.more > 0 && el('div', { class: 'tc more' }, `${plural(t.more, 'more comment')} on GitHub`),
+    replies.filter((d) => d.id !== writing?.draft?.id).map((d) => draftBox(d, 'Your reply'))),
+  writing ? replyForm(t, writing) : (reply || gh) && el('div', { class: 'thread-foot' }, reply, gh));
 }
+
+// Replies are written in their thread's card, at its foot, not in the
+// composer: a box, Cancel and Save draft, Ctrl-Enter to save and Esc to
+// leave it, its text kept. page.replying maps a thread to the reply being
+// written in it: its text, the draft of yours it edits if any, whether it
+// is being saved and why it could not be. The diff draws its cards again as
+// it likes, from it, so the text stays as typed.
+function replyForm(t, r) {
+  return el('div', { class: 'thread-reply' },
+    el('textarea', {
+      class: 'comment-text reply-text',
+      rows: 3,
+      'data-thread': t.id,
+      'data-key': `reply-text:${t.id}`,
+      'aria-label': `Reply to @${t.comments[0]?.author || 'ghost'} on ${threadWhere(t)}${r.draft ? ', your draft' : ''}`,
+      placeholder: 'Reply, posted with your review',
+      readonly: r.busy,
+    }, r.text),
+    r.error && el('p', { class: 'error small', role: 'alert' }, r.error),
+    el('div', { class: 'reply-actions' },
+      el('span', { class: 'reply-hint' }, el('kbd', {}, 'Ctrl-Enter'), ' saves · ', el('kbd', {}, 'Esc'), ' leaves it'),
+      el('span', { class: 'spacer' }),
+      el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'reply-cancel', 'data-thread': t.id, 'data-key': `reply-cancel:${t.id}`, disabled: r.busy,
+        title: r.draft ? 'Leave the draft as it was' : 'Drop this reply' }, 'Cancel'),
+      el('button', { class: 'btn small primary', type: 'button', 'data-act': 'reply-save', 'data-thread': t.id, 'data-key': `reply-save:${t.id}`, disabled: r.busy,
+        title: 'Keep it in your review, to post with it (Ctrl-Enter)' }, r.busy ? 'Saving…' : 'Save draft')));
+}
+
+// drawThread draws a thread's card again where it is, under its line or
+// over its file, and puts the focus on what has the key focus, if given.
+function drawThread(page, t, focus) {
+  const replies = draftsOf(page.pr).filter((d) => d.thread === t.id);
+  const boxes = page.content?.querySelectorAll(`details.thread[data-thread="${CSS.escape(t.id)}"]`) || [];
+  for (const box of boxes) box.replaceWith(threadBox(page, t, replies));
+  if (!focus) return boxes.length > 0;
+  const to = page.content.querySelector(`[data-key="${CSS.escape(`${focus}:${t.id}`)}"]`);
+  to?.focus({ preventScroll: !to.matches('textarea') });
+  if (to?.matches('textarea')) to.setSelectionRange(to.value.length, to.value.length);
+  return boxes.length > 0;
+}
+
+// openReply opens the box of a reply in a thread's card, empty or with the
+// draft it edits, and tells whether the card is on the page to show it.
+// One open already keeps its text.
+function openReply(page, t, draft) {
+  page.replying ||= new Map();
+  const r = page.replying.get(t.id);
+  // A reply being written, or saved, stays: another draft waits for it.
+  if (r && draft && r.draft !== draft && (r.busy || (r.text.trim() && r.text !== (r.draft?.body || '')))) {
+    r.error = 'Save or cancel this reply first.';
+    return drawThread(page, t, 'reply-text');
+  }
+  if (!r || draft) page.replying.set(t.id, { text: draft?.body || '', draft });
+  if (drawThread(page, t, 'reply-text')) return true;
+  page.replying.delete(t.id);
+  return false;
+}
+
+function closeReply(page, t) {
+  page.replying?.delete(t.id);
+  drawThread(page, t, 'reply');
+}
+
+// saveReply keeps the reply in the review, as a draft, and shows it in its
+// thread; the box says why it could not.
+async function saveReply(page, t) {
+  const r = page.replying?.get(t.id);
+  if (!r || r.busy) return;
+  if (!r.text.trim()) {
+    r.error = 'Write the reply first.';
+    drawThread(page, t, 'reply-text');
+    return;
+  }
+  r.busy = true;
+  r.error = '';
+  drawThread(page, t, 'reply-text');
+  try {
+    takeReview(page, await api(prPath(page.pr) + '/drafts', {
+      method: 'POST',
+      body: r.draft ? { id: r.draft.id, body: r.text } : { path: t.path, thread: t.id, body: r.text },
+    }));
+  } catch (err) {
+    r.busy = false;
+    r.error = `Could not save the reply: ${err.message}`;
+    drawThread(page, t, 'reply-text');
+    return;
+  }
+  page.replying.delete(t.id);
+  showReview(page);
+  drawThread(page, t, 'reply');
+}
+
+// threadAct runs a button of a thread's card, and tells whether it was one.
+function threadAct(page, button) {
+  const t = button.dataset.thread && threadsOf(page).find((x) => x.id === button.dataset.thread);
+  const run = t && { reply: () => openReply(page, t), 'reply-cancel': () => closeReply(page, t), 'reply-save': () => saveReply(page, t) }[button.dataset.act];
+  if (run) run();
+  return Boolean(run);
+}
+
+// The box of a reply keeps its text on the page as it is typed; Ctrl-Enter
+// saves it, and Esc leaves it, or closes it while it is empty.
+document.addEventListener('input', (e) => {
+  const r = e.target.matches?.('textarea.reply-text') && current?.replying?.get(e.target.dataset.thread);
+  if (r) r.text = e.target.value;
+}, true);
+document.addEventListener('keydown', (e) => {
+  if (!e.target.matches?.('textarea.reply-text') || !current || e.isComposing) return;
+  const t = threadsOf(current).find((x) => x.id === e.target.dataset.thread);
+  if (!t) return;
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    saveReply(current, t);
+  } else if (escaped(e)) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.target.value.trim()) closeReply(current, t);
+    else e.target.blur();
+  }
+}, true);
 
 // draftBox shows a draft, read only, what saying what it comments on, with
 // buttons that edit and delete it. Its text is text, never HTML.
@@ -5209,7 +5644,7 @@ async function dropDraft(page, d) {
   if (!confirm(`Delete your draft comment on ${d.path ? `${d.path}, ` : ''}${draftWhere(page, d)}?`)) return false;
   try {
     await removeDraft(page, d);
-    showReview(page, d.path);
+    showReview(page);
     return true;
   } catch (err) {
     alert(`Could not delete the draft: ${err.message}`);
@@ -5221,7 +5656,8 @@ async function dropDraft(page, d) {
 // the composer, Delete deletes it.
 function draftAct(page, id, act) {
   const d = draftsOf(page.pr).find((x) => x.id === id);
-  if (d && act === 'edit') openComposer(page, { draft: d });
+  const t = d?.thread && threadsOf(page).find((x) => x.id === d.thread);
+  if (d && act === 'edit' && !(t && openReply(page, t, d))) openComposer(page, { draft: d });
   else if (d && act === 'delete') dropDraft(page, d);
 }
 
@@ -5330,7 +5766,7 @@ function openComposer(page, target) {
         return;
       }
       if (composer.target === t) closeComposer();
-      showReview(page, path);
+      showReview(page);
     };
     save.addEventListener('click', keep);
     // Deleting closes the box before the file draws again, as saving does,
@@ -5346,7 +5782,7 @@ function openComposer(page, target) {
         return;
       }
       if (composer.target === t) closeComposer();
-      showReview(page, path);
+      showReview(page);
     });
     // Ctrl-Enter saves from anywhere in the box, its buttons too.
     composer.onkeydown = (e) => {
@@ -6099,9 +6535,13 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
   const show = async () => {
     if (!body || state !== 'idle' || !isOpen()) return;
     loadHint?.remove();
+    // Until the diff is drawn, a thread on a line waits for it; a file that
+    // draws no line lists it over the file.
     if (f.binary) {
+      body.drawsLine = () => false;
       body.innerHTML = '<div class="file-note">Binary file changed.</div>';
       state = 'shown';
+      drawComments();
       return;
     }
     state = 'loading';
@@ -6115,6 +6555,8 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     if (res.failed) {
       state = 'idle';
       body.innerHTML = `<div class="file-note error">Could not load this file: ${esc(res.error)}</div>`;
+      body.drawsLine = () => false;
+      drawComments();
       return;
     }
     state = 'shown';
@@ -6265,7 +6707,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
         if (button.dataset.act === 'threads') {
           const shown = (comments.page.threadsShown ||= new Set());
           if (!shown.delete(f.new)) shown.add(f.new);
-          drawComments();
+          section.drawReview();
           return;
         }
         // A draft's line in the list goes to the draft under it. The list
@@ -6276,9 +6718,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
           if (d) section.reveal((shown) => shown.revealDraft?.(d) || openComposer(comments.page, { draft: d }));
           return;
         }
-        const t = button.dataset.thread && threadsOf(comments.page).find((x) => x.id === button.dataset.thread);
-        if (t) openComposer(comments.page, { thread: t, path: t.path });
-        else draftAct(comments.page, button.closest('[data-draft]')?.dataset.draft, button.dataset.act);
+        if (!threadAct(comments.page, button)) draftAct(comments.page, button.closest('[data-draft]')?.dataset.draft, button.dataset.act);
       },
     });
     section.append(head, notes, body);
@@ -6286,8 +6726,9 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
   };
   // drawComments lists, between the header and the body, the review threads
   // on the file the View menu shows, and any with a reply of yours, each
-  // with your replies to it; a line counts the others, with a button that
-  // shows them in this file, or hides them again. Then come your other
+  // with your replies to it, but those the diff draws under their lines; a
+  // line counts the others, with a button that shows them in this file, or
+  // hides them again, there and under the lines. Then come your other
   // drafts for it, one line each: the diff may not draw the lines they are on.
   // The ones on the code the built-in view shows on their side, as
   // lineDrafts finds them, on a line the drawn diff holds, as revealDraft
@@ -6305,11 +6746,11 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     const replies = (t) => drafts.filter((d) => d.thread === t.id);
     const all = Boolean(page.threadsShown?.has(f.new));
     const hidden = threads.filter((t) => threadHidden(t) && !replies(t).length);
-    const shown = all ? threads : threads.filter((t) => !hidden.includes(t));
+    const shown = threads.filter((t) => threadShown(page, t, replies(t)) && !(lineThread(comments, t) && (body?.drawsLine?.(t) ?? true)));
     const ids = new Set(threads.map((t) => t.id));
     const others = drafts.filter((d) => !ids.has(d.thread));
     const under = (d) => comments.builtin && d.line > 0 && d.blob === (d.side === 'LEFT' ? f.oldBlob : f.blob)
-      && Boolean(body?.drawsDraft?.(d));
+      && Boolean(body?.drawsLine?.(d));
     keepFocus(notes, () => notes.replaceChildren(...shown.map((t) => threadBox(page, t, replies(t))),
       ...(hidden.length ? [el('button', {
         class: 'linkish threads-more',
@@ -6335,11 +6776,11 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
   // drawReview shows the review as it is now: the count on the file's row,
   // which the tree may have built before the file, the threads and drafts
   // above the body and, when drafts says they changed, those under its lines.
-  section.drawReview = (drafts) => {
+  section.drawReview = () => {
     showNotes();
     if (!body) return;
     drawComments();
-    if (drafts) body.redrawDrafts?.();
+    body.redrawNotes?.();
   };
   section.setOpen = setOpen;
   section.isOpen = isOpen;
@@ -6490,9 +6931,11 @@ function bodyLoader(page, d) {
 // renderBody draws a file's patch. In the built-in view a line's number takes
 // a review comment, by what the diff takes of them, comments.
 function renderBody(body, f, res, near, moves, fetchLines, comments) {
+  body.drawsLine = () => false;
   if (res.html != null) {
     const lines = (res.html.match(/\n/g) || []).length + 1;
     body.replaceChildren(lazyBox(near, lines * sizes.ansiLine + 16, () => `<pre class="ansi">${res.html}</pre>`));
+    body.onLines?.();
     return;
   }
   const model = fileModel(res.diff);
@@ -6504,6 +6947,7 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
     const what = model.binary ? 'Binary file changed.'
       : { R: 'File renamed without changes.', A: 'Empty file added.', D: 'Empty file deleted.' }[f.status] || 'No textual changes.';
     body.innerHTML = notes || `<div class="file-note">${what}</div>`;
+    body.onLines?.();
     return;
   }
   // An added or deleted file has lines on one side only: split view would
@@ -6517,7 +6961,9 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
   // The lines an expander shows, by their number on the new side; a deleted file has no new side to show.
   model.texts = new Map();
   model.gaps = f.status === 'D' ? new Map() : gapsOf(model.lines);
-  model.drafts = lineDrafts(comments, f);
+  model.page = comments.page;
+  model.notes = lineNotes(comments, f);
+  model.notesSeen = JSON.stringify([...(model.notes || [])]);
   // The sides whose lines take comments light their numbers, the others dim them.
   const takes = comments.builtin && res.hunks?.length > 0;
   body.classList.toggle('takes-right', takes && comments.right);
@@ -6597,27 +7043,38 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
     });
     return inHunk ? model.chunks.findLastIndex((chunk) => (left ? chunk.oldNo : chunk.newNo) <= d.line) : -1;
   };
-  // drawsDraft tells whether the diff draws a draft under its line, now or
-  // as its chunk comes near: the list of the file's drafts links those.
-  body.drawsDraft = (d) => draftChunk(d) >= 0;
+  // revealThread draws the chunk a thread's line is in, if the diff draws
+  // the thread under it, and gives its card.
+  body.revealThread = (t) => {
+    const box = boxes[draftChunk(t)];
+    box?.onNear(true);
+    return box?.querySelector(`details.thread[data-thread="${CSS.escape(t.id)}"]`) || null;
+  };
+  // drawsLine tells whether the diff draws the line of a side a draft or a
+  // thread is on, now or as its chunk comes near: what it draws under it
+  // leaves the list over the file, or is linked from there.
+  body.drawsLine = (d) => draftChunk(d) >= 0;
   // revealDraft draws the chunk a draft's line is in, if the diff draws that
   // line, scrolls to the draft under it and gives its Edit the focus. It
   // tells whether it did.
   body.revealDraft = (d) => {
     const box = boxes[draftChunk(d)];
     box?.onNear(true);
-    const row = box?.querySelector(`[data-draft="${CSS.escape(d.id)}"]`)?.closest('tr');
-    if (!row) return false;
-    scrollToLine(row);
-    row.querySelector('[data-act="edit"]').focus({ preventScroll: true });
+    const draft = box?.querySelector(`[data-draft="${CSS.escape(d.id)}"]`);
+    if (!draft) return false;
+    scrollToLine(draft.closest('tr'));
+    draft.querySelector('[data-act="edit"]').focus({ preventScroll: true });
     return true;
   };
-  // redrawDrafts draws the chunks on screen again when drafts are, or were,
-  // on the file's lines; the others take them as they come near.
-  body.redrawDrafts = () => {
-    const drafts = lineDrafts(comments, f);
-    if (!drafts && !model.drafts) return;
-    model.drafts = drafts;
+  // redrawNotes draws the chunks on screen again when what goes under the
+  // lines changed, the threads or the drafts; the others take it as they
+  // come near.
+  body.redrawNotes = () => {
+    const notes = lineNotes(comments, f);
+    const seen = JSON.stringify([...(notes || [])]);
+    if (seen === model.notesSeen) return;
+    model.notes = notes;
+    model.notesSeen = seen;
     keepFocus(body, () => {
       for (const box of boxes) if (box.childElementCount) box.redraw();
     }, body.parentElement);
@@ -6644,6 +7101,9 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
     if (number) commentLine(comments, f, res, number, e.shiftKey);
     const act = e.target.closest('.comment-draft [data-act]');
     if (act) draftAct(comments.page, act.closest('[data-draft]').dataset.draft, act.dataset.act);
+    // A thread under its line takes a reply, in its card.
+    const button = e.target.closest('.thread button[data-act^="reply"]');
+    if (button) threadAct(comments.page, button);
   };
   body.onLines?.();
 }
@@ -6769,7 +7229,7 @@ function chunkRows(model, chunk) {
 function chunkTable(model, chunk) {
   const rows = [];
   let run = [];
-  const note = draftsUnder(model);
+  const note = notesUnder(model);
   const flush = () => {
     for (const b of blocks(run)) rows.push(model.split ? splitRows(b, note) : unifiedRows(b, note));
     run = [];
@@ -6934,7 +7394,7 @@ function revealedRows(model, from, to, delta) {
     }
     ctx.push({ o: n + delta, n, s, i, tk: tokens, tko: tokens });
   }
-  return model.split ? splitRows({ ctx }, draftsUnder(model)) : unifiedRows({ ctx }, draftsUnder(model));
+  return model.split ? splitRows({ ctx }, notesUnder(model)) : unifiedRows({ ctx }, notesUnder(model));
 }
 
 // expanderRow is the row that shows more of a gap, as GitHub's: in the
@@ -6993,7 +7453,7 @@ function codeCell(l, html) {
 function unifiedRows(b, note) {
   if (b.ctx) {
     return b.ctx.map((l) => `<tr><td class="ln" data-n="${l.n}">${l.o}</td><td class="ln" data-n="${l.n}">${l.n}</td><td class="code">${lineHTML(l.s, l.i, l.tk)}${nonl(l)}</td></tr>`
-      + (note ? note(`R${l.n}`) : '')).join('');
+      + (note ? note(`L${l.o}`) + note(`R${l.n}`) : '')).join('');
   }
   const [dels, adds] = highlight(b);
   return b.dels.map((l, i) => `<tr><td class="ln del" data-o="${l.o}">${l.o}</td><td class="ln del"></td>${codeCell(l, dels[i])}</tr>${note ? note(`L${l.o}`) : ''}`).join('')
@@ -7003,7 +7463,7 @@ function unifiedRows(b, note) {
 function splitRows(b, note) {
   if (b.ctx) {
     return b.ctx.map((l) => `<tr><td class="ln" data-n="${l.n}">${l.o}</td><td class="code">${lineHTML(l.s, l.i, l.tko)}${nonl(l)}</td>`
-      + `<td class="ln" data-n="${l.n}">${l.n}</td><td class="code">${lineHTML(l.s, l.i, l.tk)}${nonl(l)}</td></tr>${note ? note(`R${l.n}`) : ''}`).join('');
+      + `<td class="ln" data-n="${l.n}">${l.n}</td><td class="code">${lineHTML(l.s, l.i, l.tk)}${nonl(l)}</td></tr>${note ? note(`L${l.o}`) + note(`R${l.n}`) : ''}`).join('');
   }
   const EMPTY = '<td class="ln empty"></td><td class="code empty"></td>';
   const [dels, adds] = highlight(b);
@@ -7020,12 +7480,16 @@ function splitRows(b, note) {
   return html;
 }
 
-// draftsUnder draws the drafts saved on a line of the file of model, the
-// rows under it; null when no draft is on its lines here.
-function draftsUnder(model) {
-  return model.drafts && ((key) => {
-    const drafts = model.drafts.get(key);
-    return drafts ? drafts.map((d) => `<tr class="draft-row"><td colspan="${model.split ? 4 : 3}">${draftBox(d, `Your comment on ${linesWhere(d.startLine, d.line)}`).outerHTML}</td></tr>`).join('') : '';
+// notesUnder draws what goes under a line of the file of model, its review
+// threads and your drafts, the rows under it; null when nothing is on its
+// lines here. In split view a note sits under its side.
+function notesUnder(model) {
+  return model.notes && ((key) => {
+    const notes = model.notes.get(key);
+    if (!notes) return '';
+    const cell = `<td colspan="${model.split ? 2 : 3}" class="note-cell">${notes.map((n) => noteHTML(model.page, n)).join('')}</td>`;
+    const empty = '<td colspan="2" class="note-cell empty"></td>';
+    return `<tr class="note-row">${!model.split ? cell : key[0] === 'L' ? cell + empty : empty + cell}</tr>`;
   });
 }
 
@@ -7249,14 +7713,14 @@ const KEYS = [
   ['G', 'all', 'Last item, or item n', (n, counted) => goTo(counted ? n : Infinity)],
   ['C-d', 'all', 'Half a screen down', () => half(1)],
   ['C-u', 'all', 'Half a screen up', () => half(-1)],
-  ['h', 'all', 'To the left column: the views, the files, the revisions, the stack', toSide],
+  ['h', 'all', 'To the left column: the views, the files, the revisions, the stack, the review comments', toSide],
   ['l', 'all', 'Back to the main pane', toMain],
   ['za', 'all', 'Open or close the file, the patch of a commit in Commits, the commits of a revision, a section of the list, the left column of the list', () => fold('a')],
   ['zo', 'all', 'Open it', () => fold('o')],
   ['zc', 'all', 'Close it', () => fold('c')],
   ['zR', 'all', 'Open every file, every section, or the commits of every revision', () => foldAll(true)],
   ['zM', 'all', 'Close them all', () => foldAll(false)],
-  ['gt', 'all', 'Next tab: Changes and Commits; in the left column Files and Revisions; on the list the next repository; n gt the nth',
+  ['gt', 'all', 'Next tab: Changes and Commits; in the left column Files, Revisions and Comments; on the list the next repository; n gt the nth',
     (n, counted) => tab(counted ? n : 0, 1)],
   ['gT', 'all', 'Previous tab', (n) => tab(0, -n)],
   ['/', 'all', 'Search: filter the list, find a file of the diff by its path, or filter the file tree', search],
@@ -7400,7 +7864,12 @@ function keepFocus(box, draw, fallback) {
   const at = document.activeElement;
   const key = box.contains(at) && at.matches(':focus-visible') && at.dataset.key;
   draw();
-  if (key && document.activeElement !== at) (box.querySelector(`[data-key="${CSS.escape(key)}"]`) || fallback)?.focus({ preventScroll: true });
+  if (!key || document.activeElement === at) return;
+  const to = box.querySelector(`[data-key="${CSS.escape(key)}"]`) || fallback;
+  to?.focus({ preventScroll: true });
+  // A text box drawn again keeps where its caret was, and what was picked.
+  const text = 'textarea, input:is([type="text"], [type="search"], :not([type]))';
+  if (to?.matches?.(text) && at.matches(text)) to.setSelectionRange(at.selectionStart, at.selectionEnd, at.selectionDirection);
 }
 
 const onPR = () => document.body.dataset.page === 'pr';
@@ -7437,7 +7906,7 @@ function pane() {
 // revisions and their commits (and the line that unfolds the unchanged
 // ones), members of the stack, views; or its fold button while folded.
 function sideItems(side) {
-  const items = [...side.querySelectorAll('.tree li a, a.rev-main, .commits a, .commits-more, .saved-list a')].filter(shown);
+  const items = [...side.querySelectorAll('.tree li a, a.rev-main, .commits a, .commits-more, .saved-list a, .tf-item')].filter(shown);
   return items.length ? items : [...side.querySelectorAll('.side-toggle')];
 }
 
@@ -7574,7 +8043,8 @@ function sideLit(side) {
   const file = side.matches('.pr-side') && !current.tree.hidden && currentFile();
   const lit = file ? [...current.tree.querySelectorAll('li a')].find((a) => a.section === file)
     : side.querySelector('.commits a.current, .is-to a.rev-main, nav:not(.nav-repos) .saved-item.on > a');
-  return lit && shown(lit) ? lit : sideItems(side)[0];
+  // The Comments tab with no thread listed has its search box.
+  return lit && shown(lit) ? lit : sideItems(side)[0] || (side.matches('.pr-side') && !current.threadPanel.hidden && current.threadPanel.querySelector('.tf-search'));
 }
 
 // toSide puts the focus in the left column, on what the page shows, and

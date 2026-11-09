@@ -1,2 +1,5 @@
+# ignore the intelij workspace folder
+.idea/
+
 /dejadiff
 /dejadiff.exe

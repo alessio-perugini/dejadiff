@@ -4201,7 +4201,16 @@ async function load(page, rerender = false) {
   // The Commits tab pairs commits, and lists no files: its left column shows
   // the revisions.
   if (!data.files) page.tree.replaceChildren(el('div', { class: 'empty' }, 'The Commits tab lists no files.'));
-  page.content.replaceChildren(...render(data, previous).filter(Boolean));
+  let parts;
+  try {
+    parts = render(data, previous);
+  } catch (err) {
+    // Not drawn: the next load of this view draws it again rather than
+    // taking it for the one on screen.
+    page.shown = null;
+    throw err;
+  }
+  page.content.replaceChildren(...parts.filter(Boolean));
   showFileCount(page, data.files ? data.files.length : null);
   if (!rerender) window.scrollTo({ top: 0 });
   else if (readingKey) scrollToFile([...page.content.querySelectorAll('section.file')].find((sec) => sec.fileKey === readingKey));
@@ -6708,7 +6717,9 @@ function changeSummary(page, d, sectionOf) {
   const params = diffParams();
   params.set('from', d.from);
   params.set('to', d.to);
-  fetchView(page.cache ||= new Map(), `${prPath(page.pr)}/hunks?${params}`).then(
+  // fetchView answers with the data itself once it has it: a diff drawn
+  // again (split, back, a mark) takes the list from there.
+  Promise.resolve(fetchView(page.cache ||= new Map(), `${prPath(page.pr)}/hunks?${params}`)).then(
     (res) => box.isConnected && (res.files?.length ? draw(res.files, false) : box.remove()),
     (err) => box.isConnected && box.replaceChildren(el('div', { class: 'cs-head muted' }, `Could not list what changed: ${err.message}`)),
   );

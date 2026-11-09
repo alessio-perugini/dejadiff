@@ -69,6 +69,9 @@ func statOf(files []FileChange) Stat {
 type DiffOptions struct {
 	Context     int
 	IgnoreSpace bool
+	// Algorithm is how git pairs the lines of a file, one of DiffAlgorithms:
+	// "" for git's default, myers.
+	Algorithm string
 	// NoRenames shows a renamed file as a deletion and an addition.
 	NoRenames bool
 	// PathsOnly stops at the given paths: a path that is a directory on one
@@ -81,6 +84,25 @@ type DiffOptions struct {
 	// them: in a revision's diff from its base, which is the one GitHub has,
 	// review threads, line comments and Viewed go by GitHub's paths.
 	Unpaired bool
+}
+
+// DiffAlgorithms are the line diff algorithms a diff can be asked in, by
+// their git names. Histogram anchors on lines that are rare in the file,
+// such as a function's signature, rather than on braces and blank lines,
+// so a block that moved or grew reads as one.
+var DiffAlgorithms = map[string]bool{"myers": true, "histogram": true}
+
+// lineFlags are the flags of o that change which lines of a file a diff
+// pairs, the same for the file list's counts and for the patches.
+func lineFlags(o DiffOptions) []string {
+	var flags []string
+	if o.IgnoreSpace {
+		flags = append(flags, "--ignore-all-space")
+	}
+	if o.Algorithm != "" {
+		flags = append(flags, "--diff-algorithm="+o.Algorithm)
+	}
+	return flags
 }
 
 // renameFlag is how git diff finds renames by o: half the same, or any.
@@ -454,10 +476,7 @@ func (r *Repo) Paths(ctx context.Context, from, to string) ([]string, error) {
 // in raw format and the given other formats.
 func changesArgs(o DiffOptions, formats ...string) []string {
 	args := append([]string{"diff", "--no-ext-diff", renameFlag(o), "--no-abbrev", "-z", "--raw"}, formats...)
-	if o.IgnoreSpace {
-		args = append(args, "--ignore-all-space")
-	}
-	return args
+	return append(args, lineFlags(o)...)
 }
 
 // parseChanges reads "git diff -z --raw --numstat": the raw records, then a
@@ -522,9 +541,7 @@ func (r *Repo) DiffPaths(ctx context.Context, from, to string, paths []string, o
 	} else {
 		args = append(args, renameFlag(o))
 	}
-	if o.IgnoreSpace {
-		args = append(args, "--ignore-all-space")
-	}
+	args = append(args, lineFlags(o)...)
 	if o.PathsOnly {
 		args = append(args, "--max-depth=0")
 	}

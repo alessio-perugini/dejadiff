@@ -1596,6 +1596,7 @@ type fileDiffsRequest struct {
 	To          string     `json:"to"`
 	Files       []filePair `json:"files"`
 	IgnoreSpace bool       `json:"ws"`
+	Algorithm   string     `json:"algo"` // one of DiffAlgorithms, "" for myers
 	Engine      string     `json:"engine"`
 	Split       bool       `json:"split"`
 	Width       int        `json:"width"`
@@ -1644,6 +1645,9 @@ func (s *Server) fileDiffs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ro, external, err := renderOptions(req)
+	if err == nil {
+		req.Algorithm, err = diffAlgorithm(req.Algorithm)
+	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -1789,7 +1793,7 @@ func patches(ctx context.Context, repo *Repo, req fileDiffsRequest) (string, err
 		if len(run.paths) == 0 {
 			continue
 		}
-		run.opts.Context, run.opts.IgnoreSpace = 3, req.IgnoreSpace
+		run.opts.Context, run.opts.IgnoreSpace, run.opts.Algorithm = 3, req.IgnoreSpace, req.Algorithm
 		out, err := repo.DiffPaths(ctx, req.From, req.To, run.paths, run.opts)
 		if err != nil {
 			return "", err
@@ -1803,7 +1807,7 @@ func patches(ctx context.Context, repo *Repo, req fileDiffsRequest) (string, err
 		if _, ok := got[[2]string{renamed[i], renamed[i+1]}]; ok {
 			continue
 		}
-		out, err := repo.DiffPaths(ctx, req.From, req.To, renamed[i:i+2], DiffOptions{Context: 3, IgnoreSpace: req.IgnoreSpace, AnyRename: true})
+		out, err := repo.DiffPaths(ctx, req.From, req.To, renamed[i:i+2], DiffOptions{Context: 3, IgnoreSpace: req.IgnoreSpace, Algorithm: req.Algorithm, AnyRename: true})
 		if err != nil {
 			return "", err
 		}
@@ -1862,7 +1866,11 @@ func render(ctx context.Context, repo *Repo, from, to string, sections []string,
 }
 
 func diffOptions(q url.Values) (DiffOptions, error) {
-	o := DiffOptions{Context: 3, IgnoreSpace: q.Get("ws") == "1"}
+	algorithm, err := diffAlgorithm(q.Get("algo"))
+	if err != nil {
+		return DiffOptions{}, err
+	}
+	o := DiffOptions{Context: 3, IgnoreSpace: q.Get("ws") == "1", Algorithm: algorithm}
 	if c := q.Get("context"); c != "" {
 		n, err := strconv.Atoi(c)
 		if err != nil || n < 0 || n > 10000 {
@@ -1871,6 +1879,19 @@ func diffOptions(q url.Values) (DiffOptions, error) {
 		o.Context = n
 	}
 	return o, nil
+}
+
+// diffAlgorithm checks the line diff algorithm a diff is asked in. Myers,
+// git's default, goes as "", so the diff git is asked for is the one it
+// makes when told nothing.
+func diffAlgorithm(name string) (string, error) {
+	if name == "" || name == "myers" {
+		return "", nil
+	}
+	if !DiffAlgorithms[name] {
+		return "", fmt.Errorf("unknown diff algorithm %q", name)
+	}
+	return name, nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

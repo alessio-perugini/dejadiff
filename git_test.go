@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"net/url"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -327,6 +328,77 @@ func TestRebaseTreeInterdiff(t *testing.T) {
 			}
 			if !reflect.DeepEqual(conflicts, tt.wantConflicts) {
 				t.Errorf("conflicts = %q, want %q", conflicts, tt.wantConflicts)
+			}
+		})
+	}
+}
+
+// TestDiffAlgorithm checks that the algorithm reaches both the patch and the
+// counts of the file list, on blocks that swap places and one of them grows:
+// Myers pairs their alike lines up, histogram keeps the block that stays whole.
+func TestDiffAlgorithm(t *testing.T) {
+	g := newTestRepo(t)
+	from := g.commit(map[string]string{"a.css": ".foo1 {\n    margin: 0;\n}\n\n.bar {\n    margin: 0;\n}\n"})
+	to := g.commit(map[string]string{"a.css": ".bar {\n    margin: 0;\n}\n\n.foo1 {\n    margin: 0;\n    color: green;\n}\n"})
+	tests := []struct {
+		algorithm  string
+		want       []string
+		wantCounts [2]int
+	}{
+		{
+			algorithm:  "",
+			want:       []string{"-.foo1 {", "+.bar {", "-.bar {", "+.foo1 {", "+    color: green;"},
+			wantCounts: [2]int{3, 2},
+		},
+		{
+			algorithm: "histogram",
+			want: []string{"-.foo1 {", "-    margin: 0;", "-}", "-", "+", "+.foo1 {", "+    margin: 0;",
+				"+    color: green;", "+}"},
+			wantCounts: [2]int{5, 4},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(cmp.Or(tt.algorithm, "myers"), func(t *testing.T) {
+			o := DiffOptions{Context: 3, Algorithm: tt.algorithm}
+			diff, err := g.repo.Diff(context.Background(), from, to, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := changedLines(diff); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("changed lines %q, want %q", got, tt.want)
+			}
+			files, err := g.repo.Changes(context.Background(), from, to, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(files) != 1 || [2]int{files[0].Additions, files[0].Deletions} != tt.wantCounts {
+				t.Errorf("changes %+v, want +%d -%d", files, tt.wantCounts[0], tt.wantCounts[1])
+			}
+		})
+	}
+}
+
+func TestDiffAlgorithmOption(t *testing.T) {
+	tests := []struct {
+		query   string
+		want    string
+		wantErr bool
+	}{
+		{query: "", want: ""},
+		{query: "algo=myers", want: ""},
+		{query: "algo=histogram", want: "histogram"},
+		{query: "algo=patience", wantErr: true},
+		{query: "algo=--output=x", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.query, func(t *testing.T) {
+			q, _ := url.ParseQuery(tt.query)
+			o, err := diffOptions(q)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if o.Algorithm != tt.want {
+				t.Errorf("Algorithm = %q, want %q", o.Algorithm, tt.want)
 			}
 		})
 	}

@@ -34,6 +34,7 @@ const prefs = {
   notify: local.get('dejadiff:notify', false),
   split: local.get('dejadiff:split', false),
   ws: local.get('dejadiff:ws', false),
+  algo: local.get('dejadiff:algo', 'myers'),
   engine: local.get('dejadiff:engine', 'builtin'),
   theme: local.get('dejadiff:theme', 'system'),
   diffTheme: local.get('dejadiff:diff-theme', 'auto'),
@@ -71,6 +72,19 @@ const THREAD_MODES = [['open', 'Open'], ['all', 'All'], ['none', 'None']];
 const ENGINES = [['builtin', 'Built-in'], ['difftastic', 'difftastic'], ['delta', 'delta']];
 const ENGINE_COMMANDS = { difftastic: 'difft', delta: 'delta' };
 let engines = { builtin: true };
+
+// ALGORITHMS are how git pairs the lines of a file (prefs.algo), for the
+// built-in view and delta; difftastic pairs them itself.
+const ALGORITHMS = [['myers', 'Myers'], ['histogram', 'Histogram']];
+
+// diffParams are the options of a diff the server makes, as a query: the
+// file list's counts and moves change with them, not only the patches.
+function diffParams() {
+  const params = new URLSearchParams();
+  if (prefs.ws) params.set('ws', '1');
+  if (prefs.algo !== 'myers') params.set('algo', prefs.algo);
+  return params;
+}
 
 // THEMES are the looks of the page and DIFF_THEMES those of the diff, where
 // "auto" takes the page's; style.css has their colours and index.html puts
@@ -3319,7 +3333,10 @@ function revItem(page, r, prev) {
 // once for each view of the page, since hiding whitespace changes counts
 // other lines: fetchView keeps the answer with the diffs, and a sync that
 // brings new revisions drops it.
-const pushStatsOf = (page) => fetchView(page.cache ||= new Map(), `${prPath(page.pr)}/pushes${prefs.ws ? '?ws=1' : ''}`);
+const pushStatsOf = (page) => {
+  const query = diffParams().toString();
+  return fetchView(page.cache ||= new Map(), `${prPath(page.pr)}/pushes${query ? `?${query}` : ''}`);
+};
 
 // showPushes writes what each push changed where the page shows it: in the
 // Compare menu's history and its Latest push preset, and in the Revisions
@@ -3654,6 +3671,7 @@ function viewMenu(page) {
   const seg = (buttons) => el('div', { class: 'seg' }, buttons.map(([key, text, onclick]) => el('button', { class: 'btn small', type: 'button', 'data-key': key, onclick }, text)));
   const layout = seg([['unified', 'Unified', () => setSplit(page, false)], ['split', 'Split', () => setSplit(page, true)]]);
   const ws = el('input', { type: 'checkbox', 'data-key': 'ws', onchange: (e) => setWs(page, e.target.checked) });
+  const algo = seg(ALGORITHMS.map(([name, text]) => [`algo:${name}`, text, () => setAlgo(page, name)]));
   const engine = seg(ENGINES.map(([name, text]) => [`engine:${name}`, text, () => setEngine(page, name)]));
   const threads = seg(THREAD_MODES.map(([mode, text]) => [`threads:${mode}`, text, () => setThreads(page, mode)]));
   const bots = el('input', { type: 'checkbox', 'data-key': 'bots', onchange: (e) => setBots(page, e.target.checked) });
@@ -3670,7 +3688,7 @@ function viewMenu(page) {
   const box = fixedPanel(barMenu(page, menu({
     cls: 'view',
     key: 'view',
-    title: 'Layout, whitespace, review threads, grouping of the files and diff engine',
+    title: 'Layout, whitespace, review threads, grouping of the files, diff engine and algorithm',
     summary: [el('span', { class: 'sliders', 'aria-hidden': 'true' }), 'View', dot],
     panel: [row('div', 'Layout', 'split', layout),
       row('label', 'Hide whitespace changes', 'ws', ws),
@@ -3679,6 +3697,7 @@ function viewMenu(page) {
       ownersRow,
       generatedRow,
       row('div', 'Diff engine', 'engine=difftastic', engine, 'difftastic and delta render each file on the server'),
+      row('div', 'Diff algorithm', 'algo=histogram', algo, 'How git pairs the lines of a file. Histogram anchors on lines that are rare in it, such as a signature, rather than on braces and blank lines, so a block that moved or grew reads as one. difftastic pairs lines its own way'),
       el('p', { class: 'picker-foot' }, 'Remembered in this browser.')],
   })), 'right');
   box.update = () => {
@@ -3712,7 +3731,12 @@ function viewMenu(page) {
       if (engines[name]) b.removeAttribute('title');
       else b.title = `${ENGINE_COMMANDS[name]} is not installed`;
     }
-    dot.hidden = !prefs.split && !prefs.ws && prefs.engine === 'builtin' && prefs.threads === 'open' && prefs.bots
+    for (const b of algo.children) {
+      const on = b.dataset.key === `algo:${prefs.algo}`;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    dot.hidden = !prefs.split && !prefs.ws && prefs.algo === 'myers' && prefs.engine === 'builtin' && prefs.threads === 'open' && prefs.bots
       && !prefs.ownersInPlace && !prefs.genInPlace;
   };
   box.update();
@@ -3953,6 +3977,18 @@ function setWs(page, ws) {
   showPushes(page);
 }
 
+// setAlgo picks how git pairs lines: the list's counts and moves change
+// with it, so the diff is asked for again, and what each push changed.
+function setAlgo(page, algo) {
+  if (prefs.algo === algo) return;
+  prefs.algo = algo;
+  local.set('dejadiff:algo', algo);
+  if (!page?.sel) return;
+  updateView(page);
+  load(page);
+  showPushes(page);
+}
+
 // setThreads picks which review threads the files show, and setBots whether
 // those only apps wrote are among them. The files draw their threads again
 // in place, their diffs untouched.
@@ -4180,8 +4216,7 @@ async function load(page, rerender = false) {
 // draws the answer.
 function viewOf(page, sel) {
   const { pr } = page;
-  const params = new URLSearchParams();
-  if (prefs.ws) params.set('ws', '1');
+  const params = diffParams();
   if (sel.stack) return stackDiff(page, sel, params);
   if (sel.commit) {
     return {
@@ -6670,7 +6705,10 @@ function changeSummary(page, d, sectionOf) {
     }, `Show all ${num(hunks.length)}`));
   };
   box.append(el('div', { class: 'cs-head muted' }, 'Reading what changed…'));
-  fetchView(page.cache ||= new Map(), `${prPath(page.pr)}/hunks?from=${d.from}&to=${d.to}${prefs.ws ? '&ws=1' : ''}`).then(
+  const params = diffParams();
+  params.set('from', d.from);
+  params.set('to', d.to);
+  fetchView(page.cache ||= new Map(), `${prPath(page.pr)}/hunks?${params}`).then(
     (res) => box.isConnected && (res.files?.length ? draw(res.files, false) : box.remove()),
     (err) => box.isConnected && box.replaceChildren(el('div', { class: 'cs-head muted' }, `Could not list what changed: ${err.message}`)),
   );
@@ -7272,8 +7310,8 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
 // page's other requests need some.
 function bodyLoader(page, d) {
   const engine = engineOptions(page);
-  const ws = prefs.ws;
-  const prefix = `${d.from}..${d.to}|${ws ? 'ws' : ''}|${engine ? JSON.stringify(engine) : 'builtin'}`;
+  const { ws, algo } = prefs;
+  const prefix = `${d.from}..${d.to}|${ws ? 'ws' : ''}|${algo}|${engine ? JSON.stringify(engine) : 'builtin'}`;
   page.bodies ||= new Map();
   page.bodiesSize ||= 0;
   const size = (res) => res.diff.length + (res.html?.length || 0);
@@ -7319,7 +7357,7 @@ function bodyLoader(page, d) {
       inFlight++;
       api(`${prPath(page.pr)}/files`, {
         method: 'POST',
-        body: { from: d.from, to: d.to, files: batch.map(({ f }) => ({ old: f.old, new: f.new })), ws, ...engine },
+        body: { from: d.from, to: d.to, files: batch.map(({ f }) => ({ old: f.old, new: f.new })), ws, algo, ...engine },
       }).then((res) => batch.forEach((item, i) => {
         remember(item.key, res.files[i]);
         item.resolve(res.files[i]);
@@ -8175,7 +8213,7 @@ const COMMANDS = [
   [':q', 'Go up, as -'],
   [':e owner/repo#123', 'Open a pull request or a repository; :e alone syncs this one, :e! rebuilds every revision'],
   [':12', 'Item 12'],
-  [':set', 'split, nosplit, ws, nows (hide whitespace), threads=all|open|none, nobots, nogroupowners, nogroupgen (leave the files in place), engine=delta, theme=dark, difftheme=dracula, style=carta; alone, list them'],
+  [':set', 'split, nosplit, ws, nows (hide whitespace), threads=all|open|none, nobots, nogroupowners, nogroupgen (leave the files in place), engine=delta, algo=histogram, theme=dark, difftheme=dracula, style=carta; alone, list them'],
   [':colo dracula', 'The diff theme'],
   [':h', 'These keys'],
 ];
@@ -8944,6 +8982,7 @@ const OPTIONS = {
     get: () => prefs.engine,
     set: (v) => (engines[v] ? setEngine(current, v) : say(`${ENGINE_COMMANDS[v]} is not installed`, true)),
   },
+  algo: { list: ALGORITHMS, get: () => prefs.algo, set: (v) => setAlgo(current, v) },
   theme: { list: THEMES, get: () => prefs.theme, set: (v) => setTheme(v, prefs.diffTheme) },
   difftheme: { list: DIFF_THEMES, get: () => prefs.diffTheme, set: (v) => setTheme(prefs.theme, v) },
   style: { list: STYLES, get: () => prefs.style, set: setStyle },

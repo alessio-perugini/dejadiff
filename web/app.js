@@ -2755,7 +2755,10 @@ function setActivity(page, on) {
 // the bar's Submit review first, which does not wait.
 function renderHeader(page) {
   showDraftCount(page);
-  if (page.header.querySelector('details[open]')) {
+  // Only a menu waits (menu() makes each a details.picker): the folds of the
+  // checks list are details too, and keep how they were left across a
+  // redraw (quietSplit), so the header draws with them open.
+  if (page.header.querySelector('details.picker[open]')) {
     page.headStale = true;
     return;
   }

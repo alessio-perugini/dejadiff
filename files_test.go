@@ -174,6 +174,7 @@ func TestFileDiffs(t *testing.T) {
 	tests := []struct {
 		name       string
 		from       string
+		algo       string
 		files      []file
 		wantStatus int
 		want       [][]string // per file, what its diff must contain; nil for no diff
@@ -206,13 +207,15 @@ func TestFileDiffs(t *testing.T) {
 		{name: "name stored decomposed", files: []file{{"cafe\u0301.md", "cafe\u0301.md"}}, want: [][]string{{"-decomposed", "+decomposed changed"}}},
 		{name: "file not in the diff", files: []file{{"nope.go", "nope.go"}}, want: [][]string{nil}},
 		{name: "invalid from", from: "HEAD", files: []file{{"a.go", "a.go"}}, wantStatus: http.StatusBadRequest},
+		{name: "histogram algorithm", algo: "histogram", files: []file{{"a.go", "a.go"}}, want: [][]string{{"+A changed"}}},
+		{name: "unknown algorithm", algo: "patience", files: []file{{"a.go", "a.go"}}, wantStatus: http.StatusBadRequest},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.notWindows && runtime.GOOS == "windows" {
 				t.Skip("a Windows command line is UTF-16: git cannot be given a path that is not UTF-8")
 			}
-			body, _ := json.Marshal(map[string]any{"from": cmp.Or(tt.from, base), "to": head, "files": tt.files})
+			body, _ := json.Marshal(map[string]any{"from": cmp.Or(tt.from, base), "to": head, "files": tt.files, "algo": tt.algo})
 			req := httptest.NewRequest(http.MethodPost, "http://localhost/api/prs/o/r/1/files", bytes.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()

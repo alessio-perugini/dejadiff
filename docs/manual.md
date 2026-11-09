@@ -539,6 +539,15 @@ builder that keeps multi-platform images.
   page loads it, laid out for the page's width and theme; files over 256 KB
   and binaries keep the built-in view. Engines that are not on `PATH` show
   as not installed.
+- **Diff algorithm**: in the *View* menu, or `:set algo=histogram`, pick how
+  git pairs the lines of a file: Myers, git's default and GitHub's, or
+  histogram, which anchors on lines that are rare in the file, such as a
+  function's signature, rather than on braces and blank lines, so a block
+  that moved or grew reads as one. It applies to the built-in view and
+  delta, and to the file list's line counts, the review effort shown for
+  the diff and moved code; difftastic pairs lines its own way. The effort
+  the list shows and where GitHub takes line comments stay as GitHub's
+  diff has them. The browser remembers it.
 - **Themes and styles**: the menu at the right of the top bar picks three
   things apart, each choice taking effect as it is ticked, and the browser
   remembers them. The theme colours the page:
@@ -649,7 +658,7 @@ box, and after `:` it names the usual commands until you type.
   pull request or a repository, `:e` alone syncs this one, `:e!` rebuilds
   every revision. `:12` goes to item 12. `:set split`, `nosplit`, `ws`
   (`iwhite`), `nows`, `threads=all` (or `open`, `none`), `nobots`,
-  `nogroupowners`, `nogroupgen`, `engine=delta`, `theme=dark`, `difftheme=dracula`, `style=terminal`
+  `nogroupowners`, `nogroupgen`, `engine=delta`, `algo=histogram`, `theme=dark`, `difftheme=dracula`, `style=terminal`
   change the options, `:set` alone lists them, and
   `:colo dracula` sets the diff theme.
 - **Everything else**: `Tab` reaches every control, `Space` and `Enter` use

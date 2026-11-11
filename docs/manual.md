@@ -14,7 +14,8 @@ arm64, built with Go 1.27. Flags: `-addr` (default `127.0.0.1:7777`), `-data`
 (default `~/.local/share/dejadiff`, or `$XDG_DATA_HOME/dejadiff`), `-poll`
 (background sync of the watched repositories, default `10m`, `0` disables).
 Keep `-addr` on a loopback address: dejadiff only answers requests for
-`localhost`, but that is a Host header anyone who reaches the port can send,
+`localhost` or a name under `.localhost` (`http://dejadiff.localhost:7777`
+works with no setup), but that is a Host header anyone who reaches the port can send,
 and the API acts with your GitHub token.
 
 It needs git 2.52 or newer on `PATH` (`git diff --max-depth`) and stops at

@@ -109,7 +109,9 @@ Optional tools: install `difft` or `delta` to use them as diff engines.
 ## Security
 
 dejadiff acts with your GitHub token, so it is meant to run on your own
-machine only. It answers only requests for `localhost`, but anyone who can
+machine only. It answers only requests for `localhost` or a name under
+`.localhost` (such as `dejadiff.localhost`, handy for tools that track time
+by host), but anyone who can
 reach the port can fake that, so keep `-addr` on a loopback address and
 publish the container port on `127.0.0.1` only.
 

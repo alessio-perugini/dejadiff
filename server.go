@@ -86,14 +86,16 @@ func (s *Server) Handler() http.Handler {
 
 // localOnly rejects requests whose Host is not loopback (DNS rebinding) and
 // writes without a JSON content type (cross-site form posts), since the API
-// acts with the user's GitHub token.
+// acts with the user's GitHub token. Names under .localhost count as loopback:
+// browsers resolve them there without asking DNS (RFC 6761), so a page can
+// name dejadiff, say dejadiff.localhost, for tools that group by host.
 func localOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
 		if h, _, err := net.SplitHostPort(host); err == nil {
 			host = h
 		}
-		if host != "localhost" && host != "127.0.0.1" && host != "::1" {
+		if host != "localhost" && host != "127.0.0.1" && host != "::1" && !strings.HasSuffix(host, ".localhost") {
 			http.Error(w, "dejadiff only answers on localhost", http.StatusForbidden)
 			return
 		}

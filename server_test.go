@@ -1147,3 +1147,32 @@ func TestMarkBaseTouched(t *testing.T) {
 		})
 	}
 }
+
+func TestLocalOnlyHosts(t *testing.T) {
+	tests := []struct {
+		host string
+		want int
+	}{
+		{host: "localhost:7777", want: http.StatusOK},
+		{host: "127.0.0.1:7777", want: http.StatusOK},
+		{host: "[::1]:7777", want: http.StatusOK},
+		{host: "dejadiff.localhost:7777", want: http.StatusOK},
+		{host: "dejadiff.localhost", want: http.StatusOK},
+		{host: "example.com", want: http.StatusForbidden},
+		{host: "evil.localhost.example.com", want: http.StatusForbidden},
+		{host: "notlocalhost:7777", want: http.StatusForbidden},
+		{host: "192.168.1.2:7777", want: http.StatusForbidden},
+	}
+	handler := localOnly(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	for _, tt := range tests {
+		t.Run(tt.host, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Host = tt.host
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != tt.want {
+				t.Errorf("Host %q: got %d, want %d", tt.host, rec.Code, tt.want)
+			}
+		})
+	}
+}

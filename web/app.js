@@ -3153,12 +3153,12 @@ function renderSideTabs(page) {
       pickSideTab(page, id, e.currentTarget.matches(':focus-visible'));
     },
   }, label, n != null && el('span', { class: 'n' }, num(n)));
-  keepFocus(page.sideTabs, () => page.sideTabs.replaceChildren(
+  keepFocus(page.sideTabs, () => page.sideTabs.replaceChildren(...[
     tab('files', 'Files', page.fileCount, noFiles ? 'The Commits tab pairs commits: switch to Changes to list the files' : 'The files of the diff (gt)', noFiles),
     sel.stack ? tab('revs', 'Stack', stack?.members.length, 'The pull requests of the stack (gt)')
       : tab('revs', 'Revisions', (pr.revisions || []).length, 'Every push of the pull request (gt)'),
     !sel.stack && tab('threads', 'Comments', threadsOf(page).filter((t) => !t.resolved).length || null,
-      'The review threads of the pull request, the open ones first, to filter and go to (gt)')));
+      'The review threads of the pull request, the open ones first, to filter and go to (gt)')].filter(Boolean)));
   showSideTab(page, shown);
 }
 
@@ -6764,11 +6764,11 @@ function changeSummary(page, d, sectionOf) {
           h.del > 0 && el('span', { class: 'del' }, `−${num(h.del)}`)),
         el('span', { class: 'cs-line muted' }, `:${h.line}`))));
     }
-    box.replaceChildren(head, list, shown.length < hunks.length && el('button', {
+    box.replaceChildren(...[head, list, shown.length < hunks.length && el('button', {
       type: 'button',
       class: 'btn small cs-more',
       onclick: () => draw(files, true),
-    }, `Show all ${num(hunks.length)}`));
+    }, `Show all ${num(hunks.length)}`)].filter(Boolean));
   };
   box.append(el('div', { class: 'cs-head muted' }, 'Reading what changed…'));
   const params = diffParams();

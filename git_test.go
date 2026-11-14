@@ -412,12 +412,16 @@ func TestRangeDiff(t *testing.T) {
 	base := g.commit(map[string]string{"f": "f\n"})
 	one := g.commit(map[string]string{"a": "a\n"})
 	two := g.commit(map[string]string{"b": "b\n"})
+	g.checkout(base)
+	side := g.commit(map[string]string{"c": "c\n"})
+	merge := g.git("commit-tree", "-m", "merge", "-p", two, "-p", side, two+"^{tree}")
 	tests := []struct {
 		name                               string
 		oldBase, oldHead, newBase, newHead string
 		want                               []string // how the commits pair up
 	}{
 		{name: "both sides with commits", oldBase: base, oldHead: one, newBase: base, newHead: two, want: []string{"=", ">"}},
+		{name: "a merge left out", oldBase: base, oldHead: one, newBase: base, newHead: merge, want: []string{"=", ">", ">"}},
 		{name: "old side without commits", oldBase: one, oldHead: one, newBase: base, newHead: two, want: []string{">", ">"}},
 		{name: "new side without commits", oldBase: base, oldHead: two, newBase: two, newHead: two, want: []string{"<", "<"}},
 		{name: "no commits on either side", oldBase: one, oldHead: one, newBase: two, newHead: two},
@@ -434,8 +438,25 @@ func TestRangeDiff(t *testing.T) {
 					got = append(got, m[1])
 				}
 			}
+			slices.Sort(got)
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("got %v, want %v:\n%s", got, tt.want, text)
+			}
+			// The commits of the new side but merges are those it pairs,
+			// as the Commits tab counts them.
+			log, err := g.repo.Log(context.Background(), tt.newBase, tt.newHead)
+			if err != nil {
+				t.Fatal(err)
+			}
+			paired := len(got) - strings.Count(strings.Join(got, ""), "<")
+			commits := 0
+			for _, c := range log {
+				if !c.Merge {
+					commits++
+				}
+			}
+			if commits != paired {
+				t.Errorf("%d commits but merges, %d paired on the new side", commits, paired)
 			}
 		})
 	}

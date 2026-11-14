@@ -226,8 +226,10 @@ builder that keeps multi-platform images.
   open review threads on files this diff does not show.
 - **Commits tab**, beside *Changes*, the files of the diff: `git range-diff` between two revisions, which pairs the
   commits and shows how each patch changed; the tab says how many commits
-  of the right side are new. A line over them counts them by status,
-  *13 unchanged · 6 new*. Each commit is its status and its two sides
+  the right side has, merges left out as range-diff leaves them out. A
+  line over them counts them by status, *13 unchanged · 6 new*, its
+  unchanged, changed and new adding up to the tab's number, its dropped
+  ones the left side's. Each commit is its status and its two sides
   (an unchanged one leaves its status unsaid, as the count says it),
   `3: abc1234 → 4: def5678`, in slots of one width so the subjects start in
   line: a commit both revisions share is written once, one rebased with

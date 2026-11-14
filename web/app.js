@@ -3574,6 +3574,10 @@ function drawBar(page) {
   const to = revByN(pr, sel.to);
   const from = sel.from === 'base' ? null : revByN(pr, sel.from);
   // A tab that does not apply is no link, so the keyboard skips it too.
+  // Commits counts the commits of the right side, as the Changes tab its
+  // files, but merges, which the range-diff leaves out: which are new only
+  // the range-diff tells, since a rebase gives every commit a new sha, and
+  // its line over the commits says it.
   const tabs = el('nav', { class: 'tabs', 'aria-label': 'What the diff shows' },
     el('a', {
       class: `tab${sel.tab === 'files' ? ' on' : ''}`,
@@ -3589,7 +3593,7 @@ function drawBar(page) {
       title: from ? 'Pair the commits of both revisions and show how each one changed, as git range-diff does (gt)'
         : 'Commits pairs the commits of two revisions: compare with a revision, not with the base',
       'data-key': 'commits',
-    }, 'Commits', from && el('span', { class: 'n' }, `${num(newCommits(from, to).length)} new`)));
+    }, 'Commits', from && el('span', { class: 'n' }, num((to.commits || []).filter((c) => !c.merge).length))));
   const reviewed = to.sha === pr.reviewed;
   const mark = el('button', {
     class: reviewed ? 'btn toggle on' : 'btn primary',
@@ -3915,7 +3919,9 @@ function compareMenu(page) {
           el('td', { class: 'h-sha' }, el('code', {}, short(r.sha)))) };
       }
       const prev = newest.slice(i + 1).find((x) => !x.missing);
-      const fresh = prev ? newCommits(prev, r).length : 0;
+      // A rebase gives every commit a new sha, so after one none is called
+      // new: the kind says it rebased, and the range-diff which are new.
+      const fresh = prev && !r.rebased ? newCommits(prev, r).length : 0;
       const from = radio('from', r.n, `From r${r.n}`);
       const to = radio('to', r.n, `To r${r.n}`);
       // The new base is in the kind's title, as in the Revisions tab; a

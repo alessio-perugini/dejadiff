@@ -3380,9 +3380,11 @@ function revItem(page, r, prev) {
     el('div', {}, 'this push: ', el('span', { 'data-push': r.n }, '…')),
     el('div', {}, 'whole pull request: ', el('span', { class: 'add' }, `+${num(r.additions)}`), ' ', el('span', { class: 'del' }, `−${num(r.deletions)}`),
       ' · ', plural(r.files, 'file')),
-    // Every commit new is said once: "3 commits, all new since r2".
+    // Every commit new is said once: "3 commits, all new since r2". A rebase
+    // gives every commit a new sha, so after one none is called new, as in
+    // the Compare menu: the kind says it rebased, the range-diff which are.
     commits.length > 0 && el('div', {}, plural(commits.length, 'commit'),
-      prev && (fresh === commits.length ? `, ${fresh === 1 ? '' : 'all '}new since r${prev.n}` : `, ${num(fresh)} new since r${prev.n}`)),
+      prev && !r.rebased && (fresh === commits.length ? `, ${fresh === 1 ? '' : 'all '}new since r${prev.n}` : `, ${num(fresh)} new since r${prev.n}`)),
     commits.length > 0 && el('ol', { class: 'commits' },
       commits.filter((c) => !prevShas.has(c.sha)).map(commitItem), more, all && unchanged.map(commitItem)),
     el('a', { class: 'rev-whole', href: prHash(pr, { from: 'base', to: r.n }), title: 'The whole pull request at this revision', 'data-key': `r${r.n}b` },

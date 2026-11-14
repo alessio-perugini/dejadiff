@@ -2760,6 +2760,9 @@ function renderHeader(page) {
   // redraw (quietSplit), so the header draws with them open.
   if (page.header.querySelector('details.picker[open]')) {
     page.headStale = true;
+    // An open ⋯ menu still follows a sync that starts or ends under it.
+    const actions = page.header.querySelector('details.overflow[open]');
+    if (actions) showSyncNote(page, actions);
     return;
   }
   page.headStale = false;
@@ -2793,7 +2796,12 @@ function renderHeader(page) {
     }, 'Sync with GitHub'),
     el('p', { class: 'menu-note', title: when(pr.syncedAt) }, syncing ? 'syncing…' : `synced ${ago(pr.syncedAt)}`)],
   });
-  actions.addEventListener('toggle', () => !actions.open && page.headStale && renderHeader(page));
+  // The note says how long ago the sync was when the menu opens, not when
+  // the header was drawn.
+  actions.addEventListener('toggle', () => {
+    if (actions.open) showSyncNote(page, actions);
+    else if (page.headStale) renderHeader(page);
+  });
   keepFocus(page.header, () => page.header.replaceChildren(el('header', { class: 'pr-header' },
     el('div', { class: 'pr-title' },
       el('span', { class: `state state-${state}` }, state),
@@ -2852,6 +2860,16 @@ function drawHeadStatus(page) {
     check && el('span', { class: `ci checks-${check[1]}`, 'aria-hidden': 'true' }, GLYPHS[check[1]]),
     ...reviews.map(([result, n]) => el('span', { class: `count checks-${result}`, 'aria-hidden': 'true' }, `${GLYPHS[result]} ${num(n)}`)),
   ].filter(Boolean));
+}
+
+// showSyncNote says in the ⋯ menu whether the pull request syncs, or how
+// long ago it synced, and lets Sync with GitHub be clicked only when it
+// does not.
+function showSyncNote(page, actions) {
+  const note = actions.querySelector('.menu-note');
+  note.title = when(page.pr.syncedAt);
+  note.textContent = page.syncing ? 'syncing…' : `synced ${ago(page.pr.syncedAt)}`;
+  actions.querySelector('[data-key="sync"]').disabled = page.syncing;
 }
 
 // watchTitle marks the header gone (data-head-gone) while its title is

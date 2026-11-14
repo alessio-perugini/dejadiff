@@ -3125,7 +3125,9 @@ function selection(pr, q) {
   const has = (n) => revs.some((r) => String(r.n) === n);
   const to = has(q.get('to')) ? Number(q.get('to')) : revs[revs.length - 1].n;
   let from = q.get('from');
-  if (from !== 'base' && !has(from)) from = defaultFrom(pr, revs, to);
+  // An unknown revision, or one no older than to, would compare nothing or
+  // backwards: compare as with no from.
+  if (from !== 'base' && (!has(from) || Number(from) >= to)) from = defaultFrom(pr, revs, to);
   const tab = q.get('tab') === 'commits' && from !== 'base' ? 'commits' : 'files';
   return { from: from === 'base' ? 'base' : Number(from), to, tab };
 }

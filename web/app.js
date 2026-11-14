@@ -1723,10 +1723,14 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     body.classList.remove('stale');
     const at = document.activeElement;
     const held = body.contains(at) && at.matches('a.pr-title:focus-visible') && at.getAttribute('href');
+    // A row's menu open while a refresh answers opens again on the new row.
+    const opened = body.querySelector('details.picker[open] > summary')?.dataset.key;
     keepFocus(body, () => body.replaceChildren(...[
       inboxTable(owner, repo, page, f, { me: v.me, meError: v.meError, onLabel: toggleLabel, onFold: (s) => v.fold(s, 'a') }),
       pager(owner, repo, page.data, f),
       closedTable(page.data.closed, 'Closed, still tracked', true)].filter(Boolean)));
+    const again = opened && body.querySelector(`details.picker > summary[data-key="${CSS.escape(opened)}"]`)?.parentElement;
+    if (again) again.show ? again.show() : (again.open = true);
     // A section folded or unfolded takes the focus to its fold button.
     const folding = focusKey && body.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
     const back = backTo && body.querySelector(`a.pr-title[href="${CSS.escape(backTo)}"]`);

@@ -50,9 +50,10 @@ const prefs = {
   // The tab the left column of a pull request shows: its files or its revisions.
   sideTab: local.get('dejadiff:side-tab', 'files'),
   // The review threads the files show: the open ones, all or none, and
-  // those only apps wrote, as Copilot's reviewer, or not.
+  // those only apps wrote, as Copilot's reviewer, or not, kept as what was
+  // turned off, as local drops a false.
   threads: local.get('dejadiff:threads', 'open'),
-  bots: local.get('dejadiff:bots', true),
+  bots: !local.get('dejadiff:bots-hidden', false),
   // A pull request's page: its activity column hidden, kept as what was
   // turned off, as local drops a false.
   activityHidden: local.get('dejadiff:activity-hidden', false),
@@ -240,12 +241,13 @@ function route() {
   // GitHub ignores case in names; the server keeps them in lower case.
   const [owner, repo] = [parts[1]?.toLowerCase(), parts[2]?.toLowerCase()];
   const key = parts[0] === 'pr' && parts.length === 4 && /^\d+$/.test(parts[3]) ? `${owner}/${repo}#${Number(parts[3])}` : null;
-  // Keys typed half way, the command line and an open menu go with the page;
-  // the list the page goes back to puts the focus on the pull request it was
-  // showing. The comment being written and the review go with the pull
-  // request.
+  // Keys typed half way, the command line, its message and an open menu go
+  // with the page; the list the page goes back to puts the focus on the pull
+  // request it was showing. The comment being written and the review go with
+  // the pull request.
   resetKeys();
   if (asking) closeCmd();
+  say('');
   helpBox?.close();
   for (const picker of document.querySelectorAll('details.picker[open]')) picker.open = false;
   if (key !== current?.key) {
@@ -1377,9 +1379,11 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     const lit = litView();
     if (name) {
       const same = named(name);
+      // One view is lit at most: these filters keep their name.
+      if (lit && same !== lit) return [`Already saved as “${lit.name}”`, true];
       if (same && same !== lit && !bang) return [`A view named “${same.name}” exists: add ! to replace it`, true];
       await saveAs(name);
-      return saveError ? [saveError, true] : [`Saved as “${name}”`];
+      return saveError ? [saveError, true] : [`Saved as “${same ? same.name : name}”`];
     }
     if (lit) return [`Saved as “${lit.name}” already`];
     const base = saved.find((s) => s.name === picked);
@@ -1418,6 +1422,13 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       side.querySelector('.deleting [data-act="cancel"]').focus();
     }
   };
+  // focusAct puts the focus back on a button of a view's entry. Its buttons
+  // show only while the entry holds the focus or the pointer (style.css),
+  // and a hidden one takes no focus: its link takes it first.
+  const focusAct = (btn, opts) => {
+    if (btn && !shown(btn)) btn.closest('.saved-item')?.querySelector('[data-act="open"]')?.focus({ preventScroll: true });
+    btn?.focus(opts);
+  };
   // stopEditing puts the entry back in place of its rename box or question.
   // The rest of the nav stays as it is, so a click that ended the rename
   // lands where it was aimed; refocus gives the focus back to the entry.
@@ -1432,7 +1443,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     }
     const entry = savedEntry(s);
     row.replaceWith(entry);
-    if (refocus) entry.querySelector(`[data-act="${how}"]`).focus();
+    if (refocus) focusAct(entry.querySelector(`[data-act="${how}"]`));
   };
   const rename = async (name) => {
     const to = renameInput.value.trim();
@@ -1453,7 +1464,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       if (picked === name) picked = to;
     }
     redraw();
-    if (stored) side.querySelector(`[data-name="${CSS.escape(to)}"] [data-act="rename"]`)?.focus();
+    if (stored) focusAct(side.querySelector(`[data-name="${CSS.escape(to)}"] [data-act="rename"]`));
   };
   const remove = async (name) => {
     const at = saved.findIndex((s) => s.name === name);
@@ -1582,7 +1593,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     if (!was) return;
     const back = was[0] !== undefined ? side.querySelector(`[data-name="${CSS.escape(was[0])}"] [data-act="${was[1]}"]`)
       : was[2] && side.querySelector(`[data-key="${CSS.escape(was[2])}"]`);
-    back?.focus({ preventScroll: true });
+    focusAct(back, { preventScroll: true });
     if (back && range) renameInput.setSelectionRange(...range);
   };
   // showClosed opens the closed pull requests under the list and goes there.
@@ -1719,10 +1730,14 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     body.classList.remove('stale');
     const at = document.activeElement;
     const held = body.contains(at) && at.matches('a.pr-title:focus-visible') && at.getAttribute('href');
+    // A row's menu open while a refresh answers opens again on the new row.
+    const opened = body.querySelector('details.picker[open] > summary')?.dataset.key;
     keepFocus(body, () => body.replaceChildren(...[
       inboxTable(owner, repo, page, f, { me: v.me, meError: v.meError, onLabel: toggleLabel, onFold: (s) => v.fold(s, 'a') }),
       pager(owner, repo, page.data, f),
       closedTable(page.data.closed, 'Closed, still tracked', true)].filter(Boolean)));
+    const again = opened && body.querySelector(`details.picker > summary[data-key="${CSS.escape(opened)}"]`)?.parentElement;
+    if (again) again.show ? again.show() : (again.open = true);
     // A section folded or unfolded takes the focus to its fold button.
     const folding = focusKey && body.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
     const back = backTo && body.querySelector(`a.pr-title[href="${CSS.escape(backTo)}"]`);
@@ -1965,8 +1980,9 @@ function effortChip(e, what, { cls = 'tag effort', lead = '', level = false } = 
 }
 
 // effortBrief is a review effort in a few letters, where a size or a range
-// goes with it, as in the Compare menu's presets: "M ~45 min".
-const effortBrief = (e) => e?.level && `${e.level} ${effortTime(e.minutes)}`;
+// goes with it, as in the Compare menu's presets: "M ~45 min". With
+// nothing to read line by line it is the level alone, as effortChip has it.
+const effortBrief = (e) => e?.level && (e.minutes > 0 ? `${e.level} ${effortTime(e.minutes)}` : e.level);
 
 // sinceHolds tells whether a tracked pull request's estimate since the
 // review holds: for the review and the head it was made with.
@@ -2365,6 +2381,8 @@ function closedTable(closed, title, folds) {
         if (pr.state !== 'MERGED' && !confirm(`Stop tracking ${pr.owner}/${pr.repo}#${pr.number}? dejadiff forgets its review marks and review comments not posted yet.`)) return;
         try {
           await api(prPath(pr), { method: 'DELETE' });
+          // The repository's other pages kept still list it.
+          for (const k of repoPages.keys()) if (k.startsWith(`${pr.owner}/${pr.repo}?`)) repoPages.delete(k);
           route();
         } catch (err) {
           alert(err.message);
@@ -3107,7 +3125,9 @@ function selection(pr, q) {
   const has = (n) => revs.some((r) => String(r.n) === n);
   const to = has(q.get('to')) ? Number(q.get('to')) : revs[revs.length - 1].n;
   let from = q.get('from');
-  if (from !== 'base' && !has(from)) from = defaultFrom(pr, revs, to);
+  // An unknown revision, or one no older than to, would compare nothing or
+  // backwards: compare as with no from.
+  if (from !== 'base' && (!has(from) || Number(from) >= to)) from = defaultFrom(pr, revs, to);
   const tab = q.get('tab') === 'commits' && from !== 'base' ? 'commits' : 'files';
   return { from: from === 'base' ? 'base' : Number(from), to, tab };
 }
@@ -3153,12 +3173,12 @@ function renderSideTabs(page) {
       pickSideTab(page, id, e.currentTarget.matches(':focus-visible'));
     },
   }, label, n != null && el('span', { class: 'n' }, num(n)));
-  keepFocus(page.sideTabs, () => page.sideTabs.replaceChildren(
+  keepFocus(page.sideTabs, () => page.sideTabs.replaceChildren(...[
     tab('files', 'Files', page.fileCount, noFiles ? 'The Commits tab pairs commits: switch to Changes to list the files' : 'The files of the diff (gt)', noFiles),
     sel.stack ? tab('revs', 'Stack', stack?.members.length, 'The pull requests of the stack (gt)')
       : tab('revs', 'Revisions', (pr.revisions || []).length, 'Every push of the pull request (gt)'),
     !sel.stack && tab('threads', 'Comments', threadsOf(page).filter((t) => !t.resolved).length || null,
-      'The review threads of the pull request, the open ones first, to filter and go to (gt)')));
+      'The review threads of the pull request, the open ones first, to filter and go to (gt)')].filter(Boolean)));
   showSideTab(page, shown);
 }
 
@@ -3360,9 +3380,11 @@ function revItem(page, r, prev) {
     el('div', {}, 'this push: ', el('span', { 'data-push': r.n }, '…')),
     el('div', {}, 'whole pull request: ', el('span', { class: 'add' }, `+${num(r.additions)}`), ' ', el('span', { class: 'del' }, `−${num(r.deletions)}`),
       ' · ', plural(r.files, 'file')),
-    // Every commit new is said once: "3 commits, all new since r2".
+    // Every commit new is said once: "3 commits, all new since r2". A rebase
+    // gives every commit a new sha, so after one none is called new, as in
+    // the Compare menu: the kind says it rebased, the range-diff which are.
     commits.length > 0 && el('div', {}, plural(commits.length, 'commit'),
-      prev && (fresh === commits.length ? `, ${fresh === 1 ? '' : 'all '}new since r${prev.n}` : `, ${num(fresh)} new since r${prev.n}`)),
+      prev && !r.rebased && (fresh === commits.length ? `, ${fresh === 1 ? '' : 'all '}new since r${prev.n}` : `, ${num(fresh)} new since r${prev.n}`)),
     commits.length > 0 && el('ol', { class: 'commits' },
       commits.filter((c) => !prevShas.has(c.sha)).map(commitItem), more, all && unchanged.map(commitItem)),
     el('a', { class: 'rev-whole', href: prHash(pr, { from: 'base', to: r.n }), title: 'The whole pull request at this revision', 'data-key': `r${r.n}b` },
@@ -3557,6 +3579,10 @@ function drawBar(page) {
   const to = revByN(pr, sel.to);
   const from = sel.from === 'base' ? null : revByN(pr, sel.from);
   // A tab that does not apply is no link, so the keyboard skips it too.
+  // Commits counts the commits of the right side, as the Changes tab its
+  // files, but merges, which the range-diff leaves out: which are new only
+  // the range-diff tells, since a rebase gives every commit a new sha, and
+  // its line over the commits says it.
   const tabs = el('nav', { class: 'tabs', 'aria-label': 'What the diff shows' },
     el('a', {
       class: `tab${sel.tab === 'files' ? ' on' : ''}`,
@@ -3572,7 +3598,7 @@ function drawBar(page) {
       title: from ? 'Pair the commits of both revisions and show how each one changed, as git range-diff does (gt)'
         : 'Commits pairs the commits of two revisions: compare with a revision, not with the base',
       'data-key': 'commits',
-    }, 'Commits', from && el('span', { class: 'n' }, `${num(newCommits(from, to).length)} new`)));
+    }, 'Commits', from && el('span', { class: 'n' }, num((to.commits || []).filter((c) => !c.merge).length))));
   const reviewed = to.sha === pr.reviewed;
   const mark = el('button', {
     class: reviewed ? 'btn toggle on' : 'btn primary',
@@ -3614,7 +3640,7 @@ function drawRevStrip(page) {
   const point = (n, r) => {
     const reviewed = r && r.sha === pr.reviewed;
     const label = n === 'base' ? 'base' : `r${n}`;
-    const kind = !r ? short(revs[0].base) : r.missing ? 'gone' : [KIND_LABEL[r.kind] || r.kind, r.rebased && 'rebased'].filter(Boolean).join(', ');
+    const kind = !r ? short(revByN(pr, sel.to)?.base || revs[0].base) : r.missing ? 'gone' : [KIND_LABEL[r.kind] || r.kind, r.rebased && 'rebased'].filter(Boolean).join(', ');
     const end = n === sel.to || n === sel.from;
     const b = el('button', {
       type: 'button',
@@ -3898,7 +3924,9 @@ function compareMenu(page) {
           el('td', { class: 'h-sha' }, el('code', {}, short(r.sha)))) };
       }
       const prev = newest.slice(i + 1).find((x) => !x.missing);
-      const fresh = prev ? newCommits(prev, r).length : 0;
+      // A rebase gives every commit a new sha, so after one none is called
+      // new: the kind says it rebased, and the range-diff which are new.
+      const fresh = prev && !r.rebased ? newCommits(prev, r).length : 0;
       const from = radio('from', r.n, `From r${r.n}`);
       const to = radio('to', r.n, `To r${r.n}`);
       // The new base is in the kind's title, as in the Revisions tab; a
@@ -4044,8 +4072,9 @@ function setThreads(page, mode) {
 
 function setBots(page, on) {
   prefs.bots = on;
-  local.set('dejadiff:bots', on);
+  local.set('dejadiff:bots-hidden', !on);
   showThreads(page);
+  if (!page?.sel) return;
   renderActivity(page);
 }
 
@@ -6554,7 +6583,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     }
     if (e.key !== 'Enter' && e.key !== 'ArrowDown') return;
     e.preventDefault();
-    const first = [...ul.querySelectorAll('li a')].find(shown);
+    const first = [...ul.querySelectorAll('li a, li > details:not([open]) > summary')].find(shown);
     if (first) focusItem(first);
   });
   // The lines dimmed as moved, both ends of each move, as the files' headers
@@ -6764,11 +6793,11 @@ function changeSummary(page, d, sectionOf) {
           h.del > 0 && el('span', { class: 'del' }, `−${num(h.del)}`)),
         el('span', { class: 'cs-line muted' }, `:${h.line}`))));
     }
-    box.replaceChildren(head, list, shown.length < hunks.length && el('button', {
+    box.replaceChildren(...[head, list, shown.length < hunks.length && el('button', {
       type: 'button',
       class: 'btn small cs-more',
       onclick: () => draw(files, true),
-    }, `Show all ${num(hunks.length)}`));
+    }, `Show all ${num(hunks.length)}`)].filter(Boolean));
   };
   box.append(el('div', { class: 'cs-head muted' }, 'Reading what changed…'));
   const params = diffParams();
@@ -8397,7 +8426,10 @@ function keepFocus(box, draw, fallback) {
 }
 
 const onPR = () => document.body.dataset.page === 'pr';
-const shown = (x) => x.offsetParent !== null;
+// shown tells whether x is drawn. A closed details still lays out what it
+// hides, so offsetParent alone counts its rows as shown, where focus() fails;
+// its summary shows.
+const shown = (x) => x.offsetParent !== null && !x.closest('details:not([open]) > :not(summary)');
 // keyFocus is what has the focus when the keyboard put it there. A click
 // leaves the cursor where the page is read, as it did before the keys.
 const keyFocus = () => (document.activeElement?.matches?.(':focus-visible') ? document.activeElement : null);
@@ -8416,21 +8448,20 @@ const onScreen = (x) => {
 // pane is the list the cursor moves in, with its items: the left column the
 // keyboard put the focus in, or the rows of the list and its folded
 // sections, the closed pull requests while they show. On a pull request page
-// it is null otherwise, for the files or commits under the bars. A closed
-// details still lays out what it hides, so its rows are left out by it, not
-// by shown.
+// it is null otherwise, for the files or commits under the bars.
 function pane() {
   const box = keyFocus()?.closest('.sidebar');
   if (box) return { box, items: sideItems(box) };
-  const visible = (a) => shown(a) && !a.closest('details:not([open])');
-  return onPR() ? null : { box: app, items: [...app.querySelectorAll('table.prs a.pr-title, table.prs tr.sec-head.folded .sec-fold')].filter(visible) };
+  return onPR() ? null : { box: app, items: [...app.querySelectorAll('table.prs a.pr-title, table.prs tr.sec-head.folded .sec-fold')].filter(shown) };
 }
 
 // sideItems are the links a left column lists, in the tab it shows: files,
 // revisions and their commits (and the line that unfolds the unchanged
-// ones), members of the stack, views; or its fold button while folded.
+// ones), members of the stack, views; or its fold button while folded. A
+// folded group of the tree stands in for its files with its head, which
+// Enter opens.
 function sideItems(side) {
-  const items = [...side.querySelectorAll('.tree li a, a.rev-main, .commits a, .commits-more, .saved-list a, .tf-item')].filter(shown);
+  const items = [...side.querySelectorAll('.tree li a, .tree li > details:not([open]) > summary, a.rev-main, .commits a, .commits-more, .saved-list a, .tf-item')].filter(shown);
   return items.length ? items : [...side.querySelectorAll('.side-toggle')];
 }
 
@@ -8470,8 +8501,9 @@ function moveFocus({ box, items }, n) {
   if (i < 0) i = items.findIndex((x) => x.closest('tr, .saved-item, .rev, .tree li')?.contains(at));
   if (i >= 0) {
     i += n;
-  } else if (at.closest?.('tr.sec-head')) {
-    // Unfolding a section leaves the focus on its header: its rows come next.
+  } else if (at.closest?.('tr.sec-head, .tree summary')) {
+    // Unfolding a section or a group of the tree leaves the focus on its
+    // header: its rows come next.
     const next = items.findIndex((x) => at.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING);
     i = (next < 0 ? items.length : next) + (n > 0 ? n - 1 : n);
   } else {
@@ -8562,11 +8594,13 @@ function half(dir) {
 // sideLit is the item of a left column that stands for what the page
 // shows: the file under the bars in the Files tab; the commit shown, the
 // revision on the right or the top of the stack shown; on the list the view
-// lit, else All open, never the repository. Else its first item.
+// lit, else All open, never the repository; the head of the folded group
+// that hides the file. Else its first item.
 function sideLit(side) {
   const file = side.matches('.pr-side') && !current.tree.hidden && currentFile();
-  const lit = file ? [...current.tree.querySelectorAll('li a')].find((a) => a.section === file)
+  let lit = file ? [...current.tree.querySelectorAll('li a')].find((a) => a.section === file)
     : side.querySelector('.commits a.current, .is-to a.rev-main, nav:not(.nav-repos) .saved-item.on > a');
+  if (lit && !shown(lit)) lit = lit.closest('details:not([open])')?.querySelector(':scope > summary') || lit;
   // The Comments tab with no thread listed has its search box.
   return lit && shown(lit) ? lit : sideItems(side)[0] || (side.matches('.pr-side') && !current.threadPanel.hidden && current.threadPanel.querySelector('.tf-search'));
 }
@@ -9269,9 +9303,14 @@ api('/emojis').then((found) => {
   emoji = found;
   for (const name of document.querySelectorAll('.label-name')) name.textContent = labelName(name.dataset.name);
 }).catch(() => {});
+// A remembered engine no longer installed gives way to the built-in view,
+// and stays remembered for when it is installed again.
 api('/engines').then((found) => {
   engines = found;
+  const gone = !engines[prefs.engine];
+  if (gone) prefs.engine = 'builtin';
   updateView(current);
+  if (gone && current?.sel) load(current, true);
 }).catch(() => {});
 window.addEventListener('hashchange', route);
 document.addEventListener('keydown', onKey);

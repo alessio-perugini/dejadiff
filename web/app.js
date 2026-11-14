@@ -1422,6 +1422,13 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       side.querySelector('.deleting [data-act="cancel"]').focus();
     }
   };
+  // focusAct puts the focus back on a button of a view's entry. Its buttons
+  // show only while the entry holds the focus or the pointer (style.css),
+  // and a hidden one takes no focus: its link takes it first.
+  const focusAct = (btn, opts) => {
+    if (btn && !shown(btn)) btn.closest('.saved-item')?.querySelector('[data-act="open"]')?.focus({ preventScroll: true });
+    btn?.focus(opts);
+  };
   // stopEditing puts the entry back in place of its rename box or question.
   // The rest of the nav stays as it is, so a click that ended the rename
   // lands where it was aimed; refocus gives the focus back to the entry.
@@ -1436,7 +1443,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     }
     const entry = savedEntry(s);
     row.replaceWith(entry);
-    if (refocus) entry.querySelector(`[data-act="${how}"]`).focus();
+    if (refocus) focusAct(entry.querySelector(`[data-act="${how}"]`));
   };
   const rename = async (name) => {
     const to = renameInput.value.trim();
@@ -1457,7 +1464,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
       if (picked === name) picked = to;
     }
     redraw();
-    if (stored) side.querySelector(`[data-name="${CSS.escape(to)}"] [data-act="rename"]`)?.focus();
+    if (stored) focusAct(side.querySelector(`[data-name="${CSS.escape(to)}"] [data-act="rename"]`));
   };
   const remove = async (name) => {
     const at = saved.findIndex((s) => s.name === name);
@@ -1586,7 +1593,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     if (!was) return;
     const back = was[0] !== undefined ? side.querySelector(`[data-name="${CSS.escape(was[0])}"] [data-act="${was[1]}"]`)
       : was[2] && side.querySelector(`[data-key="${CSS.escape(was[2])}"]`);
-    back?.focus({ preventScroll: true });
+    focusAct(back, { preventScroll: true });
     if (back && range) renameInput.setSelectionRange(...range);
   };
   // showClosed opens the closed pull requests under the list and goes there.

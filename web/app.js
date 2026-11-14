@@ -2876,7 +2876,8 @@ function showSyncNote(page, actions) {
 // under the top bar or above it, and the breadcrumb then names the pull
 // request after its number, muted (style.css). Each drawing of the header
 // has a new title, so the watch starts again on it, the one before it
-// dropped; the top bar's height, which a style changes, is read then. Once
+// dropped; the top bar's height is read then, and again by setStyle, since a
+// style changes it. Once
 // the page goes, its title leaves the document and the watch ends itself.
 function watchTitle(page) {
   page.titleWatch?.disconnect();
@@ -4079,13 +4080,15 @@ function showPrefs() {
 
 // setStyle puts on a style. Its fonts and line heights change how big diffs
 // are laid out, and how wide the external engines render, so the diff is
-// drawn again.
+// drawn again. Its top bar's height moves where the header's title goes
+// under it, so the title is watched again.
 function setStyle(style) {
   prefs.style = style;
   local.set('dejadiff:style', style === 'classic' ? null : style);
   applyTheme();
   showPrefs();
   readSizes();
+  if (current?.titleWatch) watchTitle(current);
   if (current?.sel) load(current, true);
 }
 

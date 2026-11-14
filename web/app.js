@@ -2709,8 +2709,8 @@ function renderActivity(page, part) {
   revs.forEach((r, j) => {
     if (!r.at) return;
     const from = j > 0 ? revs[j - 1].n : 'base';
-    const mark = r.sha === pr.reviewed && el('span', { class: 'tag reviewed', title: 'The revision you marked reviewed' }, 'reviewed');
-    items.push({ at: r.at, node: el('li', { class: `act-item push kind-${r.kind}` },
+    const mark = r.sha === pr.reviewed && reviewedTag();
+    items.push({ at: r.at, node: el('li', { class: `act-item push kind-${r.kind}`, 'data-sha': r.sha },
       el('span', { class: 'push-dot', 'aria-hidden': 'true' }),
       el('span', { class: 'act-what' }, el('b', {}, r.actor || pr.author || 'ghost'), r.kind === 'force-push' ? ' force-pushed ' : ' pushed ',
         el('a', { href: prHash(pr, { from, to: r.n }), title: `Show what r${r.n} changed` }, `r${r.n}`), mark),
@@ -2904,6 +2904,7 @@ async function syncNow(page, force) {
       if (page.checksOpen) loadChecks(page);
     }
     page.pr = pr;
+  const pushes = JSON.stringify(page.pr.revisions);
     redrawReview(page);
     if (moved && current === page) markSeen(pr);
     if (rebuilt && current === page) loadThreads(page);
@@ -2941,8 +2942,28 @@ async function markReviewed(page, sha) {
   }
 }
 
-// showMark draws the page again for the revision page.pr has marked reviewed.
+// showReviewedTag moves the Activity timeline's reviewed tag to the push of
+// the revision page.pr has marked reviewed, leaving the rest of the timeline,
+// and the comments the reader unfolded in it, as they are.
+function showReviewedTag(page) {
+  for (const li of page.actTimeline?.querySelectorAll('.act-item.push') || []) {
+    li.querySelector('.tag.reviewed')?.remove();
+    if (li.dataset.sha === page.pr.reviewed) li.querySelector('.act-what').append(reviewedTag());
+  }
+}
+
+function reviewedTag() {
+  return el('span', { class: 'tag reviewed', title: 'The revision you marked reviewed' }, 'reviewed');
+}
+
+// showMark draws the page again for the revision page.pr has marked reviewed,
+// the Activity timeline's reviewed tag with it.
 function showMark(page) {
+  // The timeline's pushes and reviewed tag come from the pull request, not
+  // the conversation, which may not change with them. Only new pushes draw
+  // it again, which folds the comments the reader unfolded in it.
+  if (JSON.stringify(page.pr.revisions) !== pushes) renderActivity(page, 'timeline');
+  else showReviewedTag(page);
   const member = page.stack?.members.find((m) => m.number === page.pr.number);
   if (member) member.tracked = page.pr;
   if (current === page) {
@@ -2965,6 +2986,7 @@ function showMark(page) {
 // between the same blobs.
 const isViewed = (pr, f) => Boolean(f.blob) && Boolean(pr?.viewed?.[f.new]?.includes(f.blob)
   || pr?.rangeViewed?.[f.new]?.includes(`${f.oldBlob}..${f.blob}`));
+    showReviewedTag(page);
 
 // wholeFrom tells, as the server does, whether a diff of pr whose left side
 // is from shows the whole of each file's changes: from the base, the merge

@@ -4050,6 +4050,7 @@ function setBots(page, on) {
   prefs.bots = on;
   local.set('dejadiff:bots-hidden', !on);
   showThreads(page);
+  if (!page?.sel) return;
   renderActivity(page);
 }
 

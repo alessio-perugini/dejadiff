@@ -1980,8 +1980,9 @@ function effortChip(e, what, { cls = 'tag effort', lead = '', level = false } = 
 }
 
 // effortBrief is a review effort in a few letters, where a size or a range
-// goes with it, as in the Compare menu's presets: "M ~45 min".
-const effortBrief = (e) => e?.level && `${e.level} ${effortTime(e.minutes)}`;
+// goes with it, as in the Compare menu's presets: "M ~45 min". With
+// nothing to read line by line it is the level alone, as effortChip has it.
+const effortBrief = (e) => e?.level && (e.minutes > 0 ? `${e.level} ${effortTime(e.minutes)}` : e.level);
 
 // sinceHolds tells whether a tracked pull request's estimate since the
 // review holds: for the review and the head it was made with.

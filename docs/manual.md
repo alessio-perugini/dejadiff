@@ -226,8 +226,10 @@ builder that keeps multi-platform images.
   open review threads on files this diff does not show.
 - **Commits tab**, beside *Changes*, the files of the diff: `git range-diff` between two revisions, which pairs the
   commits and shows how each patch changed; the tab says how many commits
-  of the right side are new. A line over them counts them by status,
-  *13 unchanged · 6 new*. Each commit is its status and its two sides
+  the right side has, merges left out as range-diff leaves them out. A
+  line over them counts them by status, *13 unchanged · 6 new*, its
+  unchanged, changed and new adding up to the tab's number, its dropped
+  ones the left side's. Each commit is its status and its two sides
   (an unchanged one leaves its status unsaid, as the count says it),
   `3: abc1234 → 4: def5678`, in slots of one width so the subjects start in
   line: a commit both revisions share is written once, one rebased with
@@ -556,8 +558,8 @@ builder that keeps multi-platform images.
   and a dark high contrast. The diff theme colours the code: Auto (the
   page's), the GitHub ones, Solarized light and dark, and Dracula; delta
   follows it. The style shapes the page: Classic; Compact, smaller and
-  denser, for big reviews; Cyber, a heads-up display with cut corners and a
-  glow; and Terminal, all monospace and square.
+  denser, for big reviews; Pro, dark, compact and crisp with an indigo
+  accent; and Carta, which draws white space where the others draw edges.
 - **Syntax colours**: the built-in view colours code by its language, told
   by the file's name: Go, TypeScript and JavaScript (JSX too), Python,
   shell, YAML, JSON, SQL, Markdown (its fenced code too), HTML and XML,
@@ -605,13 +607,15 @@ box, and after `:` it names the usual commands until you type.
   picked or shown, as the file under the bars, the commit shown or an
   unread pull request, is never marked by it.
 - **Panes**: `h` goes to the left column, on what the page shows: in the
-  *Files* tab the file under the bars; in the *Revisions* tab the commit
+  *Files* tab the file under the bars, or the head of the folded group
+  that holds it; in the *Revisions* tab the commit
   shown or the revision on the right; in the *Stack* tab the top of the
   stack shown; in the *Comments* tab the first thread listed, or the
   search box when none is; on the list the view lit in the nav, else *All open*. `l`
   goes back to the list or the diff. `Enter` opens the link with the focus,
   and the focus stays on it, so `j Enter j Enter` steps through the files
-  or the revisions. The files of the left column take one stop of `Tab`,
+  or the revisions. In the file tree a folded group is one stop of `j` and
+  `k`, its head, which `Enter` opens. The files of the left column take one stop of `Tab`,
   and so do its revisions, its threads and the pull requests of its stack: the one the
   focus was on last. Its tabs take one stop too, the one shown: the arrow
   keys go to the other, and `Enter` shows it. In a window 900 pixels wide
@@ -650,16 +654,18 @@ box, and after `:` it names the usual commands until you type.
   does not hold the text, in the tree and not in the diff, each group of
   the tree saying how many of its files are left, *3 of 16*, without its
   lines, which count all 16; `Enter` or `↓`
-  there goes to the first file left, and `Esc` back to the file the cursor
+  there goes to the first file left, or to the head of the folded group
+  that holds it, and `Esc` back to the file the cursor
   was on. `]]`/`[[` turn the pages of the list.
 - **Commands**, after `:`: `:w` marks the revision on the right, or the
   stack, reviewed; on the list `:w name` saves the filters as a view
-  (`:w! name` replaces it) and `:w` alone updates the view picked. `:wq`
+  (`:w! name` replaces it; filters a view already keeps stay under its
+  name) and `:w` alone updates the view picked. `:wq`
   (or `:x`) marks and goes up, `:q` goes up. `:e owner/repo#123` opens a
   pull request or a repository, `:e` alone syncs this one, `:e!` rebuilds
   every revision. `:12` goes to item 12. `:set split`, `nosplit`, `ws`
   (`iwhite`), `nows`, `threads=all` (or `open`, `none`), `nobots`,
-  `nogroupowners`, `nogroupgen`, `engine=delta`, `algo=histogram`, `theme=dark`, `difftheme=dracula`, `style=terminal`
+  `nogroupowners`, `nogroupgen`, `engine=delta`, `algo=histogram`, `theme=dark`, `difftheme=dracula`, `style=carta`
   change the options, `:set` alone lists them, and
   `:colo dracula` sets the diff theme.
 - **Everything else**: `Tab` reaches every control, `Space` and `Enter` use

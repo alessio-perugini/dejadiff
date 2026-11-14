@@ -2904,6 +2904,7 @@ async function syncNow(page, force) {
   page.syncing = true;
   renderHeader(page);
   const before = drawn(page.pr);
+  const pushes = JSON.stringify(page.pr.revisions);
   const head = reviewKey(page.pr);
   try {
     const pr = await api(prPath(page.pr) + '/sync' + (force ? '?force=1' : ''), { method: 'POST' });
@@ -2923,7 +2924,6 @@ async function syncNow(page, force) {
       if (page.checksOpen) loadChecks(page);
     }
     page.pr = pr;
-  const pushes = JSON.stringify(page.pr.revisions);
     redrawReview(page);
     if (moved && current === page) markSeen(pr);
     if (rebuilt && current === page) loadThreads(page);
@@ -2944,6 +2944,11 @@ async function syncNow(page, force) {
     if (page.stack?.error) loadStack(page);
     return;
   }
+  // The timeline's pushes and reviewed tag come from the pull request, not
+  // the conversation, which may not change with them. Only new pushes draw
+  // it again, which folds the comments the reader unfolded in it.
+  if (JSON.stringify(page.pr.revisions) !== pushes) renderActivity(page, 'timeline');
+  else showReviewedTag(page);
   const shown = page.shown;
   showSelection();
   // What a diff takes of review comments goes by the head and its base: a
@@ -2978,14 +2983,10 @@ function reviewedTag() {
 // showMark draws the page again for the revision page.pr has marked reviewed,
 // the Activity timeline's reviewed tag with it.
 function showMark(page) {
-  // The timeline's pushes and reviewed tag come from the pull request, not
-  // the conversation, which may not change with them. Only new pushes draw
-  // it again, which folds the comments the reader unfolded in it.
-  if (JSON.stringify(page.pr.revisions) !== pushes) renderActivity(page, 'timeline');
-  else showReviewedTag(page);
   const member = page.stack?.members.find((m) => m.number === page.pr.number);
   if (member) member.tracked = page.pr;
   if (current === page) {
+    showReviewedTag(page);
     const shown = page.shown;
     showSelection();
     // The diff stays the same when the selection does, but the summary
@@ -3005,7 +3006,6 @@ function showMark(page) {
 // between the same blobs.
 const isViewed = (pr, f) => Boolean(f.blob) && Boolean(pr?.viewed?.[f.new]?.includes(f.blob)
   || pr?.rangeViewed?.[f.new]?.includes(`${f.oldBlob}..${f.blob}`));
-    showReviewedTag(page);
 
 // wholeFrom tells, as the server does, whether a diff of pr whose left side
 // is from shows the whole of each file's changes: from the base, the merge
@@ -5560,12 +5560,22 @@ function lineCode(number) {
 
 // pickLines marks the number cells of the lines start to end of a side of a
 // file's body as the ones the composer comments on, and only those; with
-// no body it clears the mark.
+// no body it clears the mark. The lines stay picked by their file, and
+// showPicked marks them again in a chunk drawn again, as it comes back near
+// the screen or the diff is drawn again.
+let picked = null;
 function pickLines(body, side, start, end) {
   for (const cell of document.querySelectorAll('td.ln.picked')) cell.classList.remove('picked');
-  if (!body) return;
+  picked = body ? { file: body.closest('section.file')?.fileKey, side, start, end } : null;
+  if (body) showPicked(body);
+}
+
+// showPicked marks the picked lines' number cells within box.
+function showPicked(box) {
+  if (!picked || box.closest('section.file')?.fileKey !== picked.file) return;
+  const { side, start, end } = picked;
   const attr = side === 'LEFT' ? 'o' : 'n';
-  for (const cell of body.querySelectorAll(`td.ln[data-${attr}]`)) {
+  for (const cell of box.querySelectorAll(`td.ln[data-${attr}]`)) {
     const n = Number(cell.dataset[attr]);
     if (n >= start && n <= end) cell.classList.add('picked');
   }
@@ -6339,6 +6349,7 @@ function lazyBox(near, height, draw) {
   box.onNear = (isNear) => {
     if (isNear && !shown) {
       box.innerHTML = draw();
+      showPicked(box);
       box.style.height = '';
       shown = true;
     } else if (!isNear && shown && box.offsetParent !== null) { // a closed file's box measures 0: leave it
@@ -7486,6 +7497,7 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
     // redraw draws the chunk again, with the lines its expanders have shown since.
     box.redraw = () => {
       box.innerHTML = draw();
+      showPicked(box);
     };
     // ]c and [c find the hunks of a chunk not drawn yet by this; the file of
     // one side draws no hunk header, so they stop at the file itself.

@@ -2709,8 +2709,8 @@ function renderActivity(page, part) {
   revs.forEach((r, j) => {
     if (!r.at) return;
     const from = j > 0 ? revs[j - 1].n : 'base';
-    const mark = r.sha === pr.reviewed && el('span', { class: 'tag reviewed', title: 'The revision you marked reviewed' }, 'reviewed');
-    items.push({ at: r.at, node: el('li', { class: `act-item push kind-${r.kind}` },
+    const mark = r.sha === pr.reviewed && reviewedTag();
+    items.push({ at: r.at, node: el('li', { class: `act-item push kind-${r.kind}`, 'data-sha': r.sha },
       el('span', { class: 'push-dot', 'aria-hidden': 'true' }),
       el('span', { class: 'act-what' }, el('b', {}, r.actor || pr.author || 'ghost'), r.kind === 'force-push' ? ' force-pushed ' : ' pushed ',
         el('a', { href: prHash(pr, { from, to: r.n }), title: `Show what r${r.n} changed` }, `r${r.n}`), mark),
@@ -2760,6 +2760,9 @@ function renderHeader(page) {
   // redraw (quietSplit), so the header draws with them open.
   if (page.header.querySelector('details.picker[open]')) {
     page.headStale = true;
+    // An open ⋯ menu still follows a sync that starts or ends under it.
+    const actions = page.header.querySelector('details.overflow[open]');
+    if (actions) showSyncNote(page, actions);
     return;
   }
   page.headStale = false;
@@ -2793,7 +2796,12 @@ function renderHeader(page) {
     }, 'Sync with GitHub'),
     el('p', { class: 'menu-note', title: when(pr.syncedAt) }, syncing ? 'syncing…' : `synced ${ago(pr.syncedAt)}`)],
   });
-  actions.addEventListener('toggle', () => !actions.open && page.headStale && renderHeader(page));
+  // The note says how long ago the sync was when the menu opens, not when
+  // the header was drawn.
+  actions.addEventListener('toggle', () => {
+    if (actions.open) showSyncNote(page, actions);
+    else if (page.headStale) renderHeader(page);
+  });
   keepFocus(page.header, () => page.header.replaceChildren(el('header', { class: 'pr-header' },
     el('div', { class: 'pr-title' },
       el('span', { class: `state state-${state}` }, state),
@@ -2854,11 +2862,22 @@ function drawHeadStatus(page) {
   ].filter(Boolean));
 }
 
+// showSyncNote says in the ⋯ menu whether the pull request syncs, or how
+// long ago it synced, and lets Sync with GitHub be clicked only when it
+// does not.
+function showSyncNote(page, actions) {
+  const note = actions.querySelector('.menu-note');
+  note.title = when(page.pr.syncedAt);
+  note.textContent = page.syncing ? 'syncing…' : `synced ${ago(page.pr.syncedAt)}`;
+  actions.querySelector('[data-key="sync"]').disabled = page.syncing;
+}
+
 // watchTitle marks the header gone (data-head-gone) while its title is
 // under the top bar or above it, and the breadcrumb then names the pull
 // request after its number, muted (style.css). Each drawing of the header
 // has a new title, so the watch starts again on it, the one before it
-// dropped; the top bar's height, which a style changes, is read then. Once
+// dropped; the top bar's height is read then, and again by setStyle, since a
+// style changes it. Once
 // the page goes, its title leaves the document and the watch ends itself.
 function watchTitle(page) {
   page.titleWatch?.disconnect();
@@ -2885,6 +2904,7 @@ async function syncNow(page, force) {
   page.syncing = true;
   renderHeader(page);
   const before = drawn(page.pr);
+  const pushes = JSON.stringify(page.pr.revisions);
   const head = reviewKey(page.pr);
   try {
     const pr = await api(prPath(page.pr) + '/sync' + (force ? '?force=1' : ''), { method: 'POST' });
@@ -2924,6 +2944,11 @@ async function syncNow(page, force) {
     if (page.stack?.error) loadStack(page);
     return;
   }
+  // The timeline's pushes and reviewed tag come from the pull request, not
+  // the conversation, which may not change with them. Only new pushes draw
+  // it again, which folds the comments the reader unfolded in it.
+  if (JSON.stringify(page.pr.revisions) !== pushes) renderActivity(page, 'timeline');
+  else showReviewedTag(page);
   const shown = page.shown;
   showSelection();
   // What a diff takes of review comments goes by the head and its base: a
@@ -2941,11 +2966,27 @@ async function markReviewed(page, sha) {
   }
 }
 
-// showMark draws the page again for the revision page.pr has marked reviewed.
+// showReviewedTag moves the Activity timeline's reviewed tag to the push of
+// the revision page.pr has marked reviewed, leaving the rest of the timeline,
+// and the comments the reader unfolded in it, as they are.
+function showReviewedTag(page) {
+  for (const li of page.actTimeline?.querySelectorAll('.act-item.push') || []) {
+    li.querySelector('.tag.reviewed')?.remove();
+    if (li.dataset.sha === page.pr.reviewed) li.querySelector('.act-what').append(reviewedTag());
+  }
+}
+
+function reviewedTag() {
+  return el('span', { class: 'tag reviewed', title: 'The revision you marked reviewed' }, 'reviewed');
+}
+
+// showMark draws the page again for the revision page.pr has marked reviewed,
+// the Activity timeline's reviewed tag with it.
 function showMark(page) {
   const member = page.stack?.members.find((m) => m.number === page.pr.number);
   if (member) member.tracked = page.pr;
   if (current === page) {
+    showReviewedTag(page);
     const shown = page.shown;
     showSelection();
     // The diff stays the same when the selection does, but the summary
@@ -4039,13 +4080,15 @@ function showPrefs() {
 
 // setStyle puts on a style. Its fonts and line heights change how big diffs
 // are laid out, and how wide the external engines render, so the diff is
-// drawn again.
+// drawn again. Its top bar's height moves where the header's title goes
+// under it, so the title is watched again.
 function setStyle(style) {
   prefs.style = style;
   local.set('dejadiff:style', style === 'classic' ? null : style);
   applyTheme();
   showPrefs();
   readSizes();
+  if (current?.titleWatch) watchTitle(current);
   if (current?.sel) load(current, true);
 }
 
@@ -5517,12 +5560,22 @@ function lineCode(number) {
 
 // pickLines marks the number cells of the lines start to end of a side of a
 // file's body as the ones the composer comments on, and only those; with
-// no body it clears the mark.
+// no body it clears the mark. The lines stay picked by their file, and
+// showPicked marks them again in a chunk drawn again, as it comes back near
+// the screen or the diff is drawn again.
+let picked = null;
 function pickLines(body, side, start, end) {
   for (const cell of document.querySelectorAll('td.ln.picked')) cell.classList.remove('picked');
-  if (!body) return;
+  picked = body ? { file: body.closest('section.file')?.fileKey, side, start, end } : null;
+  if (body) showPicked(body);
+}
+
+// showPicked marks the picked lines' number cells within box.
+function showPicked(box) {
+  if (!picked || box.closest('section.file')?.fileKey !== picked.file) return;
+  const { side, start, end } = picked;
   const attr = side === 'LEFT' ? 'o' : 'n';
-  for (const cell of body.querySelectorAll(`td.ln[data-${attr}]`)) {
+  for (const cell of box.querySelectorAll(`td.ln[data-${attr}]`)) {
     const n = Number(cell.dataset[attr]);
     if (n >= start && n <= end) cell.classList.add('picked');
   }
@@ -6296,6 +6349,7 @@ function lazyBox(near, height, draw) {
   box.onNear = (isNear) => {
     if (isNear && !shown) {
       box.innerHTML = draw();
+      showPicked(box);
       box.style.height = '';
       shown = true;
     } else if (!isNear && shown && box.offsetParent !== null) { // a closed file's box measures 0: leave it
@@ -7443,6 +7497,7 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
     // redraw draws the chunk again, with the lines its expanders have shown since.
     box.redraw = () => {
       box.innerHTML = draw();
+      showPicked(box);
     };
     // ]c and [c find the hunks of a chunk not drawn yet by this; the file of
     // one side draws no hunk header, so they stop at the file itself.

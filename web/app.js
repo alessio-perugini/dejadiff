@@ -241,12 +241,13 @@ function route() {
   // GitHub ignores case in names; the server keeps them in lower case.
   const [owner, repo] = [parts[1]?.toLowerCase(), parts[2]?.toLowerCase()];
   const key = parts[0] === 'pr' && parts.length === 4 && /^\d+$/.test(parts[3]) ? `${owner}/${repo}#${Number(parts[3])}` : null;
-  // Keys typed half way, the command line and an open menu go with the page;
-  // the list the page goes back to puts the focus on the pull request it was
-  // showing. The comment being written and the review go with the pull
-  // request.
+  // Keys typed half way, the command line, its message and an open menu go
+  // with the page; the list the page goes back to puts the focus on the pull
+  // request it was showing. The comment being written and the review go with
+  // the pull request.
   resetKeys();
   if (asking) closeCmd();
+  say('');
   helpBox?.close();
   for (const picker of document.querySelectorAll('details.picker[open]')) picker.open = false;
   if (key !== current?.key) {

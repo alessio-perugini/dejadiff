@@ -9274,9 +9274,14 @@ api('/emojis').then((found) => {
   emoji = found;
   for (const name of document.querySelectorAll('.label-name')) name.textContent = labelName(name.dataset.name);
 }).catch(() => {});
+// A remembered engine no longer installed gives way to the built-in view,
+// and stays remembered for when it is installed again.
 api('/engines').then((found) => {
   engines = found;
+  const gone = !engines[prefs.engine];
+  if (gone) prefs.engine = 'builtin';
   updateView(current);
+  if (gone && current?.sel) load(current, true);
 }).catch(() => {});
 window.addEventListener('hashchange', route);
 document.addEventListener('keydown', onKey);

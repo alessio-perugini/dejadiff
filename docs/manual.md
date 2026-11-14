@@ -654,7 +654,8 @@ box, and after `:` it names the usual commands until you type.
   was on. `]]`/`[[` turn the pages of the list.
 - **Commands**, after `:`: `:w` marks the revision on the right, or the
   stack, reviewed; on the list `:w name` saves the filters as a view
-  (`:w! name` replaces it) and `:w` alone updates the view picked. `:wq`
+  (`:w! name` replaces it; filters a view already keeps stay under its
+  name) and `:w` alone updates the view picked. `:wq`
   (or `:x`) marks and goes up, `:q` goes up. `:e owner/repo#123` opens a
   pull request or a repository, `:e` alone syncs this one, `:e!` rebuilds
   every revision. `:12` goes to item 12. `:set split`, `nosplit`, `ws`

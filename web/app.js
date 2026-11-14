@@ -1377,9 +1377,11 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     const lit = litView();
     if (name) {
       const same = named(name);
+      // One view is lit at most: these filters keep their name.
+      if (lit && same !== lit) return [`Already saved as “${lit.name}”`, true];
       if (same && same !== lit && !bang) return [`A view named “${same.name}” exists: add ! to replace it`, true];
       await saveAs(name);
-      return saveError ? [saveError, true] : [`Saved as “${name}”`];
+      return saveError ? [saveError, true] : [`Saved as “${same ? same.name : name}”`];
     }
     if (lit) return [`Saved as “${lit.name}” already`];
     const base = saved.find((s) => s.name === picked);

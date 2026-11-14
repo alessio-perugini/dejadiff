@@ -556,8 +556,8 @@ builder that keeps multi-platform images.
   and a dark high contrast. The diff theme colours the code: Auto (the
   page's), the GitHub ones, Solarized light and dark, and Dracula; delta
   follows it. The style shapes the page: Classic; Compact, smaller and
-  denser, for big reviews; Cyber, a heads-up display with cut corners and a
-  glow; and Terminal, all monospace and square.
+  denser, for big reviews; Pro, dark, compact and crisp with an indigo
+  accent; and Carta, which draws white space where the others draw edges.
 - **Syntax colours**: the built-in view colours code by its language, told
   by the file's name: Go, TypeScript and JavaScript (JSX too), Python,
   shell, YAML, JSON, SQL, Markdown (its fenced code too), HTML and XML,
@@ -659,7 +659,7 @@ box, and after `:` it names the usual commands until you type.
   pull request or a repository, `:e` alone syncs this one, `:e!` rebuilds
   every revision. `:12` goes to item 12. `:set split`, `nosplit`, `ws`
   (`iwhite`), `nows`, `threads=all` (or `open`, `none`), `nobots`,
-  `nogroupowners`, `nogroupgen`, `engine=delta`, `algo=histogram`, `theme=dark`, `difftheme=dracula`, `style=terminal`
+  `nogroupowners`, `nogroupgen`, `engine=delta`, `algo=histogram`, `theme=dark`, `difftheme=dracula`, `style=carta`
   change the options, `:set` alone lists them, and
   `:colo dracula` sets the diff theme.
 - **Everything else**: `Tab` reaches every control, `Space` and `Enter` use

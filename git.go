@@ -22,7 +22,7 @@ import (
 const (
 	// emptyTree is git's well-known empty tree, the "parent" of a root commit.
 	emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
-	logFormat = "%H%x1f%an%x1f%aI%x1f%cI%x1f%s"
+	logFormat = "%H%x1f%P%x1f%an%x1f%aI%x1f%cI%x1f%s"
 )
 
 // Repo is a bare mirror of a GitHub repository. It keeps every revision of the
@@ -40,6 +40,9 @@ type Commit struct {
 	Author    string    `json:"author"`
 	Date      time.Time `json:"date"`
 	Committed time.Time `json:"committed"`
+	// Merge is true for a commit of more than one parent, which git
+	// range-diff leaves out.
+	Merge bool `json:"merge,omitempty"`
 }
 
 // CommitDetail is a commit with its first parent and full message.
@@ -358,19 +361,19 @@ func (r *Repo) Log(ctx context.Context, base, head string) ([]Commit, error) {
 }
 
 func parseCommit(line string) (Commit, error) {
-	f := strings.SplitN(line, "\x1f", 5)
-	if len(f) != 5 {
+	f := strings.SplitN(line, "\x1f", 6)
+	if len(f) != 6 {
 		return Commit{}, fmt.Errorf("unexpected git log line %q", line)
 	}
-	date, err := time.Parse(time.RFC3339, f[2])
+	date, err := time.Parse(time.RFC3339, f[3])
 	if err != nil {
 		return Commit{}, err
 	}
-	committed, err := time.Parse(time.RFC3339, f[3])
+	committed, err := time.Parse(time.RFC3339, f[4])
 	if err != nil {
 		return Commit{}, err
 	}
-	return Commit{SHA: f[0], Author: f[1], Date: date, Committed: committed, Subject: f[4]}, nil
+	return Commit{SHA: f[0], Merge: strings.Contains(f[1], " "), Author: f[2], Date: date, Committed: committed, Subject: f[5]}, nil
 }
 
 func (r *Repo) CommitDetail(ctx context.Context, sha string) (CommitDetail, error) {

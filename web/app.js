@@ -50,9 +50,10 @@ const prefs = {
   // The tab the left column of a pull request shows: its files or its revisions.
   sideTab: local.get('dejadiff:side-tab', 'files'),
   // The review threads the files show: the open ones, all or none, and
-  // those only apps wrote, as Copilot's reviewer, or not.
+  // those only apps wrote, as Copilot's reviewer, or not, kept as what was
+  // turned off, as local drops a false.
   threads: local.get('dejadiff:threads', 'open'),
-  bots: local.get('dejadiff:bots', true),
+  bots: !local.get('dejadiff:bots-hidden', false),
   // A pull request's page: its activity column hidden, kept as what was
   // turned off, as local drops a false.
   activityHidden: local.get('dejadiff:activity-hidden', false),
@@ -4046,7 +4047,7 @@ function setThreads(page, mode) {
 
 function setBots(page, on) {
   prefs.bots = on;
-  local.set('dejadiff:bots', on);
+  local.set('dejadiff:bots-hidden', !on);
   showThreads(page);
   renderActivity(page);
 }

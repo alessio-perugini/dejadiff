@@ -6565,7 +6565,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     }
     if (e.key !== 'Enter' && e.key !== 'ArrowDown') return;
     e.preventDefault();
-    const first = [...ul.querySelectorAll('li a')].find(shown);
+    const first = [...ul.querySelectorAll('li a, li > details:not([open]) > summary')].find(shown);
     if (first) focusItem(first);
   });
   // The lines dimmed as moved, both ends of each move, as the files' headers
@@ -8408,7 +8408,10 @@ function keepFocus(box, draw, fallback) {
 }
 
 const onPR = () => document.body.dataset.page === 'pr';
-const shown = (x) => x.offsetParent !== null;
+// shown tells whether x is drawn. A closed details still lays out what it
+// hides, so offsetParent alone counts its rows as shown, where focus() fails;
+// its summary shows.
+const shown = (x) => x.offsetParent !== null && !x.closest('details:not([open]) > :not(summary)');
 // keyFocus is what has the focus when the keyboard put it there. A click
 // leaves the cursor where the page is read, as it did before the keys.
 const keyFocus = () => (document.activeElement?.matches?.(':focus-visible') ? document.activeElement : null);
@@ -8427,21 +8430,20 @@ const onScreen = (x) => {
 // pane is the list the cursor moves in, with its items: the left column the
 // keyboard put the focus in, or the rows of the list and its folded
 // sections, the closed pull requests while they show. On a pull request page
-// it is null otherwise, for the files or commits under the bars. A closed
-// details still lays out what it hides, so its rows are left out by it, not
-// by shown.
+// it is null otherwise, for the files or commits under the bars.
 function pane() {
   const box = keyFocus()?.closest('.sidebar');
   if (box) return { box, items: sideItems(box) };
-  const visible = (a) => shown(a) && !a.closest('details:not([open])');
-  return onPR() ? null : { box: app, items: [...app.querySelectorAll('table.prs a.pr-title, table.prs tr.sec-head.folded .sec-fold')].filter(visible) };
+  return onPR() ? null : { box: app, items: [...app.querySelectorAll('table.prs a.pr-title, table.prs tr.sec-head.folded .sec-fold')].filter(shown) };
 }
 
 // sideItems are the links a left column lists, in the tab it shows: files,
 // revisions and their commits (and the line that unfolds the unchanged
-// ones), members of the stack, views; or its fold button while folded.
+// ones), members of the stack, views; or its fold button while folded. A
+// folded group of the tree stands in for its files with its head, which
+// Enter opens.
 function sideItems(side) {
-  const items = [...side.querySelectorAll('.tree li a, a.rev-main, .commits a, .commits-more, .saved-list a, .tf-item')].filter(shown);
+  const items = [...side.querySelectorAll('.tree li a, .tree li > details:not([open]) > summary, a.rev-main, .commits a, .commits-more, .saved-list a, .tf-item')].filter(shown);
   return items.length ? items : [...side.querySelectorAll('.side-toggle')];
 }
 
@@ -8481,8 +8483,9 @@ function moveFocus({ box, items }, n) {
   if (i < 0) i = items.findIndex((x) => x.closest('tr, .saved-item, .rev, .tree li')?.contains(at));
   if (i >= 0) {
     i += n;
-  } else if (at.closest?.('tr.sec-head')) {
-    // Unfolding a section leaves the focus on its header: its rows come next.
+  } else if (at.closest?.('tr.sec-head, .tree summary')) {
+    // Unfolding a section or a group of the tree leaves the focus on its
+    // header: its rows come next.
     const next = items.findIndex((x) => at.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING);
     i = (next < 0 ? items.length : next) + (n > 0 ? n - 1 : n);
   } else {
@@ -8573,11 +8576,13 @@ function half(dir) {
 // sideLit is the item of a left column that stands for what the page
 // shows: the file under the bars in the Files tab; the commit shown, the
 // revision on the right or the top of the stack shown; on the list the view
-// lit, else All open, never the repository. Else its first item.
+// lit, else All open, never the repository; the head of the folded group
+// that hides the file. Else its first item.
 function sideLit(side) {
   const file = side.matches('.pr-side') && !current.tree.hidden && currentFile();
-  const lit = file ? [...current.tree.querySelectorAll('li a')].find((a) => a.section === file)
+  let lit = file ? [...current.tree.querySelectorAll('li a')].find((a) => a.section === file)
     : side.querySelector('.commits a.current, .is-to a.rev-main, nav:not(.nav-repos) .saved-item.on > a');
+  if (lit && !shown(lit)) lit = lit.closest('details:not([open])')?.querySelector(':scope > summary') || lit;
   // The Comments tab with no thread listed has its search box.
   return lit && shown(lit) ? lit : sideItems(side)[0] || (side.matches('.pr-side') && !current.threadPanel.hidden && current.threadPanel.querySelector('.tf-search'));
 }

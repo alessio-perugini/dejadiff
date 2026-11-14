@@ -605,13 +605,15 @@ box, and after `:` it names the usual commands until you type.
   picked or shown, as the file under the bars, the commit shown or an
   unread pull request, is never marked by it.
 - **Panes**: `h` goes to the left column, on what the page shows: in the
-  *Files* tab the file under the bars; in the *Revisions* tab the commit
+  *Files* tab the file under the bars, or the head of the folded group
+  that holds it; in the *Revisions* tab the commit
   shown or the revision on the right; in the *Stack* tab the top of the
   stack shown; in the *Comments* tab the first thread listed, or the
   search box when none is; on the list the view lit in the nav, else *All open*. `l`
   goes back to the list or the diff. `Enter` opens the link with the focus,
   and the focus stays on it, so `j Enter j Enter` steps through the files
-  or the revisions. The files of the left column take one stop of `Tab`,
+  or the revisions. In the file tree a folded group is one stop of `j` and
+  `k`, its head, which `Enter` opens. The files of the left column take one stop of `Tab`,
   and so do its revisions, its threads and the pull requests of its stack: the one the
   focus was on last. Its tabs take one stop too, the one shown: the arrow
   keys go to the other, and `Enter` shows it. In a window 900 pixels wide
@@ -650,7 +652,8 @@ box, and after `:` it names the usual commands until you type.
   does not hold the text, in the tree and not in the diff, each group of
   the tree saying how many of its files are left, *3 of 16*, without its
   lines, which count all 16; `Enter` or `↓`
-  there goes to the first file left, and `Esc` back to the file the cursor
+  there goes to the first file left, or to the head of the folded group
+  that holds it, and `Esc` back to the file the cursor
   was on. `]]`/`[[` turn the pages of the list.
 - **Commands**, after `:`: `:w` marks the revision on the right, or the
   stack, reviewed; on the list `:w name` saves the filters as a view

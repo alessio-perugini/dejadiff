@@ -3635,7 +3635,7 @@ function drawRevStrip(page) {
   const point = (n, r) => {
     const reviewed = r && r.sha === pr.reviewed;
     const label = n === 'base' ? 'base' : `r${n}`;
-    const kind = !r ? short(revs[0].base) : r.missing ? 'gone' : [KIND_LABEL[r.kind] || r.kind, r.rebased && 'rebased'].filter(Boolean).join(', ');
+    const kind = !r ? short(revByN(pr, sel.to)?.base || revs[0].base) : r.missing ? 'gone' : [KIND_LABEL[r.kind] || r.kind, r.rebased && 'rebased'].filter(Boolean).join(', ');
     const end = n === sel.to || n === sel.from;
     const b = el('button', {
       type: 'button',

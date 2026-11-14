@@ -2373,6 +2373,8 @@ function closedTable(closed, title, folds) {
         if (pr.state !== 'MERGED' && !confirm(`Stop tracking ${pr.owner}/${pr.repo}#${pr.number}? dejadiff forgets its review marks and review comments not posted yet.`)) return;
         try {
           await api(prPath(pr), { method: 'DELETE' });
+          // The repository's other pages kept still list it.
+          for (const k of repoPages.keys()) if (k.startsWith(`${pr.owner}/${pr.repo}?`)) repoPages.delete(k);
           route();
         } catch (err) {
           alert(err.message);

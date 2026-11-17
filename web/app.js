@@ -5186,9 +5186,11 @@ function takeReview(page, review) {
 const pendingOnGitHub = (page) => threadsOf(page).some((t) => t.comments.some((c) => c.pending));
 
 // loadThreads asks GitHub for the review threads of the pull request, and
-// shows them, or why it could not.
+// shows them, or why it could not. page.threadsReading says a read is on
+// its way: a thread resolved meanwhile reads them again after it.
 async function loadThreads(page) {
   const seq = (page.threadsSeq = (page.threadsSeq || 0) + 1);
+  page.threadsReading = true;
   let threads;
   try {
     threads = (await api(prPath(page.pr) + '/threads')).threads || [];
@@ -5197,6 +5199,7 @@ async function loadThreads(page) {
     threads = { error: err.message };
   }
   if (current !== page || page.threadsSeq !== seq) return;
+  page.threadsReading = false;
   page.threads = threads;
   renderHeader(page);
   drawReview(page);
@@ -5514,10 +5517,15 @@ function lineDrafts(c, f) {
   return drafts;
 }
 
+// threadKept tells whether a file shows a thread the View menu leaves out,
+// all the same: one with a reply of yours, to show it, and one you resolved
+// or unresolved here, which stays where it was while the page lasts, the
+// button that undoes it at hand.
+const threadKept = (page, t, replies) => replies.length > 0 || Boolean(page.resolvedHere?.has(t.id));
+
 // threadShown tells whether a file shows a review thread: the View menu's
-// threads do, or the file was asked to show them all, or a reply of yours
-// is in it.
-const threadShown = (page, t, replies) => !threadHidden(t) || replies.length > 0 || Boolean(page.threadsShown?.has(t.path));
+// threads do, or the file was asked to show them all, or it keeps it.
+const threadShown = (page, t, replies) => !threadHidden(t) || threadKept(page, t, replies) || Boolean(page.threadsShown?.has(t.path));
 
 // lineThread tells whether a review thread goes under its line in the
 // diff: one on a line GitHub finds in its diff at the latest push, on a side
@@ -5739,7 +5747,10 @@ document.addEventListener('toggle', (e) => {
 // whether it is open or resolved and the lines it is on, with the faces of
 // who wrote in it; its comments, each under its author's picture, name and
 // age; your replies not posted yet; and Reply, unless the thread is in a
-// review still pending on GitHub, which takes no reply from here. Its head
+// review still pending on GitHub, which takes no reply from here, then
+// Resolve or Unresolve, when GitHub lets you, which says so while it runs,
+// with why GitHub refused it under the foot, said aloud on the draw that
+// tells it only. Its head
 // folds it, and folded it ends in the first words of its first comment.
 // Bodies are text, never HTML. That it is outdated, or that a bot wrote a
 // comment, is a muted word, not a chip; pending on GitHub stays a chip, in
@@ -5773,6 +5784,11 @@ function threadBox(page, t, replies) {
     el('div', { class: 'tc-body' }, withCode(c.body))));
   const reply = t.canReply && !pending && el('button', { class: 'btn small reply', type: 'button', 'data-act': 'reply', 'data-thread': t.id, 'data-key': `reply:${t.id}` },
     el('span', { class: 'reply-icon', 'aria-hidden': 'true' }), 'Reply');
+  const change = page.resolving?.get(t.id);
+  const resolve = (t.resolved ? t.canUnresolve : t.canResolve) && el('button', {
+    class: 'btn small resolve', type: 'button', 'data-act': t.resolved ? 'unresolve' : 'resolve', 'data-thread': t.id, 'data-key': `resolve:${t.id}`,
+    'aria-busy': change?.busy && 'true', title: t.resolved ? 'Open the thread again, on GitHub' : 'Mark the thread resolved, on GitHub',
+  }, change?.busy ? (t.resolved ? 'Unresolving…' : 'Resolving…') : t.resolved ? 'Unresolve' : 'Resolve');
   const gh = first?.url && el('a', { class: 'btn small ghost gh', href: first.url, target: '_blank', rel: 'noopener', title: 'This thread on GitHub' }, 'GitHub ↗');
   return el('details', {
     class: `thread${t.resolved ? ' resolved' : ''}`,
@@ -5782,7 +5798,8 @@ function threadBox(page, t, replies) {
   el('div', { class: 'thread-comments' }, comments,
     t.more > 0 && el('div', { class: 'tc more' }, `${plural(t.more, 'more comment')} on GitHub`),
     replies.filter((d) => d.id !== writing?.draft?.id).map((d) => draftBox(d, 'Your reply'))),
-  writing ? replyForm(t, writing) : (reply || gh) && el('div', { class: 'thread-foot' }, reply, gh));
+  writing ? replyForm(t, writing) : (reply || resolve || gh) && el('div', { class: 'thread-foot' }, reply, resolve, gh),
+  !writing && change?.error && el('p', { class: 'error small thread-error', role: change.alert && 'alert' }, change.error));
 }
 
 // Replies are written in their thread's card, at its foot, not in the
@@ -5876,10 +5893,58 @@ async function saveReply(page, t) {
   drawThread(page, t, 'reply');
 }
 
+// setResolved resolves a thread on GitHub, or unresolves it, and shows its
+// new state: the card stays where it is, folded once resolved and open once
+// not, as a thread is at first, and the counts follow. While it runs its
+// button says so and takes no other click; a refusal shows at the card's
+// foot, in GitHub's words. The threads may have been read again meanwhile:
+// the one listed now is drawn, and takes the state; a read still on its way
+// may have been answered before the change, so they are read once more.
+// What of the card had the focus has it again once the card is drawn again,
+// the head once the card folds, brought on screen.
+async function setResolved(page, t, on) {
+  page.resolving ||= new Map();
+  if (page.resolving.get(t.id)?.busy) return;
+  page.resolving.set(t.id, { busy: true });
+  drawThread(page, t, 'resolve');
+  // held is the key of what has the focus in the card, without the thread.
+  const held = () => {
+    const at = document.activeElement;
+    const key = (at?.closest?.('details.thread')?.dataset.thread === t.id && at.dataset.key) || '';
+    return key.endsWith(`:${t.id}`) ? key.slice(0, -t.id.length - 1) : '';
+  };
+  let state;
+  try {
+    state = await api(`${prPath(page.pr)}/threads/${encodeURIComponent(t.id)}/${on ? 'resolve' : 'unresolve'}`, { method: 'POST' });
+  } catch (err) {
+    page.resolving.set(t.id, { error: `Could not ${on ? 'resolve' : 'unresolve'} the thread: ${err.message}`, alert: true });
+    if (current === page) drawThread(page, threadsOf(page).find((x) => x.id === t.id) || t, held());
+    page.resolving.get(t.id).alert = false;
+    return;
+  }
+  page.resolving.delete(t.id);
+  const now = threadsOf(page).find((x) => x.id === t.id) || t;
+  Object.assign(now, { resolved: state.resolved, canResolve: state.canResolve, canUnresolve: state.canUnresolve });
+  page.threadsOpen?.delete(t.id);
+  (page.resolvedHere ||= new Set()).add(t.id);
+  if (current !== page) return;
+  if (page.threadsReading) loadThreads(page);
+  const was = held();
+  const focus = was === 'resolve' && now.resolved ? 'thread' : was;
+  drawReview(page);
+  renderSideTabs(page);
+  drawThread(page, now, focus);
+  const head = focus === 'thread' && page.content.querySelector(`[data-key="${CSS.escape(`thread:${t.id}`)}"]`);
+  if (head && !onScreen(head)) scrollToLine(head);
+}
+
 // threadAct runs a button of a thread's card, and tells whether it was one.
 function threadAct(page, button) {
   const t = button.dataset.thread && threadsOf(page).find((x) => x.id === button.dataset.thread);
-  const run = t && { reply: () => openReply(page, t), 'reply-cancel': () => closeReply(page, t), 'reply-save': () => saveReply(page, t) }[button.dataset.act];
+  const run = t && {
+    reply: () => openReply(page, t), 'reply-cancel': () => closeReply(page, t), 'reply-save': () => saveReply(page, t),
+    resolve: () => setResolved(page, t, true), unresolve: () => setResolved(page, t, false),
+  }[button.dataset.act];
   if (run) run();
   return Boolean(run);
 }
@@ -7281,7 +7346,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     drawComments();
   };
   // drawComments lists, between the header and the body, the review threads
-  // on the file the View menu shows, and any with a reply of yours, each
+  // on the file the View menu shows, and any it keeps (threadKept), each
   // with your replies to it, but those the diff draws under their lines; a
   // line counts the others, with a button that shows them in this file, or
   // hides them again, there and under the lines. Then come your other
@@ -7301,7 +7366,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     const drafts = draftsOf(page.pr).filter((d) => d.path === f.new);
     const replies = (t) => drafts.filter((d) => d.thread === t.id);
     const all = Boolean(page.threadsShown?.has(f.new));
-    const hidden = threads.filter((t) => threadHidden(t) && !replies(t).length);
+    const hidden = threads.filter((t) => threadHidden(t) && !threadKept(page, t, replies(t)));
     const shown = threads.filter((t) => threadShown(page, t, replies(t)) && !(lineThread(comments, t) && (body?.drawsLine?.(t) ?? true)));
     const ids = new Set(threads.map((t) => t.id));
     const others = drafts.filter((d) => !ids.has(d.thread));
@@ -7667,8 +7732,9 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
     if (number) commentLine(comments, f, res, number, e.shiftKey);
     const act = e.target.closest('.comment-draft [data-act]');
     if (act) draftAct(comments.page, act.closest('[data-draft]').dataset.draft, act.dataset.act);
-    // A thread under its line takes a reply, in its card.
-    const button = e.target.closest('.thread button[data-act^="reply"]');
+    // A thread under its line takes a reply, in its card, and is resolved
+    // or unresolved there.
+    const button = e.target.closest('.thread button[data-thread]');
     if (button) threadAct(comments.page, button);
   };
   body.onLines?.();

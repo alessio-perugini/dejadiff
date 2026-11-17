@@ -2796,6 +2796,10 @@ details.thread:not([open]) .thread-head .excerpt { display: block; flex: 0 1 aut
 :root { --reply-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.8 3.2 2.5 7.5l4.3 4.3V9.1c3 0 5.1.9 6.7 3.4-.6-3.5-2.6-6.3-6.7-6.9z'/%3E%3C/svg%3E"); }
 .thread-foot .gh { border-color: transparent; background: transparent; color: var(--muted); }
 .thread-foot .gh:hover { background: var(--bg-subtle); color: var(--fg); }
+/* Resolve or Unresolve is a plain button beside Reply; while GitHub is
+   asked it says so, muted, and why GitHub refused it goes under the foot. */
+.thread-foot .resolve[aria-busy="true"] { color: var(--muted); cursor: progress; }
+.thread-error { margin: 0; padding: 0 10px 10px; }
 /* A reply is written at the card's foot: the box, then a line with the
    keys that save and leave it, Cancel and Save draft. */
 .thread-reply { padding: 10px; }

@@ -921,7 +921,8 @@ const reviewThreadsQuery = `query($owner: String!, $repo: String!, $number: Int!
       reviewThreads(first: 100, after: $cursor) {
         pageInfo { hasNextPage endCursor }
         nodes {
-          id path line originalLine startLine originalStartLine diffSide isResolved isOutdated subjectType viewerCanReply
+          id path line originalLine startLine originalStartLine diffSide isResolved isOutdated subjectType
+          viewerCanReply viewerCanResolve viewerCanUnresolve
           comments(first: 100) { totalCount nodes { id author { login __typename } body createdAt state url } }
         }
       }
@@ -944,6 +945,10 @@ type Thread struct {
 	Resolved      bool   `json:"resolved,omitempty"`
 	Outdated      bool   `json:"outdated,omitempty"`
 	CanReply      bool   `json:"canReply,omitempty"`
+	// CanResolve and CanUnresolve tell whether GitHub lets the token's user
+	// resolve the thread, or unresolve it.
+	CanResolve   bool `json:"canResolve,omitempty"`
+	CanUnresolve bool `json:"canUnresolve,omitempty"`
 	// Comments are the thread's first comments and More counts the others.
 	Comments []ThreadComment `json:"comments"`
 	More     int             `json:"more,omitempty"`
@@ -978,6 +983,7 @@ func (g *GitHub) ReviewThreads(ctx context.Context, ref PRRef) ([]Thread, error)
 							Line, OriginalLine                     int
 							StartLine, OriginalStartLine           int
 							IsResolved, IsOutdated, ViewerCanReply bool
+							ViewerCanResolve, ViewerCanUnresolve   bool
 							Comments                               struct {
 								TotalCount int
 								Nodes      []struct {
@@ -1004,7 +1010,7 @@ func (g *GitHub) ReviewThreads(ctx context.Context, ref PRRef) ([]Thread, error)
 		for _, n := range pr.ReviewThreads.Nodes {
 			t := Thread{
 				ID: n.ID, Path: n.Path, Line: n.Line, OrigLine: n.OriginalLine, StartLine: n.StartLine, OrigStartLine: n.OriginalStartLine, Side: n.DiffSide, File: n.SubjectType == "FILE",
-				Resolved: n.IsResolved, Outdated: n.IsOutdated, CanReply: n.ViewerCanReply,
+				Resolved: n.IsResolved, Outdated: n.IsOutdated, CanReply: n.ViewerCanReply, CanResolve: n.ViewerCanResolve, CanUnresolve: n.ViewerCanUnresolve,
 				Comments: []ThreadComment{}, More: n.Comments.TotalCount - len(n.Comments.Nodes),
 			}
 			// A thread on the file reads line 1.
@@ -1025,6 +1031,35 @@ func (g *GitHub) ReviewThreads(ctx context.Context, ref PRRef) ([]Thread, error)
 		}
 		vars["cursor"] = pr.ReviewThreads.PageInfo.EndCursor
 	}
+}
+
+// ThreadState is whether a review thread is resolved, and whether GitHub
+// lets the token's user resolve it, or unresolve it.
+type ThreadState struct {
+	Resolved     bool `json:"resolved"`
+	CanResolve   bool `json:"canResolve"`
+	CanUnresolve bool `json:"canUnresolve"`
+}
+
+// ResolveThread resolves the review thread with node id on GitHub, or
+// unresolves it, and returns its state after.
+func (g *GitHub) ResolveThread(ctx context.Context, id string, resolve bool) (ThreadState, error) {
+	field := "unresolveReviewThread"
+	if resolve {
+		field = "resolveReviewThread"
+	}
+	query := "mutation($id: ID!) {\n  " + field + "(input: {threadId: $id}) { thread { isResolved viewerCanResolve viewerCanUnresolve } }\n}"
+	var data map[string]*struct {
+		Thread *struct{ IsResolved, ViewerCanResolve, ViewerCanUnresolve bool }
+	}
+	if err := g.graphql(ctx, query, map[string]any{"id": id}, &data); err != nil {
+		return ThreadState{}, err
+	}
+	got := data[field]
+	if got == nil || got.Thread == nil {
+		return ThreadState{}, errors.New("github: the thread was not changed")
+	}
+	return ThreadState{Resolved: got.Thread.IsResolved, CanResolve: got.Thread.ViewerCanResolve, CanUnresolve: got.Thread.ViewerCanUnresolve}, nil
 }
 
 const reviewTargetQuery = `query($owner: String!, $repo: String!, $number: Int!) {

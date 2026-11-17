@@ -376,7 +376,16 @@ builder that keeps multi-platform images.
   wrote in it; it folds the card. Each comment shows its author's picture,
   name, *bot* when an app wrote it, its age, and *pending on GitHub* when
   it is in a review of yours not submitted there; *Reply* answers the
-  thread and *GitHub ↗* opens it there. Their text shows as written, never as HTML, so a
+  thread, *Resolve* marks it resolved on GitHub and *Unresolve* opens it
+  again, when GitHub lets you, and *GitHub ↗* opens it there. A thread
+  you resolve or unresolve stays where it is while the page is open,
+  whatever the *View* menu shows, folded once resolved and open once not,
+  so the other button undoes it; the *Comments* tab and the counts follow
+  at once, the count of threads not resolved on the list of open pull
+  requests at its next listing. When GitHub refuses, the card's foot says
+  why in GitHub's words, and for a token without the right what it takes:
+  the repo scope with a classic token, or Pull requests: write with a
+  fine-grained one. Their text shows as written, never as HTML, so a
   script in a comment is only text; only inline code shows as code,
   between runs of as many backticks on one line, as on GitHub, and the
   line of a resolved thread's first words drops the backticks. *Review

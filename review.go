@@ -430,7 +430,10 @@ func refusal(err error) error {
 	if !cannotWrite(err) {
 		return err
 	}
-	return fmt.Errorf("%w: %s; posting a review takes the repo scope with a classic token (gh auth refresh -s repo) "+
-		"or Pull requests: write with a fine-grained one; restart dejadiff after changing the token",
-		errCannotWrite, strings.TrimPrefix(err.Error(), "github: "))
+	return fmt.Errorf("%w: %s; posting a review %s", errCannotWrite, strings.TrimPrefix(err.Error(), "github: "), writeScopes)
 }
+
+// writeScopes is what a write to a pull request takes of the token, which
+// dejadiff reads once, when it starts.
+const writeScopes = "takes the repo scope with a classic token (gh auth refresh -s repo) " +
+	"or Pull requests: write with a fine-grained one; restart dejadiff after changing the token"

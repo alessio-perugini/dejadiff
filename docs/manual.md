@@ -102,7 +102,9 @@ builder that keeps multi-platform images.
   The list itself is shared by the poller and the pages: asked for again
   within 15 seconds it stands as it is, unless a sync found one of its pull
   requests moved or no longer open, and later GitHub is asked only for the
-  pull requests updated since. Every poll lists them all again, which also
+  pull requests updated since: first which ones, then the details of the
+  open ones, in batches asked all at once, so the list after a day away
+  comes in a few seconds. Every poll lists them all again, which also
   picks up labels renamed, recoloured or deleted. The tracked pull requests
   it shows unmoved count as synced, so opening one from the list does not
   ask GitHub again. Asking GitHub takes up to a few seconds, so meanwhile a

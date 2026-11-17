@@ -64,6 +64,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/viewed", s.markViewed)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/viewed/sync", s.syncViewed)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/threads", s.reviewThreads)
+	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/threads/{id}/resolve", s.resolveThread(true))
+	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/threads/{id}/unresolve", s.resolveThread(false))
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/checks", s.checks)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/reviewers", s.reviewers)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/conversation", s.conversation)
@@ -967,6 +969,28 @@ func (s *Server) reviewThreads(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string][]Thread{"threads": threads})
+}
+
+// resolveThread resolves a review thread of the pull request on GitHub, by
+// its node id, or with resolve false unresolves it, and answers with its
+// state after. A refusal for want of permission says what the token lacks,
+// after GitHub's own message.
+func (s *Server) resolveThread(resolve bool) http.HandlerFunc {
+	doing := map[bool]string{true: "resolving", false: "unresolving"}[resolve]
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.lookup(w, r); !ok {
+			return
+		}
+		state, err := s.tracker.gh.ResolveThread(r.Context(), r.PathValue("id"), resolve)
+		switch {
+		case cannotWrite(err):
+			writeError(w, http.StatusForbidden, fmt.Errorf("%s; %s a thread %s", strings.TrimPrefix(err.Error(), "github: "), doing, writeScopes))
+		case err != nil:
+			writeError(w, http.StatusBadGateway, err)
+		default:
+			writeJSON(w, http.StatusOK, state)
+		}
+	}
 }
 
 // maxComment bounds the text of a comment, in bytes; GitHub takes up to as

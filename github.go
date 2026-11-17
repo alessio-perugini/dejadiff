@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -29,9 +31,10 @@ const (
 	// over fewer pull requests. Real results that big only cost one more query.
 	timelineLimit = 250
 	listPageSize  = 100
-	// updatedPageSize is the first page of a listing of updated pull
-	// requests, which is mostly asked for a few of them.
-	updatedPageSize = 10
+	// summaryBatch is how many pull requests one query of summaries loads.
+	// Their queries run at once: a summary takes GitHub tens of milliseconds,
+	// so the updates of a day away come in about the time of one batch.
+	summaryBatch = 25
 )
 
 // GitHub is a minimal GraphQL client for the pull request data dejadiff needs.
@@ -197,15 +200,58 @@ const openPullRequestsQuery = `query($owner: String!, $repo: String!, $first: In
   }
 }` + summaryFragment
 
-const updatedPullRequestsQuery = `query($owner: String!, $repo: String!, $first: Int!, $cursor: String) {
+// updatedPullRequestsQuery lists pull requests by last update, in any state,
+// with only what tells which got updated: GitHub answers it fast, and the
+// summaries of the open ones come after, from summariesQuery.
+const updatedPullRequestsQuery = `query($owner: String!, $repo: String!, $cursor: String) {
   repository(owner: $owner, name: $repo) {
-    defaultBranchRef { name }
-    pullRequests(first: $first, after: $cursor, orderBy: {field: UPDATED_AT, direction: DESC}) {
+    pullRequests(first: 100, after: $cursor, orderBy: {field: UPDATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
-      nodes { ...Summary }
+      nodes { number state updatedAt }
     }
   }
-}` + summaryFragment
+}`
+
+// summariesQuery loads the summaries of numbers.
+func summariesQuery(numbers []int) string {
+	var b strings.Builder
+	b.WriteString("query($owner: String!, $repo: String!) {\n  repository(owner: $owner, name: $repo) {\n    defaultBranchRef { name }\n")
+	for _, n := range numbers {
+		fmt.Fprintf(&b, "    pr%d: pullRequest(number: %d) { ...Summary }\n", n, n)
+	}
+	b.WriteString("  }\n}")
+	b.WriteString(summaryFragment)
+	return b.String()
+}
+
+// gqlSummary is a pull request as summaryFragment selects it.
+type gqlSummary struct {
+	Number                   int
+	Title, URL, State        string
+	IsDraft                  bool
+	UpdatedAt                time.Time
+	Author                   *gqlLogin
+	Labels                   gqlLabels
+	Commits                  gqlCommits
+	BaseRefName, HeadRefName string
+	HeadRefOid               string
+	IsCrossRepository        bool
+	TimelineItems            struct{ FilteredCount int }
+	Reviews                  gqlReviews
+	ReviewRequests           gqlReviewRequests
+	ReviewThreads            gqlThreadStates
+}
+
+// summary is n in a repository whose default branch is trunk.
+func (n gqlSummary) summary(trunk string) PRSummary {
+	return PRSummary{
+		Number: n.Number, Title: n.Title, URL: n.URL, State: n.State, Draft: n.IsDraft,
+		Author: login(n.Author), UpdatedAt: n.UpdatedAt, BaseRef: n.BaseRefName, HeadRef: n.HeadRefName, HeadOID: n.HeadRefOid,
+		Labels: n.Labels.Nodes, CI: n.Commits.checks(), ForcePushes: n.TimelineItems.FilteredCount,
+		CrossRepo: n.IsCrossRepository, DefaultHead: !n.IsCrossRepository && n.HeadRefName == trunk,
+		Review: n.Reviews.mine(), Requested: n.ReviewRequests.names(), Unresolved: n.ReviewThreads.unresolved(),
+	}
+}
 
 type gqlLogin struct{ Login string }
 
@@ -438,16 +484,7 @@ func (g *GitHub) pullRequestBatch(ctx context.Context, owner, repo string, numbe
 	for _, n := range numbers {
 		vars[fmt.Sprintf("since%d", n)] = dateTime(since[n])
 	}
-	err := g.graphql(ctx, pullRequestsQuery(numbers), vars, &data)
-	// An unresolved number only nulls its own alias. Any other error may have
-	// cut the data short, so the batch fails and gets retried later.
-	var gerrs gqlErrors
-	if errors.As(err, &gerrs) {
-		gerrs = slices.DeleteFunc(gerrs, func(e gqlError) bool { return e.Type == "NOT_FOUND" && len(e.Path) == 2 })
-		if len(gerrs) > 0 {
-			return gerrs
-		}
-	} else if err != nil {
+	if err := unresolvedOnly(g.graphql(ctx, pullRequestsQuery(numbers), vars, &data)); err != nil {
 		return err
 	}
 	if data.Repository == nil {
@@ -502,6 +539,21 @@ func pullRequestsQuery(numbers []int) string {
 	return b.String()
 }
 
+// unresolvedOnly drops from err, the error of a query of aliased pull
+// requests, the numbers GitHub does not resolve: those only null their own
+// alias. Any other error may have cut the data short, so it stays.
+func unresolvedOnly(err error) error {
+	var gerrs gqlErrors
+	if !errors.As(err, &gerrs) {
+		return err
+	}
+	gerrs = slices.DeleteFunc(gerrs, func(e gqlError) bool { return e.Type == "NOT_FOUND" && len(e.Path) == 2 })
+	if len(gerrs) > 0 {
+		return gerrs
+	}
+	return nil
+}
+
 // dateTime is t as a GraphQL DateTime, null when zero.
 func dateTime(t time.Time) any {
 	if t.IsZero() {
@@ -512,59 +564,23 @@ func dateTime(t time.Time) any {
 
 // OpenPullRequests lists the open pull requests of a repository, most recently
 // updated first. It pages in creation order, which stays put while pull
-// requests get updated, and sorts afterwards.
+// requests get updated, and sorts afterwards. A page whose force push counts
+// reach the timeline limit is read again in smaller pages.
 func (g *GitHub) OpenPullRequests(ctx context.Context, owner, repo string) ([]PRSummary, error) {
-	prs, err := g.listPullRequests(ctx, openPullRequestsQuery, owner, repo, listPageSize, func([]PRSummary) bool { return true })
-	if err != nil {
-		return nil, err
-	}
-	slices.SortStableFunc(prs, func(a, b PRSummary) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-	return prs, nil
-}
-
-// UpdatedPullRequests lists the pull requests of a repository updated since
-// the given time, in any state, most recently updated first, and maybe a few
-// updated before.
-func (g *GitHub) UpdatedPullRequests(ctx context.Context, owner, repo string, since time.Time) ([]PRSummary, error) {
-	return g.listPullRequests(ctx, updatedPullRequestsQuery, owner, repo, updatedPageSize, func(page []PRSummary) bool {
-		return len(page) > 0 && !page[len(page)-1].UpdatedAt.Before(since)
-	})
-}
-
-// listPullRequests pages through a listing of pull requests, starting with
-// pages of pageSize and doubling up to listPageSize, while more says so of
-// the last page. A page whose force push counts reach the timeline limit is
-// read again in smaller pages.
-func (g *GitHub) listPullRequests(ctx context.Context, query, owner, repo string, pageSize int, more func(page []PRSummary) bool) ([]PRSummary, error) {
 	var prs []PRSummary
 	seen := map[int]bool{}
-	vars := map[string]any{"owner": owner, "repo": repo, "first": pageSize}
+	vars := map[string]any{"owner": owner, "repo": repo, "first": listPageSize}
 	for {
 		var data struct {
 			Repository *struct {
 				DefaultBranchRef *struct{ Name string }
 				PullRequests     struct {
 					PageInfo gqlPageInfo
-					Nodes    []struct {
-						Number                   int
-						Title, URL, State        string
-						IsDraft                  bool
-						UpdatedAt                time.Time
-						Author                   *gqlLogin
-						Labels                   gqlLabels
-						Commits                  gqlCommits
-						BaseRefName, HeadRefName string
-						HeadRefOid               string
-						IsCrossRepository        bool
-						TimelineItems            struct{ FilteredCount int }
-						Reviews                  gqlReviews
-						ReviewRequests           gqlReviewRequests
-						ReviewThreads            gqlThreadStates
-					}
+					Nodes    []gqlSummary
 				}
 			}
 		}
-		if err := g.graphql(ctx, query, vars, &data); err != nil {
+		if err := g.graphql(ctx, openPullRequestsQuery, vars, &data); err != nil {
 			return nil, err
 		}
 		if data.Repository == nil {
@@ -585,26 +601,152 @@ func (g *GitHub) listPullRequests(ctx context.Context, query, owner, repo string
 		if data.Repository.DefaultBranchRef != nil {
 			trunk = data.Repository.DefaultBranchRef.Name
 		}
-		var page []PRSummary
 		for _, n := range list.Nodes {
-			page = append(page, PRSummary{
-				Number: n.Number, Title: n.Title, URL: n.URL, State: n.State, Draft: n.IsDraft,
-				Author: login(n.Author), UpdatedAt: n.UpdatedAt, BaseRef: n.BaseRefName, HeadRef: n.HeadRefName, HeadOID: n.HeadRefOid,
-				Labels: n.Labels.Nodes, CI: n.Commits.checks(), ForcePushes: n.TimelineItems.FilteredCount,
-				CrossRepo: n.IsCrossRepository, DefaultHead: !n.IsCrossRepository && n.HeadRefName == trunk,
-				Review: n.Reviews.mine(), Requested: n.ReviewRequests.names(), Unresolved: n.ReviewThreads.unresolved(),
-			})
-			// A pull request opened or updated while paging can shift a page and show up twice.
+			// A pull request opened while paging can shift a page and show up twice.
 			if !seen[n.Number] {
 				seen[n.Number] = true
-				prs = append(prs, page[len(page)-1])
+				prs = append(prs, n.summary(trunk))
 			}
 		}
-		if !list.PageInfo.HasNextPage || !more(page) {
-			return prs, nil
+		if !list.PageInfo.HasNextPage {
+			break
 		}
 		vars["cursor"] = list.PageInfo.EndCursor
 	}
+	slices.SortStableFunc(prs, func(a, b PRSummary) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	return prs, nil
+}
+
+// UpdatedPullRequests lists the pull requests of a repository updated since
+// the given time, in any state, most recently updated first, and maybe a few
+// updated before. Only the open ones have a whole summary: the others just
+// tell their number, state and last update. An open one GitHub no longer
+// resolves when asked for its summary is left out.
+func (g *GitHub) UpdatedPullRequests(ctx context.Context, owner, repo string, since time.Time) ([]PRSummary, error) {
+	var prs []PRSummary
+	var open []int
+	seen := map[int]bool{}
+	vars := map[string]any{"owner": owner, "repo": repo}
+	for {
+		var data struct {
+			Repository *struct {
+				PullRequests struct {
+					PageInfo gqlPageInfo
+					Nodes    []struct {
+						Number    int
+						State     string
+						UpdatedAt time.Time
+					}
+				}
+			}
+		}
+		if err := g.graphql(ctx, updatedPullRequestsQuery, vars, &data); err != nil {
+			return nil, err
+		}
+		if data.Repository == nil {
+			return nil, fmt.Errorf("repository %s/%s not found", owner, repo)
+		}
+		list := data.Repository.PullRequests
+		for _, n := range list.Nodes {
+			// One updated while paging moves to the front and may show up twice.
+			if seen[n.Number] {
+				continue
+			}
+			seen[n.Number] = true
+			prs = append(prs, PRSummary{Number: n.Number, State: n.State, UpdatedAt: n.UpdatedAt})
+			if n.State == "OPEN" {
+				open = append(open, n.Number)
+			}
+		}
+		if !list.PageInfo.HasNextPage || len(list.Nodes) == 0 || list.Nodes[len(list.Nodes)-1].UpdatedAt.Before(since) {
+			break
+		}
+		vars["cursor"] = list.PageInfo.EndCursor
+	}
+	sums, err := g.summaries(ctx, owner, repo, open)
+	if err != nil {
+		return nil, err
+	}
+	var out []PRSummary
+	for _, p := range prs {
+		if p.State != "OPEN" {
+			out = append(out, p)
+		} else if s, ok := sums[p.Number]; ok {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+// summaries loads the summaries of numbers, summaryBatch per query, all the
+// queries at once. Numbers GitHub does not resolve are left out.
+func (g *GitHub) summaries(ctx context.Context, owner, repo string, numbers []int) (map[int]PRSummary, error) {
+	chunks := slices.Collect(slices.Chunk(numbers, summaryBatch))
+	got := make([]map[int]PRSummary, len(chunks))
+	errs := make([]error, len(chunks))
+	var wg sync.WaitGroup
+	for i, chunk := range chunks {
+		wg.Go(func() {
+			got[i] = map[int]PRSummary{}
+			errs[i] = g.summaryBatch(ctx, owner, repo, chunk, got[i])
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	sums := map[int]PRSummary{}
+	for _, m := range got {
+		maps.Copy(sums, m)
+	}
+	return sums, nil
+}
+
+// summaryBatch loads the summaries of numbers with one query into sums, and
+// in halves when their force push counts reach the timeline limit.
+func (g *GitHub) summaryBatch(ctx context.Context, owner, repo string, numbers []int, sums map[int]PRSummary) error {
+	var data struct {
+		Repository map[string]json.RawMessage
+	}
+	vars := map[string]any{"owner": owner, "repo": repo}
+	if err := unresolvedOnly(g.graphql(ctx, summariesQuery(numbers), vars, &data)); err != nil {
+		return err
+	}
+	if data.Repository == nil {
+		return fmt.Errorf("repository %s/%s not found", owner, repo)
+	}
+	var trunk struct{ Name string }
+	if raw, ok := data.Repository["defaultBranchRef"]; ok {
+		if err := json.Unmarshal(raw, &trunk); err != nil {
+			return fmt.Errorf("github: decode data: %w", err)
+		}
+	}
+	var nodes []gqlSummary
+	events := 0
+	for _, n := range numbers {
+		raw, ok := data.Repository[fmt.Sprintf("pr%d", n)]
+		if !ok {
+			continue
+		}
+		var node *gqlSummary
+		if err := json.Unmarshal(raw, &node); err != nil {
+			return fmt.Errorf("github: decode data: %w", err)
+		}
+		if node != nil {
+			nodes = append(nodes, *node)
+			events += node.TimelineItems.FilteredCount
+		}
+	}
+	if events >= timelineLimit && len(numbers) > 1 {
+		if err := g.summaryBatch(ctx, owner, repo, numbers[:len(numbers)/2], sums); err != nil {
+			return err
+		}
+		return g.summaryBatch(ctx, owner, repo, numbers[len(numbers)/2:], sums)
+	}
+	for _, n := range nodes {
+		sums[n.Number] = n.summary(trunk.Name)
+	}
+	return nil
 }
 
 const viewerQuery = `query { viewer { login } }`

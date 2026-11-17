@@ -1215,6 +1215,14 @@ func TestTrackerOpenPullRequests(t *testing.T) {
 					}
 					return page(row(3, "OPEN", 5), row(2, "MERGED", 4), row(1, "OPEN", 1))
 				}
+				if m := aliasRe.FindAllStringSubmatch(query, -1); m != nil {
+					rows := map[string]string{"1": row(1, "OPEN", 1), "3": row(3, "OPEN", 5)}
+					var aliases []string
+					for _, a := range m {
+						aliases = append(aliases, fmt.Sprintf(`"pr%s":%s`, a[1], rows[a[1]]))
+					}
+					return `{"data":{"repository":{` + strings.Join(aliases, ",") + `}}}`
+				}
 				return page(row(1, "OPEN", 1), row(2, "OPEN", 2))
 			})
 			for n, head := range map[int]string{1: "h1", 2: "moved"} {
@@ -1246,8 +1254,8 @@ func TestTrackerOpenPullRequests(t *testing.T) {
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("listed %v, want %v", got, tt.want)
 			}
-			if tt.wantQuery == "" && len(queries) > 0 || tt.wantQuery != "" && (len(queries) != 1 || !strings.Contains(queries[0], tt.wantQuery)) {
-				t.Errorf("asked %d queries, want one with %q", len(queries), tt.wantQuery)
+			if tt.wantQuery == "" && len(queries) > 0 || tt.wantQuery != "" && (len(queries) == 0 || !strings.Contains(queries[0], tt.wantQuery)) {
+				t.Errorf("asked %d queries, want a listing with %q", len(queries), tt.wantQuery)
 			}
 			one, _ := store.Get("o/r#1")
 			if checked := one.Title == "PR 1" && one.SyncedAt.After(at(0)); checked != tt.wantChecked {

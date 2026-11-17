@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -260,35 +262,80 @@ func TestOpenPullRequests(t *testing.T) {
 }
 
 func TestUpdatedPullRequests(t *testing.T) {
-	// 30 pull requests, #n last updated at 10:n.
+	// 30 pull requests, #n last updated at 10:n, listed in pages of 10.
 	at := func(minute int) time.Time { return time.Date(2026, 10, 24, 10, minute, 0, 0, time.UTC) }
 	tests := []struct {
 		name        string
 		since       time.Time
-		wantQueries int
-		wantFirst   int
-		wantCount   int
+		closed      []int       // the others are open
+		gone        []int       // open ones GitHub no longer resolves for a summary
+		forcePushes map[int]int // of the open ones
+		want        []int
+		wantPages   int
+		// wantBatches is how many queries of summaries ran, 0 to leave
+		// unchecked.
+		wantBatches int
 	}{
-		{name: "first page reaches back past since", since: at(25), wantQueries: 1, wantFirst: 30, wantCount: 10},
-		{name: "update at since asks for the next page", since: at(21), wantQueries: 2, wantFirst: 30, wantCount: 30},
-		{name: "every page newer than since", since: at(0), wantQueries: 2, wantFirst: 30, wantCount: 30},
+		{name: "first page reaches back past since", since: at(25), want: []int{30, 29, 28, 27, 26, 25, 24, 23, 22, 21}, wantPages: 1, wantBatches: 1},
+		{name: "update at since asks for the next page", since: at(21), want: intRange(30, 11), wantPages: 2, wantBatches: 1},
+		{name: "every page newer than since", since: at(0), want: intRange(30, 1), wantPages: 3, wantBatches: 2},
+		{name: "closed ones have no summary to load", since: at(25), closed: []int{30, 28, 21}, want: []int{30, 29, 28, 27, 26, 25, 24, 23, 22, 21}, wantPages: 1, wantBatches: 1},
+		{name: "nothing open, no summary asked", since: at(29), closed: []int{30, 29, 28, 27, 26, 25, 24, 23, 22, 21}, want: []int{30, 29, 28, 27, 26, 25, 24, 23, 22, 21}, wantPages: 1},
+		{name: "open one GitHub no longer resolves is left out", since: at(25), gone: []int{29}, want: []int{30, 28, 27, 26, 25, 24, 23, 22, 21}, wantPages: 1, wantBatches: 1},
+		{
+			name: "batch over GitHub's timeline limit is loaded again in halves", since: at(0), forcePushes: map[int]int{30: 200, 29: 200, 2: 3},
+			want: intRange(30, 1), wantPages: 3,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			queries := 0
+			var mu sync.Mutex
+			pages, batches := 0, 0
 			g := fakeGitHub(t, func(query string, vars map[string]any) string {
-				queries++
+				mu.Lock()
+				defer mu.Unlock()
+				if m := aliasRe.FindAllStringSubmatch(query, -1); m != nil {
+					batches++
+					budget := githubTimelineCap
+					aliases := []string{`"defaultBranchRef":{"name":"main"}`}
+					for _, a := range m {
+						n, _ := strconv.Atoi(a[1])
+						if slices.Contains(tt.closed, n) {
+							t.Errorf("summary of closed #%d asked", n)
+						}
+						if slices.Contains(tt.gone, n) {
+							aliases = append(aliases, fmt.Sprintf(`"pr%d":null`, n))
+							continue
+						}
+						count := min(tt.forcePushes[n], budget)
+						budget -= count
+						aliases = append(aliases, fmt.Sprintf(`"pr%d":{"number":%d,"title":"PR %d","state":"OPEN","updatedAt":%q,"headRefName":"main","timelineItems":{"filteredCount":%d}}`,
+							n, n, n, at(n).Format(time.RFC3339), count))
+					}
+					var errs []string
+					for _, n := range tt.gone {
+						if strings.Contains(query, fmt.Sprintf("pr%d: pullRequest", n)) {
+							errs = append(errs, fmt.Sprintf(`{"type":"NOT_FOUND","path":["repository","pr%d"],"message":"gone"}`, n))
+						}
+					}
+					return `{"data":{"repository":{` + strings.Join(aliases, ",") + `}},"errors":[` + strings.Join(errs, ",") + `]}`
+				}
 				if !strings.Contains(query, "UPDATED_AT") {
 					t.Errorf("query does not list by last update: %s", query)
 				}
+				pages++
 				start := 0
 				if c, ok := vars["cursor"].(string); ok {
 					start, _ = strconv.Atoi(c)
 				}
-				end := min(start+int(vars["first"].(float64)), 30)
+				end := min(start+10, 30)
 				var nodes []string
 				for i := start; i < end; i++ {
-					nodes = append(nodes, fmt.Sprintf(`{"number":%d,"state":"OPEN","updatedAt":%q}`, 30-i, at(30-i).Format(time.RFC3339)))
+					n, state := 30-i, "OPEN"
+					if slices.Contains(tt.closed, n) {
+						state = "MERGED"
+					}
+					nodes = append(nodes, fmt.Sprintf(`{"number":%d,"state":%q,"updatedAt":%q}`, n, state, at(n).Format(time.RFC3339)))
 				}
 				return fmt.Sprintf(`{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":%t,"endCursor":"%d"},"nodes":[%s]}}}}`,
 					end < 30, end, strings.Join(nodes, ","))
@@ -299,12 +346,34 @@ func TestUpdatedPullRequests(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if queries != tt.wantQueries || len(prs) != tt.wantCount || prs[0].Number != tt.wantFirst {
-				t.Errorf("%d queries, %d pull requests from #%d; want %d, %d from #%d",
-					queries, len(prs), prs[0].Number, tt.wantQueries, tt.wantCount, tt.wantFirst)
+			var got []int
+			for _, p := range prs {
+				got = append(got, p.Number)
+				open := !slices.Contains(tt.closed, p.Number)
+				if hasSummary := p.Title != ""; hasSummary != open {
+					t.Errorf("#%d has a summary: %v, want %v", p.Number, hasSummary, open)
+				}
+				if open && (!p.DefaultHead || p.ForcePushes != tt.forcePushes[p.Number]) {
+					t.Errorf("#%d is %+v, want on the default branch with %d force pushes", p.Number, p, tt.forcePushes[p.Number])
+				}
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("listed %v, want %v", got, tt.want)
+			}
+			if pages != tt.wantPages || tt.wantBatches > 0 && batches != tt.wantBatches || tt.wantBatches == 0 && len(tt.forcePushes) == 0 && batches > 0 {
+				t.Errorf("%d pages and %d batches, want %d and %d", pages, batches, tt.wantPages, tt.wantBatches)
 			}
 		})
 	}
+}
+
+// intRange is the numbers from a down to b.
+func intRange(a, b int) []int {
+	var r []int
+	for n := a; n >= b; n-- {
+		r = append(r, n)
+	}
+	return r
 }
 
 func TestChecks(t *testing.T) {

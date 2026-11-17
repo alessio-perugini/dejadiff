@@ -6532,13 +6532,20 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   const groupHead = (title, fs, attrs) => el('summary', attrs, el('span', { class: 'chevron', 'aria-hidden': 'true' }), title,
     el('span', { class: 'n', 'data-n': fs.length }, ` ${num(fs.length)}`), el('span', { class: 'fstat' }, stat(fs)));
   const ul = el('ul', { class: 'tree-list' });
-  const genUl = el('ul');
-  const genGroup = grouped && !groups && el('li', { class: 'gen-group' }, el('details', {
-    open: page.genListOpen,
-    ontoggle: (e) => {
-      page.genListOpen = e.target.open;
-    },
-  }, groupHead('Generated', generated), genUl));
+  // The generated files, grouped, hang in a list of their own, the whole
+  // diff's or each owner's group's, which lays out their folders apart: in
+  // the list of the files written by hand, their folders would come twice.
+  page.genListOpen ||= {};
+  const genList = (key, fs) => {
+    const list = el('ul');
+    return [list, el('li', { class: 'gen-group' }, el('details', {
+      open: page.genListOpen[key] ?? false,
+      ontoggle: (e) => {
+        page.genListOpen[key] = e.target.open;
+      },
+    }, groupHead('Generated', fs), list))];
+  };
+  const [genUl, genGroup] = grouped && !groups ? genList('all', generated) : [];
   // Whether the files are yours goes first, when GitHub has not said.
   const notice = owners && (owners.pending ? 'Asking GitHub which files are yours'
     : !owners.me ? `Which files are yours is not known: ${owners.error}`
@@ -6547,6 +6554,8 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   page.ownerListOpen ||= {};
   for (const g of groups || []) {
     g.ul = el('ul');
+    const gen = grouped ? g.files.filter((f) => f.generated) : [];
+    if (gen.length) [g.genUl, g.genGroup] = genList(g.key, gen);
     // An empty group of yours draws no row: the head says none is yours.
     if (g.yours && !g.files.length) continue;
     ul.append(el('li', { class: `owner-group${g.yours ? ' yours' : ''}` }, el('details', {
@@ -6652,7 +6661,10 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   ].filter(Boolean));
   // A long tree is built a slice per task, so the page shows at once. The
   // files of each list hang under their folders, which folderRows lays out.
-  const into = groups ? groups.flatMap((g) => g.files.map(() => g.ul)) : files.map((f, i) => (genGroup && i >= written.length ? genUl : ul));
+  const into = groups ? groups.flatMap((g) => g.files.map((f) => (g.genUl && f.generated ? g.genUl : g.ul)))
+    : files.map((f, i) => (genGroup && i >= written.length ? genUl : ul));
+  // A list of generated files goes under its parent once its first file does.
+  const genHome = new Map([[genUl, { parent: ul, li: genGroup }], ...(groups || []).map((g) => [g.genUl, { parent: g.ul, li: g.genGroup }])]);
   const layout = [];
   const byList = new Map();
   into.forEach((list, i) => byList.set(list, [...(byList.get(list) || []), i]));
@@ -6664,8 +6676,9 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     const end = Math.min(next + LIST_SLICE, sections.length);
     const first = next === 0;
     for (; next < end; next++) {
-      if (genGroup && next === written.length) ul.append(genGroup);
       const list = into[next];
+      const gen = genHome.get(list);
+      if (gen && gen.li.parentNode !== gen.parent) gen.parent.append(gen.li);
       for (const r of layout[next].dirs) list.append(folderItem(page, r));
       const li = sections[next].listItem();
       li.dataset.dir = dirOf(files[next].new);
@@ -7036,8 +7049,8 @@ function filterTree(page) {
   // which count all 16, hide meanwhile, so no total stands beside the 3 it
   // does not add up. The tree's head keeps its own: it counts the whole
   // diff, as the tab and the meter do, with no filtered count beside it.
-  for (const g of list.querySelectorAll(':scope > :is(.owner-group, .gen-group)')) {
-    const left = g.querySelectorAll('li:not(.dir, [hidden])').length;
+  for (const g of list.querySelectorAll(':is(.owner-group, .gen-group)')) {
+    const left = g.querySelectorAll('li:not(.dir, .gen-group, [hidden])').length;
     const n = g.querySelector('summary > .n');
     n.textContent = ` ${q || status ? `${num(left)} of ` : ''}${num(Number(n.dataset.n))}`;
     g.querySelector('summary > .fstat').hidden = Boolean(q || status);

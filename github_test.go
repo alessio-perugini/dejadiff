@@ -673,13 +673,15 @@ func TestReviewThreads(t *testing.T) {
 			name: "threads over two pages, with a deleted account's comment, a bot's and a pending one",
 			pages: map[string]string{
 				"": page("c1", true, `{"id":"T1","path":"a.go","line":12,"originalLine":10,"startLine":9,"originalStartLine":7,"diffSide":"RIGHT","subjectType":"LINE","viewerCanReply":true,`+
-					`"comments":{"totalCount":2,"nodes":[`+comment("C1", "alice", "SUBMITTED")+`,`+comment("C2", "", "PENDING")+`]}}`),
+					`"viewerCanResolve":true,"comments":{"totalCount":2,"nodes":[`+comment("C1", "alice", "SUBMITTED")+`,`+comment("C2", "", "PENDING")+`]}}`),
 				"c1": page("", false, `{"id":"T2","path":"b.go","line":1,"originalLine":1,"startLine":1,"diffSide":"RIGHT","isResolved":true,"isOutdated":true,"subjectType":"FILE",`+
-					`"comments":{"totalCount":102,"nodes":[`+comment("C3", "bob", "SUBMITTED")+`,`+comment("C4", "copilot-bot", "SUBMITTED")+`]}}`),
+					`"viewerCanUnresolve":true,"comments":{"totalCount":102,"nodes":[`+comment("C3", "bob", "SUBMITTED")+`,`+comment("C4", "copilot-bot", "SUBMITTED")+`]}}`),
 			},
 			want: []Thread{
-				{ID: "T1", Path: "a.go", Line: 12, OrigLine: 10, StartLine: 9, OrigStartLine: 7, Side: "RIGHT", CanReply: true, Comments: []ThreadComment{want("C1", "alice", false), want("C2", "", true)}},
-				{ID: "T2", Path: "b.go", Side: "RIGHT", File: true, Resolved: true, Outdated: true, Comments: []ThreadComment{want("C3", "bob", false), want("C4", "copilot-bot", false)}, More: 100},
+				{ID: "T1", Path: "a.go", Line: 12, OrigLine: 10, StartLine: 9, OrigStartLine: 7, Side: "RIGHT", CanReply: true, CanResolve: true,
+					Comments: []ThreadComment{want("C1", "alice", false), want("C2", "", true)}},
+				{ID: "T2", Path: "b.go", Side: "RIGHT", File: true, Resolved: true, Outdated: true, CanUnresolve: true,
+					Comments: []ThreadComment{want("C3", "bob", false), want("C4", "copilot-bot", false)}, More: 100},
 			},
 			wantStatus: http.StatusOK,
 		},
@@ -712,6 +714,89 @@ func TestReviewThreads(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got.Threads, tt.want) {
 				t.Errorf("got %+v\nwant %+v", got.Threads, tt.want)
+			}
+		})
+	}
+}
+
+// TestResolveThread checks that a thread is resolved or unresolved on GitHub
+// by its node id, that the page gets the state GitHub answers, and what a
+// refusal or a failure answers.
+func TestResolveThread(t *testing.T) {
+	const id = "PRRT_kwDO-x_1"
+	tests := []struct {
+		name      string
+		path      string // under /api/prs/
+		answer    string // GitHub's, to the mutation
+		wantField string // the mutation sent, none for no request
+		wantCode  int
+		want      ThreadState
+		wantErr   string // in the error answered
+	}{
+		{
+			name: "resolve", path: "o/r/1/threads/" + id + "/resolve", wantField: "resolveReviewThread",
+			answer:   `{"data":{"resolveReviewThread":{"thread":{"isResolved":true,"viewerCanResolve":false,"viewerCanUnresolve":true}}}}`,
+			wantCode: http.StatusOK, want: ThreadState{Resolved: true, CanUnresolve: true},
+		},
+		{
+			name: "unresolve", path: "o/r/1/threads/" + id + "/unresolve", wantField: "unresolveReviewThread",
+			answer:   `{"data":{"unresolveReviewThread":{"thread":{"isResolved":false,"viewerCanResolve":true,"viewerCanUnresolve":false}}}}`,
+			wantCode: http.StatusOK, want: ThreadState{CanResolve: true},
+		},
+		{
+			name: "a refusal for want of permission says what the token takes", path: "o/r/1/threads/" + id + "/unresolve", wantField: "unresolveReviewThread",
+			answer:   `{"data":{"unresolveReviewThread":null},"errors":[{"type":"FORBIDDEN","path":["unresolveReviewThread"],"message":"Resource not accessible by personal access token"}]}`,
+			wantCode: http.StatusForbidden, wantErr: "Resource not accessible by personal access token; unresolving a thread takes the repo scope",
+		},
+		{
+			name: "a thread GitHub does not find", path: "o/r/1/threads/" + id + "/resolve", wantField: "resolveReviewThread",
+			answer:   `{"data":{"resolveReviewThread":null},"errors":[{"type":"NOT_FOUND","path":["resolveReviewThread"],"message":"Could not resolve to a node with the global id of '` + id + `'"}]}`,
+			wantCode: http.StatusBadGateway, wantErr: "github: Could not resolve to a node",
+		},
+		{
+			name: "an answer without the thread", path: "o/r/1/threads/" + id + "/resolve", wantField: "resolveReviewThread",
+			answer:   `{"data":{"resolveReviewThread":{"thread":null}}}`,
+			wantCode: http.StatusBadGateway, wantErr: "github: the thread was not changed",
+		},
+		{name: "a pull request not tracked asks GitHub nothing", path: "o/r/2/threads/" + id + "/resolve", wantCode: http.StatusNotFound, wantErr: errNotFound.Error()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var sent []string
+			gh := fakeGitHub(t, func(query string, vars map[string]any) string {
+				sent = append(sent, query)
+				if want := tt.wantField + "(input: {threadId: $id})"; !strings.Contains(query, want) || vars["id"] != id {
+					t.Errorf("sent %s with %v, want %s with id %s", query, vars, want, id)
+				}
+				return tt.answer
+			})
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref := PRRef{Owner: "o", Repo: "r", Number: 1}
+			if _, err := store.Upsert(ref.Key(), func(p *PR) { p.PRRef = ref }); err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "http://localhost/api/prs/"+tt.path, nil)
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			NewServer(&Tracker{gh: gh, store: store}, store).Handler().ServeHTTP(rec, req)
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tt.wantCode, rec.Body)
+			}
+			if wantSent := map[bool]int{false: 0, true: 1}[tt.wantField != ""]; len(sent) != wantSent {
+				t.Errorf("%d requests to GitHub, want %d", len(sent), wantSent)
+			}
+			var got struct {
+				ThreadState
+				Error string
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.ThreadState != tt.want || !strings.Contains(got.Error, tt.wantErr) || (tt.wantErr == "") != (got.Error == "") {
+				t.Errorf("got %+v and error %q, want %+v and an error with %q", got.ThreadState, got.Error, tt.want, tt.wantErr)
 			}
 		})
 	}

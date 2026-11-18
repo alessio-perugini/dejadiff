@@ -1124,10 +1124,11 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   // Its suggestions go by the labels and authors of the last listing.
   let typing;
   let listed = null;
-  const search = el('input', {
-    type: 'search', class: 'filter-text list-search', placeholder: 'Filter: words, label:, author:, OR, NOT, (…)',
+  const searchBox = queryField('search-box', {
+    class: 'filter-text query list-search', placeholder: 'Filter: words, label:, author:, OR, NOT',
     'aria-label': 'Filter the pull requests', value: f.q,
-  });
+  }, el('kbd', { class: 'search-key', 'aria-hidden': 'true' }, '/'));
+  const search = searchBox.querySelector('textarea');
   searchSuggest(search, () => [
     { key: 'label', hint: 'has the label', values: () => (listed?.labels || []).map((l) => ({ value: l.name, hint: num(l.count), node: labelChip(l, { quiet: true }) })) },
     { key: 'author', hint: 'opened it', values: () => (listed?.authors || []).map((a) => ({ value: a })) },
@@ -1285,7 +1286,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   // and Group and Sort at its end.
   const chips = el('div', { class: 'filter-row active-filters', hidden: true });
   bar.replaceChildren(el('div', { class: 'filter-row toolbar' },
-    el('span', { class: 'search-box' }, search, el('kbd', { class: 'search-key', 'aria-hidden': 'true' }, '/')),
+    searchBox,
     el('span', { class: 'toolbar-menus' }, authors, labels, effort, more), el('span', { class: 'toolbar-end' }, group, sort)), chips);
 
   // editSaved changes the saved views as the server has them now, so that
@@ -5324,6 +5325,47 @@ function parseSearch(s, term) {
   return q;
 }
 
+// queryField is a search box that reads whole however long its search: a
+// textarea of one line that wraps and grows a line at a time (field-sizing
+// in style.css), in a span of cls with extra after it. It takes no line
+// break: Enter is left to the page, and a pasted or dropped one turns to a
+// space, as an undoable insert. Its × clears it, as the search inputs it
+// replaces did, while it holds text.
+function queryField(cls, attrs, ...extra) {
+  const { value = '', ...rest } = attrs;
+  const field = el('textarea', { rows: 1, spellcheck: 'false', autocomplete: 'off', enterkeyhint: 'search', ...rest });
+  field.value = value;
+  const oneLine = (t) => t.replace(/\r\n?|\n/g, ' ');
+  field.addEventListener('beforeinput', (e) => {
+    if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') e.preventDefault();
+    if (e.inputType !== 'insertFromPaste' && e.inputType !== 'insertFromDrop') return;
+    const text = e.data ?? e.dataTransfer?.getData('text/plain');
+    if (!text || !/[\r\n]/.test(text)) return;
+    e.preventDefault();
+    // execCommand keeps the insert on the undo stack, which setting the
+    // value would empty.
+    document.execCommand('insertText', false, oneLine(text));
+  });
+  // Any other way a line break gets in, it goes ahead of the page's own
+  // listeners, which then see one line.
+  field.addEventListener('input', () => {
+    if (!/[\r\n]/.test(field.value)) return;
+    const before = oneLine(field.value.slice(0, field.selectionStart));
+    field.value = oneLine(field.value);
+    field.setSelectionRange(before.length, before.length);
+  }, { capture: true });
+  const clear = el('button', {
+    class: 'query-clear', type: 'button', tabindex: '-1', title: 'Clear the search', 'aria-label': 'Clear the search',
+    onmousedown: (e) => e.preventDefault(),
+    onclick: () => {
+      field.value = '';
+      field.focus();
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    },
+  }, '×');
+  return el('span', { class: `query-box ${cls}` }, field, clear, extra);
+}
+
 // SEARCH_OPS are the operators a search box suggests, with what each does.
 const SEARCH_OPS = [['AND', 'both sides hold'], ['OR', 'either side holds'], ['NOT', 'leaves out what follows']];
 let suggestIds = 0;
@@ -5596,8 +5638,8 @@ function renderThreadPanel(page) {
   })();
   const set = filterCount(f);
   page.threadFiltersOpen ??= false;
-  const search = el('input', {
-    type: 'search', class: 'filter-text tf-search', placeholder: 'Search: words, author:, file:, is:, OR, NOT', 'aria-label': 'Search the review threads', value: f.q, 'data-key': 'tf:q',
+  const searchBox = queryField('tf-query', {
+    class: 'filter-text query tf-search', placeholder: 'Search: words, author:, file:, is:, OR, NOT', 'aria-label': 'Search the review threads', value: f.q, 'data-key': 'tf:q',
     // The text is kept as typed, so a draw on its way keeps it too; the
     // list follows once the typing pauses, and a word being composed is
     // left alone until it is done.
@@ -5607,6 +5649,7 @@ function renderThreadPanel(page) {
       if (!e.isComposing) page.threadSearch = setTimeout(() => renderThreadPanel(page), 150);
     },
   });
+  const search = searchBox.querySelector('textarea');
   searchSuggest(search, () => {
     const facts = all.map((t) => threadFacts(page, t));
     const isMe = (a) => Boolean(me) && a.toLowerCase() === me.toLowerCase();
@@ -5656,7 +5699,7 @@ function renderThreadPanel(page) {
     : el('div', { class: 'empty' }, all.length ? 'No review thread matches these filters.' : 'No review threads yet.');
   const had = box.contains(document.activeElement);
   keepFocus(box, () => box.replaceChildren(
-    el('div', { class: 'tf-head' }, el('div', { class: 'tf-row' }, search, toggle),
+    el('div', { class: 'tf-head' }, el('div', { class: 'tf-row' }, searchBox, toggle),
       seg('state', [['open', 'Open'], ['resolved', 'Resolved'], ['all', 'All']], 'State of the threads'), filters, chips),
     list));
   roveStop(box);

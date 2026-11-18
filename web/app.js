@@ -1123,7 +1123,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   // The search box lives across reloads, so typing in it keeps its focus.
   let typing;
   const search = el('input', {
-    type: 'search', class: 'filter-text list-search', placeholder: 'Filter by title, #, author, branch',
+    type: 'search', class: 'filter-text list-search', placeholder: 'Filter: words, label:, author:, OR, NOT, (…)',
     'aria-label': 'Filter the pull requests', value: f.q,
   });
   // Enter goes from the box to the first pull request the list shows, once
@@ -5238,13 +5238,108 @@ function threadFacts(page, t) {
   };
 }
 
+// parseSearch reads a search as the pull request list does on the server
+// (query.go): words and "quoted phrases" that must all hold, AND, OR and NOT
+// in upper case, a - before a word for NOT, parentheses to group; NOT binds
+// tightest, then AND, then OR. term turns one { key, value } into a test,
+// key the lower case word before a colon ('' for none) and value lower
+// case, or null for a term that means nothing. It returns a test of the
+// whole, or null for an empty search; what does not parse whole is read as
+// far as it makes sense.
+function parseSearch(s, term) {
+  const toks = [];
+  for (let i = 0; i < s.length;) {
+    const c = s[i];
+    if (/\s/.test(c)) { i++; continue; }
+    if (c === '(' || c === ')') { toks.push({ op: c }); i++; continue; }
+    if (c === '-' && i + 1 < s.length && !/[\s)]/.test(s[i + 1])) { toks.push({ op: 'NOT' }); i++; continue; }
+    let w = '';
+    let quoted = false;
+    let colon = -1;
+    while (i < s.length && !/[\s()]/.test(s[i])) {
+      if (s[i] === '"') {
+        quoted = true;
+        for (i++; i < s.length && s[i] !== '"'; i++) w += s[i];
+        i++;
+        continue;
+      }
+      if (s[i] === ':' && colon < 0 && !quoted) colon = w.length;
+      w += s[i++];
+    }
+    if (!quoted && ['AND', 'OR', 'NOT'].includes(w)) toks.push({ op: w });
+    else if (colon > 0 && colon < w.length - 1) toks.push({ key: w.slice(0, colon).toLowerCase(), value: w.slice(colon + 1).toLowerCase() });
+    else if (w) toks.push({ key: '', value: w.toLowerCase() });
+  }
+  const peek = () => toks[0]?.op;
+  const both = (a, b) => (a && b ? (x) => a(x) && b(x) : a || b);
+  const either = (a, b) => (a && b ? (x) => a(x) || b(x) : a || b);
+  const not = () => {
+    switch (peek()) {
+      case 'NOT': {
+        toks.shift();
+        const q = not();
+        return q && ((x) => !q(x));
+      }
+      case '(': {
+        toks.shift();
+        const q = or();
+        if (peek() === ')') toks.shift();
+        return q;
+      }
+      case 'AND': case 'OR': case ')': return null;
+    }
+    return toks.length ? term(toks.shift()) : null;
+  };
+  const and = () => {
+    let q = null;
+    while (toks.length && peek() !== 'OR' && peek() !== ')') {
+      if (peek() === 'AND') toks.shift();
+      else q = both(q, not());
+    }
+    return q;
+  };
+  function or() {
+    let q = and();
+    while (peek() === 'OR') {
+      toks.shift();
+      q = either(q, and());
+    }
+    return q;
+  }
+  let q = null;
+  while (toks.length) {
+    if (peek() === ')') toks.shift();
+    else q = both(q, or());
+  }
+  return q;
+}
+
+// threadTerm is the test of one term of the search of the review threads:
+// words look in the file and in each comment and its author; author: is
+// someone who wrote in it, file: a part of its path, is: one of resolved,
+// open, outdated, bot, waiting (on you) and mine (you wrote in it).
+function threadTerm(page, t, { key, value }) {
+  const x = threadFacts(page, t);
+  const has = (v) => [t.path, ...t.comments.map((c) => `${c.author} ${c.body}`)].some((s) => s.toLowerCase().includes(v));
+  switch (key) {
+    case '': return () => has(value);
+    case 'author': return () => x.authors.some((a) => a.toLowerCase() === value);
+    case 'file': return () => t.path.toLowerCase().includes(value);
+    case 'is': {
+      const is = { resolved: Boolean(t.resolved), open: !t.resolved, outdated: Boolean(t.outdated), bot: x.bot, waiting: x.waiting, mine: x.mine };
+      if (Object.hasOwn(is, value)) return () => is[value];
+    }
+  }
+  return () => has(`${key}:${value}`);
+}
+
 // threadMatches tells whether a thread passes the filters, all of them, or
 // all but the one named by but, to count what each choice would show.
 function threadMatches(page, t, f, but) {
   const x = threadFacts(page, t);
-  const q = f.q.trim().toLowerCase();
+  const q = parseSearch(f.q, (term) => threadTerm(page, t, term));
   const test = {
-    q: () => !q || [t.path, ...t.comments.map((c) => `${c.author} ${c.body}`)].some((s) => s.toLowerCase().includes(q)),
+    q: () => !q || q(),
     state: () => f.state === 'all' || (f.state === 'open') !== Boolean(t.resolved),
     by: () => !f.by || x.starter === f.by,
     in: () => !f.in || x.authors.includes(f.in),

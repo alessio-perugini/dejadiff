@@ -139,7 +139,13 @@ builder that keeps multi-platform images.
   `branch:` and `title:` look at that field alone (a label or author by
   its whole name), `is:draft` and `is:ready` at the draft state. A search
   cut short reads as far as it makes sense: a missing `)` closes at the
-  end.
+  end. While you type, a list under the box suggests for the word at the
+  caret the qualifiers and operators it begins, the labels (with how many
+  open pull requests have each) and authors after `label:` and
+  `author:`, and the labels and authors a bare word begins; `↓`/`↑`
+  pick one, `Tab` takes the one picked or the first, `Enter` the one
+  picked (with none picked it searches as before), a click takes one
+  and `Esc` closes the list.
   Authors and labels are picked from searchable lists: a tick keeps the
   pull requests with one, *not* leaves them out, like your own, a bot's or
   the *wip* ones; a pull request needs every label ticked and one of the
@@ -419,7 +425,8 @@ builder that keeps multi-platform images.
   files, with `AND`, `OR`, `NOT`, `-`, quotes and parentheses as in the
   list's text box, and `author:` someone who wrote in it, `file:` part of
   its path and `is:resolved`, `is:open`, `is:outdated`, `is:bot`,
-  `is:waiting` or `is:mine`. The funnel beside it, *Filters*, adds the rest: *Started by* and *Commented by* someone,
+  `is:waiting` or `is:mine`, suggested as you type as in the list, with
+  the people and files of the threads. The funnel beside it, *Filters*, adds the rest: *Started by* and *Commented by* someone,
   a *File*, *Outdated* and *Bots* (any, hide, or only), *Waiting on you*
   (open, the last word someone else's, on your pull request or in a
   thread you wrote in), *You wrote in it* and *Your drafts*; the states,

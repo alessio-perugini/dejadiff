@@ -1100,8 +1100,8 @@ button.triage.t-viewed::before { background: var(--muted); }
    its first words, what it holds. A resolved one is muted. */
 .thread-panel { padding: 10px 10px 24px 12px; }
 .tf-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 12px; }
-.tf-row { display: flex; gap: 6px; }
-.thread-panel .tf-search { flex: 1; width: auto; min-width: 0; height: var(--ctl); }
+.tf-row { display: flex; align-items: flex-start; gap: 6px; }
+.tf-query { flex: 1; }
 /* Filters is a funnel, square, with the count of the filters set after it
    in the accent; open, it stays pressed. */
 .tf-toggle { flex: none; justify-content: center; gap: 4px; min-width: var(--ctl); height: var(--ctl); padding: 0 8px; }
@@ -2168,9 +2168,33 @@ table.closed-prs tr.row:not(:hover, :focus-within) .c-act .btn { color: var(--mu
 .toolbar-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: inherit; margin-left: auto; }
 /* Group and Sort show their words; on a phone their icons (below). */
 .toolbar .ctl-icon { display: none; }
-.search-box { position: relative; display: flex; flex: 1 1 160px; max-width: 340px; }
-.search-box .filter-text { min-width: 0; height: var(--ctl); padding-right: 28px; text-overflow: ellipsis; }
-.search-key { position: absolute; top: 50%; right: 6px; translate: 0 -50%; color: var(--muted); font-size: var(--fs-xs); line-height: 14px; pointer-events: none; }
+.search-box { flex: 1 1 160px; max-width: 340px; }
+/* A search box wraps its search and grows a line at a time, so a long one
+   reads whole; the rows next to one keep to its first line. Its × and the
+   / that focuses the list's stand at the end of that line, the × while it
+   holds text, the / while it holds none. */
+.toolbar { align-items: flex-start; }
+.query-box { position: relative; display: flex; min-width: 0; }
+.filter-text.query {
+  min-width: 0;
+  height: auto;
+  min-height: var(--ctl);
+  padding: calc((var(--ctl) - 2px - 1lh) / 2) 28px calc((var(--ctl) - 2px - 1lh) / 2) 10px;
+  overflow: hidden;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  resize: none;
+  field-sizing: content;
+}
+/* The placeholder keeps to one line, cut short, so an empty box is one
+   line high however narrow: field-sizing would size it by the placeholder. */
+.filter-text.query::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.query-clear, .search-key { position: absolute; top: calc(var(--ctl) / 2); right: 6px; translate: 0 -50%; }
+.query-clear { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); font-size: var(--fs-md); line-height: 1; cursor: pointer; }
+.query-clear:hover { background: var(--hover-bg); color: var(--fg); }
+.query-box:has(.query:placeholder-shown) .query-clear { display: none; }
+.search-key { color: var(--muted); font-size: var(--fs-xs); line-height: 14px; pointer-events: none; }
 .search-box:has(.filter-text:not(:placeholder-shown)) .search-key { display: none; }
 .filter-text {
   flex: 1;
@@ -3109,6 +3133,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 :root[data-style="compact"] .filter-row { gap: 6px; }
 :root[data-style="compact"] .filter-text { min-width: 200px; padding: 0 8px; }
 :root[data-style="compact"] .search-box .filter-text { min-width: 0; }
+:root[data-style="compact"] .filter-text.query { min-width: 0; padding-block: calc((var(--ctl) - 2px - 1lh) / 2); padding-right: 28px; }
 :root[data-style="compact"] .layout > .sidebar.nav:not(.folded) { flex-basis: var(--nav-w); padding: var(--nav-pad) 6px 8px; }
 :root[data-style="compact"] .saved-item > a { padding-left: 6px; }
 :root[data-style="compact"] .nav :is(.saved-item > a, .nav-act) { padding-left: 10px; }
@@ -3401,7 +3426,7 @@ dialog.review-box::backdrop { background: var(--backdrop); }
    the top bar's Keys button and the Compare menu's foot. */
 @media (max-width: 720px), (hover: none) and (pointer: coarse) {
   .track-form .track-key, .search-key { display: none; }
-  .track-form.compact input, .search-box .filter-text { padding-right: 10px; }
+  .track-form.compact input, :is(:root, :root[data-style]) .search-box .filter-text:placeholder-shown { padding-right: 10px; }
   .cmdline.idle, .hint, .pop-foot .hints { display: none; }
   html { scroll-padding-bottom: 0; }
 }

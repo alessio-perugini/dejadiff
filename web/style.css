@@ -3405,3 +3405,31 @@ dialog.review-box::backdrop { background: var(--backdrop); }
   .cmdline.idle, .hint, .pop-foot .hints { display: none; }
   html { scroll-padding-bottom: 0; }
 }
+
+/* Suggestions under a search box: qualifiers, operators and values for the
+   word at the caret; fixed, so no row of controls makes room for them. */
+.suggest {
+  position: fixed;
+  z-index: 40;
+  max-width: min(480px, calc(100vw - 16px));
+  max-height: min(340px, 50vh);
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--fs-sm);
+}
+.suggest[hidden] { display: none; }
+.suggest li { display: flex; align-items: center; gap: 12px; min-height: 28px; padding: 2px 8px; border-radius: var(--radius-md); cursor: pointer; white-space: nowrap; }
+.suggest li:hover { background: var(--hover-bg); }
+.suggest li.on { background: var(--selected-bg); }
+.suggest .s-text { display: inline-flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); }
+.suggest .s-text .label { font-family: var(--sans, inherit); }
+.suggest .s-op { font-weight: 600; }
+.suggest .s-hint { margin-left: auto; color: var(--muted); }
+.suggest li.s-foot { min-height: 0; margin-top: 4px; padding: 4px 8px 2px; border-top: 1px solid var(--border-muted); border-radius: 0; color: var(--muted); font-size: var(--fs-xs); cursor: default; }
+.suggest li.s-foot:hover { background: none; }

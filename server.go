@@ -248,7 +248,8 @@ type labelCount struct {
 }
 
 // prFilter narrows the open pull request list, like GitHub's filters: every
-// condition must hold. A pull request needs every label kept and none left
+// condition must hold. A pull request must hold the search of the text box,
+// as parsePRQuery reads it; it needs every label kept and none left
 // out, an author among those kept, when any, and none of those left out;
 // with efforts, its review effort must be one of them; with statuses, its
 // status must be one of them. me is the GitHub login of the viewer, which
@@ -256,7 +257,8 @@ type labelCount struct {
 // org/slug, which tell the reviews asked of them; grouped puts the rows in the
 // order of their statuses, the first SectionRows of each.
 type prFilter struct {
-	text, draft                              string
+	text                                     prQuery
+	draft                                    string
 	labels, notLabels, authors, notAuthors   []string
 	efforts, statuses                        []string
 	sinceReview, forced, updated, unreviewed bool
@@ -267,7 +269,7 @@ type prFilter struct {
 
 func filterFrom(q url.Values) prFilter {
 	return prFilter{
-		text:        strings.ToLower(strings.TrimSpace(q.Get("q"))),
+		text:        parsePRQuery(q.Get("q")),
 		draft:       q.Get("draft"),
 		labels:      q["label"],
 		notLabels:   q["notlabel"],
@@ -351,13 +353,12 @@ func (f prFilter) keeps(status string) bool {
 // that passes every other condition while the effort condition has no
 // estimate to go by yet: a sync makes it.
 func (f prFilter) match(sum PRSummary, tracked *PR) (ok, waiting bool) {
-	haystack := strings.ToLower(fmt.Sprintf("#%d %s %s %s", sum.Number, sum.Title, sum.Author, sum.HeadRef))
 	is := func(a string) func(string) bool { return func(b string) bool { return strings.EqualFold(a, b) } }
 	hasLabel := func(name string) bool {
 		return slices.ContainsFunc(sum.Labels, func(l Label) bool { return strings.EqualFold(l.Name, name) })
 	}
 	switch {
-	case f.text != "" && !strings.Contains(haystack, f.text),
+	case f.text != nil && !f.text(newPRText(sum)),
 		len(f.authors) > 0 && !slices.ContainsFunc(f.authors, is(sum.Author)),
 		slices.ContainsFunc(f.notAuthors, is(sum.Author)),
 		f.draft == "draft" && !sum.Draft,

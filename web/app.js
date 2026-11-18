@@ -1121,11 +1121,20 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
   const litView = () => saved.find((s) => savedKey(s) === filterKey(f));
 
   // The search box lives across reloads, so typing in it keeps its focus.
+  // Its suggestions go by the labels and authors of the last listing.
   let typing;
+  let listed = null;
   const search = el('input', {
     type: 'search', class: 'filter-text list-search', placeholder: 'Filter: words, label:, author:, OR, NOT, (…)',
     'aria-label': 'Filter the pull requests', value: f.q,
   });
+  searchSuggest(search, () => [
+    { key: 'label', hint: 'has the label', values: () => (listed?.labels || []).map((l) => ({ value: l.name, hint: num(l.count), node: labelChip(l, { quiet: true }) })) },
+    { key: 'author', hint: 'opened it', values: () => (listed?.authors || []).map((a) => ({ value: a })) },
+    { key: 'branch', hint: 'its branch holds' },
+    { key: 'title', hint: 'its title holds' },
+    { key: 'is', hint: 'draft or ready', values: () => [{ value: 'draft', hint: 'drafts' }, { value: 'ready', hint: 'ready for review' }] },
+  ]);
   // Enter goes from the box to the first pull request the list shows, once
   // it shows the ones that match; typing again stays in the box.
   let firstRow = false;
@@ -1140,7 +1149,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     return a;
   };
   search.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return;
+    if (e.key !== 'Enter' || e.defaultPrevented) return;
     e.preventDefault();
     clearTimeout(typing);
     if (search.value.trim() === f.q) {
@@ -1617,6 +1626,7 @@ async function showRepo(owner, repo, filters, pageNo, bare) {
     // Filters saved already need no name.
     if (lit || !filtering(f)) naming = false;
     const base = !lit && saved.find((s) => s.name === picked);
+    listed = data;
     if (document.activeElement !== search) search.value = f.q;
     labels.update(data.labels, f.labels, f.notLabels);
     authors.update(data.authors.map((name) => ({ name })), f.authors, f.notAuthors);
@@ -5314,6 +5324,181 @@ function parseSearch(s, term) {
   return q;
 }
 
+// SEARCH_OPS are the operators a search box suggests, with what each does.
+const SEARCH_OPS = [['AND', 'both sides hold'], ['OR', 'either side holds'], ['NOT', 'leaves out what follows']];
+let suggestIds = 0;
+
+// searchSuggest opens a list under a search box that parseSearch reads,
+// for the word at the caret: the qualifiers and operators that word begins,
+// and with key: typed the values of that key that hold what follows it, or
+// those values for a bare word. keys() gives the qualifiers, each { key,
+// hint, values }, values() giving { value, hint, node } where it has any.
+// ↓ and ↑ pick a suggestion, Tab takes the one picked or the first, Enter
+// the one picked (else the box does what it did), a click takes one and Esc
+// closes the list. The list shows with the focus in the box and goes with it.
+function searchSuggest(input, keys) {
+  const list = el('ul', { class: 'suggest', role: 'listbox', id: `suggest-${++suggestIds}`, hidden: true });
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-controls', list.id);
+  input.setAttribute('aria-expanded', 'false');
+  let items = [];
+  let active = -1;
+  let at = { begin: 0, caret: 0, word: '' };
+  const quote = (v) => (/[\s()"]/.test(v) ? `"${v.replaceAll('"', '')}"` : v);
+  // The word at the caret starts after the last space or parenthesis not
+  // in quotes, and after a - that leaves it out.
+  const word = () => {
+    const s = input.value;
+    const caret = input.selectionStart ?? s.length;
+    let begin = 0;
+    let quoted = false;
+    for (let i = 0; i < caret; i++) {
+      if (s[i] === '"') quoted = !quoted;
+      else if (!quoted && /[\s()]/.test(s[i])) begin = i + 1;
+    }
+    if (s[begin] === '-' && begin < caret) begin++;
+    return { begin, caret, word: s.slice(begin, caret), before: s.slice(0, begin).trim() };
+  };
+  const matching = (values, part) => {
+    const hits = values.filter((v) => v.value.toLowerCase().includes(part));
+    return [...hits.filter((v) => v.value.toLowerCase().startsWith(part)), ...hits.filter((v) => !v.value.toLowerCase().startsWith(part))];
+  };
+  const suggestions = () => {
+    const w = at.word.toLowerCase();
+    const colon = w.indexOf(':');
+    const all = keys();
+    if (colon > 0) {
+      const k = all.find((x) => x.key === w.slice(0, colon));
+      const part = w.slice(colon + 1).replaceAll('"', '');
+      return k?.values ? matching(k.values(), part).map((v) => ({ text: `${k.key}:${quote(v.value)}`, show: v.node || v.value, hint: v.hint, done: true })) : [];
+    }
+    const out = all.filter((k) => k.key.startsWith(w)).map((k) => ({ text: `${k.key}:`, show: `${k.key}:`, hint: k.hint }));
+    // AND and OR join to what comes before; NOT may start the search.
+    const ops = SEARCH_OPS.filter(([op]) => (at.before || op === 'NOT') && op.startsWith(at.word.toUpperCase()) && op !== at.word);
+    out.push(...ops.map(([op, hint]) => ({ text: op, show: op, hint, done: true, op: true })));
+    if (w) {
+      for (const k of all.filter((x) => x.values)) {
+        out.push(...matching(k.values(), w).filter((v) => v.value.toLowerCase().startsWith(w)).slice(0, 3).map((v) => ({ text: `${k.key}:${quote(v.value)}`, show: [`${k.key}:`, v.node || v.value], hint: v.hint, done: true })));
+      }
+    }
+    return out.filter((it) => it.text.toLowerCase() !== w);
+  };
+  const place = () => {
+    const r = input.getBoundingClientRect();
+    list.style.top = `${r.bottom + 4}px`;
+    list.style.minWidth = `${Math.min(r.width, innerWidth - 16)}px`;
+    list.style.left = `${Math.max(8, Math.min(r.left, innerWidth - list.offsetWidth - 8))}px`;
+  };
+  const close = () => {
+    if (list.hidden) return;
+    list.hidden = true;
+    active = -1;
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+    document.removeEventListener('scroll', place, true);
+    removeEventListener('resize', place);
+  };
+  const draw = () => {
+    list.replaceChildren(...items.map((it, i) => el('li', {
+      role: 'option', id: `${list.id}-${i}`, class: i === active ? 'on' : null, 'aria-selected': String(i === active),
+      onmousedown: (e) => {
+        e.preventDefault();
+        take(i);
+      },
+    }, el('span', { class: `s-text${it.op ? ' s-op' : ''}` }, it.show), it.hint && el('span', { class: 's-hint' }, it.hint))),
+    el('li', { class: 's-foot', 'aria-hidden': 'true' }, '↑↓ choose · Tab complete · Esc close'));
+    if (active >= 0) {
+      input.setAttribute('aria-activedescendant', `${list.id}-${active}`);
+      list.children[active].scrollIntoView({ block: 'nearest' });
+    } else input.removeAttribute('aria-activedescendant');
+  };
+  const open = () => {
+    if (document.activeElement !== input) return;
+    at = word();
+    items = suggestions().slice(0, 12);
+    if (!items.length) {
+      close();
+      return;
+    }
+    active = Math.min(active, items.length - 1);
+    // The box is drawn before it is in the page: the list follows it there.
+    if (list.parentNode !== input.parentNode) input.after(list);
+    if (list.hidden) {
+      list.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+      document.addEventListener('scroll', place, true);
+      addEventListener('resize', place);
+    }
+    draw();
+    place();
+  };
+  // take puts a suggestion in place of the word at the caret, a space after
+  // a whole term, and lets the box know as typing would.
+  const take = (i) => {
+    const it = items[i];
+    const s = input.value;
+    const after = s.slice(at.caret);
+    const space = it.done && !/^\s/.test(after) ? ' ' : '';
+    input.value = s.slice(0, at.begin) + it.text + space + after;
+    const pos = at.begin + it.text.length + space.length;
+    input.setSelectionRange(pos, pos);
+    active = -1;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  // A box drawn again gets its caret back after the focus: wait for it.
+  input.addEventListener('focus', () => setTimeout(open));
+  input.addEventListener('click', open);
+  input.addEventListener('input', () => {
+    active = -1;
+    open();
+  });
+  input.addEventListener('blur', close);
+  input.addEventListener('keydown', (e) => {
+    if (e.isComposing) return;
+    if (list.hidden) {
+      if (e.key === 'ArrowDown' && !e.altKey) {
+        e.preventDefault();
+        open();
+      }
+      return;
+    }
+    switch (e.key) {
+      case 'ArrowDown':
+      case 'ArrowUp':
+        e.preventDefault();
+        active = e.key === 'ArrowDown' ? (active + 1) % items.length : (active <= 0 ? items.length : active) - 1;
+        draw();
+        return;
+      case 'Tab':
+        if (e.shiftKey || !at.word) return;
+        e.preventDefault();
+        take(Math.max(active, 0));
+        return;
+      case 'Enter':
+        if (active < 0) {
+          close();
+          return;
+        }
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        take(active);
+        return;
+      case 'ArrowLeft':
+      case 'ArrowRight':
+      case 'Home':
+      case 'End':
+        setTimeout(open);
+        return;
+    }
+    if (escaped(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+  });
+}
+
 // threadTerm is the test of one term of the search of the review threads:
 // words look in the file and in each comment and its author; author: is
 // someone who wrote in it, file: a part of its path, is: one of resolved,
@@ -5412,7 +5597,7 @@ function renderThreadPanel(page) {
   const set = filterCount(f);
   page.threadFiltersOpen ??= false;
   const search = el('input', {
-    type: 'search', class: 'filter-text tf-search', placeholder: 'Search comments and files', 'aria-label': 'Search the review threads', value: f.q, 'data-key': 'tf:q',
+    type: 'search', class: 'filter-text tf-search', placeholder: 'Search: words, author:, file:, is:, OR, NOT', 'aria-label': 'Search the review threads', value: f.q, 'data-key': 'tf:q',
     // The text is kept as typed, so a draw on its way keeps it too; the
     // list follows once the typing pauses, and a word being composed is
     // left alone until it is done.
@@ -5421,6 +5606,15 @@ function renderThreadPanel(page) {
       clearTimeout(page.threadSearch);
       if (!e.isComposing) page.threadSearch = setTimeout(() => renderThreadPanel(page), 150);
     },
+  });
+  searchSuggest(search, () => {
+    const facts = all.map((t) => threadFacts(page, t));
+    const isMe = (a) => Boolean(me) && a.toLowerCase() === me.toLowerCase();
+    return [
+      { key: 'author', hint: 'wrote in it', values: () => [...new Set(facts.flatMap((x) => x.authors))].sort().map((a) => ({ value: a, hint: isMe(a) ? 'you' : '' })) },
+      { key: 'file', hint: 'its path holds', values: () => [...new Set(all.map((t) => t.path))].sort().map((p) => ({ value: p })) },
+      { key: 'is', hint: 'state or kind', values: () => [['open', 'not resolved'], ['resolved', ''], ['outdated', ''], ['bot', 'only apps wrote'], ['waiting', 'on you'], ['mine', 'you wrote in it']].map(([value, hint]) => ({ value, hint })) },
+    ];
   });
   const toggle = el('button', {
     class: `btn small ctl tf-toggle${set ? ' on' : ''}`, type: 'button', 'aria-expanded': String(page.threadFiltersOpen), 'data-key': 'tf:toggle',

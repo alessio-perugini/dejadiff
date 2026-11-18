@@ -130,6 +130,16 @@ builder that keeps multi-platform images.
   sync on hover. A click anywhere on a row opens it. Filter by text, by
   authors and labels, by review effort (*Effort*), and by drafts, force
   pushes and pushes since you looked or since your review (*Pushes*).
+  The text box searches as GitHub does: each word must show in the
+  number, title, author or branch, in either case, and a `"quoted
+  phrase"` as it is; `OR` keeps either side, `NOT` or a `-` before a word
+  leaves out what holds, `AND` may join words too, and parentheses group:
+  `(login OR auth) -label:wip`. `NOT` binds tightest, then `AND`, then
+  `OR`; the operators count only in upper case. `label:`, `author:`,
+  `branch:` and `title:` look at that field alone (a label or author by
+  its whole name), `is:draft` and `is:ready` at the draft state. A search
+  cut short reads as far as it makes sense: a missing `)` closes at the
+  end.
   Authors and labels are picked from searchable lists: a tick keeps the
   pull requests with one, *not* leaves them out, like your own, a bot's or
   the *wip* ones; a pull request needs every label ticked and one of the
@@ -406,7 +416,10 @@ builder that keeps multi-platform images.
   you* and with your drafts; its count is of the open ones. *Open*,
   *Resolved* and *All* pick the threads by state, with their counts, and
   the search box finds words in the comments, their authors and the
-  files. The funnel beside it, *Filters*, adds the rest: *Started by* and *Commented by* someone,
+  files, with `AND`, `OR`, `NOT`, `-`, quotes and parentheses as in the
+  list's text box, and `author:` someone who wrote in it, `file:` part of
+  its path and `is:resolved`, `is:open`, `is:outdated`, `is:bot`,
+  `is:waiting` or `is:mine`. The funnel beside it, *Filters*, adds the rest: *Started by* and *Commented by* someone,
   a *File*, *Outdated* and *Bots* (any, hide, or only), *Waiting on you*
   (open, the last word someone else's, on your pull request or in a
   thread you wrote in), *You wrote in it* and *Your drafts*; the states,

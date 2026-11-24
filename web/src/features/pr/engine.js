@@ -22,6 +22,7 @@ import { pollUpdates } from '@/features/shell/updates';
 import { setPageTitle as setShellTitle, crumbsStore } from '@/features/shell/slots';
 import { say as saySlot, ask as askSlot, markError } from '@/features/keys/registry';
 import { avatarHTML } from '@/components/avatar';
+import { hueOf } from '@/lib/hue';
 import { domCrumb } from './crumb-host';
 import {
   RD_HOW,
@@ -468,7 +469,7 @@ function reviewerChip(page, r) {
   },
   // Their picture, a team's first letter, with the glyph of their verdict
   // on its corner.
-  el('span', { class: 'face' }, r.team ? el('span', { class: 'avatar team', 'aria-hidden': 'true' }, r.login.split('/').pop().charAt(0)) : avatar(r.login),
+  el('span', { class: 'face' }, r.team ? el('span', { class: 'avatar team hue-avatar', style: `--hue: ${hueOf(r.login)}`, 'aria-hidden': 'true' }, r.login.split('/').pop().charAt(0)) : avatar(r.login),
     el('span', { class: 'ci', 'aria-hidden': 'true' }, r.requested ? GLYPHS.wait : verdict[1])),
   r.team ? el('span', {}, r.login) : el('b', {}, r.login),
   rev && el('span', { class: 'reviewer-rev' }, `r${rev.n}`));
@@ -899,7 +900,7 @@ function avatar(login) {
   });
 }
 
-const avatarLetter = (login) => el('span', { class: 'avatar', 'aria-hidden': 'true' }, (login || '?').replace(/^app\//, '').charAt(0));
+const avatarLetter = (login) => el('span', { class: 'avatar hue-avatar', style: `--hue: ${hueOf(login || '?')}`, 'aria-hidden': 'true' }, (login || '?').replace(/^app\//, '').charAt(0));
 
 // A picture that does not load gives way to its letter. The diff draws the
 // threads under its lines as HTML, which keeps no handler: one listener
@@ -1350,7 +1351,7 @@ function renderHeader(page) {
       // A review posted is done, and done recedes: a fact of the grid, with
       // its link, rather than a box over the diff.
       page.posted && field('Your review', el('a', { href: page.posted, target: '_blank', rel: 'noopener' }, 'Posted, see it on GitHub ↗')),
-      pr.labels?.length > 0 && field('Labels', el('span', { class: 'labels' }, pr.labels.map((l) => labelChip(l, { quiet: true }))))),
+      pr.labels?.length > 0 && field('Labels', el('span', { class: 'labels' }, pr.labels.map((l) => labelChip(l))))),
     el('div', { class: 'pr-sub' }, reviewersLine(page)),
     page.checksOpen && checksPanel(page),
     pr.syncError && el('div', { class: 'warn' }, `Last sync failed: ${pr.syncError}`),

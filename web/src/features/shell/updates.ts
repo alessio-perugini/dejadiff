@@ -26,7 +26,7 @@ function drawFavicon(count: number) {
   canvas.width = 32;
   canvas.height = 32;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#141414';
+  ctx.fillStyle = '#111217';
   ctx.beginPath();
   ctx.roundRect(0, 0, 32, 32, 7);
   ctx.fill();

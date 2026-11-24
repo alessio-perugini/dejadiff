@@ -1,0 +1,86 @@
+import { local, Store, useStore } from './store';
+
+// Prefs are the reader's choices that stick, in localStorage under the keys
+// of the old page. setPref changes one and saves it.
+export interface Prefs {
+  notify: boolean;
+  split: boolean;
+  ws: boolean;
+  algo: 'myers' | 'histogram';
+  engine: 'builtin' | 'difftastic' | 'delta';
+  theme: 'system' | 'light' | 'dark';
+  diffTheme: string;
+  genInPlace: boolean;
+  ownersInPlace: boolean;
+  // The sidebar folded on the list and on a pull request, apart.
+  sidebarHidden: boolean;
+  prSidebarHidden: boolean;
+  // The list: one list by the sort rather than sections by status, the
+  // sections folded, and the closed pull requests shown.
+  flat: boolean;
+  folded: string[];
+  closedOpen: boolean;
+  // The tab the left column of a pull request shows: its files or its revisions.
+  sideTab: string;
+  // The review threads the files show: the open ones, all or none, and
+  // those only apps wrote.
+  threads: 'open' | 'all' | 'none';
+  botsHidden: boolean;
+  activityHidden: boolean;
+}
+
+const KEYS: Record<keyof Prefs, [string, unknown]> = {
+  notify: ['dejadiff:notify', false],
+  split: ['dejadiff:split', false],
+  ws: ['dejadiff:ws', false],
+  algo: ['dejadiff:algo', 'myers'],
+  engine: ['dejadiff:engine', 'builtin'],
+  theme: ['dejadiff:theme', 'system'],
+  diffTheme: ['dejadiff:diff-theme', 'auto'],
+  genInPlace: ['dejadiff:generated-in-place', false],
+  ownersInPlace: ['dejadiff:owners-in-place', false],
+  sidebarHidden: ['dejadiff:sidebar-hidden', false],
+  prSidebarHidden: ['dejadiff:pr-sidebar-hidden', true],
+  flat: ['dejadiff:flat', false],
+  folded: ['dejadiff:folded', ['seen', 'mine', 'draft']],
+  closedOpen: ['dejadiff:closed-open', false],
+  sideTab: ['dejadiff:side-tab', 'files'],
+  threads: ['dejadiff:threads', 'open'],
+  botsHidden: ['dejadiff:bots-hidden', false],
+  activityHidden: ['dejadiff:activity-hidden', false],
+};
+
+function load(): Prefs {
+  const p = {} as Record<string, unknown>;
+  for (const [name, [key, fallback]] of Object.entries(KEYS)) p[name] = local.get(key, fallback);
+  // The old page had more page themes; the high contrast and dimmed ones
+  // fall back to the light or dark they were made from.
+  if (typeof p.theme === 'string' && !['system', 'light', 'dark'].includes(p.theme)) p.theme = p.theme.startsWith('dark') ? 'dark' : 'light';
+  return p as unknown as Prefs;
+}
+
+export const prefs = new Store<Prefs>(load());
+
+export function setPref<K extends keyof Prefs>(name: K, value: Prefs[K]) {
+  prefs.set((p) => ({ ...p, [name]: value }));
+  const [key, fallback] = KEYS[name];
+  try {
+    if (JSON.stringify(value) === JSON.stringify(fallback)) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // storage unavailable: preferences just don't stick
+  }
+}
+
+export const usePrefs = () => useStore(prefs);
+export const usePref = <K extends keyof Prefs>(name: K) => useStore(prefs, (p) => p[name]);
+
+// diffParams are the options of a diff the server makes, as a query: the
+// file list's counts and moves change with them, not only the patches.
+export function diffParams() {
+  const p = prefs.get();
+  const params = new URLSearchParams();
+  if (p.ws) params.set('ws', '1');
+  if (p.algo !== 'myers') params.set('algo', p.algo);
+  return params;
+}

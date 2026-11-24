@@ -803,4 +803,4 @@ const syntax = (() => {
   return { languageOf, lex, paint };
 })();
 
-if (typeof module === 'object') module.exports = syntax;
+export default syntax;

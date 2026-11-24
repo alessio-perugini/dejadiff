@@ -137,8 +137,19 @@ go vet ./...
 go test ./...
 ```
 
-The UI is plain HTML, CSS and JavaScript in [`web/`](web/), embedded in the
-binary. See [ROADMAP.md](ROADMAP.md) for what is planned next.
+The UI in [`web/`](web/) is React with Vite, Tailwind CSS and shadcn/ui.
+Its build, `web/dist`, is committed and embedded in the binary, so `go run .`
+needs no Node. After changing the UI, rebuild it:
+
+```sh
+cd web
+npm ci
+npm run build
+```
+
+`npm run dev` serves the UI with hot reload on <http://localhost:5173> and
+sends `/api` to a dejadiff on `127.0.0.1:7777` (`DEJADIFF=host:port` to change
+it). See [ROADMAP.md](ROADMAP.md) for what is planned next.
 
 ## License
 

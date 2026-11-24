@@ -14,7 +14,17 @@ import { escaped, num } from '@/lib/format';
 import { Store, useStore } from '@/lib/store';
 import type { SavedFilter } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { type Filters, filtersFrom, listHash, STATUS_KEYS, STATUS_NAME, STATUS_TONE, statusWhy } from './filters';
+import { type Filters, filtersFrom, listHash, STATUS_KEYS, STATUS_NAME, STATUS_TONE, statusWhy, UNREAD } from './filters';
+
+// NAV_TONE colours the count of a section that waits for you.
+const NAV_TONE: Record<string, string> = {
+  success: 'text-success',
+  warning: 'text-warning',
+  danger: 'text-danger',
+  info: 'text-info',
+  violet: 'text-violet',
+  muted: '',
+};
 
 // NavState is what the repository page gives its part of the sidebar: the
 // inbox and its counts, the saved views and the closed pull requests.
@@ -84,7 +94,7 @@ export function RepoNav() {
         {unknown ? (
           <SidebarMenuBadge title={`Who you are on GitHub is not known: ${s.meError || 'GitHub has not said yet'}`}>—</SidebarMenuBadge>
         ) : (
-          n != null && <SidebarMenuBadge className="tabular-nums">{num(n)}</SidebarMenuBadge>
+          n != null && <SidebarMenuBadge className={cn('tabular-nums', st && n > 0 && UNREAD.has(st) && NAV_TONE[STATUS_TONE[st]])}>{num(n)}</SidebarMenuBadge>
         )}
       </SidebarMenuItem>
     );

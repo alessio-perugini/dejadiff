@@ -70,6 +70,15 @@ export const effortBrief = (e?: Effort | null) => e?.level && (e.minutes > 0 ? `
 // review holds: for the review and the head it was made with.
 export const sinceHolds = (pr: PR) => Boolean(pr.reviewed) && pr.sinceReview?.from === pr.reviewed && pr.sinceReview?.to === headOf(pr);
 
+// EFFORT_BG tints the badge of a level in its colour.
+export const EFFORT_BG: Record<string, string> = {
+  XS: 'bg-success/12 border-success/30',
+  S: 'bg-success/12 border-success/30',
+  M: 'bg-info/12 border-info/30',
+  L: 'bg-warning/12 border-warning/30',
+  XL: 'bg-danger/12 border-danger/30',
+};
+
 // EFFORT_TONE colours a level, from a quick look to a long read.
 export const EFFORT_TONE: Record<string, string> = {
   XS: 'text-success',

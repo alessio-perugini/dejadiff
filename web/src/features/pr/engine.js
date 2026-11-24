@@ -1319,16 +1319,26 @@ function renderHeader(page) {
   const latest = revs.findLast((r) => !r.missing);
   const field = (label, ...value) => el('div', { class: 'meta-field' }, el('dt', {}, label), el('dd', {}, ...value));
   const checks = checksToggle(page);
+  // The header reads top down: the ticket, the title whole, then a line of
+  // its state, number, author and branch into the base, then a panel of
+  // what a reviewer reads first, each fact in a cell under a small label,
+  // with who reviewed it and who is waited for along its foot.
+  const [, ticket, scope] = TITLE_PREFIX.exec(pr.title) || [];
+  const rest = ticket ? pr.title.replace(TITLE_PREFIX, '') : pr.title;
   keepFocus(page.header, () => page.header.replaceChildren(el('header', { class: 'pr-header' },
     el('div', { class: 'pr-title' },
       el('span', { class: `pr-mark state-${state}`, 'aria-hidden': 'true', html: PR_ICON }),
       el('div', { class: 'pr-title-text' },
-        el('div', { class: 'pr-title-line' },
-          el('h1', { title: pr.title }, titleParts(pr.title), el('span', { class: 'num' }, ` #${pr.number}`)),
-          el('span', { class: `state state-${state}` }, state)),
-        // Its branch into the base, as an arrow; the words are read out.
-        el('div', { class: 'branches', title: `${pr.author || 'ghost'} wants to merge ${pr.headRef} into ${pr.baseRef}` },
-          el('code', { class: 'branch' }, pr.headRef), el('span', { class: 'into', 'aria-label': 'into' }, ' → '), el('code', { class: 'branch base' }, pr.baseRef))),
+        ticket && el('div', { class: 'pr-ticket' }, el('code', {}, ticket), scope && el('span', {}, scope.slice(1, -1))),
+        el('h1', { title: pr.title }, rest),
+        el('div', { class: 'pr-byline' },
+          el('span', { class: `state state-${state}` }, state),
+          el('span', { class: 'num' }, `#${pr.number}`),
+          el('span', { class: 'by' }, avatar(pr.author), el('b', {}, pr.author || 'ghost')),
+          // Its branch into the base, as an arrow; the words are read out.
+          el('span', { class: 'branches', title: `${pr.author || 'ghost'} wants to merge ${pr.headRef} into ${pr.baseRef}` },
+            el('span', { class: 'muted' }, 'wants to merge '),
+            el('code', { class: 'branch' }, pr.headRef), el('span', { class: 'into', 'aria-label': 'into' }, ' → '), el('code', { class: 'branch base' }, pr.baseRef)))),
       el('div', { class: 'pr-actions' },
         el('button', {
           class: `btn small ctl act-toggle${prefs.activityHidden ? '' : ' on'}`,
@@ -1340,19 +1350,19 @@ function renderHeader(page) {
         }, el('span', { class: 'ico', 'aria-hidden': 'true', html: '<svg viewBox="0 0 16 16"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 3v10" stroke="currentColor" stroke-width="1.4"/></svg>' }), 'Activity'),
         el('a', { class: 'btn small', href: pr.url, target: '_blank', rel: 'noopener' }, 'Open on GitHub ↗'),
         actions)),
-    el('dl', { class: 'pr-meta' },
-      field('Author', el('span', { class: 'by' }, avatar(pr.author), el('b', {}, pr.author || 'ghost'))),
-      // The Revisions tab lists the revisions: the field says how many
-      // of them rewrote the branch.
-      field('Revisions', el('span', { title: plural(revs.length, 'revision') }, plural(revs.length, 'revision'),
-        el('span', { class: 'muted' }, ` · ${plural(forced, 'force push', 'force pushes')}`))),
-      latest?.effort && field('Review effort', effortChip(latest.effort, `r${latest.n} against its base`)),
-      checks && field('Checks', checks),
-      // A review posted is done, and done recedes: a fact of the grid, with
-      // its link, rather than a box over the diff.
-      page.posted && field('Your review', el('a', { href: page.posted, target: '_blank', rel: 'noopener' }, 'Posted, see it on GitHub ↗')),
-      pr.labels?.length > 0 && field('Labels', el('span', { class: 'labels' }, pr.labels.map((l) => labelChip(l))))),
-    el('div', { class: 'pr-sub' }, reviewersLine(page)),
+    el('div', { class: 'pr-panel' },
+      el('dl', { class: 'pr-meta' },
+        // The Revisions tab lists the revisions: the field says how many
+        // of them rewrote the branch.
+        field('Revisions', el('span', { title: plural(revs.length, 'revision') }, el('b', {}, num(revs.length)),
+          el('span', { class: 'muted' }, ` · ${plural(forced, 'force push', 'force pushes')}`))),
+        latest?.effort && field('Review effort', effortChip(latest.effort, `r${latest.n} against its base`)),
+        checks && field('Checks', checks),
+        // A review posted is done, and done recedes: a fact of the grid, with
+        // its link, rather than a box over the diff.
+        page.posted && field('Your review', el('a', { href: page.posted, target: '_blank', rel: 'noopener' }, 'Posted, see it on GitHub ↗')),
+        pr.labels?.length > 0 && field('Labels', el('span', { class: 'labels' }, pr.labels.map((l) => labelChip(l))))),
+      el('div', { class: 'pr-sub' }, reviewersLine(page))),
     page.checksOpen && checksPanel(page),
     pr.syncError && el('div', { class: 'warn' }, `Last sync failed: ${pr.syncError}`),
     page.viewedErrors?.size > 0 && el('div', { class: 'warn' }, `Could not read Viewed from GitHub: ${

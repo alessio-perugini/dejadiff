@@ -1,1 +1,3 @@
 * text=auto eol=lf
+web/dist/** linguist-generated=true -diff
+web/package-lock.json linguist-generated=true -diff

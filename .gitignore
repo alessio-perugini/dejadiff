@@ -3,3 +3,6 @@
 
 /dejadiff
 /dejadiff.exe
+
+# the page's dependencies; its build, web/dist, is committed
+web/node_modules/

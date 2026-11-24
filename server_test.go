@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -978,6 +979,12 @@ func TestViewedOnGitHub(t *testing.T) {
 
 func TestGitHubURLRedirects(t *testing.T) {
 	handler := NewServer(&Tracker{}, nil).Handler()
+	// The page's scripts are at /assets/<name>.js, which reads as owner/repo.
+	scripts, err := fs.Glob(webFS, "web/dist/assets/*.js")
+	if err != nil || len(scripts) == 0 {
+		t.Fatalf("no script in web/dist/assets: %v", err)
+	}
+	asset := strings.TrimPrefix(scripts[0], "web/dist/")
 	tests := []struct {
 		path     string
 		wantCode int
@@ -987,7 +994,8 @@ func TestGitHubURLRedirects(t *testing.T) {
 		{path: "/fiskaly/meta", wantCode: http.StatusFound, wantTo: "/#/r/fiskaly/meta"},
 		{path: "/fiskaly/meta/pulls", wantCode: http.StatusFound, wantTo: "/#/r/fiskaly/meta"},
 		{path: "/fiskaly/meta.git", wantCode: http.StatusFound, wantTo: "/#/r/fiskaly/meta"},
-		{path: "/app.js", wantCode: http.StatusOK},
+		{path: "/", wantCode: http.StatusOK},
+		{path: "/" + asset, wantCode: http.StatusOK},
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {

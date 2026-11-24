@@ -1,0 +1,2114 @@
+/* The pull request page, ported from the old style.css onto the new
+   theme (styles/diff.css maps its tokens). */
+
+/* ---------- buttons, tags ---------- */
+
+:where(.pr-page, .pr-pop) .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--ctl);
+  padding: 0 10px;
+  border: 1px solid var(--o-border);
+  border-radius: var(--o-radius-md);
+  background: var(--o-bg-subtle);
+  color: var(--o-fg);
+  font: 500 var(--fs-sm) var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* The hover lies over the button's fill, as a pick's does: --o-bg-inset is
+   darker than the page in the dark themes, where a hover would sink. */
+:where(.pr-page, .pr-pop) .btn:hover { background: linear-gradient(var(--o-hover-bg) 0 0) var(--o-bg-subtle); text-decoration: none; }
+/* A control that does not apply keeps its place, its label faint; its title
+   says why. A primary one loses its accent too, so it never looks live. */
+:where(.pr-page, .pr-pop) .btn:disabled,
+:where(.pr-page, .pr-pop) .btn.disabled { color: var(--o-fg-faint); cursor: default; pointer-events: none; }
+:where(.pr-page, .pr-pop) .btn.primary { background: var(--o-accent); border-color: var(--o-accent); color: var(--o-on-accent); }
+:where(.pr-page, .pr-pop) .btn.primary:hover { filter: brightness(1.08); }
+:where(.pr-page, .pr-pop) .btn.primary:is(:disabled, .disabled) { background: var(--o-bg-subtle); border-color: var(--o-border); color: var(--o-fg-faint); }
+:where(.pr-page, .pr-pop) .btn.small { height: var(--ctl-sm); padding: 0 8px; }
+:where(.pr-page, .pr-pop) .btn.toggle { color: var(--o-muted); font-weight: 400; }
+/* The accent is spent on what needs the reader, and nothing else: the one
+   primary button of a surface, links, the keys' cursor bar and focus ring,
+   the compared range with its preset and current commit, the changed and
+   updated glyphs in the nav, on their section headers and on the rows of
+   the flat list, failing checks, the new and
+   updated tags, and the count of drafts on Submit review. Everything else
+   is the text colour and its weight, muted, or --o-selected-bg; a status, a
+   hover or a "you are here" is never the accent.
+   What is picked, a toggle on or a segment, is the fill of a pick and the
+   text colour, by that rule. The overlay
+   lies on the button's own fill, not in its place, and the edge stays the
+   button's: an edge lit too would ring every pick, near white in the dark
+   themes. The high contrast themes, where the two fills come close, light
+   the edge in the text colour; a tab picked is underlined instead. */
+:where(.pr-page, .pr-pop) .btn.toggle.on { background: linear-gradient(var(--o-selected-bg) 0 0) var(--o-bg-subtle); color: var(--o-fg); font-weight: 500; }
+/* A ghost control: no edge nor fill until hovered, and the fill of a pick
+   while its menu is open. */
+:where(.pr-page, .pr-pop) .ctl { border: 1px solid transparent; border-radius: var(--o-radius-md); background: transparent; color: var(--o-fg); cursor: pointer; }
+:where(.pr-page, .pr-pop) .ctl:hover,
+:where(.pr-page, .pr-pop) details[open] > summary.ctl { background: var(--o-hover-bg); }
+:where(.pr-page, .pr-pop) .ctl.on { background: var(--o-selected-bg); color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .btn.ctl.disabled { color: var(--o-fg-faint); }
+/* A small token in a row of them, like the statuses the list is filtered by. */
+
+
+
+
+:where(.pr-page, .pr-pop) .seg { display: inline-flex; }
+:where(.pr-page, .pr-pop) .seg .btn { border-radius: 0; }
+:where(.pr-page, .pr-pop) .seg .btn + .btn { margin-left: -1px; }
+:where(.pr-page, .pr-pop) .seg .btn:first-child { border-radius: var(--o-radius-md) 0 0 var(--o-radius-md); }
+:where(.pr-page, .pr-pop) .seg .btn:last-child { border-radius: 0 var(--o-radius-md) var(--o-radius-md) 0; }
+:where(.pr-page, .pr-pop) .seg .btn.on { position: relative; background: linear-gradient(var(--o-selected-bg) 0 0) var(--o-bg-subtle); color: var(--o-fg); }
+
+/* A tag is a word repeated down a list, so it is no heavier than the row
+   it labels: 500, which falls to regular where the face has none, and
+   its muted colour says the rest. */
+:where(.pr-page, .pr-pop) .tag {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: var(--o-radius-pill);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 18px;
+  border: 1px solid var(--o-border);
+  color: var(--o-muted);
+  white-space: nowrap;
+}
+:where(.pr-page, .pr-pop) .tag.draft { background: var(--o-bg-subtle); }
+/* A status is a tag tinted as the state's pill is, its text in the text
+   colour: a fill in the accent would be the primary button's, beside which
+   a "new since review" sits, and an edge in a colour of its own would make
+   a family apart. Each status names only its colour. Reviewed is done, and
+   done recedes: it keeps the plain tag, and its tick says it. */
+:where(.pr-page, .pr-pop) .tag:is(.new, .updated, .conflict, .behind, .pending, .rd-changed, .rd-dropped) {
+  border-color: color-mix(in srgb, var(--state) 35%, transparent);
+  background: color-mix(in srgb, var(--state) 12%, var(--o-bg));
+  color: var(--o-fg);
+}
+:where(.pr-page, .pr-pop) .tag:is(.new, .updated) { --state: var(--o-accent); }
+:where(.pr-page, .pr-pop) .tag:is(.conflict, .behind, .pending) { --state: var(--o-warn-fg); }
+:where(.pr-page, .pr-pop) .tag.rd-changed { --state: var(--o-force); }
+:where(.pr-page, .pr-pop) .tag.rd-dropped { --state: var(--o-del-fg); }
+/* The checks of a pull request are a glyph: on a row a slot of its own
+   width, so titles start in line, and in the header a button that lists
+   them. Passing is the usual case and keeps quiet, a muted tick; failing and
+   pending take their colour, so they stand out from a column of passes. In
+   the header the button is a twin of the state's pill, tinted by its state,
+   a passing one neutral. */
+:where(.pr-page, .pr-pop) .ci { display: inline-block; flex: none; width: 14px; font-weight: 700; line-height: 1; text-align: center; }
+:where(.pr-page, .pr-pop) .checks-pass .ci,
+:where(.pr-page, .pr-pop) .ci.checks-pass { color: var(--o-muted); font-weight: 400; }
+/* On a row it keeps a hint of green, not to be taken for the tick of a row
+   up to date beside it. */
+
+:where(.pr-page, .pr-pop) .checks-fail .ci,
+:where(.pr-page, .pr-pop) .ci.checks-fail { color: var(--o-del-fg); }
+:where(.pr-page, .pr-pop) .checks-wait .ci,
+:where(.pr-page, .pr-pop) .ci.checks-wait { color: var(--o-warn-fg); }
+:where(.pr-page, .pr-pop) .ci-toggle {
+  --state: var(--o-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: var(--pill-h);
+  padding: 0 7px 0 6px;
+  border: 1px solid color-mix(in srgb, var(--state) 35%, transparent);
+  border-radius: var(--o-radius-pill);
+  background: color-mix(in srgb, var(--state) 12%, var(--o-bg));
+  color: var(--o-fg);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+:where(.pr-page, .pr-pop) .ci-toggle.checks-fail { --state: var(--o-del-fg); }
+:where(.pr-page, .pr-pop) .ci-toggle.checks-wait { --state: var(--o-warn-fg); }
+:where(.pr-page, .pr-pop) .ci-toggle:hover { background: color-mix(in srgb, var(--state) 22%, var(--o-bg)); }
+:where(.pr-page, .pr-pop) .ci-toggle[aria-expanded="true"] .chevron { transform: rotate(180deg); }
+
+/* The checks of the head, under the header: each with its result, and the
+   steps of an Actions job folded under it. The panel keeps to a part of
+   the window, so the diff still shows under it; a name takes only its own
+   width, so its Steps button sits beside it. */
+:where(.pr-page, .pr-pop) section.checks { max-height: min(40vh, 360px); margin: 8px 0; padding: 8px 12px; overflow: auto; border: 1px solid var(--o-border); border-radius: var(--o-radius-lg); }
+:where(.pr-page, .pr-pop) .checks-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+:where(.pr-page, .pr-pop) ul.checks-list { list-style: none; margin: 6px 0 0; padding: 0; }
+:where(.pr-page, .pr-pop) .check,
+:where(.pr-page, .pr-pop) .step { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; padding: 3px 0; }
+:where(.pr-page, .pr-pop) .check-glyph { flex: none; width: 1em; text-align: center; font-weight: 600; }
+:where(.pr-page, .pr-pop) .check-name { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+:where(.pr-page, .pr-pop) .check-name a { color: inherit; }
+:where(.pr-page, .pr-pop) .check-detail { white-space: nowrap; }
+:where(.pr-page, .pr-pop) .check .btn { flex: none; }
+:where(.pr-page, .pr-pop) .steps { flex-basis: 100%; margin: 2px 0 6px 24px; padding-left: 10px; border-left: 1px solid var(--o-border); }
+:where(.pr-page, .pr-pop) .steps ol { list-style: none; margin: 0; padding: 0; }
+/* What passed or was skipped is a muted count, opened on a click. */
+:where(.pr-page, .pr-pop) .checks-quiet { margin-top: 4px; }
+:where(.pr-page, .pr-pop) .checks-quiet > summary { width: fit-content; padding: 3px 0; color: var(--o-muted); font-size: var(--fs-sm); cursor: pointer; }
+:where(.pr-page, .pr-pop) .checks-quiet > summary:hover { color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .checks-quiet > :is(ul, ol) { margin-top: 0; }
+:where(.pr-page, .pr-pop) .steps-note { margin: 4px 0 4px 24px; }
+/* A check's glyph is its own, not that of the steps folded under it. As on
+   the header's toggle, passing keeps quiet, a muted tick, so one failure
+   among the steps is the colour of the list; failing and pending take
+   their colour. */
+:where(.pr-page, .pr-pop) :is(.check, .step).checks-pass > .check-glyph { color: var(--o-muted); }
+:where(.pr-page, .pr-pop) :is(.check, .step).checks-fail > .check-glyph { color: var(--o-del-fg); }
+:where(.pr-page, .pr-pop) :is(.check, .step).checks-wait > .check-glyph { color: var(--o-warn-fg); }
+:where(.pr-page, .pr-pop) :is(.check, .step).checks-skip > .check-glyph { color: var(--o-muted); }
+
+/* Review effort: the level and the reading time, "M · ~45 min", neutral,
+   since a big pull request is no alarm. No tint of its own: on tinted rows
+   and summaries it would take the text below 4.5:1. */
+:where(.pr-page, .pr-pop) .tag.effort {
+  min-width: 28px;
+  text-align: center;
+  color: var(--o-fg);
+  border-color: var(--o-border);
+  background: transparent;
+  cursor: help;
+}
+:where(.pr-page, .pr-pop) .tag.effort b { font-weight: 600; }
+:where(.pr-page, .pr-pop) .tag.effort .t { color: var(--o-muted); font-weight: 400; }
+
+/* The state of a pull request: text on a tint of its colour, after a dot of it. */
+:where(.pr-page, .pr-pop) .state {
+  --state: var(--o-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--pill-h);
+  padding: 0 9px 0 8px;
+  border: 1px solid color-mix(in srgb, var(--state) 35%, transparent);
+  border-radius: var(--o-radius-pill);
+  background: color-mix(in srgb, var(--state) 12%, var(--o-bg));
+  color: var(--o-fg);
+  font: 600 var(--fs-sm) var(--sans);
+  text-transform: capitalize;
+}
+:where(.pr-page, .pr-pop) .state::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--state); }
+:where(.pr-page, .pr-pop) .state.small { height: 18px; padding: 0 6px; font-size: var(--fs-xs); }
+:where(.pr-page, .pr-pop) .state-open { --state: var(--o-add-fg); }
+:where(.pr-page, .pr-pop) .state-merged { --state: var(--o-initial); }
+:where(.pr-page, .pr-pop) .state-closed { --state: var(--o-del-fg); }
+:where(.pr-page, .pr-pop) .state-draft,
+:where(.pr-page, .pr-pop) .state-unknown { --state: var(--o-muted); }
+
+:where(.pr-page, .pr-pop) .loading,
+:where(.pr-page, .pr-pop) .empty { padding: 32px; color: var(--o-muted); text-align: center; }
+:where(.pr-page, .pr-pop) .loading::after { content: ""; animation: dots 1.2s steps(4, end) infinite; }
+@keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+
+:where(.pr-page, .pr-pop) .error-box,
+:where(.pr-page, .pr-pop) .warn {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-radius: var(--o-radius-md);
+  border: 1px solid var(--o-warn-border);
+  background: var(--o-warn-bg);
+  color: var(--o-warn-fg);
+}
+:where(.pr-page, .pr-pop) .error-box { border-color: var(--o-del-fg); background: var(--o-del-bg); color: var(--o-del-fg); white-space: pre-wrap; font-family: var(--mono); font-size: var(--fs-sm); }
+/* Alone on the page, the box keeps off the window's edge. */
+.pr-page > .error-box { margin: 16px; }
+/* In the note over the diff a warning explains rather than alarms, as why
+   conflict markers show: its text in the page's colour after a warning
+   edge, as the composer's why. A failure keeps its box. */
+:where(.pr-page, .pr-pop) .warn.why { margin: 8px 0; padding: 2px 0 2px 10px; border: 0; border-left: 2px solid var(--o-warn-border); border-radius: 0; background: none; color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .warn ul { margin: 6px 0 0; padding-left: 20px; font-family: var(--mono); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* A path that goes to its file is a link in the warning's own colour. */
+:where(.pr-page, .pr-pop) .warn li a { color: inherit; text-decoration: underline; text-decoration-color: var(--o-warn-border); }
+:where(.pr-page, .pr-pop) .warn li a:hover { text-decoration-color: currentColor; }
+:where(.pr-page, .pr-pop) .more-paths { margin-top: 2px; }
+:where(.pr-page, .pr-pop) .more-paths > summary { width: fit-content; font-size: var(--fs-sm); cursor: pointer; }
+:where(.pr-page, .pr-pop) .more-paths > ul { margin-top: 0; }
+
+
+/* ---------- pull request page ----------
+
+   The header and the stack strip scroll away. Under them the left column,
+   with a tab for the files of the diff and one for the revisions, scrolls
+   alone beside the bar and the diff; the bar stays under the top bar. */
+
+:where(.pr-page, .pr-pop) .pr-header { padding: 16px 24px 12px; border-bottom: 1px solid var(--o-hairline); background: var(--o-bg); }
+/* Over a stack strip the header is one block with it: the strip's rule
+   closes both. */
+:where(.pr-page, .pr-pop) .stacked > .pr-header { padding-bottom: 6px; border-bottom: 0; }
+:where(.pr-page, .pr-pop) .pr-title { display: flex; align-items: center; gap: 12px; min-width: 0; color: var(--o-fg); }
+/* A long title takes a second line, rather than lose its end and its
+   number; a longer one still is cut at the end of that. */
+:where(.pr-page, .pr-pop) .pr-title h1 { display: -webkit-box; flex: 1; min-width: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--fs-2xl); font-weight: 600; line-height: 1.3; }
+:where(.pr-page, .pr-pop) .pr-title h1 .pre { color: var(--o-muted); font-weight: 500; }
+:where(.pr-page, .pr-pop) .pr-title h1 .num { color: var(--o-muted); font-weight: 400; }
+:where(.pr-page, .pr-pop) .pr-title > :not(h1) { flex: none; }
+/* The row has one height in every style: its ghosts take the pill's. */
+:where(.pr-page, .pr-pop) .pr-title > .btn.small,
+:where(.pr-page, .pr-pop) .pr-title > .picker.overflow > summary { height: var(--pill-h); }
+/* Who wants to merge what, the revisions and the labels, apart by dots.
+   Each part leads with its dot, and the dot of a part that starts a line
+   falls left of the box, which clips it: a wrapped line starts clean. A
+   part that wraps within itself, a long branch name or many labels, hangs
+   its next lines in by the dot, so they start at the box's edge too. */
+/* The dot that leads each line hangs off the left edge and is cut there;
+   only across, so the reviewers' verdicts, which stand out below their
+   pictures, show whole. */
+:where(.pr-page, .pr-pop) .pr-sub { margin-top: 6px; overflow: clip visible; color: var(--o-muted); font-size: var(--fs-md); }
+:where(.pr-page, .pr-pop) .pr-sub > div { display: flex; flex-wrap: wrap; align-items: center; row-gap: 4px; margin-left: -16px; }
+:where(.pr-page, .pr-pop) .pr-sub > div > :not(.labels) { padding-left: 16px; text-indent: -16px; }
+:where(.pr-page, .pr-pop) .pr-sub > div > *::before { content: "·"; display: inline-block; width: 16px; color: var(--o-fg-faint); text-align: center; text-indent: 0; }
+:where(.pr-page, .pr-pop) .pr-sub b { color: var(--o-fg); font-weight: 500; }
+/* Who opened it leads with their picture. */
+:where(.pr-page, .pr-pop) .pr-sub .by .avatar { width: 20px; height: 20px; margin-right: 6px; vertical-align: middle; }
+/* The branches are pills in the accent, as GitHub draws them. */
+:where(.pr-page, .pr-pop) .pr-sub code.branch { padding: 1px 7px; border-radius: var(--o-radius-pill); background: var(--o-accent-bg); color: var(--o-accent); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+:where(.pr-page, .pr-pop) :is(.pr-sub, .stack-path) code { padding: 0 5px; border-radius: var(--o-radius-sm); background: var(--o-bg-subtle); color: var(--o-fg); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .pr-sub .labels { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; padding-left: 16px; }
+:where(.pr-page, .pr-pop) .pr-sub .labels::before { margin-left: -16px; margin-right: -10px; }
+:where(.pr-page, .pr-pop) .pr-sub .label.quiet { color: var(--o-fg); }
+/* Who reviewed and who GitHub waits for, on a line of their own under it:
+   each group leads with its name, each reviewer with their picture and the
+   glyph of their verdict on its corner, a badge in the colour the checks
+   use. */
+:where(.pr-page, .pr-pop) .pr-sub .reviewers { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 8px 0 0; }
+:where(.pr-page, .pr-pop) .reviewers-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+:where(.pr-page, .pr-pop) .reviewers-head { color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .reviewer { display: inline-flex; align-items: center; gap: 6px; color: var(--o-fg); text-decoration: none; }
+:where(.pr-page, .pr-pop) a.reviewer:hover b { text-decoration: underline; }
+:where(.pr-page, .pr-pop) .face { position: relative; display: inline-flex; flex: none; }
+:where(.pr-page, .pr-pop) .face .avatar { width: 22px; height: 22px; }
+:where(.pr-page, .pr-pop) .face .ci {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid var(--face-ring, var(--o-bg));
+  border-radius: 50%;
+  background: var(--o-muted);
+  color: var(--o-bg);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+}
+:where(.pr-page, .pr-pop) :is(.reviewer.checks-pass .face, .face.checks-pass) .ci { background: var(--o-add-fg); }
+:where(.pr-page, .pr-pop) :is(.reviewer.checks-fail .face, .face.checks-fail) .ci { background: var(--o-del-fg); }
+:where(.pr-page, .pr-pop) :is(.reviewer.checks-wait .face, .face.checks-wait) .ci { background: var(--o-warn-fg); }
+:where(.pr-page, .pr-pop) .reviewer-rev { color: var(--o-muted); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .pr-header .warn { margin-bottom: 0; }
+:where(.pr-page, .pr-pop) .pr-sub .branches .into { color: var(--o-fg-faint); }
+/* The toggle of the activity column, lit while it shows. */
+:where(.pr-page, .pr-pop) .act-toggle { display: inline-flex; align-items: center; gap: 6px; }
+:where(.pr-page, .pr-pop) .act-toggle .ico svg { display: block; width: 14px; height: 14px; }
+:where(.pr-page, .pr-pop) .act-toggle[aria-pressed="true"] { background: var(--o-selected-bg); color: var(--o-fg); }
+
+/* ---------- the description and the activity ----------
+
+   The description is a card over the diff that folds. The activity is a
+   column at the right of the diff, as tall as the window and scrolled on
+   its own, as the files' column is at the left: who reviews it, then a
+   timeline of the opening, the pushes, the comments and the reviews. It
+   needs room: under 1360px it is not drawn, and the header names the
+   reviewers again, as it does while the column is hidden. */
+:where(.pr-page, .pr-pop) .pr-desc { margin: 16px 24px 4px; border: 1px solid var(--o-border); border-radius: var(--o-radius-lg); background: var(--o-bg); box-shadow: 0 1px 2px light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.3)); }
+:where(.pr-page, .pr-pop) .desc-head { display: flex; align-items: center; gap: 8px; min-height: var(--sec-h); padding: 4px 12px 4px 6px; border-bottom: 1px solid var(--o-hairline); color: var(--o-muted); font-size: var(--fs-sm); cursor: pointer; }
+:where(.pr-page, .pr-pop) .pr-desc.folded .desc-head { border-bottom: 0; }
+:where(.pr-page, .pr-pop) .pr-desc.folded .pr-desc-body { display: none; }
+:where(.pr-page, .pr-pop) .desc-fold { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; background: none; }
+:where(.pr-page, .pr-pop) .pr-desc.folded .chevron { transform: rotate(-90deg); }
+:where(.pr-page, .pr-pop) .desc-icon { display: inline-flex; flex: none; color: var(--o-accent); }
+:where(.pr-page, .pr-pop) .desc-icon svg { width: 16px; height: 16px; }
+:where(.pr-page, .pr-pop) .desc-title { margin: 0; color: var(--o-fg); font-size: var(--fs-base); font-weight: 600; }
+:where(.pr-page, .pr-pop) .desc-by { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin-left: 4px; overflow: hidden; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .desc-by .avatar { width: 18px; height: 18px; }
+:where(.pr-page, .pr-pop) .desc-by b { color: var(--o-fg); font-weight: 500; }
+:where(.pr-page, .pr-pop) .desc-head .gh { flex: none; color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .desc-head .gh:hover { color: var(--o-accent); text-decoration: none; }
+:where(.pr-page, .pr-pop) .desc-head label.viewed { flex: none; }
+/* Its text reads as a document: a size up from the diff's, in roomy
+   margins and lines no longer than the eye takes in. */
+:where(.pr-page, .pr-pop) .pr-desc-body { padding: 18px 24px 20px; }
+:where(.pr-page, .pr-pop) .pr-desc-body > p { margin: 0; }
+:where(.pr-page, .pr-pop) .pr-desc-body .md { max-width: 92ch; font-size: var(--fs-base); line-height: 1.6; }
+:where(.pr-page, .pr-pop) .pr-desc-body .md :is(h1, h2) { font-size: var(--fs-xl); }
+:where(.pr-page, .pr-pop) .pr-desc-body .md h1:first-child,
+:where(.pr-page, .pr-pop) .pr-desc-body .md h2:first-child { margin-top: 0; }
+
+:where(.pr-page, .pr-pop) .pr-activity {
+  position: sticky;
+  top: var(--topbar-h);
+  flex: 0 0 var(--act-w, 300px);
+  height: calc(100vh - var(--topbar-h) - var(--cmdline-h));
+  overflow-y: auto;
+  border-left: 1px solid var(--o-hairline);
+  background: var(--o-bg-subtle);
+  overscroll-behavior: contain;
+  --face-ring: var(--o-bg-subtle);
+}
+:where(.pr-page, .pr-pop) .act-item.card { --face-ring: var(--o-bg); }
+:where(.pr-page, .pr-pop) .pr-activity[hidden] { display: none; }
+@media (width < 1360px) { :where(.pr-page, .pr-pop) .pr-activity,
+:where(.pr-page, .pr-pop) .act-toggle { display: none; } }
+@media (width >= 1360px) {
+  .pr-page:has(.pr-activity:not([hidden])) .pr-header .reviewers { display: none; }
+  /* The composer stands over the diff, clear of the column too. */
+  body:has(.pr-activity:not([hidden])) dialog.composer { right: calc(var(--act-w, 300px) + var(--gutter)); }
+}
+:where(.pr-page, .pr-pop) .act-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; height: var(--bar-h); padding: 0 12px 0 16px; border-bottom: 1px solid var(--o-hairline); background: var(--o-bg-subtle); }
+:where(.pr-page, .pr-pop) .act-head h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+:where(.pr-page, .pr-pop) .act-head .icon-btn { display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-xl); }
+:where(.pr-page, .pr-pop) .act-section { padding: 12px 16px 4px; }
+:where(.pr-page, .pr-pop) .act-section + .act-section { border-top: 1px solid var(--o-hairline); }
+:where(.pr-page, .pr-pop) .act-section h3 { margin: 0 0 8px; color: var(--o-muted); font-size: var(--fs-xs); font-weight: 600; }
+:where(.pr-page, .pr-pop) .act-section > p { margin: 0 0 8px; font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .act-reviewers { display: grid; gap: 8px; margin: 0 0 8px; padding: 0; list-style: none; font-size: var(--fs-md); }
+:where(.pr-page, .pr-pop) .act-reviewers li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+:where(.pr-page, .pr-pop) .act-reviewers li > .muted { flex: none; font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .act-reviewers .reviewer { min-width: 0; padding-block: 3px; }
+:where(.pr-page, .pr-pop) .act-reviewers .reviewer b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .act-more { display: block; margin-bottom: 8px; font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .act-list { display: flex; flex-direction: column; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+:where(.pr-page, .pr-pop) .act-item { min-width: 0; font-size: var(--fs-sm); }
+/* A comment or a review with words is a card; the opening, a push and a
+   verdict without words are a line, its mark where a card has its face. */
+:where(.pr-page, .pr-pop) .act-item.card { padding: 8px 10px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-lg); background: var(--o-bg); }
+:where(.pr-page, .pr-pop) .act-item:not(.card) { padding: 0 10px; color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .act-item:not(.card) b { color: var(--o-fg); font-weight: 500; }
+:where(.pr-page, .pr-pop) .act-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+:where(.pr-page, .pr-pop) .act-what { flex: 1; min-width: 0; color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .act-what b { color: var(--o-fg); font-weight: 600; }
+:where(.pr-page, .pr-pop) .act-when { flex: none; color: var(--o-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+:where(.pr-page, .pr-pop) .act-line .gh { flex: none; color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .act-line .gh:hover { color: var(--o-accent); text-decoration: none; }
+:where(.pr-page, .pr-pop) .act-item .tag { margin-left: 6px; padding: 0 5px; font-size: var(--fs-xs); line-height: 16px; }
+:where(.pr-page, .pr-pop) .act-verdict { font-weight: 500; }
+:where(.pr-page, .pr-pop) .act-verdict.checks-pass { color: var(--o-add-fg); }
+:where(.pr-page, .pr-pop) .act-verdict.checks-fail { color: var(--o-del-fg); }
+:where(.pr-page, .pr-pop) .push-dot { flex: none; box-sizing: border-box; width: 10px; height: 10px; margin: 0 6px; border: 2px solid var(--o-push); border-radius: 50%; }
+:where(.pr-page, .pr-pop) .act-item.push { display: flex; align-items: center; gap: 8px; }
+:where(.pr-page, .pr-pop) .act-item.kind-force-push .push-dot { border-color: var(--o-force); }
+:where(.pr-page, .pr-pop) .act-item.opened .face .avatar { width: 22px; height: 22px; }
+:where(.pr-page, .pr-pop) .act-body { margin: 6px 0 0 30px; color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .act-item.bot > details > summary { list-style: none; cursor: pointer; }
+:where(.pr-page, .pr-pop) .act-item.bot > details > summary::-webkit-details-marker { display: none; }
+:where(.pr-page, .pr-pop) .act-item.bot:not(:has(details[open])) { background: transparent; }
+
+/* What GitHub renders from Markdown. */
+:where(.pr-page, .pr-pop) .md { overflow-wrap: anywhere; font-size: var(--fs-md); line-height: var(--lh); }
+:where(.pr-page, .pr-pop) .act-body .md { font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .md > :first-child { margin-top: 0; }
+:where(.pr-page, .pr-pop) .md > :last-child { margin-bottom: 0; }
+:where(.pr-page, .pr-pop) .md :is(p, ul, ol, pre, table, blockquote) { margin: 0 0 10px; }
+:where(.pr-page, .pr-pop) .md :is(h1, h2, h3, h4) { margin: 16px 0 8px; font-weight: 600; line-height: 1.25; }
+:where(.pr-page, .pr-pop) .md h1 { font-size: var(--fs-2xl); }
+:where(.pr-page, .pr-pop) .md h2 { padding-bottom: 4px; border-bottom: 1px solid var(--o-hairline); font-size: var(--fs-xl); }
+:where(.pr-page, .pr-pop) .md :is(h3, h4) { font-size: var(--fs-lg); }
+:where(.pr-page, .pr-pop) .md :is(ul, ol) { padding-left: 22px; }
+:where(.pr-page, .pr-pop) .md li + li { margin-top: 2px; }
+:where(.pr-page, .pr-pop) .md code { padding: 1px 5px; border-radius: var(--o-radius-sm); background: var(--o-bg-subtle); font: 0.9em var(--mono); }
+:where(.pr-page, .pr-pop) .md pre { overflow: auto; padding: 10px 12px; border-radius: var(--o-radius-md); background: var(--o-bg-subtle); }
+:where(.pr-page, .pr-pop) .md pre code { padding: 0; background: none; }
+:where(.pr-page, .pr-pop) .md blockquote { margin-left: 0; padding: 0 12px; border-left: 3px solid var(--o-border); color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .md img { max-width: 100%; height: auto; }
+:where(.pr-page, .pr-pop) .md table { display: block; overflow: auto; border-collapse: collapse; }
+:where(.pr-page, .pr-pop) .md :is(th, td) { padding: 4px 10px; border: 1px solid var(--o-border-muted); }
+:where(.pr-page, .pr-pop) .md th { background: var(--o-bg-subtle); font-weight: 600; }
+:where(.pr-page, .pr-pop) .md hr { border: 0; border-top: 1px solid var(--o-hairline); }
+:where(.pr-page, .pr-pop) .md details > summary { cursor: pointer; }
+:where(.pr-page, .pr-pop) .md input[type="checkbox"] { margin-right: 6px; }
+/* A long text is cut short under a fade until asked for (clampBox), once
+   it was measured: one not measured yet shows whole. */
+:where(.pr-page, .pr-pop) .clampable.clamped { max-height: var(--clamp, 320px); overflow: hidden; mask-image: linear-gradient(to bottom, black 65%, transparent); }
+:where(.pr-page, .pr-pop) .show-more { margin-top: 4px; padding: 0; border: 0; background: none; color: var(--o-accent); font: var(--fs-sm) var(--sans); cursor: pointer; }
+:where(.pr-page, .pr-pop) .show-more:hover { text-decoration: underline; }
+/* A note under a menu's rows keeps to one line, as they do: it widens the
+   menu rather than wrap under rows a mono style draws narrower. */
+:where(.pr-page, .pr-pop) .menu-note { margin: 2px 8px 4px; color: var(--o-muted); font-size: var(--fs-xs); white-space: nowrap; }
+
+:where(.pr-page, .pr-pop) .layout { display: flex; align-items: flex-start; }
+
+:where(.pr-page, .pr-pop) .sidebar {
+  position: sticky;
+  top: var(--topbar-h);
+  flex: 0 0 310px;
+  height: calc(100vh - var(--topbar-h) - var(--cmdline-h));
+  overflow-y: auto;
+  padding: 12px 12px 40px;
+  border-right: 1px solid var(--o-border);
+  background: var(--o-bg-subtle);
+}
+
+/* The left column of a pull request: its tabs stay at its top, as tall as
+   the bar beside it, and each tab keeps its own scroll. */
+:where(.pr-page, .pr-pop) .sidebar.pr-side { flex-basis: var(--side-w); padding: 0; border-right-color: var(--o-hairline); }
+/* Three tabs keep to the column: past its width they scroll, never spill. */
+:where(.pr-page, .pr-pop) .side-tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 14px; overflow-x: auto; scrollbar-width: none; height: var(--bar-h); padding: 0 12px; border-bottom: 1px solid var(--o-hairline); background: var(--o-bg-subtle); }
+:where(.pr-page, .pr-pop) .side-tabs .ctl { display: inline-flex; align-items: center; gap: 6px; height: 100%; padding: 0 2px; border: 0; border-radius: 0; background: none; color: var(--o-muted); font: 500 var(--fs-md) var(--sans); white-space: nowrap; }
+:where(.pr-page, .pr-pop) .side-tabs .ctl:hover { background: none; color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .side-tabs .ctl[aria-selected="true"] { color: var(--o-fg); box-shadow: inset 0 -2px 0 var(--highlight); }
+:where(.pr-page, .pr-pop) .side-tabs .ctl:disabled { color: var(--o-fg-faint); cursor: default; }
+:where(.pr-page, .pr-pop) .side-tabs .n { color: var(--o-muted); font-size: var(--fs-sm); font-weight: 400; font-variant-numeric: tabular-nums; }
+:where(.pr-page, .pr-pop) .side-tabs .ctl:disabled .n { color: var(--o-fg-faint); }
+:where(.pr-page, .pr-pop) .pr-side .loading,
+:where(.pr-page, .pr-pop) .pr-side .empty { padding: 24px 12px; font-size: var(--fs-sm); }
+
+/* The Files tab: what the diff holds, a filter, how many files are viewed
+   and the review effort, then the files under the folder lines, and the
+   moved lines in a foot. How the files are
+   grouped is in the View menu, so the first file comes soon. */
+:where(.pr-page, .pr-pop) .tree { --tree-pad: 6px; --tree-indent: 16px; padding: 10px 10px 16px 12px; }
+:where(.pr-page, .pr-pop) .tree-head { margin-bottom: 8px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+:where(.pr-page, .pr-pop) .tree-head .tag { margin-left: 4px; }
+/* A part wraps whole, never "16" on one line and "yours" on the next; the
+   total is in the code face, as every count of the column. Each part is a
+   block in the line, so the line breaks between them: the separator a part
+   ends with is inside it, and kept, so no line starts with one. */
+:where(.pr-page, .pr-pop) .tree-head > :is(.muted, .fstat) { display: inline-block; white-space: pre; }
+:where(.pr-page, .pr-pop) .tree .tree-head .fstat { font-size: inherit; }
+:where(.pr-page, .pr-pop) .tree .tree-filter { display: block; width: 100%; min-width: 0; height: var(--ctl); margin-bottom: 8px; }
+:where(.pr-page, .pr-pop) .tree-progress { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--o-muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .tree-progress .meter { flex: 1; min-width: 0; height: 4px; overflow: hidden; border-radius: var(--o-radius-pill); background: var(--o-hairline); }
+:where(.pr-page, .pr-pop) .tree-progress .meter i { display: block; height: 100%; background: var(--o-muted); }
+/* The meter gives way to the effort, which keeps whole, as the count does. */
+:where(.pr-page, .pr-pop) .tree-progress .tag.effort { flex: none; }
+:where(.pr-page, .pr-pop) .tree-notice { margin-bottom: 6px; color: var(--o-muted); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .tree-list,
+:where(.pr-page, .pr-pop) .tree-list ul { list-style: none; margin: 0; padding: 0; }
+:where(.pr-page, .pr-pop) .tree li[hidden] { display: none; }
+/* The files hang under their folders, as on GitHub: each level steps in
+   by --tree-indent, and a thin guide runs down from each folder's chevron
+   along the rows it holds. A folder row folds its rows away (.away). */
+:where(.pr-page, .pr-pop) .tree li { --depth: 0; }
+:where(.pr-page, .pr-pop) .tree li:is(.dir, [data-dir]) {
+  background: repeating-linear-gradient(to right, var(--o-hairline) 0 1px, transparent 1px var(--tree-indent)) calc(var(--tree-pad) + 6.5px) 0 / calc(var(--depth) * var(--tree-indent)) 100% no-repeat;
+}
+:where(.pr-page, .pr-pop) .tree li.away { display: none; }
+:where(.pr-page, .pr-pop) .tree li a,
+:where(.pr-page, .pr-pop) .tree .dir-row { display: flex; align-items: center; gap: 6px; height: var(--tree-row-h); padding: 0 6px 0 calc(var(--tree-pad) + var(--depth) * var(--tree-indent)); border-radius: var(--o-radius-md); color: var(--o-fg); font-size: var(--fs-md); }
+:where(.pr-page, .pr-pop) .tree .dir-row { width: 100%; border: 0; background: none; font-family: inherit; text-align: left; cursor: pointer; }
+:where(.pr-page, .pr-pop) .tree li a:hover,
+:where(.pr-page, .pr-pop) .tree .dir-row:hover { background: var(--o-hover-bg); text-decoration: none; }
+/* A folder's chevron sits in the column of its files' icons; its name is
+   cut from its start, so a long chain keeps the folder it ends in. */
+:where(.pr-page, .pr-pop) .tree .dir-row .chevron { margin: 0 4px 0 3px; }
+:where(.pr-page, .pr-pop) .tree li.dir.shut .chevron { transform: rotate(-90deg); }
+:where(.pr-page, .pr-pop) .tree .dir-row .name { direction: rtl; }
+:where(.pr-page, .pr-pop) .tree .ficon { display: inline-flex; flex: none; color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .tree .ficon svg { width: 16px; height: 16px; }
+:where(.pr-page, .pr-pop) .tree .dir-row .ficon { color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .tree :is(li a, .dir-row):focus-visible { outline: none; border-radius: 0 var(--o-radius-md) var(--o-radius-md) 0; background: var(--o-hover-bg); box-shadow: inset 2px 0 0 var(--o-accent); }
+/* The file under the bars: you are here, while the diff scrolls. It is a
+   fill, as the nav's view shown is, never the accent: the bar is the keys'
+   cursor's alone, and --o-selected-bg shows in every theme. Hover and the
+   focus lay their lift over its fill, so they still show on it. Forced
+   colours drop fills and edges: it takes a thin ring there, thinner than
+   the focus's. */
+:where(.pr-page, .pr-pop) .tree li a[aria-current] { border-radius: 0 var(--o-radius-md) var(--o-radius-md) 0; background: var(--o-selected-bg); box-shadow: inset 2px 0 0 var(--highlight); }
+:where(.pr-page, .pr-pop) .tree li a[aria-current]:is(:hover, :focus-visible) { background: linear-gradient(var(--o-hover-bg), var(--o-hover-bg)), var(--o-selected-bg); }
+@media (forced-colors: active) { :where(.pr-page, .pr-pop) .tree li a[aria-current] { outline: 1px solid CanvasText; outline-offset: -1px; } }
+/* A file's bar, under its name: its lines against the biggest file's,
+   green as far as they are added, red for the rest (app.js). It stays
+   faint until the row is hovered, focused or under the bars, and fainter
+   once the file is viewed. */
+:where(.pr-page, .pr-pop) .tree li a.sized { position: relative; }
+:where(.pr-page, .pr-pop) .tree li a.sized::after {
+  --from: calc(var(--tree-pad) + var(--depth) * var(--tree-indent) + 22px);
+  content: ""; position: absolute; left: var(--from); bottom: 3px; height: 2px; border-radius: 1px;
+  width: calc((100% - var(--from) - 8px) * var(--size));
+  background: linear-gradient(to right, var(--o-add-fg) var(--adds), var(--o-del-fg) var(--adds));
+  opacity: 0.35; pointer-events: none;
+}
+:where(.pr-page, .pr-pop) .tree li a.sized:is(:hover, :focus-visible, [aria-current])::after { opacity: 0.8; }
+:where(.pr-page, .pr-pop) .tree li.viewed a.sized::after { opacity: 0.15; }
+@media (forced-colors: active) { :where(.pr-page, .pr-pop) .tree li a.sized::after { display: none; } }
+/* The triage under the meter: a chip for each place files stand in the
+   review, with how many; the one pressed fills, as a pick does, and the
+   tree shows only its files. A dot gives each its colour: changed since
+   viewed in the warning's, not viewed in the accent, viewed muted. */
+:where(.pr-page, .pr-pop) .tree-triage { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; }
+:where(.pr-page, .pr-pop) button.triage { display: inline-flex; align-items: center; gap: 5px; height: var(--ctl-sm); padding: 0 8px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-pill); background: none; color: var(--o-muted); font: var(--fs-xs) var(--sans); cursor: pointer; }
+:where(.pr-page, .pr-pop) button.triage:hover { background: var(--o-hover-bg); color: var(--o-fg); }
+:where(.pr-page, .pr-pop) button.triage[aria-pressed="true"] { border-color: var(--o-border); background: var(--o-selected-bg); color: var(--o-fg); }
+:where(.pr-page, .pr-pop) button.triage .n { color: var(--o-fg); font-variant-numeric: tabular-nums; }
+:where(.pr-page, .pr-pop) button.triage:is(.t-again, .t-new, .t-viewed)::before { content: ""; width: 6px; height: 6px; border-radius: 50%; }
+:where(.pr-page, .pr-pop) button.triage.t-again::before { background: var(--o-warn-fg); }
+:where(.pr-page, .pr-pop) button.triage.t-new::before { background: var(--o-accent); }
+:where(.pr-page, .pr-pop) button.triage.t-viewed::before { background: var(--o-muted); }
+/* A file viewed once and changed since has its icon in the warning's
+   colour, until it is viewed again. */
+:where(.pr-page, .pr-pop) .tree li.again:not(.viewed) .tick { color: var(--o-warn-fg); }
+/* The base changed the file too between the two revisions (app.js). */
+:where(.pr-page, .pr-pop) .base-mark { flex: none; color: var(--o-accent); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .tag.base-touched { color: var(--o-accent); }
+/* A viewed file has a check in place of its icon, muted, and its name
+   steps back: done recedes. */
+:where(.pr-page, .pr-pop) .tick { position: relative; width: 16px; height: 16px; }
+:where(.pr-page, .pr-pop) .tree li.viewed .tick svg { visibility: hidden; }
+:where(.pr-page, .pr-pop) .tree li.viewed .tick::after { content: ""; position: absolute; top: 2.5px; left: 5.5px; width: 4px; height: 8px; border: solid var(--o-muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+@media (forced-colors: active) { :where(.pr-page, .pr-pop) .tree li.viewed .tick::after { border-color: CanvasText; } }
+/* A file's status at the end of its row, as on GitHub: a square in its
+   colour, a plus added, a minus deleted, a dot modified, an arrow renamed. */
+:where(.pr-page, .pr-pop) .tree .st-icon { margin-left: 2px; }
+:where(.pr-page, .pr-pop) .tree .st-icon.s-A { color: var(--o-add-fg); background: none; }
+:where(.pr-page, .pr-pop) .tree .st-icon.s-D { color: var(--o-del-fg); background: none; }
+:where(.pr-page, .pr-pop) .tree .st-icon:is(.s-M, .s-T) { color: var(--o-warn-fg); }
+:where(.pr-page, .pr-pop) .tree li.viewed .st-icon { opacity: 0.6; }
+:where(.pr-page, .pr-pop) .tree .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .tree li.viewed .name { color: var(--o-muted); }
+/* A file's counts and its letter are muted until its row is hovered or has
+   the focus: a column of greens and reds would outshout the names, and the
+   letter says added or deleted by itself. */
+:where(.pr-page, .pr-pop) .tree .fstat { font-size: var(--fs-xs); }
+:where(.pr-page, .pr-pop) .tree li a:not(:hover, :focus-visible) .fstat :is(.add, .del):not(.zero) { color: var(--o-muted); }
+/* A side that changed nothing, −0, is faint wherever counts are. */
+:where(.pr-page, .pr-pop) :is(.add, .del).zero { color: var(--o-fg-faint); }
+:where(.pr-page, .pr-pop) .conflict-mark { flex: none; color: var(--o-warn-fg); font-weight: 700; }
+:where(.pr-page, .pr-pop) .yours-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--o-fg); }
+/* The pull requests of a stack that change a file: a dot each, five at
+   most, overlapping in a ring of the page's ground so the name keeps its
+   room. */
+:where(.pr-page, .pr-pop) .tree .pr-tags { align-items: center; gap: 0; }
+:where(.pr-page, .pr-pop) .tree .tag.pr-tag { width: 8px; height: 8px; padding: 0; border: 0; font-size: 0; }
+:where(.pr-page, .pr-pop) .tree .tag.pr-tag::before { box-shadow: 0 0 0 1px var(--o-bg); }
+:where(.pr-page, .pr-pop) .tree .pr-tag + .pr-tag { margin-left: -3px; }
+:where(.pr-page, .pr-pop) .tree .pr-tags .more { margin-left: 1px; color: var(--o-muted); font-size: var(--fs-xs); }
+:where(.pr-page, .pr-pop) .tree :is(.gen-group, .owner-group) > details > summary { display: flex; align-items: center; gap: 6px; padding: 8px 6px 2px 10px; color: var(--o-muted); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+:where(.pr-page, .pr-pop) .tree :is(.gen-group, .owner-group) > details > summary:hover { color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .tree :is(.gen-group, .owner-group) > details > summary .n { font-weight: 400; }
+:where(.pr-page, .pr-pop) .tree :is(.gen-group, .owner-group) > details > summary .fstat { margin-left: auto; font-weight: 400; }
+/* A group's counts are muted as its files' are; the head's total keeps its colours. */
+:where(.pr-page, .pr-pop) .tree :is(.gen-group, .owner-group) > details > summary:not(:hover) .fstat :is(.add, .del):not(.zero) { color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .tree .owner-group.yours > details > summary { color: var(--o-fg); }
+/* A group's chevron says it folds, as a file's and a section's do; groups
+   stand a little apart, so a closed one does not read as the head of the
+   next. */
+:where(.pr-page, .pr-pop) .tree :is(.gen-group, .owner-group) > details:not([open]) > summary .chevron { transform: rotate(-90deg); }
+:where(.pr-page, .pr-pop) .tree :is(.gen-group, .owner-group) + :is(.gen-group, .owner-group) { margin-top: 6px; }
+:where(.pr-page, .pr-pop) .tree-none { margin: 8px 10px; color: var(--o-muted); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .tree-foot { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--o-hairline); color: var(--o-muted); font-size: var(--fs-sm); line-height: 1.7; }
+
+/* The Revisions tab: a line a revision under the day of its push, on a
+   rail. Each node sits on the rail and tells its kind by its shape, not its
+   colour: the first push a ring, a push a dot, a force push a smaller dot
+   in a ring, a revision no longer on GitHub a dashed ring. The range
+   compared is a band, its nodes in the accent. */
+:where(.pr-page, .pr-pop) .timeline { padding: 8px 8px 24px; }
+
+/* The Comments tab: the search box and Filters on a row, the state below
+   them, then the filters when shown, or the ones set as chips; the threads
+   by file, each a button of three lines: who started it, where and when,
+   its first words, what it holds. A resolved one is muted. */
+:where(.pr-page, .pr-pop) .thread-panel { padding: 10px 10px 24px 12px; }
+:where(.pr-page, .pr-pop) .tf-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 12px; }
+:where(.pr-page, .pr-pop) .tf-row { display: flex; align-items: flex-start; gap: 6px; }
+:where(.pr-page, .pr-pop) .tf-query { flex: 1; }
+/* Filters is a funnel, square, with the count of the filters set after it
+   in the accent; open, it stays pressed. */
+:where(.pr-page, .pr-pop) .tf-toggle { flex: none; justify-content: center; gap: 4px; min-width: var(--ctl); height: var(--ctl); padding: 0 8px; }
+:where(.pr-page, .pr-pop) .tf-toggle .funnel { display: inline-flex; }
+:where(.pr-page, .pr-pop) .tf-toggle .funnel svg { width: 15px; height: 15px; }
+:where(.pr-page, .pr-pop) .tf-toggle[aria-expanded="true"] { background: var(--o-bg-subtle); color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .tf-toggle.on { border-color: var(--o-accent); color: var(--o-accent); }
+:where(.pr-page, .pr-pop) .tf-toggle.on .n { color: var(--o-accent); font-weight: 600; }
+:where(.pr-page, .pr-pop) .tf-toggle .n,
+:where(.pr-page, .pr-pop) .tf-seg .n { color: var(--o-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+:where(.pr-page, .pr-pop) .tf-seg { display: flex; padding: 2px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-md); background: var(--o-bg); }
+:where(.pr-page, .pr-pop) .tf-seg .ctl { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 5px; height: 24px; padding: 0 6px; border: 0; border-radius: var(--o-radius-sm); background: none; color: var(--o-muted); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .tf-seg .ctl:hover { color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .tf-seg .ctl[aria-pressed="true"] { background: var(--o-bg-subtle); color: var(--o-fg); font-weight: 600; box-shadow: 0 0 0 1px var(--o-border-muted); }
+:where(.pr-page, .pr-pop) .tf-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-lg); background: var(--o-bg); }
+:where(.pr-page, .pr-pop) .tf-field { display: grid; gap: 3px; min-width: 0; color: var(--o-muted); font-size: var(--fs-xs); font-weight: 500; }
+:where(.pr-page, .pr-pop) .tf-field select { width: 100%; min-width: 0; height: var(--ctl-sm); padding: 0 6px; border: 1px solid var(--o-border); border-radius: var(--o-radius-md); background: var(--o-bg); color: var(--o-fg); font: var(--fs-sm) var(--sans); }
+:where(.pr-page, .pr-pop) .tf-checks { display: grid; gap: 4px; padding-top: 2px; }
+:where(.pr-page, .pr-pop) .tf-check { display: flex; align-items: center; gap: 6px; color: var(--o-fg); font-size: var(--fs-sm); cursor: pointer; }
+:where(.pr-page, .pr-pop) .tf-clear { justify-self: start; font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .tf-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+:where(.pr-page, .pr-pop) .tf-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 22px; padding: 0 4px 0 8px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-pill); background: var(--o-bg); color: var(--o-fg); font-size: var(--fs-xs); cursor: pointer; }
+:where(.pr-page, .pr-pop) .tf-chip:hover { border-color: var(--o-border); }
+:where(.pr-page, .pr-pop) .tf-chip .x { color: var(--o-muted); font-size: var(--fs-md); line-height: 1; }
+:where(.pr-page, .pr-pop) .tf-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+:where(.pr-page, .pr-pop) .tf-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+:where(.pr-page, .pr-pop) .tf-group h3 { display: flex; align-items: baseline; gap: 0; min-width: 0; margin: 0; padding: 0 2px; font: 400 var(--fs-xs)/1.4 var(--mono); }
+:where(.pr-page, .pr-pop) .tf-group h3 .dir { flex: 0 100 auto; min-width: 0; overflow: hidden; color: var(--o-muted); text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+:where(.pr-page, .pr-pop) .tf-group h3 b { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--o-fg); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .tf-group h3 .n { flex: none; margin-left: 6px; color: var(--o-muted); font-family: var(--sans); }
+:where(.pr-page, .pr-pop) .tf-item { display: grid; gap: 4px; width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-lg); background: var(--o-bg); color: var(--o-fg); font: var(--fs-sm)/var(--lh) var(--sans); text-align: left; cursor: pointer; }
+:where(.pr-page, .pr-pop) .tf-item:hover { border-color: var(--o-border); box-shadow: 0 1px 2px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.3)); }
+:where(.pr-page, .pr-pop) .tf-item.resolved { background: transparent; }
+:where(.pr-page, .pr-pop) .tf-item.resolved :is(.tf-excerpt, .tf-item-head b) { color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .tf-item-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+:where(.pr-page, .pr-pop) .tf-item-head .avatar { flex: none; width: 18px; height: 18px; }
+:where(.pr-page, .pr-pop) .tf-item-head b { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .tf-item .lref { flex: none; font: 600 var(--fs-xs) var(--mono); }
+:where(.pr-page, .pr-pop) .tf-item .lref.add { color: var(--o-add-fg); }
+:where(.pr-page, .pr-pop) .tf-item .lref.del { color: var(--o-del-fg); }
+:where(.pr-page, .pr-pop) .tf-item .lref.old { color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .tf-when { flex: none; color: var(--o-muted); font-size: var(--fs-xs); white-space: nowrap; }
+:where(.pr-page, .pr-pop) .tf-excerpt { display: -webkit-box; overflow: hidden; color: var(--o-fg); -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+:where(.pr-page, .pr-pop) .tf-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--o-muted); font-size: var(--fs-xs); }
+:where(.pr-page, .pr-pop) .tf-tag { padding: 0 6px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-pill); line-height: 16px; }
+:where(.pr-page, .pr-pop) .tf-tag.waiting { border-color: var(--o-accent); color: var(--o-accent); }
+/* A thread gone to from the Comments tab flashes, as a moved line does. */
+:where(.pr-page, .pr-pop) details.thread.flash { animation: thread-flash 1.6s ease-out; }
+@keyframes thread-flash { from { box-shadow: 0 0 0 3px var(--o-accent); } }
+:where(.pr-page, .pr-pop) .revs { --rail-x: 20px; --node-bg: var(--o-bg-subtle); position: relative; list-style: none; margin: 0; padding: 0; }
+:where(.pr-page, .pr-pop) .revs::before { content: ""; position: absolute; left: calc(var(--rail-x) - 0.75px); top: 12px; bottom: 12px; border-left: 1.5px solid var(--o-fg-faint); }
+:where(.pr-page, .pr-pop) .rev { --node: var(--o-muted); position: relative; }
+:where(.pr-page, .pr-pop) .rev:is(.in-range, .is-to) { --node: var(--o-accent); --node-bg: var(--o-accent-bg); }
+:where(.pr-page, .pr-pop) .rev::before {
+  content: "";
+  position: absolute;
+  left: var(--rail-x);
+  top: calc(var(--rev-row-h) / 2);
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--node);
+  translate: -50% -50%;
+  z-index: 1;
+}
+:where(.pr-page, .pr-pop) .rev.kind-initial::before { border: 1.5px solid var(--node); background: var(--node-bg); }
+:where(.pr-page, .pr-pop) .rev.kind-force-push::before { width: 7px; height: 7px; box-shadow: 0 0 0 1.5px var(--node-bg), 0 0 0 3px var(--node); }
+:where(.pr-page, .pr-pop) .rev.missing::before { width: 9px; height: 9px; border: 1.5px dashed var(--o-fg-faint); background: var(--node-bg); box-shadow: none; }
+/* Forced colours would paint a node as the page and drop its ring, which
+   leaves a gap in the rail: the nodes keep the theme's colours. */
+@media (forced-colors: active) { :where(.pr-page, .pr-pop) .rev::before { forced-color-adjust: none; } }
+/* A heading covers the rail as a revision's line does, so inside the band
+   the band shows unbroken. */
+:where(.pr-page, .pr-pop) .revs li.day { position: relative; padding: 8px 0 2px 30px; color: var(--o-muted); font-size: var(--fs-xs); font-weight: 500; }
+:where(.pr-page, .pr-pop) .revs li.day.in-range { background: var(--o-accent-bg); }
+:where(.pr-page, .pr-pop) .rev-line { display: flex; align-items: center; gap: 4px; height: var(--rev-row-h); padding: 0 4px 0 30px; border-radius: var(--o-radius-md); font-size: var(--fs-md); }
+:where(.pr-page, .pr-pop) .rev-line:hover { background-image: linear-gradient(var(--o-hover-bg), var(--o-hover-bg)); }
+:where(.pr-page, .pr-pop) .rev:is(.in-range, .is-to) > .rev-line { border-radius: 0; background-color: var(--o-accent-bg); }
+:where(.pr-page, .pr-pop) .rev.is-from > .rev-line { border-radius: var(--o-radius-md) var(--o-radius-md) 0 0; }
+:where(.pr-page, .pr-pop) .rev.is-to > .rev-line { border-radius: 0 0 var(--o-radius-md) var(--o-radius-md); }
+:where(.pr-page, .pr-pop) .rev-line > .rev-main { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; height: 100%; color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .rev-line > .rev-main:hover { text-decoration: none; }
+:where(.pr-page, .pr-pop) .rev-line > .rev-main:focus-visible { outline: none; }
+/* The focus bar squares the left corners only: a line inside the band
+   keeps the corners the band gives it. */
+:where(.pr-page, .pr-pop) .rev-line:has(> .rev-main:focus-visible) { border-top-left-radius: 0; border-bottom-left-radius: 0; background-image: linear-gradient(var(--o-hover-bg), var(--o-hover-bg)); box-shadow: inset 2px 0 0 var(--o-accent); }
+/* The kind is the line's longest text, "force-pushed, rebased": the tick of
+   the revision marked reviewed rides on its number, and the kind is a size
+   down, so it fits whole in every style. */
+:where(.pr-page, .pr-pop) .rev-line .rev-n { min-width: 28px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .kind { flex: 1; min-width: 0; overflow: hidden; color: var(--o-muted); text-overflow: ellipsis; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .rev-line .kind { font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .rev-tags { flex: none; color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .rev-when { flex: none; width: 40px; color: var(--o-muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: right; }
+:where(.pr-page, .pr-pop) .rev.missing .rev-line { color: var(--o-muted); font-style: italic; }
+:where(.pr-page, .pr-pop) .rev.missing > .rev-line { gap: 6px; }
+:where(.pr-page, .pr-pop) .rev-toggle { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: var(--o-radius-sm); background: none; cursor: pointer; }
+:where(.pr-page, .pr-pop) .rev-toggle:hover { background: var(--o-hover-bg); }
+:where(.pr-page, .pr-pop) .rev-toggle[aria-expanded="false"] .chevron { transform: rotate(-90deg); }
+/* A closed revision's chevron is faint until its line is hovered or has
+   the keys: one on every line reads as a column of its own, and only the
+   one pointed at matters. A touch screen, which cannot hover, keeps them
+   all, as forced colours do. */
+@media (hover: hover) and (forced-colors: none) {
+  :where(.pr-page, .pr-pop) .rev-line:not(:hover, :has(:focus-visible)) .rev-toggle[aria-expanded="false"] .chevron { border-top-color: var(--o-fg-faint); }
+}
+:where(.pr-page, .pr-pop) .rev-detail { margin: 4px 0 8px 30px; color: var(--o-muted); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .rev-detail > div { margin-bottom: 2px; }
+:where(.pr-page, .pr-pop) .rev-detail code { color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .rev-whole { display: inline-block; margin-top: 4px; }
+
+:where(.pr-page, .pr-pop) .commits { list-style: none; margin: 4px 0; padding: 0; font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .commits a { display: flex; gap: 6px; padding: 2px 6px; border-radius: var(--o-radius-sm); color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .commits a:hover { background: var(--o-hover-bg); text-decoration: none; }
+:where(.pr-page, .pr-pop) .commits a.current { background: var(--o-accent-bg); }
+:where(.pr-page, .pr-pop) .commits code { flex: none; color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .commits .subj { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .commits .same { color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .commits .dot { flex: none; width: 6px; height: 6px; margin-top: 7px; border-radius: 50%; background: var(--node, var(--o-muted)); }
+:where(.pr-page, .pr-pop) .commits .same .dot { background: transparent; }
+/* The line that unfolds the unchanged commits reads as one more row of the
+   list, its chevron in the column of the dots. */
+:where(.pr-page, .pr-pop) .commits-more { display: flex; align-items: center; gap: 6px; width: 100%; padding: 2px 6px; border: 0; border-radius: var(--o-radius-sm); background: none; color: var(--o-muted); font: inherit; text-align: left; cursor: pointer; }
+:where(.pr-page, .pr-pop) .commits-more:hover { background: var(--o-hover-bg); color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .commits-more .chevron { margin: 0 -1px; }
+:where(.pr-page, .pr-pop) .commits-more[aria-expanded="false"] .chevron { transform: rotate(-90deg); }
+
+/* The Stack tab: an entry a pull request of the stack, on the rail. Every
+   pull request has one, so an entry has no frame of its own, as a
+   revision's row has none: six frames would only say six times that each
+   is a pull request. Its frame is unseen rather than gone, so the rail's
+   dots keep their place, and the pointer still lights it. */
+:where(.pr-page, .pr-pop) .revs.members::before { left: 15px; top: 8px; bottom: 8px; border-left: 2px solid var(--o-border); }
+:where(.pr-page, .pr-pop) .revs.members .rev { margin-bottom: 8px; padding-left: 30px; }
+:where(.pr-page, .pr-pop) .revs.members .rev::before { left: 16px; top: 19px; }
+:where(.pr-page, .pr-pop) .rev-card { border: 1px solid transparent; border-radius: var(--o-radius-lg); overflow: hidden; }
+/* The entries of the stack shown are at full opacity, the others fade;
+   when it leaves members out, its bottom and its top say so in a neutral
+   tag at the end of the entry's numbers, not in its head: there it went
+   down alone when the head's tags filled their line. */
+:where(.pr-page, .pr-pop) .side { margin-left: auto; padding: 0 6px; border: 1px solid var(--o-hairline); border-radius: var(--o-radius-pill); color: var(--o-muted); font-size: var(--fs-xs); font-weight: 600; line-height: 16px; }
+:where(.pr-page, .pr-pop) .rev-card > .rev-main { display: block; padding: 8px 10px; color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .rev-card > .rev-main:hover { background: var(--o-hover-bg); text-decoration: none; }
+/* A crowded head (a draft, behind, its sync failed, new since review)
+   wraps its tags rather than leave one out. */
+:where(.pr-page, .pr-pop) .rev-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
+:where(.pr-page, .pr-pop) .rev-card .rev-n { font: 500 var(--fs-md) var(--mono); }
+:where(.pr-page, .pr-pop) .rev-meta { margin-top: 2px; color: var(--o-muted); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .rev-meta code { color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .rev-counts { white-space: nowrap; }
+:where(.pr-page, .pr-pop) .rev-links { display: flex; justify-content: space-between; gap: 10px; padding: 0 10px 6px; font-size: var(--fs-sm); }
+/* Five entries are ten links: they wait in the muted colour until the
+   entry is pointed at or holds the focus, and so do its counts, which down
+   the column would be a row of greens and reds. */
+:where(.pr-page, .pr-pop) .rev-card:not(:hover, :focus-within) .rev-links a,
+:where(.pr-page, .pr-pop) .rev-card:not(:hover, :focus-within) .rev-counts :is(.add, .del):not(.zero) { color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .linkish { padding: 0; border: 0; background: none; color: var(--o-accent); font: inherit; cursor: pointer; }
+:where(.pr-page, .pr-pop) .linkish:hover { text-decoration: underline; }
+
+:where(.pr-page, .pr-pop) .main { flex: 1; min-width: 0; }
+
+/* The bar: the Compare control, the tabs, then View and the button that
+   marks reviewed, in one row. A window too narrow for one row, as beside
+   the left column at 901 to 1000 pixels or on a phone, wraps it rather than
+   hide its end: what comes first keeps to the left, the end (.bar-end)
+   to the right, Mark last, and what sticks under the bar follows its
+   height (--bar-stick). */
+:where(.pr-page, .pr-pop) .bar {
+  position: sticky;
+  top: var(--topbar-h);
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: var(--bar-h);
+  padding: 4px 16px 4px 24px;
+  background: var(--o-bg);
+  border-bottom: 1px solid var(--o-hairline);
+}
+:where(.pr-page, .pr-pop) .bar > * { flex: none; }
+/* The bar's controls are of one height, Compare's. */
+:where(.pr-page, .pr-pop) .bar :is(.btn, .picker > summary):not(.small) { height: var(--ctl-md); }
+/* The end goes on the row of what comes before it while it fits whole, and
+   else on a row of its own, which it wraps too on a phone. */
+:where(.pr-page, .pr-pop) .bar > .bar-end { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: inherit; min-width: 0; margin-left: auto; }
+:where(.pr-page, .pr-pop) .bar-title { font-size: var(--fs-md); font-weight: 600; white-space: nowrap; }
+/* The stack's span gives way, alone on its row, rather than run out. */
+:where(.pr-page, .pr-pop) .bar > .bar-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Tabs are underlined, the one shown in the text colour, at the bar's foot.
+   On a row of their own, when the bar wraps, they are as tall as one of
+   buttons. */
+:where(.pr-page, .pr-pop) .tabs { display: flex; align-self: stretch; min-height: calc(var(--ctl-md) + 8px); margin-block: -4px; }
+:where(.pr-page, .pr-pop) .tab { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--o-muted); font: 500 var(--fs-md) var(--sans); white-space: nowrap; }
+:where(.pr-page, .pr-pop) .tab:hover { color: var(--o-fg); text-decoration: none; }
+:where(.pr-page, .pr-pop) .tab.on { color: var(--o-fg); box-shadow: inset 0 -2px 0 var(--highlight); }
+:where(.pr-page, .pr-pop) .tab.disabled { color: var(--o-fg-faint); cursor: default; }
+:where(.pr-page, .pr-pop) .tab .n { color: var(--o-muted); font-size: var(--fs-sm); font-weight: 400; font-variant-numeric: tabular-nums; }
+
+/* A menu of the bar opens fixed to the window, which it stays inside. */
+:where(.pr-page, .pr-pop) .picker-panel.fixed { position: fixed; z-index: 35; overflow: auto; }
+
+/* The Compare control: the two revisions compared and the preset they
+   make, and its panel: the presets, then every push, newest first. */
+:where(.pr-page, .pr-pop) .compare > summary { gap: 6px; height: var(--ctl-md); padding: 0 8px 0 10px; font-size: var(--fs-sm); font-weight: 500; }
+:where(.pr-page, .pr-pop) .compare > summary b { font: 600 var(--fs-sm) var(--mono); }
+:where(.pr-page, .pr-pop) .compare > summary .arrow { color: var(--o-fg-faint); }
+:where(.pr-page, .pr-pop) .compare > summary .named { color: var(--o-muted); }
+/* Under 1280px the button shows only the range, which leaves the bar room
+   for Submit review: "Compare" and the preset's name leave the row, not
+   its accessible name. */
+@media (max-width: 1279px) {
+  :where(.pr-page, .pr-pop) .compare > summary :is(.verb, .named) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+/* The panel has no padding of its own: the history's header sticks to its
+   very top, with nothing scrolling above it. */
+:where(.pr-page, .pr-pop) .picker-panel.panel.compare-pop { width: var(--compare-w); padding: 0; }
+:where(.pr-page, .pr-pop) .pop-head { padding: 12px 16px 10px; }
+:where(.pr-page, .pr-pop) .pop-head b { font-weight: 600; }
+:where(.pr-page, .pr-pop) .presets { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 12px; border-bottom: 1px solid var(--o-hairline); }
+:where(.pr-page, .pr-pop) .ctl.preset { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 10px; border-color: var(--o-hairline); border-radius: var(--o-radius-lg); font: var(--fs-md) var(--sans); text-align: left; }
+:where(.pr-page, .pr-pop) .preset .name { color: var(--o-fg); font-weight: 500; }
+:where(.pr-page, .pr-pop) .preset .sub { color: var(--o-muted); font-size: var(--fs-xs); }
+:where(.pr-page, .pr-pop) .ctl.preset:disabled { cursor: default; }
+:where(.pr-page, .pr-pop) .ctl.preset:disabled:hover { background: none; }
+:where(.pr-page, .pr-pop) .preset:disabled .name { color: var(--o-fg-faint); }
+/* A preset that does not apply is its faint name alone, with no frame,
+   beside the ones that do. The preset picked is a pick, as anywhere: the
+   fill of one, in its frame, and no accent. */
+:where(.pr-page, .pr-pop) .ctl.preset:disabled { align-self: center; padding-block: 2px; border-color: transparent; }
+:where(.pr-page, .pr-pop) table.hist { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
+:where(.pr-page, .pr-pop) .hist th { position: sticky; top: 0; z-index: 1; height: 28px; padding: 0 6px; border-bottom: 1px solid var(--o-hairline); background: var(--o-surface-raised); color: var(--o-muted); font-size: var(--fs-xs); font-weight: 500; text-align: left; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .hist td { height: 28px; padding: 0 6px; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .hist th:is(:first-child, :nth-child(2)),
+:where(.pr-page, .pr-pop) .hist .h-pick { width: 36px; min-width: 36px; padding: 0 4px; text-align: center; }
+:where(.pr-page, .pr-pop) .hist input { margin: 0; vertical-align: middle; }
+:where(.pr-page, .pr-pop) .hist tr.in-range td { background: var(--o-accent-bg); }
+:where(.pr-page, .pr-pop) .hist .latest { color: var(--o-muted); font-size: var(--fs-xs); }
+:where(.pr-page, .pr-pop) .hist .reviewed { color: var(--o-muted); font-size: var(--fs-xs); }
+:where(.pr-page, .pr-pop) .hist :is(.h-kind, .h-push, .h-when) { color: var(--o-muted); }
+/* The kind takes the room the other columns leave, and is cut at its end
+   when that is too little, as in the monospace styles, but always keeps
+   room for "force-pushed…". Who pushed, when not the author, gives way
+   first, after a date that stays whole. Their titles keep what is cut. */
+:where(.pr-page, .pr-pop) .hist .h-kind { width: 100%; min-width: 15ch; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* What the push changed has its room from the start, that of a large
+   "+12,345 −678 · 90 files", so the kind beside it keeps one width as the
+   numbers replace the "…" a few seconds after the menu opens; a longer
+   one, with its conflicts, takes a second line rather than more room. */
+:where(.pr-page, .pr-pop) .hist .h-push { width: 24ch; min-width: 24ch; white-space: normal; }
+:where(.pr-page, .pr-pop) .hist .h-when { max-width: 20ch; overflow: hidden; text-overflow: ellipsis; }
+:where(.pr-page, .pr-pop) .hist :is(.h-push, .h-commits, .h-when) { font-variant-numeric: tabular-nums; }
+/* What a push changed: one that changed no file says so quietly, the files
+   that did not replay cleanly warn, their count never apart from its noun. */
+:where(.pr-page, .pr-pop) .push-none { color: var(--o-muted); font-style: italic; }
+:where(.pr-page, .pr-pop) .push-conflicts { color: var(--o-warn-fg); white-space: nowrap; }
+:where(.pr-page, .pr-pop) .hist .fresh { color: var(--o-muted); }
+/* A push's size is muted as the list's are: coloured on the range compared
+   and on the row under the pointer or the keys. */
+:where(.pr-page, .pr-pop) .hist tr:not(.in-range, :hover, :has(input:focus-visible)) .h-push :is(.add, .del):not(.zero) { color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .hist .h-sha code { color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .hist tr.missing td { color: var(--o-muted); font-style: italic; }
+:where(.pr-page, .pr-pop) .hist tr.base td { border-top: 1px solid var(--o-hairline); color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .hist tr.base .h-rev { color: var(--o-fg); }
+/* On a phone the base's branch, often a stacked one's long name, wraps
+   rather than widen the menu past the window. */
+@media (max-width: 720px) { :where(.pr-page, .pr-pop) .hist tr.base td:last-child { white-space: normal; overflow-wrap: anywhere; } }
+/* The names of the revisions are a column of nine: in the weight of the
+   Revisions tab's numbers, and the two picked, From and To, in 600. */
+:where(.pr-page, .pr-pop) .hist .h-rev b { font-weight: 500; }
+:where(.pr-page, .pr-pop) .hist tr:has(input:checked) .h-rev b { font-weight: 600; }
+/* The foot sticks to the bottom, over the history's header when the panel
+   is too short for both. */
+:where(.pr-page, .pr-pop) .pop-foot { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--o-hairline); background: var(--o-surface-raised); }
+
+
+/* The View menu: rows of a label and its control, right-aligned to its
+   button, which wears a dot while anything differs from the default. */
+:where(.pr-page, .pr-pop) .view > .picker-panel.panel { width: min(var(--pop-w), 100vw - 32px); }
+:where(.pr-page, .pr-pop) .view > summary .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+:where(.pr-page, .pr-pop) .view > summary .dot[hidden] { display: none; }
+:where(.pr-page, .pr-pop) .sliders { width: 12px; height: 10px; background: linear-gradient(currentColor 0 0) 0 2px / 100% 1.5px no-repeat, linear-gradient(currentColor 0 0) 0 7px / 100% 1.5px no-repeat; position: relative; }
+:where(.pr-page, .pr-pop) .sliders::before,
+:where(.pr-page, .pr-pop) .sliders::after { content: ""; position: absolute; width: 4px; height: 4px; border: 1.5px solid currentColor; border-radius: 50%; background: var(--o-bg); }
+:where(.pr-page, .pr-pop) .sliders::before { top: -0.25px; left: 6px; }
+:where(.pr-page, .pr-pop) .sliders::after { top: 4.75px; left: 1px; }
+:where(.pr-page, .pr-pop) .view-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 4px 8px; border-radius: var(--o-radius-md); font-size: var(--fs-md); }
+/* On a phone a control goes under its label rather than squeeze it. */
+@media (max-width: 440px) { :where(.pr-page, .pr-pop) .view-row { flex-wrap: wrap; } }
+:where(.pr-page, .pr-pop) label.view-row { cursor: pointer; }
+:where(.pr-page, .pr-pop) label.view-row:hover { background: var(--o-hover-bg); }
+/* A grouping the diff has nothing for is off, its label and sub-line faint
+   in every style so it reads as off at a glance; its title says why. */
+:where(.pr-page, .pr-pop) label.view-row:has(input:disabled) { color: var(--o-fg-faint); cursor: default; }
+:where(.pr-page, .pr-pop) label.view-row:has(input:disabled) .ex { color: var(--o-fg-faint); }
+:where(.pr-page, .pr-pop) label.view-row:has(input:disabled):hover { background: none; }
+:where(.pr-page, .pr-pop) .view-row input { margin: 0; }
+:where(.pr-page, .pr-pop) .view-label { display: flex; flex-direction: column; min-width: 0; }
+/* The :set command under a label is muted, not faint: it is something to
+   type, and --o-fg-faint is for decoration. The code face sets it apart. */
+:where(.pr-page, .pr-pop) .view-label .ex { width: fit-content; color: var(--o-muted); font-size: var(--fs-xs); }
+/* An engine not installed keeps its title, which says so. */
+:where(.pr-page, .pr-pop) .view .seg .btn:disabled { pointer-events: auto; }
+:where(.pr-page, .pr-pop) .view .seg .btn:disabled:hover { background: var(--o-bg-subtle); }
+:where(.pr-page, .pr-pop) .view .picker-foot { margin: 4px 8px 2px; }
+
+:where(.pr-page, .pr-pop) .content { padding: 16px 24px 64px; }
+/* The map of the diff runs down its right edge, in the gutter, and its
+   canvas sticks under the bars, the window's height (app.js draws it).
+   Where the left column stacks above the diff, it goes: the page is a
+   phone's or a narrow window's, and the scrollbar does. */
+:where(.pr-page, .pr-pop) .diff-box { position: relative; }
+:where(.pr-page, .pr-pop) .diff-map {
+  --map-add: var(--o-add-fg); --map-del: var(--o-del-fg); --map-none: var(--o-muted); --map-frame: var(--o-fg);
+  position: absolute; top: 0; bottom: 0; right: -13px; width: 8px; cursor: pointer; touch-action: none;
+}
+:where(.pr-page, .pr-pop) .diff-map canvas {
+  position: sticky; display: block; width: 100%;
+  top: calc(var(--topbar-h) + var(--bar-stick) + 8px);
+  height: calc(100vh - var(--topbar-h) - var(--bar-stick) - var(--cmdline-h) - 16px);
+  border-radius: 2px; background: var(--o-bg-inset);
+}
+@media (max-width: 900px), (forced-colors: active) { :where(.pr-page, .pr-pop) .diff-map { display: none; } }
+/* Under 1100px the page's gutters narrow, as the list's do. */
+@media (max-width: 1100px) {
+  :where(.pr-page, .pr-pop) .pr-header { padding-inline: 16px; }
+  :where(.pr-page, .pr-pop) .bar { padding-left: 16px; }
+  :where(.pr-page, .pr-pop) .content { padding-inline: 16px; }
+  :where(.pr-page, .pr-pop) .pr-desc { margin-inline: 16px; }
+  :where(.pr-page, .pr-pop) .pr-desc-body { padding: 14px 16px 16px; }
+  :where(.pr-page, .pr-pop) .desc-by { display: none; }
+}
+
+/* The words over a diff, with no box: what it is and what it holds. A
+   paragraph starts where a summary does. */
+:where(.pr-page, .pr-pop) .note { margin: 0 0 16px; font-size: var(--fs-md); color: var(--o-muted); }
+/* Over a diff only what is out of the ordinary, a line of short facts; with
+   none of them, nothing. */
+:where(.pr-page, .pr-pop) .note.facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; margin-bottom: 12px; font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .note.facts:not(:has(> :not(:empty))) { display: none; }
+:where(.pr-page, .pr-pop) .note p { margin: 0 0 4px; }
+:where(.pr-page, .pr-pop) .note b { color: var(--o-fg); font-weight: 600; }
+:where(.pr-page, .pr-pop) .note code { color: var(--o-fg); }
+/* The stack's note is a sentence, then a row of short facts, spaced rather
+   than punctuated. */
+:where(.pr-page, .pr-pop) .summary .sum-line { margin: 0; }
+:where(.pr-page, .pr-pop) .summary .n { color: inherit; font-weight: 500; }
+:where(.pr-page, .pr-pop) .sum-meta,
+:where(.pr-page, .pr-pop) .takes { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+:where(.pr-page, .pr-pop) .sum-meta { margin-top: 2px; font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .sum-meta code { color: inherit; }
+:where(.pr-page, .pr-pop) .sum-meta .takes { display: contents; }
+/* Who and when give way before the subject does, down to the room of a
+   short name: a row never ends in a lone dash. */
+
+
+/* ---------- filters and labels ---------- */
+
+/* The toolbar of the list: the search box, the menus that filter and the
+   one that sorts; under it the chips of what filters the list, which a
+   menu opening over them hides nothing of: the menus show their own state. */
+
+:where(.pr-page, .pr-pop) .filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+:where(.pr-page, .pr-pop) .filter-row[hidden] { display: none; }
+
+
+/* The search box takes the free room first, up to its widest; only what
+   is left pushes the view's toggles to the right. They wrap as one, so that
+   Sort, whose menu opens leftwards, always ends a row at the right. The
+   menus that filter keep together too, as the toolbar's own items. */
+
+
+/* Group and Sort show their words; on a phone their icons (below). */
+
+:where(.pr-page, .pr-pop) .search-box { flex: 1 1 160px; max-width: 340px; }
+/* A search box wraps its search and grows a line at a time, so a long one
+   reads whole; the rows next to one keep to its first line. Its × and the
+   / that focuses the list's stand at the end of that line, the × while it
+   holds text, the / while it holds none. */
+
+:where(.pr-page, .pr-pop) .query-box { position: relative; display: flex; min-width: 0; }
+:where(.pr-page, .pr-pop) .filter-text.query {
+  min-width: 0;
+  height: auto;
+  min-height: var(--ctl);
+  padding: calc((var(--ctl) - 2px - 1lh) / 2) 28px calc((var(--ctl) - 2px - 1lh) / 2) 10px;
+  overflow: hidden;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  resize: none;
+  field-sizing: content;
+}
+/* The placeholder keeps to one line, cut short, so an empty box is one
+   line high however narrow: field-sizing would size it by the placeholder. */
+:where(.pr-page, .pr-pop) .filter-text.query::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:where(.pr-page, .pr-pop) .query-clear,
+:where(.pr-page, .pr-pop) .search-key { position: absolute; top: calc(var(--ctl) / 2); right: 6px; translate: 0 -50%; }
+:where(.pr-page, .pr-pop) .query-clear { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--o-radius-sm); background: none; color: var(--o-muted); font-size: var(--fs-md); line-height: 1; cursor: pointer; }
+:where(.pr-page, .pr-pop) .query-clear:hover { background: var(--o-hover-bg); color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .query-box:has(.query:placeholder-shown) .query-clear { display: none; }
+:where(.pr-page, .pr-pop) .search-key { color: var(--o-muted); font-size: var(--fs-xs); line-height: 14px; pointer-events: none; }
+:where(.pr-page, .pr-pop) .search-box:has(.filter-text:not(:placeholder-shown)) .search-key { display: none; }
+:where(.pr-page, .pr-pop) .filter-text {
+  flex: 1;
+  min-width: 220px;
+  height: var(--ctl-md);
+  padding: 0 10px;
+  border: 1px solid var(--o-border);
+  border-radius: var(--o-radius-md);
+  background: var(--o-bg);
+  color: var(--o-fg);
+  font: var(--fs-md) var(--sans);
+}
+:where(.pr-page, .pr-pop) .filter-text:focus { outline: 2px solid var(--o-accent); outline-offset: -1px; }
+
+:where(.pr-page, .pr-pop) .active-filters { gap: 6px; font-size: var(--fs-sm); }
+
+:where(.pr-page, .pr-pop) .picker { position: relative; }
+:where(.pr-page, .pr-pop) .picker summary { list-style: none; }
+:where(.pr-page, .pr-pop) .picker summary::-webkit-details-marker { display: none; }
+:where(.pr-page, .pr-pop) .picker summary::after { content: ""; margin-top: 2px; border: 4px solid transparent; border-top-color: currentColor; border-bottom: 0; }
+/* How many a menu filters by is a neutral count: a filter is the reader's
+   own pick. The drafts on Submit review wait to be posted, and take the
+   accent. */
+:where(.pr-page, .pr-pop) :is(.picker summary, .btn.review) .count { padding: 0 6px; border-radius: var(--o-radius-pill); background: var(--o-selected-bg); color: var(--o-fg); font-size: var(--fs-xs); font-weight: 600; line-height: 16px; }
+:where(.pr-page, .pr-pop) .btn.review .count { background: var(--o-accent); color: var(--o-on-accent); font-weight: 500; }
+:where(.pr-page, .pr-pop) .picker-panel {
+  position: absolute;
+  z-index: 25;
+  top: calc(100% + 4px);
+  left: 0;
+  width: 300px;
+  padding: 8px;
+  border: 1px solid var(--o-border);
+  border-radius: var(--o-radius-lg);
+  background: var(--o-surface-raised);
+  box-shadow: var(--o-shadow-pop);
+}
+:where(.pr-page, .pr-pop) .picker-panel .filter-text { width: 100%; min-width: 0; }
+/* A menu: rows of tick boxes, radio buttons or actions, under small
+   headings, split by hairlines. */
+:where(.pr-page, .pr-pop) .picker-panel.panel { width: auto; min-width: 220px; padding: 6px; }
+/* Sort's and the ⋯'s open leftwards, from the end of their row; app.js
+   moves one right where it would start left of the gutter, as the head's
+   ⋯ does on a phone. */
+:where(.pr-page, .pr-pop) .picker:is(.sort, .overflow) .picker-panel { left: auto; right: 0; }
+/* The others open rightwards, but where they would run past the window, as
+   the toolbar wraps: app.js measures them as they open and flips those.
+   At 720px and under every toolbar's panel takes its row. */
+@media (min-width: 721px) { :where(.pr-page, .pr-pop) .picker-panel.flip { left: auto; right: 0; } }
+:where(.pr-page, .pr-pop) .menu-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: var(--o-radius-md); background: none; color: var(--o-fg); font: var(--fs-md) var(--sans); text-align: left; white-space: nowrap; cursor: pointer; }
+:where(.pr-page, .pr-pop) .menu-item:hover { background: var(--o-hover-bg); }
+:where(.pr-page, .pr-pop) .menu-item input { margin: 0; }
+/* An item that does not apply, by its attribute or its class, is faint
+   and takes no hover, so it never looks live. */
+:where(.pr-page, .pr-pop) .menu-item:is(:disabled, .disabled) { color: var(--o-fg-faint); cursor: default; }
+:where(.pr-page, .pr-pop) .menu-item:is(:disabled, .disabled):hover { background: none; }
+/* What cannot be undone in a click reads as such. */
+:where(.pr-page, .pr-pop) .menu-item.danger { color: var(--o-del-fg); }
+:where(.pr-page, .pr-pop) .menu-head { padding: 6px 8px 2px; color: var(--o-muted); font-size: var(--fs-xs); font-weight: 600; }
+:where(.pr-page, .pr-pop) .panel hr { margin: 6px 0; border: 0; border-top: 1px solid var(--o-hairline); }
+:where(.pr-page, .pr-pop) .dots { font-size: var(--fs-lg); line-height: 1; }
+:where(.pr-page, .pr-pop) .picker-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 340px; overflow-y: auto; }
+:where(.pr-page, .pr-pop) .picker-list li.muted { padding: 6px; font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .picker-list label { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px; border-radius: var(--o-radius-md); font-size: var(--fs-md); cursor: pointer; }
+:where(.pr-page, .pr-pop) .picker-list label:hover { background: var(--o-hover-bg); }
+:where(.pr-page, .pr-pop) .picker-list input { margin: 0; }
+:where(.pr-page, .pr-pop) .picker-list .label-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .picker-list .count { color: var(--o-muted); font-size: var(--fs-sm); }
+/* An entry is its tick and, at the end, the button that leaves it out: a
+   ghost one, shown where a pointer can hover only on the entry under it or
+   with the focus, else a ladder of the same word down the list. An entry
+   left out is struck through, in the colour of what is taken away. */
+:where(.pr-page, .pr-pop) .picker-list li { display: flex; align-items: center; gap: 4px; }
+:where(.pr-page, .pr-pop) .picker-list li > label { flex: 1; min-width: 0; }
+:where(.pr-page, .pr-pop) .picker-list .btn { height: var(--ctl-sm); }
+:where(.pr-page, .pr-pop) .picker-list li > .btn.toggle.on { border-color: transparent; background: none; color: var(--o-del-fg); }
+:where(.pr-page, .pr-pop) .picker-list li:has(> .btn.toggle.on) .label-name { color: var(--o-del-fg); text-decoration: line-through; }
+@media (hover: hover) {
+  :where(.pr-page, .pr-pop) .picker-list li > .btn.toggle:not(.on) { visibility: hidden; }
+  :where(.pr-page, .pr-pop) .picker-list li:is(:hover, :focus-within) > .btn.toggle { visibility: visible; }
+}
+/* A label's dot: its GitHub colour, at a lightness the theme keeps visible
+   (a pale label darkens on light themes), in a faint ring. */
+:where(.pr-page, .pr-pop) .label-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: lch(from var(--label) clamp(var(--o-label-dot-lmin), l, var(--o-label-dot-lmax)) c h);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--o-fg) 25%, transparent);
+}
+
+/* Labels take the hue of their GitHub colour at the CIE lightness the theme
+   sets (--o-label-fg, --o-label-bg), which keeps every label readable. */
+:where(.pr-page, .pr-pop) .labels { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+:where(.pr-page, .pr-pop) .label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: var(--o-radius-pill);
+  background: lch(from var(--label) var(--o-label-bg) min(c, 20) h);
+  color: lch(from var(--label) var(--o-label-fg) min(c, 60) h);
+  font: 500 var(--fs-sm)/18px var(--sans);
+  white-space: nowrap;
+}
+:where(.pr-page, .pr-pop) .label .label-name { overflow: hidden; text-overflow: ellipsis; }
+:where(.pr-page, .pr-pop) .label .prefix { font-weight: 400; }
+:where(.pr-page, .pr-pop) button.label { cursor: pointer; }
+:where(.pr-page, .pr-pop) button.label:hover { border-color: currentColor; }
+:where(.pr-page, .pr-pop) .label .x { font-size: var(--fs-base); line-height: 1; opacity: 0.7; }
+/* The quiet label of a row: its dot and its name, no tint. */
+:where(.pr-page, .pr-pop) .label.quiet { gap: 5px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--o-muted); font: var(--fs-sm) var(--sans); }
+:where(.pr-page, .pr-pop) button.label.quiet:hover { color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .stale { opacity: 0.55; transition: opacity 0.15s; }
+
+@media (max-width: 720px) {
+  
+  
+  
+  /* A section's name that does not fit gives up its end, not its count. */
+  
+  
+  /* A card is its body, a block here, which draws its border whole. */
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  /* The title has its line to itself: the revisions, the effort and the
+     age go under it. */
+  
+  
+  
+  /* The counters go on the card's last line with nothing kept for an empty
+     slot, the line starting under the title's text. */
+  
+  
+  
+  
+  /* The line under the title's lines starts under its text, with the
+     checks or, with none, the effort. */
+  
+  
+  
+  /* The lines under the title start where its text does: the status
+     glyph stands in the row's padding, its margin taking back its width
+     and the gap after it, which leave the title the whole line. */
+  
+  
+  /* The review mark is wider than a closed row's dot: its margins take
+     back all of its width and the gap after it. */
+  
+  
+  /* Between the dots that part a card's line, the effort's own would read
+     as one more part: its level and time go with a space. */
+  
+  :where(.pr-page, .pr-pop) table.closed-prs tr.row td.c-act { margin-left: auto; }
+  /* The toolbar comes in two rows: the search box and, at the row's end,
+     the view's toggles, Group and Sort, as their icons, their words hidden
+     but read out; then the menus that filter (the phones' rules, at the
+     end). The pickers' panels take the toolbar's width, sides set by it,
+     but no top: they keep where they would stand in the flow, right under
+     their own button, so a panel opens under its row wherever the toolbar
+     wraps. */
+  
+  
+  
+  :where(.pr-page, .pr-pop) .filter-row { position: relative; }
+  
+  /* :root lifts it over the panels' own rules. */
+  
+}
+
+
+/* ---------- theme picker ---------- */
+
+:where(.pr-page, .pr-pop) .theme-icon { width: 12px; height: 12px; border: 1.5px solid currentColor; border-radius: 50%; background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+/* The theme and the style in one column, the diff theme in the other, so
+   the picker is as short as the longer list. At 720px and under they go
+   one under the other, and the panel scrolls within the window. */
+:where(.pr-page, .pr-pop) .theme-picker .picker-panel { left: auto; right: 0; }
+:where(.pr-page, .pr-pop) .theme-cols { display: grid; grid-template-columns: auto auto; column-gap: 4px; }
+:where(.pr-page, .pr-pop) .picker-foot { margin: 0; padding-top: 8px; border-top: 1px solid var(--o-hairline); color: var(--o-muted); font-size: var(--fs-xs); }
+:where(.pr-page, .pr-pop) .theme-picker .picker-foot { margin: 4px 8px 2px; padding-top: 0; border-top: 0; }
+@media (max-width: 720px) {
+  :where(.pr-page, .pr-pop) .theme-cols { grid-template-columns: auto; }
+  :where(.pr-page, .pr-pop) .theme-picker .picker-panel { max-height: calc(100vh - var(--topbar-h) - 12px); overflow: hidden auto; }
+}
+
+/* ---------- revision strip ----------
+
+   The revisions as points on a line under the header, the base first,
+   spaced evenly whatever their times, and the two compared joined by a band
+   in the accent, their points filled. Each point is a button: its number,
+   and under it, small, how it came or that you reviewed it. The line keeps
+   half a label's width free at each end. */
+:where(.pr-page, .pr-pop) .rev-strip { display: flex; align-items: center; gap: 16px; padding: 6px 24px 8px; border-bottom: 1px solid var(--o-hairline); background: var(--o-bg); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .rs-head { flex: none; color: var(--o-muted); font-weight: 600; }
+/* The points share the line's one grid cell, each moved along it by its
+   left, so the line is as tall as the tallest point: a bigger text (zoom, a
+   minimum font size) grows it rather than spilling under the bar below. */
+:where(.pr-page, .pr-pop) .rs-line { position: relative; display: grid; flex: 1; min-width: 0; min-height: 44px; margin: 0 44px 0 24px; touch-action: none; user-select: none; }
+:where(.pr-page, .pr-pop) .rs-rail,
+:where(.pr-page, .pr-pop) .rs-band { position: absolute; top: 9px; height: 2px; border-radius: 1px; pointer-events: none; }
+:where(.pr-page, .pr-pop) .rs-rail { left: 0; right: 0; background: var(--o-border-muted); }
+:where(.pr-page, .pr-pop) .rs-band { top: 8px; height: 4px; border-radius: 2px; background: var(--o-accent); }
+:where(.pr-page, .pr-pop) .rs-point { position: relative; grid-area: 1 / 1; justify-self: start; align-self: start; display: grid; justify-items: center; gap: 1px; min-width: 40px; padding: 2px 4px; transform: translateX(-50%); border: 0; border-radius: var(--o-radius-sm); background: none; color: var(--o-muted); font: inherit; cursor: pointer; }
+:where(.pr-page, .pr-pop) .rs-point:hover:not(:disabled) { background: var(--o-hover-bg); color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .rs-point:disabled { cursor: default; opacity: 0.5; }
+:where(.pr-page, .pr-pop) .rs-point i { width: 12px; height: 12px; border: 2px solid var(--o-border); border-radius: 50%; background: var(--o-bg); }
+:where(.pr-page, .pr-pop) .rs-point b { font: 500 var(--fs-xs) var(--mono); line-height: 1.2; }
+:where(.pr-page, .pr-pop) .rs-kind { max-width: 11ch; overflow: hidden; font-size: 10px; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .rs-point.end { color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .rs-point.end i { border-color: var(--o-accent); background: var(--o-accent); }
+:where(.pr-page, .pr-pop) .rs-point.reviewed .rs-kind { color: var(--o-add-fg); font-weight: 600; }
+:where(.pr-page, .pr-pop) .rs-point:focus-visible { outline: 2px solid var(--o-accent); outline-offset: -2px; }
+@media (max-width: 1100px) { :where(.pr-page, .pr-pop) .rev-strip { padding-inline: 16px; } }
+/* A narrow window drops the kinds and the heading: the numbers stay. */
+@media (max-width: 720px) {
+  :where(.pr-page, .pr-pop) .rs-head,
+:where(.pr-page, .pr-pop) .rs-kind { display: none; }
+  :where(.pr-page, .pr-pop) .rs-line { min-height: 32px; margin-right: 24px; }
+}
+@media (forced-colors: active) { :where(.pr-page, .pr-pop) .rs-band { background: Highlight; } :where(.pr-page, .pr-pop) .rs-point.end i { background: Highlight; border-color: Highlight; } }
+
+/* ---------- generated files ---------- */
+
+/* Generated files wear a dashed tag and border, start closed, and by default
+   come last in the file tree, in their own group, and in the diff, after a
+   divider: a line of its name and a hairline, as an owner's group has. */
+:where(.pr-page, .pr-pop) .tag.generated { flex: none; border-style: dashed; font-family: var(--sans); font-weight: 500; }
+:where(.pr-page, .pr-pop) .file.generated { border-style: dashed; }
+:where(.pr-page, .pr-pop) .load-diff { flex: none; font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .gen-divider { display: flex; align-items: center; gap: 8px; margin: 20px 0 12px; color: var(--o-muted); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .gen-divider::after { content: ""; flex: 1; border-top: 1px solid var(--o-hairline); }
+
+/* ---------- code owners ----------
+
+   A file's code owners are a run of text in its header, yours lit: you or
+   a team you are in. By owner, the files come in groups, yours first, in
+   the file tree and in the diff. Many owners are cut, the path keeping its
+   room; the title names them all. */
+:where(.pr-page, .pr-pop) .owner-tags { flex: 0 1 auto; min-width: 0; max-width: 30%; overflow: hidden; color: var(--o-muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
+/* Yours is lit by the text colour and its weight, not the accent: a page of
+   your files would wear it on every header. */
+:where(.pr-page, .pr-pop) .owner-tags b { color: var(--o-fg); font-weight: 600; }
+:where(.pr-page, .pr-pop) .content > div > .owner-divider:first-child { margin-top: 0; }
+:where(.pr-page, .pr-pop) .owner-divider.yours { color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .gen-divider .n { color: var(--o-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 720px) {
+  /* The path keeps the first row; the tag, Load diff, counts and Viewed go under it. */
+  :where(.pr-page, .pr-pop) .file.generated .file-head { flex-wrap: wrap; }
+  :where(.pr-page, .pr-pop) .file.generated .file-head .fpath { flex-basis: calc(100% - 40px); }
+  :where(.pr-page, .pr-pop) .file.generated .file-head .tag.generated { margin-left: auto; }
+  /* A file's owners go under its path, as a generated file's tag does. */
+  :where(.pr-page, .pr-pop) .file-head:has(.owner-tags) { flex-wrap: wrap; }
+  :where(.pr-page, .pr-pop) .file-head:has(.owner-tags) .fpath { flex-basis: calc(100% - 40px); }
+  :where(.pr-page, .pr-pop) .file-head .owner-tags { max-width: none; }
+}
+
+/* ---------- stacks ----------
+
+   Each member of a stack has a hue of its own (--hue, set by the page) for
+   its dot in the stack and its tag on the files it touches. The strip
+   under the header is neutral: its chips light only this pull request's
+   edge and the ones the diff shows. */
+
+:where(.pr-page, .pr-pop) .stack-strip,
+:where(.pr-page, .pr-pop) .stack-chip,
+:where(.pr-page, .pr-pop) .pr-tag,
+:where(.pr-page, .pr-pop) .rev.member,
+:where(.pr-page, .pr-pop) .rd-member { --member: oklch(0.62 0.15 var(--hue, 250)); }
+:where(.pr-page, .pr-pop) .stack-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 24px; border-bottom: 1px solid var(--o-hairline); background: var(--o-bg); font-size: var(--fs-md); }
+@media (max-width: 1100px) { :where(.pr-page, .pr-pop) .stack-strip { padding-inline: 16px; } }
+:where(.pr-page, .pr-pop) .stack-label { font-size: var(--fs-xs); font-weight: 600; color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .stack-path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+:where(.pr-page, .pr-pop) .stack-sep { color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .stack-fork { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 2px; border: 1px dashed var(--o-border); border-radius: var(--o-radius-pill); }
+:where(.pr-page, .pr-pop) .stack-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  border: 1px solid var(--o-hairline);
+  border-radius: var(--o-radius-pill);
+  background: var(--o-bg);
+  color: var(--o-fg);
+  font: 400 var(--fs-sm)/calc(var(--ctl-sm) - 2px) var(--mono);
+}
+:where(.pr-page, .pr-pop) .stack-chip::before,
+:where(.pr-page, .pr-pop) .pr-tag::before,
+:where(.pr-page, .pr-pop) .rd-member h3::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--member); }
+/* In the strip a member's dot is smaller and half muted, so a row of hues
+   stays under the title; the ones the diff shows take their full hue. */
+:where(.pr-page, .pr-pop) .stack-strip .stack-chip::before { width: 6px; height: 6px; background: color-mix(in srgb, var(--member) 55%, var(--o-muted)); }
+:where(.pr-page, .pr-pop) .stack-strip .stack-chip.shown::before { background: var(--member); }
+:where(.pr-page, .pr-pop) a.stack-chip:hover { border-color: var(--o-fg); text-decoration: none; }
+/* This pull request is lit in the text colour, as a pick is: the accent
+   is kept for what needs the reader. It alone is in 600, the others in
+   the regular weight. */
+:where(.pr-page, .pr-pop) .stack-chip.here { border-color: color-mix(in srgb, var(--o-fg) 35%, var(--o-border)); font-weight: 600; }
+:where(.pr-page, .pr-pop) .stack-chip.shown { background: var(--o-selected-bg); }
+/* Behind is an edge, not a fill: the fill stays the one of a member shown.
+   Dashed, the edge takes the warning's text colour, which still reads. */
+:where(.pr-page, .pr-pop) .stack-chip.behind { border-style: dashed; border-color: var(--o-warn-fg); }
+/* In the strip a tag is as tall as the chips it sits among. */
+:where(.pr-page, .pr-pop) .stack-strip > .tag { display: inline-flex; align-items: center; height: var(--ctl-sm); }
+:where(.pr-page, .pr-pop) .tag.here { color: var(--o-fg); border-color: color-mix(in srgb, var(--o-fg) 35%, var(--o-border)); }
+
+:where(.pr-page, .pr-pop) .stack-base { margin: 2px 4px 10px; }
+:where(.pr-page, .pr-pop) .stack-base code { padding: 0 5px; border-radius: var(--o-radius-sm); background: var(--o-bg-subtle); color: var(--o-fg); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .rev.member::before { background: var(--member); box-shadow: 0 0 0 1px var(--member); }
+:where(.pr-page, .pr-pop) .rev.member:not(.shown) .rev-card { opacity: 0.7; }
+/* Every title is in the regular weight but this pull request's, which the
+   600 sets apart as the one the page is about. The effort is the list's,
+   a word without a pill, its level no heavier than a title. */
+:where(.pr-page, .pr-pop) .member-title { margin-top: 2px; font-size: var(--fs-md); font-weight: 400; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+:where(.pr-page, .pr-pop) .rev.member:has(.tag.here) .member-title { font-weight: 600; }
+:where(.pr-page, .pr-pop) .rev.member .effort b { font-weight: 500; }
+/* Between the dots that part the line, the effort's own would read as
+   one more part: it goes, as on the list's cards. */
+:where(.pr-page, .pr-pop) .rev-effort { white-space: nowrap; }
+:where(.pr-page, .pr-pop) .rev-effort .sep { display: none; }
+:where(.pr-page, .pr-pop) .rev.member .rev-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
+
+:where(.pr-page, .pr-pop) .pr-tags { display: inline-flex; flex: none; gap: 3px; }
+:where(.pr-page, .pr-pop) .tag.pr-tag { display: inline-flex; align-items: center; gap: 4px; color: var(--o-fg); font-family: var(--mono); font-weight: 500; }
+:where(.pr-page, .pr-pop) .tag.pr-tag::before { width: 7px; height: 7px; }
+:where(.pr-page, .pr-pop) a.tag.pr-tag:hover { border-color: var(--o-fg); text-decoration: none; }
+
+/* Since your review the stack note has a row of its members: each its tag
+   and the revisions it went between. */
+:where(.pr-page, .pr-pop) ul.stack-sides { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0 6px; padding: 0; list-style: none; }
+:where(.pr-page, .pr-pop) ul.stack-sides li { display: inline-flex; align-items: center; gap: 6px; }
+
+/* A member of the stack is parted from the one above by a rule and room,
+   as the groups of a diff are, so its heading does not read as one more
+   commit. Its revisions and counts after its title are muted. */
+:where(.pr-page, .pr-pop) .rd-member { margin-bottom: 20px; }
+:where(.pr-page, .pr-pop) .rd-member + .rd-member { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--o-hairline); }
+:where(.pr-page, .pr-pop) .rd-member h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; font-size: var(--fs-base); }
+:where(.pr-page, .pr-pop) .rd-range { color: var(--o-muted); font-weight: 400; }
+
+
+/* ---------- keyboard ----------
+
+   The keyboard's focus is a ring in the accent. Where a box clips what
+   overflows it, by scrolling (the bar, the sidebars, lists) or by a card's
+   rounding, the ring goes inside the edge.
+   The row of the list with the focus is lit whole, as vim's cursorline,
+   with a bar down its left edge, and a file or commit by the same on its
+   header. The bar is the cursor's alone: what is picked or shown is a
+   fill. The left
+   column with the focus lights its headings, or the tab it shows, as vim
+   lights the status line of the active window. Focus and jumps keep clear
+   of the sticky bars, and of the command line strip at the foot of the
+   window. */
+:where(.pr-page, .pr-pop) :is(a, button, summary, select, input):focus-visible { outline: 2px solid var(--o-accent); outline-offset: 1px; }
+:where(.pr-page, .pr-pop) .btn:focus-visible,
+:where(.pr-page, .pr-pop) .linkish:focus-visible,
+:where(.pr-page, .pr-pop) select:focus-visible,
+:where(.pr-page, .pr-pop) summary:focus-visible,
+:where(.pr-page, .pr-pop) .rev-main:focus-visible,
+:where(.pr-page, .pr-pop) .tab:focus-visible,
+:where(.pr-page, .pr-pop) .stack-chip:focus-visible,
+:where(.pr-page, .pr-pop) .icon-btn:focus-visible,
+:where(.pr-page, .pr-pop) .ctl:focus-visible { outline-offset: -2px; }
+:where(.pr-page, .pr-pop) .btn.primary:focus-visible { outline-color: var(--o-on-accent); outline-offset: -4px; }
+
+
+
+/* On a phone a row is a card, its status cell a line tall in the card's
+   padding: the bar goes down the card's own left edge. */
+
+/* The rows of a menu or of a radio list, a folded section's header, the
+   commits under a revision, a member's entry and the closed pull requests'
+   header take the same cursor as a row of the list, not a ring round a
+   tick box or the whole line. A row that is picked keeps its fill under
+   the cursor's lift. */
+:where(.pr-page, .pr-pop) .menu-item:is(:focus-visible, :has(input:focus-visible)),
+:where(.pr-page, .pr-pop) .picker-list label:has(input:focus-visible),
+:where(.pr-page, .pr-pop) label.view-row:has(input:focus-visible),
+:where(.pr-page, .pr-pop) .verdict:has(input:focus-visible),
+:where(.pr-page, .pr-pop) .tree :is(.gen-group, .owner-group) > details > summary:focus-visible,
+:where(.pr-page, .pr-pop) .commits a:focus-visible,
+:where(.pr-page, .pr-pop) .commits-more:focus-visible,
+:where(.pr-page, .pr-pop) .rev-card > .rev-main:focus-visible,
+:where(.pr-page, .pr-pop) .hist tr:has(input:focus-visible) > td:first-child {
+  outline: none;
+  background: var(--o-hover-bg);
+  box-shadow: inset 2px 0 0 var(--o-accent);
+}
+:where(.pr-page, .pr-pop) .menu-item:is(:focus-visible, :has(input:focus-visible)),
+:where(.pr-page, .pr-pop) .picker-list label:has(input:focus-visible),
+:where(.pr-page, .pr-pop) label.view-row:has(input:focus-visible),
+:where(.pr-page, .pr-pop) .verdict:has(input:focus-visible),
+:where(.pr-page, .pr-pop) .commits a:focus-visible,
+:where(.pr-page, .pr-pop) .commits-more:focus-visible { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+:where(.pr-page, .pr-pop) .verdict:has(input:checked:focus-visible) { background: linear-gradient(var(--o-hover-bg), var(--o-hover-bg)), var(--o-selected-bg); }
+:where(.pr-page, .pr-pop) .commits a.current:focus-visible { background: linear-gradient(var(--o-hover-bg), var(--o-hover-bg)), var(--o-accent-bg); }
+:where(.pr-page, .pr-pop) :is(.menu-item, .picker-list label, .view-row, .verdict, .hist) input:focus-visible { outline: none; }
+:where(.pr-page, .pr-pop) .hist tr:has(input:focus-visible) > td { background: var(--o-hover-bg); }
+:where(.pr-page, .pr-pop) .hist tr.in-range:has(input:focus-visible) > td { background: linear-gradient(var(--o-hover-bg), var(--o-hover-bg)), var(--o-accent-bg); }
+
+/* Forced colours drop the fill and the bar that mark a row, a file or a
+   commit with the focus: it takes a ring there. */
+@media (forced-colors: active) {
+  :where(.pr-page, .pr-pop) :is(.menu-item, .picker-list label, label.view-row, .verdict):has(input:focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+:where(.pr-page, .pr-pop) section.file:focus,
+:where(.pr-page, .pr-pop) .rd-entry:focus { outline: none; }
+:where(.pr-page, .pr-pop) section.file:focus-visible > .file-head,
+:where(.pr-page, .pr-pop) .rd-entry:focus-visible > .rd-head { background-image: linear-gradient(var(--o-hover-bg), var(--o-hover-bg)); box-shadow: inset 2px 0 0 var(--o-accent); }
+@media (forced-colors: active) { :where(.pr-page, .pr-pop) section.file:focus-visible > .file-head,
+:where(.pr-page, .pr-pop) .rd-entry:focus-visible > .rd-head { outline: 2px solid Highlight; outline-offset: -2px; } }
+/* Forced colours drop the fills and the bars that mark what is picked too:
+   the tabs and the view shown are underlined, and the segments and the
+   toggles that are on take the highlight. */
+@media (forced-colors: active) {
+  :where(.pr-page, .pr-pop) .tab.on,
+:where(.pr-page, .pr-pop) .side-tabs .ctl[aria-selected="true"] { text-decoration: underline 2px; text-underline-offset: 6px; }
+  :where(.pr-page, .pr-pop) .seg .btn.on,
+:where(.pr-page, .pr-pop) .btn.toggle.on,
+:where(.pr-page, .pr-pop) .btn.ctl.on,
+:where(.pr-page, .pr-pop) .tf-seg .ctl[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+}
+:where(.pr-page, .pr-pop) .pr-side:has(:focus-visible) .side-tabs [aria-selected="true"] { color: var(--o-accent); box-shadow: inset 0 -2px 0 var(--o-accent); }
+html { scroll-padding-top: calc(var(--topbar-h) + 8px); scroll-padding-bottom: calc(var(--cmdline-h) + 8px); }
+html:has(.pr-page) { scroll-padding-top: calc(var(--topbar-h) + var(--bar-stick) + 8px); }
+
+/* The command line strip and the keys typed half way, at the foot of the
+   window as in vim. Idle, the strip shows the keys of the page; it shows a
+   message until the next key, and the command or search it asks for. Too
+   narrow for the keys, it shows only to ask or to say something. The keys
+   typed half way sit at its right end. */
+
+/* Asking for a command or a search, the strip is a text box: the page's
+   fill and a full edge, apart from the strip of keys and messages. */
+
+
+
+:where(.pr-page, .pr-pop) .cmd-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+
+
+/* The keys at the foot are a reminder, read in passing: flat, on a
+   hairline, not the raised caps of the keys dialog. */
+
+
+
+/* On a phone or a touch screen the strip shows only to ask or to say
+   something: its keys go with the others' (the end of the file). */
+
+/* The keys, in a dialog. */
+
+
+
+
+/* The dialog scrolls; its head stays at the top, so Close is always one
+   click away, and a hairline parts it from the lists going under it. On a
+   phone the line under the title wraps, not Close onto a line of its own. */
+
+
+/* A group's name is what the eye looks for first: it takes the text
+   colour, a step up in size, and room above it. */
+
+/* Every list gives its keys the same column, wide enough for the longest
+   command in every style, so the explanations line up from one group to
+   the next; a key wider still widens only its own list. A phone has no
+   width to spare: each list's column is as wide as its keys. */
+
+
+
+
+
+
+/* ---------- review ----------
+
+   A review's comments: the threads on GitHub and your drafts, between a
+   file's header and its body, and counted on its row of the tree; the
+   drafts on lines under them in the diff; the composer that writes them,
+   docked at the foot of the diff; the dialog that posts the review. A
+   line's number takes a comment: on hover it lifts, and shows a "+" where
+   the view's side takes them (takes-right and takes-left on the file's
+   body); elsewhere a click says why. Comments are text, kept as typed.
+   Inside a file's body only the base tokens hold, so what is drawn there
+   takes the diff theme; the rest takes the page's. */
+
+:where(.pr-page, .pr-pop) .file-body td.ln[data-n]:hover,
+:where(.pr-page, .pr-pop) .file-body td.ln[data-o]:hover { background: var(--o-bg-subtle); color: var(--o-fg); cursor: pointer; }
+/* Where the side takes comments, the hover adds a "+" in the number's
+   colour, not the one a changed line gives its sign, and no accent: it
+   follows the pointer down every line. */
+:where(.pr-page, .pr-pop) .file-body.takes-right td.ln[data-n]:hover::before,
+:where(.pr-page, .pr-pop) .file-body.takes-left td.ln[data-o]:hover::before { content: "+"; float: left; color: inherit; font-weight: 700; }
+/* The lines the composer is open on, one or a Shift-clicked range, keep an
+   accent bar on their numbers while it is. */
+:where(.pr-page, .pr-pop) .file-body td.ln.picked { box-shadow: inset 3px 0 0 var(--o-accent); color: var(--o-fg); font-weight: 600; }
+
+/* What the view takes of comments is short facts: in the diff note they
+   join its row of facts; over a commit and the stack they are a row of
+   their own, as small and muted. */
+:where(.pr-page, .pr-pop) .takes { color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .takes-line { margin: 6px 0 0; color: var(--o-muted); font-size: var(--fs-sm); }
+
+/* Review threads are cards: under the line they are on in the diff, or at
+   the top of their file when the diff does not draw it (on the file, on a
+   line that is outdated, or in another engine). A head says whether the
+   thread is open, in the text's colour, or resolved, muted, and the lines
+   in the colour of their side, with the faces of who wrote in it; it folds
+   the card, and folded ends in the first words of its first comment. The
+   comments sit in a box of their own, each under its author's picture,
+   name and age; Reply spans the foot. Under a line only the base tokens
+   hold: the cards there take the diff theme, as the code does. */
+:where(.pr-page, .pr-pop) .file-comments { display: grid; gap: 10px; padding: 10px var(--row-px) 12px; border-bottom: 1px solid var(--o-hairline); background: var(--o-bg-subtle); font-size: var(--fs-md); }
+:where(.pr-page, .pr-pop) .file-comments:empty,
+:where(.pr-page, .pr-pop) .file.collapsed .file-comments { display: none; }
+:where(.pr-page, .pr-pop) .thread { min-width: 0; max-width: 880px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-lg); background: var(--o-bg); color: var(--o-fg);
+  font: var(--fs-md)/var(--lh) var(--sans); white-space: normal; box-shadow: 0 1px 2px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.3)); }
+:where(.pr-page, .pr-pop) .thread-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; min-height: 40px; padding: 4px 10px 4px 12px; color: var(--o-muted); font-size: var(--fs-md); cursor: pointer; list-style: none; -webkit-user-select: none; user-select: none; }
+:where(.pr-page, .pr-pop) .thread-head::-webkit-details-marker { display: none; }
+:where(.pr-page, .pr-pop) .thread-head > :not(.excerpt) { flex: none; }
+/* Folded, the head is one line that ends in the first words; open, it
+   wraps where the card is narrow. */
+:where(.pr-page, .pr-pop) details.thread:not([open]) > .thread-head { flex-wrap: nowrap; }
+:where(.pr-page, .pr-pop) .thread-head:hover .thread-state { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--o-border-muted); }
+:where(.pr-page, .pr-pop) details.thread:not([open]) .chevron { transform: rotate(-90deg); }
+:where(.pr-page, .pr-pop) .thread-state { color: var(--o-fg); font-weight: 600; }
+:where(.pr-page, .pr-pop) .thread.resolved .thread-state { color: var(--o-muted); font-weight: 500; }
+:where(.pr-page, .pr-pop) .thread .lref { font: 600 var(--fs-sm) var(--mono); font-variant-numeric: tabular-nums; }
+:where(.pr-page, .pr-pop) .thread .lref.add { color: var(--o-add-fg); }
+:where(.pr-page, .pr-pop) .thread .lref.del { color: var(--o-del-fg); }
+:where(.pr-page, .pr-pop) .thread .outdated,
+:where(.pr-page, .pr-pop) .tc-head .bot { padding: 0 6px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-pill); color: var(--o-muted); font-size: var(--fs-xs); font-weight: 500; line-height: 16px; }
+:where(.pr-page, .pr-pop) .thread-head .excerpt { display: none; }
+:where(.pr-page, .pr-pop) details.thread:not([open]) .thread-head .excerpt { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .thread-head .excerpt b { color: var(--o-fg); font-weight: 600; }
+/* The faces of who wrote in it, overlapping, at the end of the head. */
+:where(.pr-page, .pr-pop) .faces { display: inline-flex; align-items: center; margin-left: auto; padding-left: 8px; }
+:where(.pr-page, .pr-pop) .faces .avatar { width: 22px; height: 22px; box-shadow: 0 0 0 2px var(--o-bg); }
+:where(.pr-page, .pr-pop) .faces .avatar + .avatar { margin-left: -6px; }
+:where(.pr-page, .pr-pop) .faces-more { margin-left: 4px; color: var(--o-muted); font-size: var(--fs-xs); }
+:where(.pr-page, .pr-pop) .thread-comments { margin: 0 10px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-md); background: var(--o-bg); }
+:where(.pr-page, .pr-pop) .thread.resolved .thread-comments { border-style: dashed; }
+:where(.pr-page, .pr-pop) .thread.resolved .tc-body { color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .thread-foot { display: flex; align-items: center; gap: 8px; padding: 10px; }
+:where(.pr-page, .pr-pop) .thread-foot .btn { height: 32px; }
+:where(.pr-page, .pr-pop) .thread-foot .reply { flex: 1; justify-content: center; gap: 6px; border-color: transparent; background: var(--o-bg-subtle); color: var(--o-fg); font-weight: 500; }
+:where(.pr-page, .pr-pop) .thread-foot .reply:hover { background: color-mix(in srgb, var(--o-fg) 9%, var(--o-bg)); }
+:where(.pr-page, .pr-pop) .reply-icon { width: 14px; height: 14px; background: currentColor; -webkit-mask: var(--reply-icon) center / contain no-repeat; mask: var(--reply-icon) center / contain no-repeat; }
+:root { --reply-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.8 3.2 2.5 7.5l4.3 4.3V9.1c3 0 5.1.9 6.7 3.4-.6-3.5-2.6-6.3-6.7-6.9z'/%3E%3C/svg%3E"); }
+:where(.pr-page, .pr-pop) .thread-foot .gh { border-color: transparent; background: transparent; color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .thread-foot .gh:hover { background: var(--o-bg-subtle); color: var(--o-fg); }
+/* Resolve or Unresolve is a plain button beside Reply; while GitHub is
+   asked it says so, muted, and why GitHub refused it goes under the foot. */
+:where(.pr-page, .pr-pop) .thread-foot .resolve[aria-busy="true"] { color: var(--o-muted); cursor: progress; }
+:where(.pr-page, .pr-pop) .thread-error { margin: 0; padding: 0 10px 10px; }
+/* A reply is written at the card's foot: the box, then a line with the
+   keys that save and leave it, Cancel and Save draft. */
+:where(.pr-page, .pr-pop) .thread-reply { padding: 10px; }
+/* Under a line the diff theme sets the accent: the text on it follows. */
+:where(.pr-page, .pr-pop) .thread-reply { --o-on-accent: var(--o-bg); }
+:where(.pr-page, .pr-pop) .thread-reply .comment-text { min-height: 72px; }
+:where(.pr-page, .pr-pop) .thread-reply .error { margin: 6px 0 0; }
+:where(.pr-page, .pr-pop) .reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+:where(.pr-page, .pr-pop) .reply-hint { color: var(--o-muted); font-size: var(--fs-xs); }
+:where(.pr-page, .pr-pop) .reply-hint kbd { padding: 0 4px; font-size: var(--fs-xs); line-height: 14px; }
+@media (max-width: 600px) { :where(.pr-page, .pr-pop) .reply-hint { display: none; } }
+:where(.pr-page, .pr-pop) .threads-more { justify-self: start; font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .tc { padding: 10px 12px; }
+:where(.pr-page, .pr-pop) .tc + .tc { border-top: 1px solid var(--o-border-muted); }
+:where(.pr-page, .pr-pop) .tc.more { color: var(--o-muted); font-size: var(--fs-sm); }
+/* The name gives way before the age does: the head stays one line. */
+:where(.pr-page, .pr-pop) .tc-head { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--o-muted); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .tc-head > :is(.avatar, .bot, .tag, .tc-when) { flex: none; }
+:where(.pr-page, .pr-pop) .tc-head b { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--o-fg); font-size: var(--fs-md); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .tc-head .avatar { width: 24px; height: 24px; }
+:where(.pr-page, .pr-pop) .tc-when { white-space: nowrap; }
+/* A comment keeps a measure the eye can follow, however wide the diff; its
+   text starts under its author's name. */
+:where(.pr-page, .pr-pop) .tc-body,
+:where(.pr-page, .pr-pop) .draft-body { max-width: 96ch; margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+:where(.pr-page, .pr-pop) .tc > .tc-body { margin: 6px 0 0 32px; color: var(--o-fg); }
+/* Inline code in a comment, from its backticks: a quiet chip, as in the
+   pull request's description, in the text's own colour, muted in a
+   resolved thread. Under a line the base tokens make it the diff theme's. */
+:where(.pr-page, .pr-pop) :is(.tc-body, .draft-body) code { padding: 0 4px; border-radius: var(--o-radius-sm); background: var(--o-bg-subtle); }
+/* Under forced colours the chevrons keep their triangle. */
+@media (forced-colors: active) {
+  :where(.pr-page, .pr-pop) .chevron { forced-color-adjust: none; border-top-color: CanvasText; }
+  :where(.pr-page, .pr-pop) .reply-icon { forced-color-adjust: none; background: ButtonText; }
+}
+/* A reply drafted in a thread is one more part of it, under a hairline as
+   its comments are, not a box in a box. */
+:where(.pr-page, .pr-pop) .thread .comment-draft { padding: 10px 12px; border-width: 1px 0 0; border-radius: 0; box-shadow: none; }
+/* A draft, under its line in the diff or in its thread: read only, with its
+   buttons; the composer edits it. Base tokens only, so under its line it
+   follows the diff theme, buttons too: a ghost control's hover is the
+   page's. A draft needs you, to post it, but its accent is the one count
+   on Submit review, beside the action that posts it: here its box is a
+   card as a thread is and its tag stays neutral. A review pending on
+   GitHub stops the post: its tag is a warning, tinted with the other
+   statuses. */
+:where(.pr-page, .pr-pop) .comment-draft { max-width: 880px; padding: 8px 12px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-lg); background: var(--o-bg); color: var(--o-fg);
+  font: var(--fs-md)/var(--lh) var(--sans); white-space: normal; box-shadow: 0 1px 2px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.3)); }
+:where(.pr-page, .pr-pop) .draft-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--o-muted); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .comment-draft .btn { border-color: transparent; background: transparent; }
+:where(.pr-page, .pr-pop) .comment-draft .btn:hover { background: var(--o-bg-subtle); color: var(--o-fg); }
+/* What goes under a line, its threads and drafts, sits on a band of the
+   subtle background between the code above and below, its cards lined up
+   with the code: in split view under its side. */
+:where(.pr-page, .pr-pop) table.diff tr.note-row > td { padding: 10px 16px 12px; border-block: 1px solid var(--o-border-muted); background: var(--o-bg-subtle); }
+:where(.pr-page, .pr-pop) table.diff:not(.split) tr.note-row > td { padding-left: 64px; }
+:where(.pr-page, .pr-pop) table.diff tr.note-row > td > * + * { margin-top: 8px; }
+@media (max-width: 600px) {
+  :where(.pr-page, .pr-pop) table.diff tr.note-row > td,
+:where(.pr-page, .pr-pop) table.diff:not(.split) tr.note-row > td { padding-inline: 8px; }
+  :where(.pr-page, .pr-pop) .thread-reply { padding: 8px; }
+}
+
+/* All the file's drafts, a row each. One the diff draws under its line is
+   an entry of an index: its line a link to it, its buttons there. */
+:where(.pr-page, .pr-pop) .draft-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+:where(.pr-page, .pr-pop) .draft-list li { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; padding: 0 4px; border-radius: var(--o-radius-md); }
+:where(.pr-page, .pr-pop) .draft-list li:hover { background: var(--o-hover-bg); }
+:where(.pr-page, .pr-pop) .draft-list .what { flex: none; color: var(--o-fg); font-weight: 500; }
+:where(.pr-page, .pr-pop) .draft-list .what.linkish { color: var(--o-accent); }
+:where(.pr-page, .pr-pop) .draft-list .excerpt { flex: 1; min-width: 0; overflow: hidden; color: var(--o-muted); text-overflow: ellipsis; white-space: nowrap; }
+/* On a phone the label and the buttons left the first words a few letters:
+   they go on a line of their own under them. */
+@media (max-width: 600px) {
+  :where(.pr-page, .pr-pop) .draft-list li { flex-wrap: wrap; padding-block: 2px; }
+  :where(.pr-page, .pr-pop) .draft-list .what { margin-right: auto; }
+  :where(.pr-page, .pr-pop) .draft-list .excerpt { flex-basis: 100%; order: 1; }
+}
+
+/* A file's row of the tree counts its open threads and your drafts by a
+   bubble, filled in the text colour while drafts of yours wait to be
+   posted: told by its shape, not by the accent. Forced colours would paint the fill as the
+   page: it takes the row's link colour there, as its edge does. */
+:where(.pr-page, .pr-pop) .tree .notes { display: inline-flex; flex: none; align-items: center; gap: 3px; color: var(--o-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+:where(.pr-page, .pr-pop) .tree .notes::before { content: ""; width: 9px; height: 7px; border: 1.5px solid currentColor; border-radius: var(--o-radius-xs); }
+:where(.pr-page, .pr-pop) .tree .notes.mine { color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .tree .notes.mine::before { background: currentColor; }
+@media (forced-colors: active) { :where(.pr-page, .pr-pop) .tree .notes.mine::before { background: LinkText; } }
+
+:where(.pr-page, .pr-pop) .comment-text {
+  display: block;
+  width: 100%;
+  min-height: 84px;
+  padding: 6px 10px;
+  border: 1px solid var(--o-border);
+  border-radius: var(--o-radius-md);
+  background: var(--o-bg);
+  color: var(--o-fg);
+  font: var(--fs-md)/var(--lh) var(--sans);
+  resize: vertical;
+}
+/* The placeholder says what the box is for: muted, not faint. */
+:where(.pr-page, .pr-pop) .comment-text::placeholder { color: var(--o-muted); opacity: 1; }
+:where(.pr-page, .pr-pop) .comment-text:focus { outline: 2px solid var(--o-accent); outline-offset: -1px; }
+
+/* The composer docks at the foot of the diff, 8px over the command line,
+   centred on the main column and never over the left one, which stacks
+   above under 900px. It lies over the files' headers and under the bar,
+   whose menus open over it; in a short window its body scrolls, as the
+   review dialog's does, so its top stays clear of the bar. Its edge stays
+   as it is with the focus: the text box's ring, or a button's, shows where
+   the keys go, and a second ring round it only said it again. The page
+   keeps its height clear (--composer-h, from app.js): the diff scrolls its
+   last lines above it, and the focus stops over it. */
+dialog.composer {
+  --gutter: 24px;
+  --left: var(--side-w);
+  position: fixed;
+  z-index: 15;
+  inset: auto var(--gutter) calc(var(--cmdline-h) + 8px) calc(var(--left) + var(--gutter));
+  width: auto;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--o-border);
+  border-radius: var(--o-radius-lg);
+  background: var(--o-surface-raised);
+  color: var(--o-fg);
+  box-shadow: var(--o-shadow-pop);
+}
+@media (max-width: 1100px) { dialog.composer { --gutter: 16px; } }
+@media (max-width: 900px) { dialog.composer { --left: 0px; } }
+html:has(> body > dialog.composer[open]) { scroll-padding-bottom: calc(var(--cmdline-h) + var(--composer-h, 240px) + 16px); }
+body:has(> dialog.composer[open]) .content { padding-bottom: calc(var(--composer-h, 240px) + var(--cmdline-h) + 24px); }
+/* The body scrolls, not the box. It stops 8px under the bar,
+   less the box's borders. */
+:where(.pr-page, .pr-pop) .composer-body { max-height: calc(100vh - var(--topbar-h) - var(--bar-stick) - var(--cmdline-h) - 18px); padding: 10px 12px; overflow-y: auto; }
+/* The title is one line, muted but for what the comment is on. It gives
+   way in turn: the path's folder, cut from the start, then what qualifies
+   the line (its side, the revision; for a reply, where the thread is),
+   then the file's name. What the comment is on is cut only when it
+   alone outgrows the box, but for a reply's author, cut before the name. The path's
+   parts are the row's own items, so that the qualifier between them can
+   go before the name: each shrinks so much faster than the next that the
+   next gives way only once it is gone. The dot before the path stays.
+   The gaps are margins, as the folder and the name have none between
+   them, but the qualifier's own, which goes with it: a fixed space, in
+   the text, would be twice as wide in a mono style. */
+:where(.pr-page, .pr-pop) .composer-title { display: flex; align-items: baseline; margin-bottom: 6px; overflow: hidden; color: var(--o-muted); font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .composer-title > b { flex: none; max-width: 100%; overflow: hidden; color: var(--o-fg); font-weight: 600; text-overflow: ellipsis; }
+/* A reply's lead names its author, and a bot's login can outgrow the row:
+   it gives way after the qualifier and before the file's name, down to a
+   few letters past the @. */
+:where(.pr-page, .pr-pop) .composer-title > b.to { flex: 0 100000 auto; min-width: 14ch; }
+:where(.pr-page, .pr-pop) .composer-title > .more { flex: 0 100000000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+:where(.pr-page, .pr-pop) .composer-title > .more::before { content: ""; display: inline-block; width: 4px; }
+:where(.pr-page, .pr-pop) .composer-title > .sep { flex: none; margin: 0 4px; }
+:where(.pr-page, .pr-pop) .composer-title .fpath { display: contents; font: var(--fs-sm) var(--mono); }
+:where(.pr-page, .pr-pop) .composer-title .fpath .dir { flex-shrink: 10000000000; }
+:where(.pr-page, .pr-pop) .composer-title .fpath .base { flex: 0 1 auto; min-width: 0; font-weight: 500; }
+/* A range quotes 6 lines and scrolls the rest, so the box leaves the diff in view. */
+:where(.pr-page, .pr-pop) .composer-quote { margin: 0 0 6px; padding: 2px 8px; max-height: calc(6lh + 4px); overflow: auto; border-left: 2px solid var(--o-border); background: var(--o-hover-bg); font: var(--code-fs)/var(--code-lh) var(--mono); white-space: pre; }
+/* Why a line takes no comment is an explanation, not an error: body text,
+   set apart by an edge in the warning colour, as the quote above it is by
+   its own. */
+:where(.pr-page, .pr-pop) .composer-why { margin: 0; padding-left: 8px; border-left: 2px solid var(--o-warn-border); color: var(--o-fg); font-size: var(--fs-md); }
+dialog.composer .error { margin: 6px 0 0; }
+:where(.pr-page, .pr-pop) .composer-actions,
+:where(.pr-page, .pr-pop) .review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+
+/* The review dialog, a panel: what will be posted and where, the text, the
+   verdict. Its body scrolls, so the dialog's edges stay put, under a footer
+   that stays, as the Compare panel's does; the footer spans the body
+   whatever its padding (--review-px). */
+dialog.review-box {
+  width: min(720px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--o-border);
+  border-radius: var(--o-radius-lg);
+  background: var(--o-surface-raised);
+  color: var(--o-fg);
+  box-shadow: var(--o-shadow-pop);
+}
+dialog.review-box::backdrop { background: var(--o-backdrop); }
+:where(.pr-page, .pr-pop) .review-body { --review-px: 18px; display: grid; gap: 10px; max-height: calc(100vh - 66px); padding: 14px var(--review-px) 0; overflow-y: auto; }
+:where(.pr-page, .pr-pop) .review-body h2 { font-size: var(--fs-xl); font-weight: 600; }
+:where(.pr-page, .pr-pop) .review-body p,
+:where(.pr-page, .pr-pop) .review-body .warn { margin: 0; }
+/* A failed post scrolls the body back to its error: a line clear of the
+   dialog's edge, as at the top. */
+:where(.pr-page, .pr-pop) .review-body > .error { scroll-margin-top: 14px; }
+:where(.pr-page, .pr-pop) .review-body p b { color: var(--o-fg); font-weight: 600; }
+/* The drafts come after the verdict, under a hairline and a count, so
+   the summary and the verdict stay at the top whatever their number. The
+   count heads them, a size up and in the text's colour; each file under it
+   is a muted subhead, its path too, in every style: the drafts' own lines
+   are what stand out in a file. */
+:where(.pr-page, .pr-pop) .review-drafts { display: grid; gap: 10px; }
+:where(.pr-page, .pr-pop) .review-drafts:has(> h3) { padding-top: 10px; border-top: 1px solid var(--o-hairline); }
+:where(.pr-page, .pr-pop) .review-drafts > h3 { margin: 0; color: var(--o-fg); font-size: var(--fs-base); font-weight: 600; }
+:where(.pr-page, .pr-pop) .review-text { color: var(--o-fg); font-size: var(--fs-sm); font-weight: 600; }
+/* A long path wraps: on a phone it would widen the body, which then
+   scrolls sideways, as it does to bring the error of a failed post back. */
+:where(.pr-page, .pr-pop) .review-file h4 { margin: 0 0 4px; color: var(--o-muted); font-size: var(--fs-sm); font-weight: 600; overflow-wrap: anywhere; }
+:where(.pr-page, .pr-pop) .review-file h4 code { color: inherit; }
+:where(.pr-page, .pr-pop) .review-file ul { display: grid; margin: 0; padding: 0; list-style: none; }
+/* Every entry here is a draft: no frame says so again, a hairline parts
+   one from the next, and one GitHub refused is the only one with an edge,
+   in the colour of the error. */
+:where(.pr-page, .pr-pop) .review-file li { padding: 6px 0; font-size: var(--fs-md); }
+:where(.pr-page, .pr-pop) .review-file li + li { border-top: 1px solid var(--o-hairline); }
+:where(.pr-page, .pr-pop) .review-file li.refused { padding-left: 8px; border-left: 2px solid var(--o-del-fg); }
+:where(.pr-page, .pr-pop) .review-file .draft-body { max-height: 9em; overflow-y: auto; }
+:where(.pr-page, .pr-pop) .review-draft-head { display: flex; align-items: center; gap: 6px; }
+:where(.pr-page, .pr-pop) .review-draft-head b { font-weight: 500; }
+:where(.pr-page, .pr-pop) .review-text { display: grid; gap: 4px; }
+/* The verdicts are rows, as the View menu's; the one picked is lit in the
+   text colour. One GitHub does not take has its words faint; forced
+   colours would draw them as the others', so there they take the grey of
+   a disabled control. */
+:where(.pr-page, .pr-pop) .verdicts { display: grid; gap: 2px; font-size: var(--fs-md); }
+:where(.pr-page, .pr-pop) .verdict { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px; border-radius: var(--o-radius-md); cursor: pointer; }
+:where(.pr-page, .pr-pop) .verdict:hover { background: var(--o-hover-bg); }
+:where(.pr-page, .pr-pop) .verdict b { font-weight: 500; }
+:where(.pr-page, .pr-pop) .verdict:has(input:checked) { background: var(--o-selected-bg); }
+:where(.pr-page, .pr-pop) .verdict:has(input:checked) b { color: var(--o-fg); font-weight: 600; }
+:where(.pr-page, .pr-pop) .verdict:has(input:disabled) { cursor: default; }
+:where(.pr-page, .pr-pop) .verdict:has(input:disabled):hover { background: none; }
+:where(.pr-page, .pr-pop) .verdict:has(input:disabled) :is(b, .muted) { color: var(--o-fg-faint); }
+@media (forced-colors: active) { :where(.pr-page, .pr-pop) .verdict:has(input:disabled) :is(b, .muted) { color: GrayText; } }
+:where(.pr-page, .pr-pop) .review-actions { position: sticky; bottom: 0; margin: 0 calc(-1 * var(--review-px)); padding: 10px var(--review-px); border-top: 1px solid var(--o-hairline); background: var(--o-surface-raised); }
+:where(.pr-page, .pr-pop) .review-actions [role="status"] { font-size: var(--fs-sm); }
+
+
+/* ---------- the look ----------
+
+   After shadcn/ui: neutral greys, the text colour as the primary fill,
+   rounder corners, outlined controls on the page's ground with a faint
+   shadow under them, and a soft three-pixel ring round what has the focus.
+   Segmented controls are a tab list, a muted track with the picked segment
+   raised on it; menus lift on a medium shadow, and cards, the files, the
+   description and the inbox's sections, on a small one. Keys are muted
+   caps with no edge. Its rules start at :root, which lifts them over the
+   ones above that they reshape. Every colour is a theme token or a mix of
+   them. */
+/* The greys are the text colour at a low share of the page's ground{
+  --o-bg-subtle: color-mix(in srgb, var(--o-fg) 4%, var(--o-bg));
+  --o-border: color-mix(in srgb, var(--o-fg) 13%, var(--o-bg));
+  --o-border-muted: color-mix(in srgb, var(--o-fg) 9%, var(--o-bg));
+}
+
+/* The top bar and the brand. */
+
+
+:where(.pr-page, .pr-pop) .pr-title h1 { font-weight: 600; letter-spacing: -0.3px; }
+
+
+/* Buttons: outlined on the page's ground, a faint shadow, the muted fill
+   on hover; the primary one is the highlight, filled. A ghost control
+   keeps no edge nor shadow. */
+:where(.pr-page, .pr-pop) .btn { padding: 0 12px; gap: 6px; background: var(--o-bg); box-shadow: var(--o-shadow-xs); font-weight: 500; transition: background-color 0.15s, box-shadow 0.15s, color 0.15s; }
+:where(.pr-page, .pr-pop) .btn:hover { background: var(--o-bg-subtle); }
+:where(.pr-page, .pr-pop) .btn.small { padding: 0 10px; }
+:where(.pr-page, .pr-pop) .btn.primary { background: var(--highlight); border-color: var(--highlight); color: var(--highlight-foreground); }
+:where(.pr-page, .pr-pop) .btn.primary:hover { background: color-mix(in srgb, var(--highlight) 88%, white); filter: none; }
+:where(.pr-page, .pr-pop) .btn.primary:is(:disabled, .disabled) { opacity: 0.5; background: var(--highlight); border-color: var(--highlight); color: var(--highlight-foreground); }
+:where(.pr-page, .pr-pop) .btn.toggle.on { background: var(--o-bg-subtle); }
+:where(.pr-page, .pr-pop) .ctl { box-shadow: none; }
+:where(.pr-page, .pr-pop) .ctl:not(.btn):hover,
+:where(.pr-page, .pr-pop) .btn.ctl:hover { background: var(--o-hover-bg); }
+
+
+/* The focus ring: an edge in the ring's colour and a soft halo round it. */
+
+
+
+/* Boxes to type in: the page's ground, a full edge and a faint shadow. */
+
+:where(.pr-page, .pr-pop) .filter-text { padding-inline: 12px; }
+
+/* A segmented control is a tab list: a muted track, the picked segment
+   raised on the page's ground. */
+:where(.pr-page, .pr-pop) .seg { gap: 2px; padding: 3px; border-radius: var(--o-radius-lg); background: color-mix(in srgb, var(--o-fg) 6%, var(--o-bg)); }
+:where(.pr-page, .pr-pop) .seg .btn.btn { height: calc(var(--ctl-sm) - 2px); margin: 0; padding: 0 10px; border: 1px solid transparent; border-radius: calc(var(--o-radius-lg) - 3px); background: transparent; box-shadow: none; color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .seg .btn.btn:hover { color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .seg .btn.btn.on { border-color: var(--o-border-muted); background: var(--o-bg); box-shadow: var(--o-shadow-xs); color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .bar .seg .btn.btn:not(.small) { height: calc(var(--ctl-md) - 6px); }
+
+/* Tags, states and keys as badges: rounded rectangles, not pills. */
+:where(.pr-page, .pr-pop) .tag { padding: 0 7px; border-radius: var(--o-radius-sm); }
+:where(.pr-page, .pr-pop) .state { border-radius: var(--o-radius-sm); font-weight: 500; }
+:where(.pr-page, .pr-pop) kbd { padding: 0 5px; border: 0; border-radius: var(--o-radius-xs); background: color-mix(in srgb, var(--o-fg) 7%, var(--o-bg)); color: var(--o-muted); font: 500 var(--fs-xs)/18px var(--sans); }
+
+
+/* Menus: a medium shadow, padded rows with rounded hovers. */
+:where(.pr-page, .pr-pop) :is(.picker-panel, .suggest) { padding: 4px; border-color: var(--o-border-muted); border-radius: var(--o-radius-md); }
+:where(.pr-page, .pr-pop) .picker-panel.panel.compare-pop { padding: 0; }
+:where(.pr-page, .pr-pop) :is(.menu-item, .suggest li) { border-radius: var(--o-radius-sm); }
+
+/* Cards: the files, the description, the range-diff's commits, the inbox's
+   sections and the nav's groups, rounder and on a small shadow. */
+:where(.pr-page, .pr-pop) .file { border-color: var(--o-border-muted); border-radius: var(--o-radius-xl); }
+:where(.pr-page, .pr-pop) .file-head { border-radius: var(--o-radius-xl) var(--o-radius-xl) 0 0; background: var(--o-bg-subtle); border-bottom-color: var(--o-border-muted); }
+:where(.pr-page, .pr-pop) .file.collapsed .file-head { border-radius: var(--o-radius-xl); }
+:where(.pr-page, .pr-pop) .pr-desc { border-color: var(--o-border-muted); border-radius: var(--o-radius-xl); box-shadow: var(--o-shadow-card); }
+:where(.pr-page, .pr-pop) .rd-entry { border-radius: var(--o-radius-xl); }
+
+
+
+
+/* The columns and the bars: the muted ground and faint edges. */
+:where(.pr-page, .pr-pop) .bar { border-bottom-color: var(--o-border-muted); }
+:where(.pr-page, .pr-pop) .tab.on { box-shadow: inset 0 -2px 0 var(--highlight); }
+
+:where(.pr-page, .pr-pop) .n,
+:where(.pr-page, .pr-pop) .fstat { font-variant-numeric: tabular-nums; }
+
+/* ---------- phones ----------
+
+   At 720px and under, in every style: the pull request's title gets a row
+   of its own, two lines at most, after its pill and buttons; the top bar
+   names only where the page is; the diff's gutter narrows; the stack strip
+   scrolls sideways on one row; a range-diff's subjects go under their
+   heads, and its lines wrap. The list's search box shares its row with
+   Group and Sort, and the menus that filter have the next to themselves,
+   with room for their counts. The rules start at :root, which lifts them
+   over the look's own, so that they come after them. */
+@media (max-width: 720px) {
+  
+  
+  :where(.pr-page, .pr-pop) .pr-title { flex-wrap: wrap; row-gap: 6px; }
+  :where(.pr-page, .pr-pop) .pr-title h1 { order: 1; flex: 1 1 100%; font-size: var(--fs-xl); }
+  :where(.pr-page, .pr-pop) .pr-title > a.btn { margin-left: auto; }
+  /* The box starts at its narrowest and takes the room left, up to its
+     widest; where there is none, the crumb gives up its end, not the
+     window. */
+  
+  
+  
+  /* The title the crumb takes once the header is gone shows its subject,
+     of which the room left fits a word or two; its prefix stays for a
+     screen reader, as in the list. */
+  
+  :where(.pr-page, .pr-pop) table.diff col.c-ln { width: 38px; }
+  :where(.pr-page, .pr-pop) table.diff td.ln { padding: 0 4px; font-size: var(--fs-xs); }
+  :where(.pr-page, .pr-pop) table.diff td.code { padding-left: 14px; }
+  :where(.pr-page, .pr-pop) table.diff td.code::before { left: 3px; }
+  :where(.pr-page, .pr-pop) table.diff :is(tr.hunk, tr.expander) td.code { padding-left: 8px; }
+  :where(.pr-page, .pr-pop) .stack-label { display: none; }
+  :where(.pr-page, .pr-pop) .stack-path { flex: 1 1 100%; flex-wrap: nowrap; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  :where(.pr-page, .pr-pop) .stack-path > * { flex: none; }
+  :where(.pr-page, .pr-pop) .stack-strip .seg { margin-left: auto; }
+  /* A range-diff's sides lose their slots, an empty one its room, and the
+     subject goes under its status and sides, nearer them than the next
+     commit's. */
+  :where(.pr-page, .pr-pop) .rd-sides { grid-template-columns: repeat(3, auto); }
+  :where(.pr-page, .pr-pop) .rd-arrow { padding: 0 1ch; }
+  :where(.pr-page, .pr-pop) .rd-head { row-gap: 2px; }
+  :where(.pr-page, .pr-pop) .rd-line > .rd-head { padding-block: 6px; }
+  :where(.pr-page, .pr-pop) .rd-subject { flex-basis: 100%; }
+  /* A range-diff's lines wrap inside their own bands, as the diff's do,
+     rather than each commit scroll sideways; its tabs are the diff's 4
+     columns, so that an indented line keeps its code beside its indent. */
+  :where(.pr-page, .pr-pop) .rd-body { overflow-x: visible; tab-size: 4; }
+  :where(.pr-page, .pr-pop) .rd-body span { white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* The whole stack's span is in the strip right above the bar, and All
+     changes is All: the bar keeps its controls, on two rows as a pull
+     request's. */
+  :where(.pr-page, .pr-pop) .bar > .stack-span { display: none; }
+  :where(.pr-page, .pr-pop) .bar .seg-more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* The history of revisions keeps the columns to pick by, From, To, the
+     revision and what its push changed, which takes the room left and
+     wraps; the kind, the commits, when and the hash are in the Revisions
+     tab. The Latest push preset keeps one height: its size is in the
+     history's latest row. */
+  :where(.pr-page, .pr-pop) .hist :is(.h-kind, .h-commits, .h-when, .h-sha) { display: none; }
+  :where(.pr-page, .pr-pop) .hist .h-push { width: 100%; min-width: 0; }
+  :where(.pr-page, .pr-pop) .preset [data-as="size"] { display: none; }
+}
+/* Down to 360px, a small phone's, the menus that filter keep to one row
+   with their counts: their buttons and the gaps tighten. */
+
+/* The keys' marks go on a phone, and on any touch screen, where no key
+   types them: inside the boxes, the strip of keys at the window's foot,
+   the top bar's Keys button and the Compare menu's foot. */
+@media (max-width: 720px), (hover: none) and (pointer: coarse) {
+  :where(.pr-page, .pr-pop) .search-key { display: none; }
+  :where(.pr-page, .pr-pop) .search-box .filter-text:placeholder-shown { padding-right: 10px; }
+  
+  html { scroll-padding-bottom: 0; }
+}
+
+/* Suggestions under a search box: qualifiers, operators and values for the
+   word at the caret; fixed, so no row of controls makes room for them. */
+:where(.pr-page, .pr-pop) .suggest {
+  position: fixed;
+  z-index: 40;
+  max-width: min(480px, calc(100vw - 16px));
+  max-height: min(340px, 50vh);
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--o-border);
+  border-radius: var(--o-radius-lg);
+  background: var(--o-surface-raised);
+  box-shadow: var(--o-shadow-pop);
+  font-size: var(--fs-sm);
+}
+:where(.pr-page, .pr-pop) .suggest[hidden] { display: none; }
+:where(.pr-page, .pr-pop) .suggest li { display: flex; align-items: center; gap: 12px; min-height: 28px; padding: 2px 8px; border-radius: var(--o-radius-md); cursor: pointer; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .suggest li:hover { background: var(--o-hover-bg); }
+:where(.pr-page, .pr-pop) .suggest li.on { background: var(--o-selected-bg); }
+:where(.pr-page, .pr-pop) .suggest .s-text { display: inline-flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); }
+:where(.pr-page, .pr-pop) .suggest .s-text .label { font-family: var(--sans, inherit); }
+:where(.pr-page, .pr-pop) .suggest .s-op { font-weight: 600; }
+:where(.pr-page, .pr-pop) .suggest .s-hint { margin-left: auto; color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .suggest li.s-foot { min-height: 0; margin-top: 4px; padding: 4px 8px 2px; border-top: 1px solid var(--o-border-muted); border-radius: 0; color: var(--o-muted); font-size: var(--fs-xs); cursor: default; }
+:where(.pr-page, .pr-pop) .suggest li.s-foot:hover { background: none; }
+
+/* ---------- the new look ----------
+
+   What the port changed over the old rules: the header as a card with a
+   grid of facts, after the reference look, GitHub's pictures, the
+   breadcrumb's parts, and code without ligatures. */
+
+/* JetBrains Mono joins == and -> into one glyph; code here shows what was typed. The font shorthands of the old rules reset the ligatures, hence the weight. */
+:where(.pr-page, .pr-pop, .diff-scope),
+:where(.pr-page, .pr-pop, .diff-scope) * { font-variant-ligatures: none !important; }
+.pr-page { --gutter: 24px; min-width: 0; }
+
+:where(.pr-page, .pr-pop) .avatar { flex: none; box-sizing: border-box; width: 24px; height: 24px; border: 1px solid var(--o-border-muted); border-radius: 50%; background: var(--o-bg-inset); object-fit: cover; display: inline-block; vertical-align: middle; }
+:where(.pr-page, .pr-pop) span.avatar { display: inline-flex; align-items: center; justify-content: center; text-indent: 0; color: var(--o-muted); font-size: var(--fs-xs); font-weight: 600; line-height: 1; text-transform: uppercase; }
+:where(.pr-page, .pr-pop) .reviewer .avatar,
+:where(.pr-page, .pr-pop) .act-reviewers .avatar { width: 22px; height: 22px; }
+
+:where(.pr-page, .pr-pop) .pr-header { padding: 20px var(--gutter) 14px; border-bottom: 1px solid var(--o-hairline); background: var(--o-bg); }
+:where(.pr-page, .pr-pop) .pr-title { align-items: flex-start; gap: 14px; }
+:where(.pr-page, .pr-pop) .pr-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; border: 1px solid var(--o-border); border-radius: var(--o-radius-lg); background: var(--card); color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .pr-mark svg { width: 20px; height: 20px; }
+:where(.pr-page, .pr-pop) .pr-mark.state-open { color: var(--o-add-fg); }
+:where(.pr-page, .pr-pop) .pr-mark.state-merged { color: var(--o-initial); }
+:where(.pr-page, .pr-pop) .pr-mark.state-closed { color: var(--o-del-fg); }
+:where(.pr-page, .pr-pop) .pr-title-text { display: grid; flex: 1; gap: 4px; min-width: 0; }
+:where(.pr-page, .pr-pop) .pr-title-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
+:where(.pr-page, .pr-pop) .pr-title-line h1 { flex: 0 1 auto; font-size: 20px; letter-spacing: -0.3px; }
+:where(.pr-page, .pr-pop) .pr-title-line .state { flex: none; }
+:where(.pr-page, .pr-pop) .pr-title .branches { overflow: hidden; color: var(--o-muted); font-size: var(--fs-md); text-overflow: ellipsis; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .pr-title .branches code.branch { padding: 0; background: none; color: var(--o-fg); font: 500 var(--fs-md) var(--mono); }
+:where(.pr-page, .pr-pop) .pr-title .branches code.branch.base { color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .pr-title .branches .into { color: var(--o-fg-faint); }
+:where(.pr-page, .pr-pop) .pr-actions { display: flex; flex: none; align-items: center; gap: 6px; }
+:where(.pr-page, .pr-pop) .pr-actions > .btn.small,
+:where(.pr-page, .pr-pop) .pr-actions > .picker.overflow > summary { height: var(--ctl); }
+/* The facts: a muted label over each value, in a grid that wraps. */
+:where(.pr-page, .pr-pop) dl.pr-meta { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 16px 0 0 58px; }
+:where(.pr-page, .pr-pop) .meta-field { display: grid; gap: 4px; min-width: 0; }
+:where(.pr-page, .pr-pop) .meta-field dt { color: var(--o-muted); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .meta-field dd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; color: var(--o-fg); font-size: var(--fs-md); }
+:where(.pr-page, .pr-pop) .meta-field .by { display: inline-flex; align-items: center; gap: 6px; }
+:where(.pr-page, .pr-pop) .meta-field .by .avatar { width: 20px; height: 20px; }
+:where(.pr-page, .pr-pop) .meta-field .by b { font-weight: 500; }
+:where(.pr-page, .pr-pop) .meta-field .labels { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; }
+:where(.pr-page, .pr-pop) .meta-field .label.quiet { color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .pr-header .pr-sub { margin: 12px 0 0 58px; }
+:where(.pr-page, .pr-pop) .pr-header .pr-sub:empty { display: none; }
+:where(.pr-page, .pr-pop) .pr-sub .reviewers { margin: 0; }
+:where(.pr-page, .pr-pop) .pr-header :is(.warn, section.checks) { margin-left: 58px; }
+@media (max-width: 720px) {
+  .pr-page { --gutter: 16px; }
+  :where(.pr-page, .pr-pop) .pr-title { flex-wrap: wrap; }
+  :where(.pr-page, .pr-pop) .pr-mark { display: none; }
+  :where(.pr-page, .pr-pop) .pr-title-text { flex-basis: 100%; }
+  :where(.pr-page, .pr-pop) .pr-title-line { flex-wrap: wrap; }
+  :where(.pr-page, .pr-pop) .pr-title-line h1 { font-size: var(--fs-xl); }
+  :where(.pr-page, .pr-pop) dl.pr-meta,
+:where(.pr-page, .pr-pop) .pr-header .pr-sub,
+:where(.pr-page, .pr-pop) .pr-header :is(.warn, section.checks) { margin-left: 0; }
+  :where(.pr-page, .pr-pop) dl.pr-meta { gap: 10px 24px; }
+}
+
+/* The breadcrumb: the number, and once the header has scrolled away the
+   title, muted, and what decides the review. */
+:where(.pr-page, .pr-pop) .pr-crumb { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--o-fg); }
+
+
+
+
+
+
+
+
+
+
+
+:where(.pr-page, .pr-pop) .pr-title > .pr-title-text { flex: 1 1 auto; }
+:where(.pr-page, .pr-pop) .meta-field .ci-toggle { height: 24px; }
+:where(.pr-page, .pr-pop) .meta-field .ci-toggle .ci-words { font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) span.avatar { background: color-mix(in srgb, var(--o-fg) 10%, var(--o-bg)); color: var(--o-fg); }
+/* Tailwind's reset takes the browser's margin off dialogs, which centred
+   a modal one. */
+dialog.review-box { margin: auto; }
+dialog.review-box,
+dialog.composer { color: var(--o-fg); }
+/* The activity column is a sheet at the right, as the reference's panel:
+   a raised ground, its cards on the page's. */
+:where(.pr-page, .pr-pop) .pr-activity { background: var(--card); box-shadow: -12px 0 24px -20px rgb(0 0 0 / 0.5); }
+:where(.pr-page, .pr-pop) .pr-activity .act-item.card { background: var(--o-bg); }
+:where(.pr-page, .pr-pop) .act-head h2 { font-size: var(--fs-lg); font-weight: 600; }
+
+/* Rules the scoping dropped with the list's, which the page uses too. */
+:where(.pr-page, .pr-pop) .filter-text::placeholder { color: var(--o-muted); opacity: 1; }
+:where(.pr-page, .pr-pop) .pop-foot .hints { color: var(--o-muted); font-size: var(--fs-xs); }
+:where(.pr-page, .pr-pop) :is(.filter-text, .comment-text):focus { outline: none; border-color: color-mix(in srgb, var(--o-fg) 45%, var(--o-bg)); box-shadow: 0 0 0 3px var(--o-ring); }
+:where(.pr-page, .pr-pop) .filter-text { background: transparent; box-shadow: var(--o-shadow-xs); transition: border-color 0.15s, box-shadow 0.15s; }
+@media (max-width: 720px), (hover: none) and (pointer: coarse) {
+  :where(.pr-page, .pr-pop) .pop-foot .hints { display: none; }
+}
+
+/* The breadcrumb of the top bar: the number, and once the header has
+   scrolled away the title, muted, and what decides the review. */
+.pr-crumb { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.pr-crumb .crumb-num { font-weight: 500; }
+.pr-crumb .crumb-title { display: none; min-width: 0; overflow: hidden; color: var(--muted-foreground); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.pr-crumb .crumb-title .pre { opacity: 0.7; }
+html:has(.pr-page [data-head-gone]) .pr-crumb .crumb-title { display: inline; }
+.pr-crumb .crumb-status { display: none; gap: 8px; padding: 0 6px; border: 0; border-radius: 6px; background: none; font: 12px var(--font-mono); color: var(--muted-foreground); cursor: pointer; }
+.pr-crumb .crumb-status:hover { background: var(--accent); }
+.pr-crumb .crumb-status .ci { display: inline-block; width: 14px; text-align: center; font-weight: 700; }
+.pr-crumb .crumb-status .checks-pass { color: color-mix(in srgb, var(--success) 55%, var(--muted-foreground)); }
+.pr-crumb .crumb-status .checks-fail { color: var(--danger); }
+.pr-crumb .crumb-status .checks-wait { color: var(--warning); }
+html:has(.pr-page [data-head-gone]) .pr-crumb .crumb-status:not([hidden]) { display: inline-flex; }
+@media (max-width: 720px) { .pr-crumb .crumb-title .pre { display: none; } }

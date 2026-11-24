@@ -1,13 +1,13 @@
-/* ---------- styles ----------
+/* ---------- shape ----------
 
-   A style sets the shape of the page apart from its colours: fonts, the type
-   scale, corners, density and shadows, on <html data-style>, which index.html
-   sets before the first paint. These are the classic style's. The diff's line
-   heights are read by app.js too, which lays big diffs out before drawing. */
+   The shape of the page apart from its colours: fonts, the type scale,
+   corners, density and shadows, after shadcn/ui (the look, at the end of
+   this file). The diff's line heights are read by app.js too, which lays
+   big diffs out before drawing. */
 
 :root {
-  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  --mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  --sans: "Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
   --lh: 1.5;
   --fs-xs: 11px;
   --fs-sm: 12px;
@@ -20,21 +20,22 @@
   --code-fs: 12px;
   --code-lh: 20px;
   --ansi-lh: 18px;
-  --radius-xs: 2px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
   --radius-pill: 999px;
   --row-px: 12px;
   --head-py: 6px;
-  --ctl-sm: 24px;
-  --ctl: 28px;
-  --ctl-md: 30px;
-  --ctl-lg: 34px;
+  --ctl-sm: 26px;
+  --ctl: 32px;
+  --ctl-md: 32px;
+  --ctl-lg: 36px;
   /* A state's pill, and what shares its row in the header. */
   --pill-h: 22px;
-  --topbar-h: 44px;
-  --bar-h: 48px;
+  --topbar-h: 52px;
+  --bar-h: 52px;
   /* What the bar takes at the top of a pull request: one row of --bar-h,
      or more when it wraps, as app.js measures. */
   --bar-stick: var(--bar-h);
@@ -58,8 +59,9 @@
   --tree-row-h: 28px;
   --pop-w: 380px;
   --compare-w: min(800px, 100vw - 32px);
-  --shadow-card: none;
-  --shadow-pop: 0 1px 2px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.4)), 0 8px 24px light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.45));
+  --shadow-xs: 0 1px 2px 0 light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.3));
+  --shadow-card: 0 1px 3px 0 light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.35)), 0 1px 2px -1px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.35));
+  --shadow-pop: 0 4px 6px -1px light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.5)), 0 2px 4px -2px light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.5));
 }
 
 /* ---------- themes ----------
@@ -358,13 +360,14 @@
 :root {
   --fg-faint: color-mix(in srgb, var(--muted) 72%, var(--bg));
   --on-accent: var(--bg);
-  --hover-bg: color-mix(in srgb, var(--fg) 6%, transparent);
-  --selected-bg: color-mix(in srgb, var(--fg) 10%, transparent);
-  --surface-raised: light-dark(var(--bg), color-mix(in srgb, var(--fg) 5%, var(--bg)));
+  --hover-bg: color-mix(in srgb, var(--fg) 5%, transparent);
+  --selected-bg: color-mix(in srgb, var(--fg) 8%, transparent);
+  --surface-raised: var(--bg);
   --hairline: var(--border-muted);
   --backdrop: light-dark(rgb(0 0 0 / 0.3), rgb(0 0 0 / 0.6));
   --label-dot-lmin: 0;
   --label-dot-lmax: 72;
+  --ring: color-mix(in srgb, var(--fg) 30%, transparent);
 }
 :root[data-theme$="-hc"] { --fg-faint: var(--muted); }
 :root[data-theme="light-hc"] { --label-dot-lmax: 60; }
@@ -1732,7 +1735,7 @@ table.diff td.code.moved [class^="t-"],
   .pr-side:not(.folded) > .side-tabs { position: static; }
   /* A file's name wraps, at any letter when it must: its end tells a test
      from its code, and a touch screen has no pointer to show its title. */
-  :is(:root, :root[data-style]) .tree li a { height: auto; min-height: var(--tree-row-h); padding-block: 3px; }
+  :root .tree li a { height: auto; min-height: var(--tree-row-h); padding-block: 3px; }
   .tree .name { white-space: normal; overflow-wrap: anywhere; }
   /* Above the diff the left column starts folded to its row of tabs, so
      the first screen shows a change (app.js). The share of files viewed
@@ -1865,13 +1868,11 @@ table.diff td.code.moved [class^="t-"],
 .saved-item.deleting { flex-wrap: wrap; gap: 4px; padding: 4px 4px 4px 8px; background: var(--del-bg); }
 .saved-item.deleting .name { flex: 1 1 100%; color: var(--del-fg); }
 .nav .saved-item.deleting { padding-left: 12px; }
-:root[data-style="compact"] .nav .saved-item.deleting { padding-left: 10px; }
 .btn.danger { border-color: var(--del-fg); color: var(--del-fg); }
 .saved-filters p { margin: 4px 8px; }
 /* A message in a card starts where its rows' names do, under a hairline. */
 .nav .saved-list > p { margin: 0; padding: 8px 12px; }
 .nav .saved-list > .saved-item + p { border-top: 1px solid var(--hairline); }
-:root[data-style="compact"] .nav .saved-list > p { padding-inline: 10px; }
 
 /* The box that names the view to save, in place of Save view…. */
 .name-form { display: flex; align-items: center; gap: 6px; }
@@ -1883,8 +1884,7 @@ table.diff td.code.moved [class^="t-"],
 /* It stands centred on the Inbox heading: under the nav's 4px padding
    and the heading's top margin, by half of what the heading's line, its
    size times --lh, is taller than the button. The heading takes its
-   margin from here; compact, whose own rules for the nav's
-   headings win, sets the two to match them. */
+   margin from here. */
 .btn.side-toggle { position: absolute; top: calc(var(--nav-pad) + 1px + (var(--nav-head-h) - var(--ctl-sm)) / 2); right: 16px; padding: 0 6px; }
 .saved-filters.folded .side-toggle { right: auto; left: 50%; transform: translateX(-50%); }
 /* The list needs its width more than the pull request page does: below
@@ -1904,7 +1904,6 @@ table.diff td.code.moved [class^="t-"],
   .sidebar.saved-filters.folded { z-index: 2; height: 0; max-height: none; padding: 0; overflow: visible; border-bottom: 0; }
   .saved-filters.folded .side-toggle { top: 20px; right: auto; left: 16px; transform: none; }
   .layout:has(> .saved-filters.folded) .inbox-head h1 { margin-left: 36px; }
-  :root[data-style="compact"] .saved-filters.folded .side-toggle { top: 14px; }
 }
 
 /* ---------- the inbox ----------
@@ -2372,8 +2371,8 @@ button.label.quiet:hover { color: var(--fg); }
   .toolbar .ctl-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .filter-row { position: relative; }
   .filters .picker { position: static; }
-  /* :is() lifts it over compact's own top for every panel. */
-  :is(:root, :root[data-style]) .filters .picker-panel { top: auto; right: 0; width: auto; margin-top: 4px; }
+  /* :root lifts it over the panels' own rules. */
+  :root .filters .picker-panel { top: auto; right: 0; width: auto; margin-top: 4px; }
 }
 
 /* ---------- external diff engines ---------- */
@@ -3056,302 +3055,91 @@ dialog.review-box::backdrop { background: var(--backdrop); }
 .review-actions { position: sticky; bottom: 0; margin: 0 calc(-1 * var(--review-px)); padding: 10px var(--review-px); border-top: 1px solid var(--hairline); background: var(--surface-raised); }
 .review-actions [role="status"] { font-size: var(--fs-sm); }
 
-/* ---------- style: compact ----------
+/* ---------- the look ----------
 
-   Dense, for reviewing big pull requests with more on screen: a smaller type
-   scale, a tighter diff, lower rows, controls and bars, small corners and no
-   shadows. Rows keep their separators and file headers their padding, where
-   the eye looks for edges. */
-
-:root[data-style="compact"] {
-  --lh: 1.4;
-  --fs-xs: 11px;
-  --fs-sm: 11.5px;
-  --fs-md: 12px;
-  --fs-base: 13px;
-  --fs-lg: 14px;
-  --fs-xl: 15px;
-  --fs-2xl: 17px;
-  --fs-3xl: 20px;
-  --code-fs: 11.5px;
-  --code-lh: 16px;
-  --ansi-lh: 16px;
-  --radius-xs: 2px;
-  --radius-sm: 3px;
-  --radius-md: 4px;
-  --radius-lg: 5px;
-  --row-px: 10px;
-  --head-py: 4px;
-  --ctl-sm: 20px;
-  --ctl: 24px;
-  --pill-h: 20px;
-  --ctl-md: 26px;
-  --ctl-lg: 28px;
-  --topbar-h: 36px;
-  --bar-h: 38px;
-  --cmdline-h: 22px;
-  --nav-w: 208px;
-  --row-h: 28px;
-  --row2-h: 42px;
-  --cols-h: 26px;
-  --sec-h: 32px;
-  --side-w: 272px;
-  --rev-row-h: 22px;
-  --tree-row-h: 22px;
-  --pop-w: 340px;
-  --shadow-card: none;
-  --shadow-pop: none;
+   After shadcn/ui: neutral greys, the text colour as the primary fill,
+   rounder corners, outlined controls on the page's ground with a faint
+   shadow under them, and a soft three-pixel ring round what has the focus.
+   Segmented controls are a tab list, a muted track with the picked segment
+   raised on it; menus lift on a medium shadow, and cards, the files, the
+   description and the inbox's sections, on a small one. Keys are muted
+   caps with no edge. Its rules start at :root, which lifts them over the
+   ones above that they reshape. Every colour is a theme token or a mix of
+   them. */
+/* The greys are the text colour at a low share of the page's ground, so
+   they are neutral on every theme; high contrast keeps its own edges. */
+:root[data-theme]:not([data-theme$="-hc"]) {
+  --bg-subtle: color-mix(in srgb, var(--fg) 4%, var(--bg));
+  --border: color-mix(in srgb, var(--fg) 13%, var(--bg));
+  --border-muted: color-mix(in srgb, var(--fg) 9%, var(--bg));
 }
+:root[data-theme$="-hc"] { --ring: var(--fg); }
+/* On a dark theme a raised surface is a step lighter than the page. */
+:root:is([data-theme="dark"], [data-theme="dark-dimmed"]) { --surface-raised: color-mix(in srgb, var(--fg) 3%, var(--bg)); }
 
-/* Chrome: bars, buttons and chips a size down. */
-:root[data-style="compact"] .topbar { gap: 10px; padding: 0 12px; }
-:root[data-style="compact"] .btn { padding: 0 8px; }
-:root[data-style="compact"] .btn.small { padding: 0 6px; }
-:root[data-style="compact"] kbd { padding: 0 4px; line-height: 14px; }
-:root[data-style="compact"] .tag { padding: 0 5px; line-height: 16px; }
-:root[data-style="compact"] .pr-sub code.branch { padding: 0 6px; }
-:root[data-style="compact"] .tag.effort { min-width: 24px; }
-/* In the file tree a tag is only its dot, as in every style: no padding,
-   or the dots would sit apart rather than overlap. */
-:root[data-style="compact"] .tree .tag.pr-tag { padding: 0; }
-:root[data-style="compact"] .state { padding: 0 7px; }
-:root[data-style="compact"] .state.small { height: 16px; padding: 0 5px; }
-:root[data-style="compact"] .label { padding: 0 6px; line-height: 16px; }
-:root[data-style="compact"] .side { line-height: 14px; }
-:root[data-style="compact"] :is(.error-box, .warn) { margin: 8px 0; padding: 6px 10px; }
-:root[data-style="compact"] #app > .error-box { margin: 12px; }
-:root[data-style="compact"] .warn ul { margin-top: 4px; padding-left: 18px; }
-:root[data-style="compact"] .warn.why { margin: 6px 0; padding: 2px 0 2px 8px; }
-:root[data-style="compact"] :is(.loading, .empty) { padding: 24px; }
+/* The top bar and the brand. */
+:root .topbar { gap: 14px; padding: 0 20px; border-bottom-color: var(--border-muted); }
+:root .brand { font-weight: 600; letter-spacing: -0.4px; }
+:root .pr-title h1 { font-weight: 600; letter-spacing: -0.3px; }
+:root .home h1 { font-weight: 700; letter-spacing: -0.6px; }
 
-/* List of pull requests: lower rows, narrower gutters. */
-:root[data-style="compact"] .home.inbox { max-width: 1600px; padding: 0 16px calc(32px + var(--cmdline-h)); }
-:root[data-style="compact"] .inbox-head { padding: 14px 0 8px; }
-:root[data-style="compact"] .track-form { gap: 6px; }
-:root[data-style="compact"] .track-form .btn { padding: 0 12px; }
-:root[data-style="compact"] .filters { gap: 6px; padding-bottom: 8px; }
-:root[data-style="compact"] .filter-row { gap: 6px; }
-:root[data-style="compact"] .filter-text { min-width: 200px; padding: 0 8px; }
-:root[data-style="compact"] .search-box .filter-text { min-width: 0; }
-:root[data-style="compact"] .filter-text.query { min-width: 0; padding-block: calc((var(--ctl) - 2px - 1lh) / 2); padding-right: 28px; }
-:root[data-style="compact"] .layout > .sidebar.nav:not(.folded) { flex-basis: var(--nav-w); padding: var(--nav-pad) 6px 8px; }
-:root[data-style="compact"] .saved-item > a { padding-left: 6px; }
-:root[data-style="compact"] .nav :is(.saved-item > a, .nav-act) { padding-left: 10px; }
-:root[data-style="compact"] .nav h2 { padding-left: 10px; }
-:root[data-style="compact"] .label.quiet { padding: 0; }
-:root[data-style="compact"] .saved-filters { --nav-pad: 8px; --nav-head-h: 30px; }
-:root[data-style="compact"] .nav .side-body { gap: 8px; }
-:root[data-style="compact"] .nav .saved-item { min-height: 30px; }
-:root[data-style="compact"] .pager { margin: 8px 0; }
-:root[data-style="compact"] .menu-item { height: 26px; }
-:root[data-style="compact"] section.closed { margin-top: 16px; }
-:root[data-style="compact"] .picker-panel { top: calc(100% + 3px); padding: 6px; }
-:root[data-style="compact"] .picker-panel.compare-pop { padding: 0; }
-:root[data-style="compact"] .picker-list label { min-height: 26px; padding: 0 8px; }
+/* Buttons: outlined on the page's ground, a faint shadow, the muted fill
+   on hover; the primary one is the text colour, filled. A ghost control
+   keeps no edge nor shadow. */
+:root .btn { padding: 0 12px; gap: 6px; background: var(--bg); box-shadow: var(--shadow-xs); font-weight: 500; transition: background-color 0.15s, box-shadow 0.15s, color 0.15s; }
+:root .btn:hover { background: var(--bg-subtle); }
+:root .btn.small { padding: 0 10px; }
+:root .btn.primary { background: var(--fg); border-color: var(--fg); color: var(--bg); }
+:root .btn.primary:hover { background: color-mix(in srgb, var(--fg) 90%, var(--bg)); filter: none; }
+:root .btn.primary:is(:disabled, .disabled) { opacity: 0.5; background: var(--fg); border-color: var(--fg); color: var(--bg); }
+:root .btn.toggle.on { background: var(--bg-subtle); }
+:root .ctl { box-shadow: none; }
+:root .ctl:not(.btn):hover, :root .btn.ctl:hover { background: var(--hover-bg); }
+:root .chip { border-radius: var(--radius-sm); background: var(--bg); box-shadow: var(--shadow-xs); }
 
-/* Pull request page: a lower header, narrower gutters; the left column,
-   its rows and the menus take the style's tokens. The member cards of a
-   stack get a smaller padding, their node on their first line. */
-:root[data-style="compact"] .pr-header { padding: 10px 16px 8px; }
-:root[data-style="compact"] .stacked > .pr-header { padding-bottom: 4px; }
-:root[data-style="compact"] .stack-strip { padding: 6px 16px; }
-:root[data-style="compact"] .pr-title { gap: 8px; }
-:root[data-style="compact"] .pr-title h1 { line-height: 1.25; }
-:root[data-style="compact"] .pr-sub { margin-top: 5px; }
-:root[data-style="compact"] :is(.pr-sub, .stack-path) code { padding: 0 5px; }
-:root[data-style="compact"] .side-tabs { gap: 12px; padding: 0 10px; }
-:root[data-style="compact"] .tree { padding: 8px 8px 12px 10px; }
-:root[data-style="compact"] .tree { --tree-pad: 4px; --tree-indent: 14px; }
-:root[data-style="compact"] .tree :is(.gen-group, .owner-group) > details > summary { padding: 6px 6px 1px 8px; }
-:root[data-style="compact"] .timeline { padding: 6px 6px 16px; }
-:root[data-style="compact"] .revs li.day { padding-top: 6px; }
-:root[data-style="compact"] .revs.members .rev { margin-bottom: 6px; padding-left: 28px; }
-:root[data-style="compact"] .revs.members .rev::before { top: 16px; }
-:root[data-style="compact"] .rev-card > .rev-main { padding: 5px 8px; }
-:root[data-style="compact"] .rev-links { padding: 0 8px 4px; }
-:root[data-style="compact"] :is(.commits a, .commits-more) { padding: 1px 6px; }
-:root[data-style="compact"] .commits .dot { margin-top: 5px; }
-:root[data-style="compact"] .bar { column-gap: 6px; padding-inline: 16px 12px; }
-:root[data-style="compact"] .tab { padding: 0 8px; }
-:root[data-style="compact"] .view-row { min-height: 32px; }
-:root[data-style="compact"] .content { padding: 10px 16px 48px; }
-:root[data-style="compact"] .pr-desc { margin: 10px 16px 0; }
-:root[data-style="compact"] .note { margin: 0 0 10px; }
-:root[data-style="compact"] .commit-head { margin-bottom: 10px; }
+/* The focus ring: an edge in the ring's colour and a soft halo round it. */
+:root :is(.btn, .ctl, .chip, .menu-item, summary):focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); }
+:root :is(.track-form input, .filter-text, .comment-text):focus { outline: none; border-color: color-mix(in srgb, var(--fg) 45%, var(--bg)); box-shadow: 0 0 0 3px var(--ring); }
 
-/* Files: the headers stay apart by their borders, the gaps between files
-   shrink. */
-:root[data-style="compact"] .fstatus { width: 14px; height: 14px; font: 700 11px/14px var(--mono); }
-:root[data-style="compact"] .file-head .fstatus-slot { width: 14px; }
-:root[data-style="compact"] .file { margin-bottom: 8px; }
-:root[data-style="compact"] .file-head { gap: 6px; }
-:root[data-style="compact"] label.viewed { padding: 0 6px; }
-:root[data-style="compact"] .file-note,
-:root[data-style="compact"] .file-body:empty::before { padding: 6px 10px; }
-:root[data-style="compact"] .gen-divider { margin: 14px 0 8px; }
+/* Boxes to type in: the page's ground, a full edge and a faint shadow. */
+:root :is(.track-form input, .filter-text) { background: transparent; box-shadow: var(--shadow-xs); transition: border-color 0.15s, box-shadow 0.15s; }
+:root .filter-text { padding-inline: 12px; }
 
-/* The diff: narrower gutters for the line numbers and the +/- marks. */
-:root[data-style="compact"] table.diff col.c-ln { width: 46px; }
-:root[data-style="compact"] table.diff td.ln { padding: 0 6px; }
-:root[data-style="compact"] table.diff td.code { padding: 0 8px 0 18px; }
-:root[data-style="compact"] table.diff td.code::before { left: 6px; }
-:root[data-style="compact"] table.diff :is(tr.hunk, tr.expander) td.code { padding-left: 8px; }
-:root[data-style="compact"] .rd-entry:not(.rd-line) { margin-bottom: 8px; }
-:root[data-style="compact"] .rd-head { gap: 6px; padding: 5px 10px; }
-:root[data-style="compact"] .rd-line > .rd-head { padding-block: 1px; }
-:root[data-style="compact"] .rd-body span { padding: 0 10px; }
-:root[data-style="compact"] pre.ansi { padding: 8px 10px; }
+/* A segmented control is a tab list: a muted track, the picked segment
+   raised on the page's ground. */
+:root .seg { gap: 2px; padding: 3px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--fg) 6%, var(--bg)); }
+:root .seg .btn.btn { height: calc(var(--ctl-sm) - 2px); margin: 0; padding: 0 10px; border: 1px solid transparent; border-radius: calc(var(--radius-lg) - 3px); background: transparent; box-shadow: none; color: var(--muted); }
+:root .seg .btn.btn:hover { color: var(--fg); }
+:root .seg .btn.btn.on { border-color: var(--border-muted); background: var(--bg); box-shadow: var(--shadow-xs); color: var(--fg); }
+:root .bar .seg .btn.btn:not(.small) { height: calc(var(--ctl-md) - 6px); }
 
-/* Review: the comment areas, the drafts, the composer and the dialog a size down. */
-:root[data-style="compact"] .file-comments { gap: 6px; padding: 6px var(--row-px); }
-:root[data-style="compact"] .thread-head { min-height: 32px; padding: 2px 8px; }
-:root[data-style="compact"] .thread-comments { margin-inline: 8px; }
-:root[data-style="compact"] .tc { padding: 6px 8px; }
-:root[data-style="compact"] .thread-foot { padding: 8px; }
-:root[data-style="compact"] .thread-foot .btn { height: var(--ctl-sm); }
-:root[data-style="compact"] .comment-draft { padding: 4px 8px; }
-:root[data-style="compact"] table.diff tr.note-row > td { padding-block: 6px 8px; }
-:root[data-style="compact"] dialog.composer { --gutter: 16px; }
-:root[data-style="compact"] .composer-body { padding: 8px 10px; }
-:root[data-style="compact"] .review-body { --review-px: 12px; gap: 8px; padding: 10px var(--review-px) 0; }
-:root[data-style="compact"] .review-actions { padding-block: 8px; }
-:root[data-style="compact"] .review-file li { padding-block: 4px; }
+/* Tags, states and keys as badges: rounded rectangles, not pills. */
+:root .tag { padding: 0 7px; border-radius: var(--radius-sm); }
+:root .state { border-radius: var(--radius-sm); font-weight: 500; }
+:root kbd { padding: 0 5px; border: 0; border-radius: var(--radius-xs); background: color-mix(in srgb, var(--fg) 7%, var(--bg)); color: var(--muted); font: 500 var(--fs-xs)/18px var(--sans); }
+:root :is(.hint, .track-form, .hints) kbd { line-height: 16px; }
 
-/* ---------- style: carta ----------
+/* Menus: a medium shadow, padded rows with rounded hovers. */
+:root :is(.picker-panel, .suggest) { padding: 4px; border-color: var(--border-muted); border-radius: var(--radius-md); }
+:root .picker-panel.panel.compare-pop { padding: 0; }
+:root :is(.menu-item, .suggest li) { border-radius: var(--radius-sm); }
 
-   Paper: white space where classic draws edges. No boxes round the files,
-   the description, the inbox's sections or the nav's groups, and no grey
-   grounds under the columns or the file heads: the page is one sheet, and
-   size, weight and distance set what belongs with what. Rows and bars are
-   taller and files further apart, so the gaps do the work the lines did.
-   Only what sticks over the page while it scrolls, the bars and a file's
-   head, keeps a hairline, as faint as a fold, so the text under it never
-   seems to run into it. Every colour is a theme token. */
-:root[data-style="carta"] {
-  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
-  --lh: 1.55;
-  --fs-xs: 11px;
-  --fs-sm: 12px;
-  --fs-md: 13px;
-  --fs-base: 14px;
-  --fs-lg: 15px;
-  --fs-xl: 17px;
-  --fs-2xl: 20px;
-  --fs-3xl: 26px;
-  --code-lh: 20px;
-  --radius-sm: 5px;
-  --radius-md: 7px;
-  --radius-lg: 10px;
-  --row-px: 14px;
-  --head-py: 8px;
-  --topbar-h: 50px;
-  --bar-h: 52px;
-  --nav-w: 240px;
-  --row2-h: 58px;
-  --sec-h: 44px;
-  --side-w: 296px;
-  --rev-row-h: 28px;
-  --tree-row-h: 30px;
-  --shadow-card: none;
-  --hairline: color-mix(in srgb, var(--border-muted) 50%, var(--bg));
-}
-:root[data-style="carta"][data-theme$="-hc"] { --hairline: var(--border-muted); }
+/* Cards: the files, the description, the range-diff's commits, the inbox's
+   sections and the nav's groups, rounder and on a small shadow. */
+:root .file { border-color: var(--border-muted); border-radius: var(--radius-xl); }
+:root .file-head { border-radius: var(--radius-xl) var(--radius-xl) 0 0; background: var(--bg-subtle); border-bottom-color: var(--border-muted); }
+:root .file.collapsed .file-head { border-radius: var(--radius-xl); }
+:root .pr-desc { border-color: var(--border-muted); border-radius: var(--radius-xl); box-shadow: var(--shadow-card); }
+:root .rd-entry { border-radius: var(--radius-xl); }
+:root :is(table.prs, .nav) { --card-b: var(--border-muted); --card-r: var(--radius-xl); --card-head: var(--bg-subtle); }
+:root .nav .saved-list { box-shadow: var(--shadow-card); }
+:root section.closed details { --card-b: var(--border-muted); border-radius: var(--radius-xl); box-shadow: var(--shadow-card); }
 
-/* One sheet: the columns and the top bar take the page's ground, with no
-   edge between them and the diff. */
-:root[data-style="carta"] .topbar { border-bottom-color: var(--hairline); }
-:root[data-style="carta"] .sidebar { border-right-color: transparent; background: var(--bg); }
-:root[data-style="carta"] .pr-activity { border-left-color: transparent; background: var(--bg); --face-ring: var(--bg); }
-:root[data-style="carta"] .pr-header { padding-block: 22px 16px; border-bottom-color: transparent; }
-:root[data-style="carta"] .stack-strip { border-bottom-color: transparent; }
-:root[data-style="carta"] .side-tabs { border-bottom-color: transparent; }
-:root[data-style="carta"] .pr-title h1 { font-weight: 500; }
-/* The description is text on the page, set off by the room round it. */
-:root[data-style="carta"] .pr-desc { border-color: transparent; box-shadow: none; }
-:root[data-style="carta"] .desc-head { border-bottom-color: transparent; }
-/* A file is its head and its lines: no box, a wide gap to the next one.
-   The head keeps the page's ground, which it needs to stick over the
-   lines, and a hairline under it while open. */
-:root[data-style="carta"] .file { margin-bottom: 28px; border-color: transparent; }
-:root[data-style="carta"] .file-head { padding-inline: 4px; background: var(--bg); border-bottom-color: var(--hairline); }
-:root[data-style="carta"] .rd-entry { margin-bottom: 20px; border-color: transparent; }
-/* The inbox's sections and the nav's groups lose their cards; the rows
-   keep their faint separators, which the eye follows across. */
-:root[data-style="carta"] table.prs { --card-b: transparent; --card-head: var(--bg); }
-:root[data-style="carta"] .nav { --card-b: transparent; --card-head: var(--bg); }
-:root[data-style="carta"] .nav h2 { padding-inline: 10px; border-bottom-color: transparent; color: var(--muted); font-size: var(--fs-sm); }
-:root[data-style="carta"] section.closed details { --card-b: transparent; }
-
-/* ---------- style: pro ----------
-
-   Dark, compact and crisp, for long sessions on big diffs: a type scale a
-   step under classic's, lower rows and bars, small corners, hairline edges
-   and no card shadows, numbers in tabular figures and keys drawn as caps.
-   On the dark theme it deepens the ground towards the inset black and draws
-   its edges finer; on every theme but high contrast the accent leans from
-   the theme's blue towards its violet, a soft indigo. Every colour is mixed
-   from the theme's tokens, so no hex value lives here either. */
-:root[data-style="pro"] {
-  --sans: "Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
-  --mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
-  --lh: 1.45;
-  --fs-xs: 11px;
-  --fs-sm: 11.5px;
-  --fs-md: 12.5px;
-  --fs-base: 13px;
-  --fs-lg: 14px;
-  --fs-xl: 15px;
-  --fs-2xl: 17px;
-  --fs-3xl: 22px;
-  --code-fs: 12px;
-  --code-lh: 18px;
-  --ansi-lh: 17px;
-  --radius-xs: 2px;
-  --radius-sm: 4px;
-  --radius-md: 5px;
-  --radius-lg: 6px;
-  --row-px: 10px;
-  --head-py: 5px;
-  --ctl-sm: 22px;
-  --ctl: 26px;
-  --pill-h: 20px;
-  --ctl-md: 28px;
-  --ctl-lg: 30px;
-  --topbar-h: 40px;
-  --bar-h: 42px;
-  --cmdline-h: 24px;
-  --nav-w: 220px;
-  --row-h: 32px;
-  --row2-h: 46px;
-  --cols-h: 28px;
-  --sec-h: 36px;
-  --side-w: 280px;
-  --rev-row-h: 24px;
-  --tree-row-h: 24px;
-  --pop-w: 360px;
-  --shadow-card: none;
-  --shadow-pop: 0 0 0 1px var(--border-muted), 0 12px 32px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.55));
-  --accent: color-mix(in oklch, var(--ansi-4) 55%, var(--ansi-5));
-  --accent-bg: color-mix(in srgb, var(--accent) 14%, var(--bg));
-}
-:root[data-style="pro"][data-theme$="-hc"] { --accent: initial; --accent-bg: initial; }
-:root[data-style="pro"][data-theme="dark"] {
-  --bg: color-mix(in srgb, var(--bg-inset) 55%, var(--bg-subtle));
-  --border: color-mix(in srgb, var(--border-muted) 80%, var(--muted));
-  --selection: color-mix(in srgb, var(--accent) 25%, transparent);
-}
-
-/* Chrome a size down, as compact's, with room left to breathe. */
-:root[data-style="pro"] .topbar { gap: 12px; padding: 0 14px; }
-:root[data-style="pro"] .btn { padding: 0 10px; }
-:root[data-style="pro"] .btn.small { padding: 0 7px; }
-:root[data-style="pro"] .brand { letter-spacing: -0.3px; }
-:root[data-style="pro"] .pr-title h1 { font-weight: 600; letter-spacing: -0.2px; }
-/* Keys as caps: a raised face on a darker edge under it. */
-:root[data-style="pro"] kbd { padding: 0 5px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--radius-sm); background: var(--bg-subtle); line-height: 14px; }
-/* Counts line up down a column. */
-:root[data-style="pro"] .fstat { font-variant-numeric: tabular-nums; }
-:root[data-style="pro"] .n { font-variant-numeric: tabular-nums; }
+/* The columns and the bars: the muted ground and faint edges. */
+:root .bar { border-bottom-color: var(--border-muted); }
+:root .tab.on { box-shadow: inset 0 -2px 0 var(--fg); }
+:root .cmdline { border-top-color: var(--border-muted); }
+:root .n, :root .fstat { font-variant-numeric: tabular-nums; }
 
 /* ---------- phones ----------
 
@@ -3361,10 +3149,10 @@ dialog.review-box::backdrop { background: var(--backdrop); }
    scrolls sideways on one row; a range-diff's subjects go under their
    heads, and its lines wrap. The list's search box shares its row with
    Group and Sort, and the menus that filter have the next to themselves,
-   with room for their counts. The rules name the styles too, which set the
-   gutter and the search box's width, so that they come after them. */
+   with room for their counts. The rules start at :root, which lifts them
+   over the look's own, so that they come after them. */
 @media (max-width: 720px) {
-  :is(:root, :root[data-style]) .toolbar > .search-box { flex: 1 1 0; min-width: 0; max-width: none; }
+  :root .toolbar > .search-box { flex: 1 1 0; min-width: 0; max-width: none; }
   .toolbar-menus { order: 1; flex-basis: 100%; }
   .pr-title { flex-wrap: wrap; row-gap: 6px; }
   .pr-title h1 { order: 1; flex: 1 1 100%; font-size: var(--fs-xl); }
@@ -3379,11 +3167,11 @@ dialog.review-box::backdrop { background: var(--backdrop); }
      of which the room left fits a word or two; its prefix stays for a
      screen reader, as in the list. */
   .crumb-title .pre { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  :is(:root, :root[data-style]) table.diff col.c-ln { width: 38px; }
-  :is(:root, :root[data-style]) table.diff td.ln { padding: 0 4px; font-size: var(--fs-xs); }
-  :is(:root, :root[data-style]) table.diff td.code { padding-left: 14px; }
-  :is(:root, :root[data-style]) table.diff td.code::before { left: 3px; }
-  :is(:root, :root[data-style]) table.diff :is(tr.hunk, tr.expander) td.code { padding-left: 8px; }
+  :root table.diff col.c-ln { width: 38px; }
+  :root table.diff td.ln { padding: 0 4px; font-size: var(--fs-xs); }
+  :root table.diff td.code { padding-left: 14px; }
+  :root table.diff td.code::before { left: 3px; }
+  :root table.diff :is(tr.hunk, tr.expander) td.code { padding-left: 8px; }
   .stack-label { display: none; }
   .stack-path { flex: 1 1 100%; flex-wrap: nowrap; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .stack-path > * { flex: none; }
@@ -3393,8 +3181,8 @@ dialog.review-box::backdrop { background: var(--backdrop); }
      commit's. */
   .rd-sides { grid-template-columns: repeat(3, auto); }
   .rd-arrow { padding: 0 1ch; }
-  :is(:root, :root[data-style]) .rd-head { row-gap: 2px; }
-  :is(:root, :root[data-style]) .rd-line > .rd-head { padding-block: 6px; }
+  :root .rd-head { row-gap: 2px; }
+  :root .rd-line > .rd-head { padding-block: 6px; }
   .rd-subject { flex-basis: 100%; }
   /* A range-diff's lines wrap inside their own bands, as the diff's do,
      rather than each commit scroll sideways; its tabs are the diff's 4
@@ -3419,14 +3207,14 @@ dialog.review-box::backdrop { background: var(--backdrop); }
    with their counts: their buttons and the gaps tighten. */
 @media (max-width: 400px) {
   .toolbar { column-gap: 4px; }
-  :is(:root, :root[data-style]) .toolbar .btn { padding: 0 5px; }
+  :root .toolbar .btn { padding: 0 5px; }
 }
 /* The keys' marks go on a phone, and on any touch screen, where no key
    types them: inside the boxes, the strip of keys at the window's foot,
    the top bar's Keys button and the Compare menu's foot. */
 @media (max-width: 720px), (hover: none) and (pointer: coarse) {
   .track-form .track-key, .search-key { display: none; }
-  .track-form.compact input, :is(:root, :root[data-style]) .search-box .filter-text:placeholder-shown { padding-right: 10px; }
+  .track-form.compact input, :root .search-box .filter-text:placeholder-shown { padding-right: 10px; }
   .cmdline.idle, .hint, .pop-foot .hints { display: none; }
   html { scroll-padding-bottom: 0; }
 }

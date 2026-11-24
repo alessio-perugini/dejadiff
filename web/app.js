@@ -38,7 +38,6 @@ const prefs = {
   engine: local.get('dejadiff:engine', 'builtin'),
   theme: local.get('dejadiff:theme', 'system'),
   diffTheme: local.get('dejadiff:diff-theme', 'auto'),
-  style: local.get('dejadiff:style', 'classic'),
   genInPlace: local.get('dejadiff:generated-in-place', false),
   ownersInPlace: local.get('dejadiff:owners-in-place', false),
   savedHidden: local.get(navKey(), narrowNav.matches),
@@ -95,11 +94,6 @@ const THEMES = [['system', 'System'], ['light', 'Light'], ['light-hc', 'Light hi
 const DIFF_THEMES = [['auto', 'Auto'], ['light', 'GitHub light'], ['dark', 'GitHub dark'], ['dark-dimmed', 'GitHub dark dimmed'],
   ['light-hc', 'Light high contrast'], ['dark-hc', 'Dark high contrast'], ['solarized-light', 'Solarized light'],
   ['solarized-dark', 'Solarized dark'], ['dracula', 'Dracula']];
-// STYLES are the shapes of the page, apart from its colours: fonts, sizes,
-// corners and density (style.css). Compact fits more on screen, Pro is dark,
-// compact and crisp with an indigo accent, Carta draws white space where the
-// others draw edges.
-const STYLES = [['classic', 'Classic'], ['compact', 'Compact'], ['pro', 'Pro'], ['carta', 'Carta']];
 const DARK_THEMES = new Set(['dark', 'dark-dimmed', 'dark-hc', 'solarized-dark', 'dracula']);
 // DELTA_SYNTAX is the syntax theme delta colours code with in each diff theme.
 // The Coldark ones keep the most code readable; ansi has delta use the
@@ -2905,9 +2899,7 @@ function showSyncNote(page, actions) {
 // under the top bar or above it, and the breadcrumb then names the pull
 // request after its number, muted (style.css). Each drawing of the header
 // has a new title, so the watch starts again on it, the one before it
-// dropped; the top bar's height is read then, and again by setStyle, since a
-// style changes it. Once
-// the page goes, its title leaves the document and the watch ends itself.
+// dropped; the top bar's height is read then. Once the page goes, its title leaves the document and the watch ends itself.
 function watchTitle(page) {
   page.titleWatch?.disconnect();
   const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-h'));
@@ -4112,24 +4104,10 @@ function setTheme(theme, diff) {
   if (before && before !== JSON.stringify(engineOptions(current))) load(current, true);
 }
 
-// showPrefs ticks the theme, diff theme and style in use in the theme
+// showPrefs ticks the theme and diff theme in use in the theme
 // picker, which :set changes them behind.
 function showPrefs() {
   for (const radio of document.querySelectorAll('.theme-picker input[type="radio"]')) radio.checked = radio.value === prefs[radio.dataset.pref];
-}
-
-// setStyle puts on a style. Its fonts and line heights change how big diffs
-// are laid out, and how wide the external engines render, so the diff is
-// drawn again. Its top bar's height moves where the header's title goes
-// under it, so the title is watched again.
-function setStyle(style) {
-  prefs.style = style;
-  local.set('dejadiff:style', style === 'classic' ? null : style);
-  applyTheme();
-  showPrefs();
-  readSizes();
-  if (current?.titleWatch) watchTitle(current);
-  if (current?.sel) load(current, true);
 }
 
 // notifyToggle is the opt-in to desktop notifications of pushes, off until
@@ -4147,7 +4125,7 @@ function notifyToggle() {
 }
 
 // themePicker sits in the top bar: the theme of the page and, apart, the
-// diff's, and the style. It is a menu as the list's are, its choices rows
+// diff's. It is a menu as the list's are, its choices rows
 // of radio buttons that apply as they are ticked, so the open picker is
 // the app's own panel, not the browser's list, and j and k move in it.
 function themePicker() {
@@ -4166,11 +4144,11 @@ function themePicker() {
     summary: el('span', { class: 'theme-icon' }),
     panel: [
       el('div', { class: 'theme-cols' },
-        el('div', {}, group('Theme', THEMES, 'theme', (theme) => setTheme(theme, prefs.diffTheme)), group('Style', STYLES, 'style', setStyle)),
+        el('div', {}, group('Theme', THEMES, 'theme', (theme) => setTheme(theme, prefs.diffTheme))),
         el('div', {}, group('Diff theme', DIFF_THEMES, 'diffTheme', (diff) => setTheme(prefs.theme, diff)))),
       el('hr'),
       notifyToggle(),
-      el('p', { class: 'picker-foot' }, 'Remembered in this browser. Also :set\u00a0theme=, difftheme=, style=.')],
+      el('p', { class: 'picker-foot' }, 'Remembered in this browser. Also :set\u00a0theme=, difftheme=.')],
   });
 }
 
@@ -8722,7 +8700,7 @@ const COMMANDS = [
   [':q', 'Go up, as -'],
   [':e owner/repo#123', 'Open a pull request or a repository; :e alone syncs this one, :e! rebuilds every revision'],
   [':12', 'Item 12'],
-  [':set', 'split, nosplit, ws, nows (hide whitespace), threads=all|open|none, nobots, nogroupowners, nogroupgen (leave the files in place), engine=delta, algo=histogram, theme=dark, difftheme=dracula, style=carta; alone, list them'],
+  [':set', 'split, nosplit, ws, nows (hide whitespace), threads=all|open|none, nobots, nogroupowners, nogroupgen (leave the files in place), engine=delta, algo=histogram, theme=dark, difftheme=dracula; alone, list them'],
   [':colo dracula', 'The diff theme'],
   [':h', 'These keys'],
 ];
@@ -9499,7 +9477,6 @@ const OPTIONS = {
   algo: { list: ALGORITHMS, get: () => prefs.algo, set: (v) => setAlgo(current, v) },
   theme: { list: THEMES, get: () => prefs.theme, set: (v) => setTheme(v, prefs.diffTheme) },
   difftheme: { list: DIFF_THEMES, get: () => prefs.diffTheme, set: (v) => setTheme(prefs.theme, v) },
-  style: { list: STYLES, get: () => prefs.style, set: setStyle },
 };
 const OPTION_NAMES = { iwhite: 'ws' };
 

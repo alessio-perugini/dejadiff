@@ -583,15 +583,14 @@ builder that keeps multi-platform images.
   the diff and moved code; difftastic pairs lines its own way. The effort
   the list shows and where GitHub takes line comments stay as GitHub's
   diff has them. The browser remembers it.
-- **Themes and styles**: the menu at the right of the top bar picks three
-  things apart, each choice taking effect as it is ticked, and the browser
-  remembers them. The theme colours the page:
-  System (as the operating system), Light, Dark, Dark dimmed, and a light
-  and a dark high contrast. The diff theme colours the code: Auto (the
-  page's), the GitHub ones, Solarized light and dark, and Dracula; delta
-  follows it. The style shapes the page: Classic; Compact, smaller and
-  denser, for big reviews; Pro, dark, compact and crisp with an indigo
-  accent; and Carta, which draws white space where the others draw edges.
+- **Themes**: the menu at the right of the top bar picks two things apart,
+  each choice taking effect as it is ticked, and the browser remembers
+  them. The theme colours the page: System (as the operating system),
+  Light, Dark, Dark dimmed, and a light and a dark high contrast. The diff
+  theme colours the code: Auto (the page's), the GitHub ones, Solarized
+  light and dark, and Dracula; delta follows it. The page takes its shape
+  after shadcn/ui: neutral greys, outlined controls on soft shadows,
+  rounder cards and a ring round the focus.
 - **Syntax colours**: the built-in view colours code by its language, told
   by the file's name: Go, TypeScript and JavaScript (JSX too), Python,
   shell, YAML, JSON, SQL, Markdown (its fenced code too), HTML and XML,
@@ -697,7 +696,7 @@ box, and after `:` it names the usual commands until you type.
   pull request or a repository, `:e` alone syncs this one, `:e!` rebuilds
   every revision. `:12` goes to item 12. `:set split`, `nosplit`, `ws`
   (`iwhite`), `nows`, `threads=all` (or `open`, `none`), `nobots`,
-  `nogroupowners`, `nogroupgen`, `engine=delta`, `algo=histogram`, `theme=dark`, `difftheme=dracula`, `style=carta`
+  `nogroupowners`, `nogroupgen`, `engine=delta`, `algo=histogram`, `theme=dark`, `difftheme=dracula`
   change the options, `:set` alone lists them, and
   `:colo dracula` sets the diff theme.
 - **Everything else**: `Tab` reaches every control, `Space` and `Enter` use

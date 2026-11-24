@@ -113,7 +113,7 @@ Switching revision, marking a file viewed or marking a revision reviewed needed 
 
 #### Proposal
 
-Shortcuts, ignored while typing in a text box: done, as vim's keys, which the *Keys* section of [the manual](docs/manual.md#keys) lists in full (`KEYS` in `web/app.js`). The ones this item asked for:
+Shortcuts, ignored while typing in a text box: done, as vim's keys, which the *Keys* section of [the manual](docs/manual.md#keys) lists in full (`KEYS` in `web/src/features/keys/keys.ts`). The ones this item asked for:
 
 - `]r` / `[r`, or `J` / `K`: next / previous push as *to*, with what it changed
 - `]c` / `[c`: next / previous hunk
@@ -172,7 +172,7 @@ Comment bodies are Markdown written by others. Render them without raw HTML: the
 
 #### Problem
 
-*Viewed* lives in localStorage under `dejadiff:viewed:<page>@<from>..<to>:<path>` (`fileSection` in `web/app.js`). A new push or another compare range loses it, and so does another browser, or `127.0.0.1` instead of `localhost`: the problem saved filters had before they moved to the server. It hurts most on the L/XL pull requests the effort estimate says to review over several sittings.
+*Viewed* lives in localStorage under `dejadiff:viewed:<page>@<from>..<to>:<path>` (`fileSection` in `web/src/features/diff/diff.js`). A new push or another compare range loses it, and so does another browser, or `127.0.0.1` instead of `localhost`: the problem saved filters had before they moved to the server. It hurts most on the L/XL pull requests the effort estimate says to review over several sittings.
 
 #### Proposal
 
@@ -192,7 +192,7 @@ The diff's file list needs the right side's blob id, if it doesn't carry it alre
 
 #### Problem
 
-A big diff is drawn 400 lines at a time and the lines far from the screen are dropped (`CHUNK` in `web/app.js`), and closed files aren't drawn at all. The browser's find misses text that is in the diff, without saying so.
+A big diff is drawn 400 lines at a time and the lines far from the screen are dropped (`CHUNK` in `web/src/features/diff/diff.js`), and closed files aren't drawn at all. The browser's find misses text that is in the diff, without saying so.
 
 #### Proposal
 

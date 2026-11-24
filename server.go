@@ -20,7 +20,10 @@ import (
 	"time"
 )
 
-//go:embed web
+// webFS is the page, which web/ builds with Vite into web/dist (npm run
+// build); the build is committed, so go build needs no node.
+//
+//go:embed web/dist
 var webFS embed.FS
 
 var (
@@ -77,7 +80,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/stack", s.stack)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/diff", s.diff)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/pushes", s.pushes)
-	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/hunks", s.hunks)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/files", s.fileDiffs)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/lines", s.fileLines)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/rangediff", s.rangeDiff)
@@ -111,12 +113,20 @@ func localOnly(next http.Handler) http.Handler {
 }
 
 func (s *Server) static() http.Handler {
-	sub, err := fs.Sub(webFS, "web")
+	sub, err := fs.Sub(webFS, "web/dist")
 	if err != nil {
 		panic(err) // the directory is embedded at build time
 	}
 	files := http.FileServerFS(sub)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The page's own files, as /assets/index-1a2b.js, look like
+		// owner/repo too: they win.
+		if name := strings.TrimPrefix(r.URL.Path, "/"); name != "" {
+			if _, err := fs.Stat(sub, name); err == nil {
+				files.ServeHTTP(w, r)
+				return
+			}
+		}
 		if m := githubPRPathRe.FindStringSubmatch(r.URL.Path); m != nil {
 			// #nosec G710 -- same-origin path built from regexp-checked segments.
 			http.Redirect(w, r, fmt.Sprintf("/#/pr/%s/%s/%s", m[1], m[2], m[3]), http.StatusFound)

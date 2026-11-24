@@ -1,67 +1,90 @@
-'use strict';
+// @ts-nocheck
+/* The pull request page and its diff, ported from the old app.js.
 
-const app = document.getElementById('app');
-const crumb = document.getElementById('crumb');
+   The page is drawn as the old one was, imperatively, around a page object
+   (current) whose render* functions draw its parts again in place: the diff
+   builds its files and their lines lazily, near the screen, which keeps a
+   diff of 2,000 files under half a second. PRPage.tsx mounts it in its
+   container (mountPR) and routes to it (openPR). The markup takes the
+   classes of pr.css and styles/diff.css, which map the old tokens to the
+   theme. */
+
+import syntax from '@/lib/syntax.js';
+import { prefs as prefStore, setPref } from '@/lib/prefs';
+import { local } from '@/lib/store';
+import { enginesStore, emojiStore } from '@/lib/server-info';
+import { viewerOf, logins } from '@/lib/viewer';
+import { targetHash } from '@/lib/router';
+import { effectiveDiffTheme } from '@/lib/theme';
+import { DELTA_SYNTAX_OF, THEMES as PAGE_THEMES, DIFF_THEMES as DIFF_THEME_LIST } from './theme-bridge';
+import { lastRepoPage as lastRepoStore } from '@/features/home/last';
+import { pollUpdates } from '@/features/shell/updates';
+import { setPageTitle as setShellTitle, crumbsStore } from '@/features/shell/slots';
+import { say as saySlot, ask as askSlot, markError } from '@/features/keys/registry';
+import { avatarHTML } from '@/components/avatar';
+import { domCrumb } from './crumb-host';
+import {
+  RD_HOW,
+  diffView,
+  fileKey,
+  glyph,
+  nonl,
+  pathLabel,
+  rangeDiffCounts,
+  rangeDiffEntries,
+  rangeDiffView,
+  sizes,
+  readSizes,
+} from '@/features/diff/diff.js';
+
+// app is the page's container, which mountPR sets; current the pull request
+// page shown, or null.
+let app = document.createElement('div');
+let current = null;
+let loadSeq = 0;
+const view = null; // the list page's, which lives elsewhere now
+export const isMounted = () => app.isConnected;
+
+// The command line belongs to the keys module: say, ask and markError
+// reach it. screenBottom measures it at the foot of the window.
+const say = (text, error = false) => saySlot(text, error);
+const ask = (mark, how) => askSlot(mark, how);
+const cmdline = {
+  get offsetHeight() {
+    return document.querySelector('[data-cmdline]')?.offsetHeight || 0;
+  },
+  classList: { toggle: (cls, on) => cls === 'error' && markError(Boolean(on)), contains: () => true },
+};
+const showHints = () => {};
+const resetKeys = () => {};
+let lastSearch = '';
+
+const labelName = (name) => name.replace(/\s*:([\w+-]+):/g, (_, code) => (emojiStore.get()[code] ? ` ${emojiStore.get()[code]}` : '')).trim() || name;
+const labelText = (name) => el('span', { class: 'label-name', 'data-name': name }, labelName(name));
+const labelColor = (label) => `--label: #${/^[0-9a-f]{6}$/i.test(label.color) ? label.color : '8c959f'}`;
+const setPageTitle = (text) => setShellTitle(text);
 
 // ---------- helpers ----------
 
-const local = {
-  get(key, fallback) {
-    try {
-      const v = localStorage.getItem(key);
-      return v === null ? fallback : JSON.parse(v);
-    } catch {
-      return fallback;
-    }
-  },
-  set(key, value) {
-    try {
-      if (value === false || value == null) localStorage.removeItem(key);
-      else localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      // storage unavailable: preferences just don't stick
-    }
-  },
-};
 
-// narrowNav matches the windows where the nav stands above the list, not
-// beside it: there it starts folded, and keeps its fold apart. The left
-// column of a pull request stands above the diff there too, folded.
+
+// narrowNav matches the windows where the left column of a pull request
+// stands above the diff, folded, rather than beside it.
 const narrowNav = matchMedia('(max-width: 900px)');
-const navKey = () => (narrowNav.matches ? 'dejadiff:saved-hidden-narrow' : 'dejadiff:saved-hidden');
 
-const prefs = {
-  notify: local.get('dejadiff:notify', false),
-  split: local.get('dejadiff:split', false),
-  ws: local.get('dejadiff:ws', false),
-  algo: local.get('dejadiff:algo', 'myers'),
-  engine: local.get('dejadiff:engine', 'builtin'),
-  theme: local.get('dejadiff:theme', 'system'),
-  diffTheme: local.get('dejadiff:diff-theme', 'auto'),
-  genInPlace: local.get('dejadiff:generated-in-place', false),
-  ownersInPlace: local.get('dejadiff:owners-in-place', false),
-  savedHidden: local.get(navKey(), narrowNav.matches),
-  // The list: one list by the sort rather than sections by status, the
-  // sections folded, and the closed pull requests shown.
-  flat: local.get('dejadiff:flat', false),
-  folded: local.get('dejadiff:folded', ['seen', 'mine', 'draft']),
-  closedOpen: local.get('dejadiff:closed-open', false),
-  // The tab the left column of a pull request shows: its files or its revisions.
-  sideTab: local.get('dejadiff:side-tab', 'files'),
-  // The review threads the files show: the open ones, all or none, and
-  // those only apps wrote, as Copilot's reviewer, or not, kept as what was
-  // turned off, as local drops a false.
-  threads: local.get('dejadiff:threads', 'open'),
-  bots: !local.get('dejadiff:bots-hidden', false),
-  // A pull request's page: its activity column hidden, kept as what was
-  // turned off, as local drops a false.
-  activityHidden: local.get('dejadiff:activity-hidden', false),
-};
-
-// A window that crosses the width takes the nav's fold of its side.
-narrowNav.addEventListener('change', () => {
-  prefs.savedHidden = local.get(navKey(), narrowNav.matches);
-  document.querySelector('aside.saved-filters')?.show?.();
+// prefs reads and writes the reader's choices in lib/prefs.ts, under the
+// names the old page used: bots is the opposite of botsHidden there.
+const prefs = new Proxy({}, {
+  get(_, name) {
+    const p = prefStore.get();
+    if (name === 'bots') return !p.botsHidden;
+    return p[name];
+  },
+  set(_, name, value) {
+    if (name === 'bots') setPref('botsHidden', !value);
+    else if (name in prefStore.get()) setPref(name, value);
+    return true;
+  },
 });
 
 // THREAD_MODES are which review threads the files show (prefs.threads).
@@ -71,7 +94,9 @@ const THREAD_MODES = [['open', 'Open'], ['all', 'All'], ['none', 'None']];
 // server. engines says which ones are installed.
 const ENGINES = [['builtin', 'Built-in'], ['difftastic', 'difftastic'], ['delta', 'delta']];
 const ENGINE_COMMANDS = { difftastic: 'difft', delta: 'delta' };
-let engines = { builtin: true };
+// engines says which are installed, as lib/server-info.ts learnt.
+const enginesProxy = new Proxy({}, { get: (_, k) => enginesStore.get()[k] });
+const engines = enginesProxy;
 
 // ALGORITHMS are how git pairs the lines of a file (prefs.algo), for the
 // built-in view and delta; difftastic pairs them itself.
@@ -89,19 +114,13 @@ function diffParams() {
 // THEMES are the looks of the page and DIFF_THEMES those of the diff, where
 // "auto" takes the page's; style.css has their colours and index.html puts
 // them on. On a dark one the external engines colour for a dark background.
-const THEMES = [['system', 'System'], ['light', 'Light'], ['light-hc', 'Light high contrast'], ['dark', 'Dark'],
-  ['dark-dimmed', 'Dark dimmed'], ['dark-hc', 'Dark high contrast']];
-const DIFF_THEMES = [['auto', 'Auto'], ['light', 'GitHub light'], ['dark', 'GitHub dark'], ['dark-dimmed', 'GitHub dark dimmed'],
-  ['light-hc', 'Light high contrast'], ['dark-hc', 'Dark high contrast'], ['solarized-light', 'Solarized light'],
-  ['solarized-dark', 'Solarized dark'], ['dracula', 'Dracula']];
+const THEMES = PAGE_THEMES.map(([k, v]) => [k, v]);
+const DIFF_THEMES = DIFF_THEME_LIST.map(([k, v]) => [k, v]);
 const DARK_THEMES = new Set(['dark', 'dark-dimmed', 'dark-hc', 'solarized-dark', 'dracula']);
 // DELTA_SYNTAX is the syntax theme delta colours code with in each diff theme.
 // The Coldark ones keep the most code readable; ansi has delta use the
 // terminal's colours, which the theme sets for contrast (--ansi-*).
-const DELTA_SYNTAX = {
-  light: 'Coldark-Cold', 'light-hc': 'Coldark-Cold', dark: 'Coldark-Dark', 'dark-dimmed': 'Coldark-Dark', 'dark-hc': 'Coldark-Dark',
-  'solarized-light': 'ansi', 'solarized-dark': 'ansi', dracula: 'ansi',
-};
+const DELTA_SYNTAX = DELTA_SYNTAX_OF;
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
@@ -217,283 +236,9 @@ function scrollToLine(row) {
   window.scrollTo({ top: window.scrollY + row.getBoundingClientRect().top - stickyOffset() - (head?.offsetHeight || 0) - 3 * sizes.line });
 }
 
-// ---------- routing ----------
 
-let current = null; // the open pull request page
-let view = null; // the open home or repository page
-let loadSeq = 0;
-// repoPages keeps every repository page shown, so coming back to one renders
-// it at once, where it was scrolled to, while a refresh from GitHub runs.
-const repoPages = new Map();
-let lastRepoPage = null; // where #/ goes back to
-let backTo = null; // the address of the pull request whose row the list focuses
+// ---------- checks, labels and menus ----------
 
-function route() {
-  if (view?.page) view.page.scroll = window.scrollY;
-  view = null;
-  const parts = location.hash.replace(/^#/, '').split('?')[0].split('/').filter(Boolean);
-  // GitHub ignores case in names; the server keeps them in lower case.
-  const [owner, repo] = [parts[1]?.toLowerCase(), parts[2]?.toLowerCase()];
-  const key = parts[0] === 'pr' && parts.length === 4 && /^\d+$/.test(parts[3]) ? `${owner}/${repo}#${Number(parts[3])}` : null;
-  // Keys typed half way, the command line, its message and an open menu go
-  // with the page; the list the page goes back to puts the focus on the pull
-  // request it was showing. The comment being written and the review go with
-  // the pull request.
-  resetKeys();
-  if (asking) closeCmd();
-  say('');
-  helpBox?.close();
-  for (const picker of document.querySelectorAll('details.picker[open]')) picker.open = false;
-  if (key !== current?.key) {
-    closeComposer();
-    reviewBox?.close();
-  }
-  if (current?.pr && parts[0] !== 'pr') backTo = prHash(current.pr);
-  document.body.dataset.page = parts[0] === 'pr' ? 'pr' : 'list';
-  if (key) {
-    openPR(owner, repo, Number(parts[3]));
-  } else if (parts[0] === 'r' && parts.length === 3) {
-    const q = hashQuery();
-    showRepo(owner, repo, filtersFrom(q), Number(q.get('page')) || 1, !q.toString());
-  } else {
-    showHome();
-  }
-  showHints();
-}
-
-// ---------- home and repository pages ----------
-
-// TRACK_INPUT reads a pull request (owner/repo#123, a GitHub URL) or a repository (owner/repo).
-const TRACK_INPUT = /^(?:(?:https?:\/\/)?github\.com\/)?([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:(?:\/pulls?\/|#)(\d+))?(?:[/?#].*)?$/;
-
-// targetHash is the address of what text names, or null when it names nothing.
-function targetHash(text) {
-  const m = TRACK_INPUT.exec(text.trim());
-  return m && (m[3] ? `#/pr/${m[1]}/${m[2]}/${m[3]}` : `#/r/${m[1]}/${m[2]}`);
-}
-
-// trackForm opens what it is given; the compact one in the top bar has no
-// button, and shows the command that does the same.
-function trackForm(placeholder, { compact = false } = {}) {
-  const input = el('input', {
-    type: 'text',
-    placeholder,
-    'aria-label': 'Open a pull request or a repository',
-    autocomplete: 'off',
-    spellcheck: 'false',
-  });
-  input.addEventListener('input', () => input.setCustomValidity(''));
-  return el('form', {
-    class: compact ? 'track-form compact' : 'track-form',
-    onsubmit: (e) => {
-      e.preventDefault();
-      const hash = targetHash(input.value);
-      if (!hash) {
-        input.setCustomValidity('Expected a pull request or a repository, like owner/repo#123 or owner/repo.');
-        input.reportValidity();
-        return;
-      }
-      input.value = '';
-      input.blur();
-      location.hash = hash;
-    },
-  }, input, compact ? el('kbd', { class: 'track-key', 'aria-hidden': 'true' }, ':e') : el('button', { class: 'btn primary', type: 'submit' }, 'Open'));
-}
-
-// showHome goes back to the last repository page, or opens the first
-// repository with tracked pull requests.
-async function showHome() {
-  current = null;
-  if (lastRepoPage) {
-    location.replace(lastRepoPage);
-    return;
-  }
-  const v = (view = {});
-  crumb.textContent = '';
-  setPageTitle('dejadiff');
-  let repos = [];
-  try {
-    repos = await api('/repos');
-  } catch {
-    // show the empty page
-  }
-  if (view !== v) return;
-  if (repos.length) {
-    location.replace(`#/r/${repos[0].owner}/${repos[0].repo}`);
-    return;
-  }
-  // Nothing is tracked yet, so the page asks for the one thing it needs.
-  // The brand is already in the bar: the heading says what to do instead,
-  // which leaves the box's placeholder only the forms it takes.
-  app.replaceChildren(el('section', { class: 'home' },
-    el('h1', {}, 'Open a pull request or repository'),
-    el('p', { class: 'muted lead' },
-      'dejadiff records every push to a pull request, force pushes included, and shows what changed between any two of them.'),
-    trackForm('owner/repo#123, owner/repo or a GitHub URL'),
-    el('p', { class: 'muted small' },
-      'Tip: swap ', el('code', {}, 'github.com'), ' for ', el('code', {}, location.host), ' in a pull request or repository URL to open it here.')));
-}
-
-// ---------- filters and labels ----------
-
-// SORTS order the list, like GitHub's sorts. The first, the order the
-// server lists in, is the default the address leaves out. Newest and Oldest
-// go by number, which follows creation; the effort ones put the pull
-// requests without a level last either way.
-const SORTS = [['', 'Recently updated'], ['updated-asc', 'Least recently updated'], ['created-desc', 'Newest'],
-  ['created-asc', 'Oldest'], ['effort-asc', 'Least effort'], ['effort-desc', 'Most effort']];
-const SORT_KEYS = new Set(SORTS.map(([key]) => key));
-const effortSort = (f) => f.sort.startsWith('effort');
-
-// STATUSES are the sections of the list, in their order, what needs you
-// first, the reviews GitHub asks of you, then of your teams: each open pull
-// request's status, which the server tells (prStatus in server.go), with the
-// section's name and why a pull request is in it.
-const STATUSES = [
-  ['review', 'Needs your review', 'GitHub asks your review'],
-  ['team', "Needs your teams' review", 'GitHub asks the review of a team you are in'],
-  ['changed', 'Changed since your review', 'pushed after the revision you marked reviewed'],
-  ['updated', 'Updated since you looked', 'pushed since you last opened them'],
-  ['unopened', 'Not opened yet', 'you have not opened these here'],
-  ['unreviewed', 'Not reviewed yet', 'opened, but no revision reviewed, here or on GitHub'],
-  ['seen', 'Up to date', 'nothing pushed since you last reviewed them'],
-  ['mine', 'Your pull requests', 'opened by you'],
-  ['draft', 'Drafts', 'drafts by others, whatever their state'],
-];
-const STATUS_KEYS = STATUSES.map(([key]) => key);
-const STATUS_NAME = Object.fromEntries(STATUSES.map(([key, name]) => [key, name]));
-const STATUS_WHY = Object.fromEntries(STATUSES.map(([key, , why]) => [key, why]));
-// UNREAD are the statuses whose rows wait for you, in the text colour.
-const UNREAD = new Set(['review', 'team', 'changed', 'updated', 'unopened', 'unreviewed']);
-const PAGE_SIZE = 25; // rows of a page of the list, the server's PageSize
-
-const statusWhy = (s, me) => (s === 'mine' && me ? `opened by you, @${me}` : STATUS_WHY[s]);
-
-// statusEmpty is what the list says when the section of status s, shown
-// alone, has no pull request.
-const statusEmpty = (s) => ({
-  review: 'No open pull request asks your review.',
-  team: 'No open pull request asks the review of a team you are in.',
-  mine: 'None of the open pull requests is yours.',
-  draft: 'No pull request by someone else is a draft.',
-})[s] || `No pull request is ${STATUS_NAME[s].toLowerCase()}.`;
-
-// statusChip is a status the list is filtered by; a click stops filtering by it.
-const statusChip = (s, onclick) => el('button', {
-  class: 'chip status-chip', type: 'button', 'data-key': `chip:${s}`, title: `Stop filtering by ${STATUS_NAME[s]}`, onclick,
-}, STATUS_NAME[s], el('span', { class: 'x', 'aria-hidden': 'true' }, '×'));
-
-// shownStatuses are the sections the list shows: the statuses picked, else
-// all of them, in section order.
-const shownStatuses = (f) => (f.statuses.length ? f.statuses : STATUS_KEYS);
-
-// foldedStatuses are the sections shown that are folded: grouped by status
-// only, and never a section shown alone.
-function foldedStatuses(f) {
-  const shown = shownStatuses(f);
-  if (prefs.flat || shown.length < 2) return new Set();
-  const folded = new Set(Array.isArray(prefs.folded) ? prefs.folded : []);
-  return new Set(shown.filter((s) => folded.has(s)));
-}
-
-// grouped tells whether the list comes in sections by status: grouped, with
-// two sections shown or more. Its one page has the first rows of each
-// section, the server's SectionRows, so every section shows however long
-// the ones before it; a section alone pages through all of its rows.
-const grouped = (f) => !prefs.flat && shownStatuses(f).length > 1;
-
-// apiQuery is the query the page asks the server for a page of the list
-// with: the filters, the login that tells your own pull requests, your
-// teams, which tell the reviews asked of them, and, in sections by status,
-// the sections not folded. With every section folded it asks for status
-// "none", which keeps no pull request, for the counts.
-function apiQuery(f, pageNo, me, teams) {
-  const qs = filterParams(f, pageNo);
-  if (me) qs.set('me', me);
-  for (const t of teams) qs.append('team', t);
-  if (!grouped(f)) return qs;
-  qs.delete('page');
-  qs.set('group', 'status');
-  const folded = foldedStatuses(f);
-  if (!folded.size) return qs;
-  const open = shownStatuses(f).filter((s) => !folded.has(s));
-  qs.delete('status');
-  for (const s of open.length ? open : ['none']) qs.append('status', s);
-  return qs;
-}
-
-// The filters keep pull requests with every label of labels and none of
-// notLabels, by one of authors, when any, and none of notAuthors, with
-// effort, at one of those review effort levels: of the latest revision, or
-// with sinceReview of what changed since the one marked reviewed, which the
-// effort sorts go by too, and with statuses, of one of those. sort is one of
-// SORTS.
-function filtersFrom(q) {
-  return {
-    q: q.get('q') || '',
-    labels: q.getAll('label'),
-    notLabels: q.getAll('notlabel'),
-    authors: q.getAll('author'),
-    notAuthors: q.getAll('notauthor'),
-    draft: q.get('draft') || '',
-    effort: q.getAll('effort').map((l) => l.toUpperCase()).filter((l) => EFFORT_LEVELS.includes(l)),
-    sinceReview: q.get('sincereview') === '1',
-    forced: q.get('forced') === '1',
-    updated: q.get('updated') === '1',
-    unreviewed: q.get('unreviewed') === '1',
-    statuses: STATUS_KEYS.filter((s) => q.getAll('status').includes(s)),
-    sort: SORT_KEYS.has(q.get('sort')) ? q.get('sort') : '',
-  };
-}
-
-// filterParams writes the filters in one order, lists sorted, so the same
-// filters always make the same query: saved views are told apart by it.
-function filterParams(f, pageNo) {
-  const qs = new URLSearchParams();
-  const each = (key, values) => {
-    for (const v of [...values].sort()) qs.append(key, v);
-  };
-  if (pageNo > 1) qs.set('page', pageNo);
-  if (f.q) qs.set('q', f.q);
-  each('label', f.labels);
-  each('notlabel', f.notLabels);
-  each('author', f.authors);
-  each('notauthor', f.notAuthors);
-  if (f.draft) qs.set('draft', f.draft);
-  for (const l of EFFORT_LEVELS) if (f.effort.includes(l)) qs.append('effort', l);
-  if ((f.effort.length > 0 || effortSort(f)) && f.sinceReview) qs.set('sincereview', '1');
-  if (f.forced) qs.set('forced', '1');
-  if (f.updated) qs.set('updated', '1');
-  if (f.unreviewed) qs.set('unreviewed', '1');
-  for (const s of STATUS_KEYS) if (f.statuses.includes(s)) qs.append('status', s);
-  if (f.sort) qs.set('sort', f.sort);
-  return qs;
-}
-
-// A sort goes in the address and in saved views like a filter, and Clear
-// filters drops it, as on GitHub; narrowing tells whether anything but the
-// sort leaves pull requests out.
-const filterKey = (f) => filterParams(f, 1).toString();
-const narrowing = (f) => filterKey({ ...f, sort: '' }) !== '';
-const savedKey = (s) => filterKey(filtersFrom(new URLSearchParams(s.query)));
-const filtering = (f) => filterKey(f) !== '';
-
-// repoHash is the address of a page of the list. It always has a query,
-// all=1 when nothing filters, since a bare address opens the repository on
-// its default saved view.
-function repoHash(owner, repo, f, pageNo) {
-  return `#/r/${owner}/${repo}?${filterParams(f, pageNo).toString() || 'all=1'}`;
-}
-
-// emoji maps GitHub's :emoji: codes to text. Until it arrives, or without
-// GitHub, label names drop the codes.
-let emoji = {};
-
-const labelName = (name) => name.replace(/\s*:([\w+-]+):/g, (_, code) => (emoji[code] ? ` ${emoji[code]}` : '')).trim() || name;
-const labelText = (name) => el('span', { class: 'label-name', 'data-name': name }, labelName(name));
-const labelColor = (label) => `--label: #${/^[0-9a-f]{6}$/i.test(label.color) ? label.color : '8c959f'}`;
-
-// CHECKS names the state of a pull request's checks, as GitHub reports it.
 const CHECKS = {
   SUCCESS: ['checks passing', 'pass', 'The checks of its head pass'],
   FAILURE: ['checks failing', 'fail', 'A check of its head failed'],
@@ -531,7 +276,9 @@ function checksToggle(page) {
     'aria-label': list ? `${check[0]}: ${checksSummary(list)}` : check[0],
     title: `${list ? checksSummary(list) : check[2]}; click to ${page.checksOpen ? 'fold' : 'list'} the checks`,
     onclick: () => toggleChecks(page),
-  }, el('span', { class: 'ci', 'aria-hidden': 'true' }, GLYPHS[check[1]]), el('span', { class: 'chevron', 'aria-hidden': 'true' }));
+  }, el('span', { class: 'ci', 'aria-hidden': 'true' }, GLYPHS[check[1]]),
+  el('span', { class: 'ci-words', 'aria-hidden': 'true' }, list ? checksSummary(list) : check[0].replace('checks ', '')),
+  el('span', { class: 'chevron', 'aria-hidden': 'true' }));
 }
 
 // toggleChecks opens or folds the checks under the header, asking GitHub for
@@ -990,894 +737,9 @@ const countSummary = (text, n) => [text, n > 0 && el('span', { class: 'count' },
 // no filters nor page, opens on the repository's default saved view. The nav
 // on the left counts the sections and the saved views, and lists the
 // repositories.
-async function showRepo(owner, repo, filters, pageNo, bare) {
-  current = null;
-  const v = (view = {});
-  const key = `${owner}/${repo}`;
-  let f = filters;
-  crumb.replaceChildren(el('span', {}, key));
-  setPageTitle(`${key} · dejadiff`);
-  const heading = el('h1', {});
-  const count = el('span', {});
-  const headPager = el('nav', { class: 'pager-compact', 'aria-label': 'Pages' });
-  // The filters show once there is a list to filter.
-  const bar = el('div', { class: 'filters', hidden: true });
-  const body = el('div', { class: 'inbox-body' }, el('div', { class: 'loading' }, 'Loading the open pull requests'));
-  const dots = el('span', { class: 'dots', 'aria-hidden': 'true' }, '⋯');
-  // The ⋯ menu closes before it asks, as Escape closes it.
-  const actions = menu({
-    cls: 'overflow',
-    key: 'actions',
-    title: 'More actions',
-    label: 'More actions',
-    summary: dots,
-    panel: el('button', {
-      class: 'menu-item danger',
-      type: 'button',
-      'data-key': 'unwatch',
-      title: 'Forget the tracked pull requests of this repository; its local mirror and saved views stay on disk',
-      onclick: async () => {
-        actions.close();
-        if (!confirm(`Stop watching ${key}? dejadiff forgets its tracked pull requests, review marks and review comments not posted yet; its saved views stay.`)) return;
-        try {
-          await api(`/repos/${owner}/${repo}`, { method: 'DELETE' });
-          lastRepoPage = null;
-          for (const k of repoPages.keys()) if (k.startsWith(`${key}?`)) repoPages.delete(k);
-          location.hash = '#/';
-        } catch (err) {
-          alert(err.message);
-        }
-      },
-    }, `Stop watching ${key}…`),
-  });
-  // While a list drawn before GitHub answered waits for it, the ⋯ button
-  // says so by a dot, as a pull request's does while it syncs: words beside
-  // the count would move the head, and the list under it.
-  const refreshing = (on) => {
-    dots.classList.toggle('syncing-cue', on);
-    actions.firstElementChild.title = on ? 'More actions; refreshing from GitHub' : 'More actions';
-    actions.firstElementChild.setAttribute('aria-label', on ? 'More actions, refreshing from GitHub' : 'More actions');
-  };
-  // sideToggle, at the top of the nav, folds it to a strip and opens it
-  // again; the browser remembers. renderSaved draws the rest, sideBody.
-  const sideToggle = el('button', {
-    class: 'btn small ctl side-toggle',
-    'aria-label': 'Views',
-    onclick: () => {
-      prefs.savedHidden = !prefs.savedHidden;
-      local.set(navKey(), prefs.savedHidden);
-      showSide();
-    },
-  }, el('span', { class: 'side-icon', 'aria-hidden': 'true' }));
-  const sideBody = el('div', { class: 'side-body' });
-  const side = el('aside', { class: 'sidebar saved-filters nav' }, sideToggle, sideBody);
-  // Open, the button sits in the head of the Inbox card, whose groups may
-  // stand side by side above the list; folded, at the top of the strip.
-  const placeToggle = () => {
-    const head = !prefs.savedHidden && sideBody.querySelector('.nav-inbox > h2');
-    const to = head || side;
-    if (sideToggle.parentElement === to) return;
-    const had = document.activeElement === sideToggle;
-    if (head) head.append(sideToggle);
-    else side.prepend(sideToggle);
-    if (had) sideToggle.focus({ preventScroll: true });
-  };
-  const showSide = () => {
-    side.classList.toggle('folded', prefs.savedHidden);
-    sideToggle.setAttribute('aria-expanded', String(!prefs.savedHidden));
-    sideToggle.title = prefs.savedHidden ? 'Show the views (za)' : 'Hide the views (za)';
-    placeToggle();
-  };
-  side.show = showSide;
-  showSide();
-  app.replaceChildren(el('div', { class: 'layout' }, side, el('div', { class: 'main' }, el('section', { class: 'home inbox' },
-    el('div', { class: 'inbox-head' },
-      heading, el('span', { class: 'inbox-sub' }, count), el('span', { class: 'spacer' }), headPager, actions),
-    bar, body))));
-  // repos are the watched repositories, which the nav lists.
-  let repos = [];
-  api('/repos').then((list) => {
-    repos = list;
-    if (view === v && loaded) renderSaved();
-  }).catch(() => {});
 
-  // Who you are on GitHub tells your own pull requests apart. The list waits
-  // a second at most for it, and only while no login is known for the
-  // repository; one that comes later lists the page again, once. loaded
-  // says the page has drawn, so the nav and the list can be drawn again.
-  v.me = logins.get(key)?.login || '';
-  v.teams = logins.get(key)?.teams || [];
-  v.meError = '';
-  let loaded = false;
-  const viewer = viewerOf(owner, repo).then((me) => {
-    if (view !== v || v.me) return;
-    if (me.login) [v.me, v.teams] = [me.login, me.teams || []];
-    else v.meError = me.error || 'GitHub did not say';
-    if (!loaded) return;
-    if (v.me) load(false);
-    else renderSaved();
-  });
-  // saved are the saved views of the repository, and picked the name of the
-  // one the list last showed, to update it with the filters changed since.
-  let [saved] = await Promise.all([
-    api(`/repos/${owner}/${repo}/filters`).catch(() => []),
-    v.me || Promise.race([viewer, new Promise((done) => setTimeout(done, 1000))]),
-  ]);
-  let picked = null;
-  if (view !== v) return;
-  const byDefault = bare && saved.find((s) => s.default);
-  if (byDefault) {
-    f = filtersFrom(new URLSearchParams(byDefault.query));
-    history.replaceState(null, '', repoHash(owner, repo, f, pageNo));
-  }
-  // litView is the saved view the list shows, if any: it is lit in the nav,
-  // and the list is named after it.
-  const litView = () => saved.find((s) => savedKey(s) === filterKey(f));
+// ---------- pull requests seen and reviewed ----------
 
-  // The search box lives across reloads, so typing in it keeps its focus.
-  // Its suggestions go by the labels and authors of the last listing.
-  let typing;
-  let listed = null;
-  const searchBox = queryField('search-box', {
-    class: 'filter-text query list-search', placeholder: 'Filter: words, label:, author:, OR, NOT',
-    'aria-label': 'Filter the pull requests', value: f.q,
-  }, el('kbd', { class: 'search-key', 'aria-hidden': 'true' }, '/'));
-  const search = searchBox.querySelector('textarea');
-  searchSuggest(search, () => [
-    { key: 'label', hint: 'has the label', values: () => (listed?.labels || []).map((l) => ({ value: l.name, hint: num(l.count), node: labelChip(l, { quiet: true }) })) },
-    { key: 'author', hint: 'opened it', values: () => (listed?.authors || []).map((a) => ({ value: a })) },
-    { key: 'branch', hint: 'its branch holds' },
-    { key: 'title', hint: 'its title holds' },
-    { key: 'is', hint: 'draft or ready', values: () => [{ value: 'draft', hint: 'drafts' }, { value: 'ready', hint: 'ready for review' }] },
-  ]);
-  // Enter goes from the box to the first pull request the list shows, once
-  // it shows the ones that match; typing again stays in the box.
-  let firstRow = false;
-  search.addEventListener('input', () => {
-    firstRow = false;
-    clearTimeout(typing);
-    typing = setTimeout(() => apply({ ...f, q: search.value.trim() }), 250);
-  });
-  const toFirstRow = () => {
-    const a = body.querySelector('a.pr-title');
-    if (a) focusItem(a);
-    return a;
-  };
-  search.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || e.defaultPrevented) return;
-    e.preventDefault();
-    clearTimeout(typing);
-    if (search.value.trim() === f.q) {
-      toFirstRow();
-      return;
-    }
-    firstRow = true;
-    apply({ ...f, q: search.value.trim() });
-  });
-  const apply = (next) => {
-    f = next;
-    pageNo = 1;
-    history.replaceState(null, '', repoHash(owner, repo, f, pageNo));
-    renderSaved();
-    load(false);
-  };
-  // pick keeps a label or author ('keep'), leaves it out ('leave') or stops
-  // filtering by it (''): no name is both kept and left out.
-  const pick = (keep, leave) => (name, how) => {
-    const without = (names) => names.filter((n) => n !== name);
-    apply({
-      ...f,
-      [keep]: [...without(f[keep]), ...(how === 'keep' ? [name] : [])],
-      [leave]: [...without(f[leave]), ...(how === 'leave' ? [name] : [])],
-    });
-  };
-  const pickLabel = pick('labels', 'notLabels');
-  const pickAuthor = pick('authors', 'notAuthors');
-  const toggleLabel = (name) => pickLabel(name, f.labels.includes(name) ? '' : 'keep');
-  const labels = picker({
-    title: 'Label',
-    noun: 'label',
-    item: (l) => [el('span', { class: 'label-dot', style: labelColor(l) }), labelText(l.name), el('span', { class: 'count' }, l.count)],
-    notTitle: (name) => `Leave out the pull requests labelled ${labelName(name)}`,
-    onPick: pickLabel,
-  });
-  const authors = picker({
-    title: 'Author',
-    noun: 'author',
-    item: (a) => labelText(a.name),
-    notTitle: (name) => `Leave out the pull requests by ${name}`,
-    onPick: pickAuthor,
-  });
-
-  // The effort, more and sort menus stay open while their controls apply
-  // the filters, and show them with update.
-  const levels = EFFORT_LEVELS.map((l) => menuCheck({
-    key: `effort:${l}`,
-    text: `${l} · ${EFFORT_SHORT[l]}`,
-    title: `Review effort ${l}: ${EFFORT_MEANING[l]}`,
-    onchange: (on) => apply({ ...f, effort: on ? [...f.effort, l] : f.effort.filter((e) => e !== l) }),
-  }));
-  const [sinceRow, since] = menuCheck({
-    key: 'effort:since',
-    text: 'Size what is left since your review',
-    onchange: (sinceReview) => apply({ ...f, sinceReview }),
-  });
-  // The row that cannot apply says why under it, where a touch can read it.
-  const sinceNote = el('p', { class: 'menu-note' }, 'Pick a level or sort by effort first');
-  const effort = menu({
-    cls: 'effort',
-    key: 'effort',
-    title: 'Filter by review effort',
-    panel: [el('div', { class: 'menu-head' }, 'Review effort'), levels.map(([row]) => row), el('hr'), sinceRow, sinceNote],
-  });
-  effort.update = () => {
-    for (const [i, [, box]] of levels.entries()) box.checked = f.effort.includes(EFFORT_LEVELS[i]);
-    // Without a level or an effort sort there is nothing to size, and the
-    // address drops it.
-    const sizing = f.effort.length > 0 || effortSort(f);
-    since.disabled = !sizing;
-    since.checked = sizing && f.sinceReview;
-    sinceRow.classList.toggle('disabled', !sizing);
-    sinceNote.hidden = sizing;
-    sinceRow.title = sizing
-      ? 'Size what is left to review: what changed since the revision you marked reviewed, all of it where you marked none, nothing where you marked the head'
-      : 'Pick an effort level or sort by effort first';
-    effort.querySelector('summary').replaceChildren(...countSummary('Effort', f.effort.length));
-  };
-  const drafts = [['', 'Drafts and ready', 'all'], ['ready', 'Ready for review', 'ready'], ['draft', 'Drafts only', 'draft']].map(([value, text, k]) => menuCheck({
-    key: `more:draft:${k}`, text, name: 'inbox-draft', onchange: () => apply({ ...f, draft: value }),
-  }));
-  const toggles = [
-    ['forced', 'Force-pushed', 'Keeps the pull requests that were force-pushed'],
-    ['updated', 'Pushed since you looked', 'Keeps the pull requests pushed to since you last opened them, in any section, drafts and yours included'],
-    ['unreviewed', 'Pushed since your review',
-      'Keeps the pull requests pushed to after the revision you marked reviewed, in any section, drafts and yours included'],
-  ].map(([name, text, title]) => [name, menuCheck({ key: `more:${name}`, text, title, onchange: (on) => apply({ ...f, [name]: on }) })]);
-  // Pushes names what most of its rows keep; its drafts' rows say theirs,
-  // and its title both.
-  const more = menu({
-    cls: 'more',
-    key: 'more',
-    title: 'Filter by draft and by pushes',
-    panel: [el('div', { class: 'menu-head' }, 'Drafts'), drafts.map(([row]) => row), el('hr'),
-      el('div', { class: 'menu-head' }, 'Pushed'), toggles.map(([, [row]]) => row),
-      el('p', { class: 'menu-note' }, 'In any section, drafts and yours too')],
-  });
-  more.update = () => {
-    for (const [i, value] of ['', 'ready', 'draft'].entries()) drafts[i][1].checked = f.draft === value;
-    for (const [name, [, box]] of toggles) box.checked = f[name];
-    more.querySelector('summary').replaceChildren(...countSummary('Pushes', (f.draft ? 1 : 0) + toggles.filter(([name]) => f[name]).length));
-  };
-  const sorts = SORTS.map(([value, text]) => menuCheck({ key: `sort:${value || 'updated'}`, text, name: 'inbox-sort', onchange: () => apply({ ...f, sort: value }) }));
-  const sort = menu({ cls: 'sort', key: 'sort', title: 'Sort the pull requests', panel: [el('div', { class: 'menu-head' }, 'Sort by'), sorts.map(([row]) => row)] });
-  // On a phone Group and Sort are their icons, to share the menus' row:
-  // their words stay for the screen readers (style.css), and Sort names
-  // the order in its tooltip too.
-  sort.update = () => {
-    for (const [i, [value]] of SORTS.entries()) sorts[i][1].checked = f.sort === value;
-    const text = SORTS.find(([value]) => value === f.sort)[1];
-    const summary = sort.querySelector('summary');
-    summary.title = `Sort the pull requests: ${text.toLowerCase()} first`;
-    summary.replaceChildren(el('span', { class: 'ctl-icon', 'aria-hidden': 'true' }, '⇅'), el('span', { class: 'ctl-text' }, text));
-  };
-  // Grouped, the list comes in sections by review status; off, it is one
-  // list by the sort. The browser remembers.
-  const group = el('button', {
-    class: 'btn ctl',
-    type: 'button',
-    'data-key': 'group',
-    title: 'Show the pull requests in sections by review status; off, one list by the sort',
-    onclick: () => {
-      prefs.flat = !prefs.flat;
-      local.set('dejadiff:flat', prefs.flat);
-      pageNo = 1;
-      history.replaceState(null, '', repoHash(owner, repo, f, pageNo));
-      load(false);
-    },
-  }, el('span', { class: 'ctl-icon', 'aria-hidden': 'true' }, '▤'), el('span', { class: 'ctl-text' }, 'Group by status'));
-  // The toolbar stays as it is across reloads, so a menu open stays open;
-  // the chips under it are drawn again. The menus that filter keep together,
-  // and Group and Sort at its end.
-  const chips = el('div', { class: 'filter-row active-filters', hidden: true });
-  bar.replaceChildren(el('div', { class: 'filter-row toolbar' },
-    searchBox,
-    el('span', { class: 'toolbar-menus' }, authors, labels, effort, more), el('span', { class: 'toolbar-end' }, group, sort)), chips);
-
-  // editSaved changes the saved views as the server has them now, so that
-  // what another page saved meanwhile stays, and tells whether it stored the
-  // change. One that fails says why, in the nav and next to the filters.
-  // The list is asked for again, for the views' counts.
-  let saveError = '';
-  const editSaved = async (change) => {
-    try {
-      const next = change(await api(`/repos/${owner}/${repo}/filters`));
-      saved = await api(`/repos/${owner}/${repo}/filters`, { method: 'PUT', body: next });
-      saveError = '';
-      if (view === v) load(false);
-      return true;
-    } catch (err) {
-      saveError = `Could not change the saved views: ${err.message}`;
-      return false;
-    }
-  };
-  // redraw shows the saved views as they are now, in the nav and next to
-  // the filters.
-  const redraw = () => {
-    renderSaved();
-    if (v.page) renderFilters(v.page.data);
-    showName();
-  };
-
-  // naming shows, in place of Save view…, the box that names the view to
-  // save. It lives across reloads of the list, like the search box. A name
-  // in use replaces that view's filters, as its button says.
-  let naming = false;
-  const nameInput = el('input', {
-    type: 'text', class: 'filter-text', required: true, maxlength: 100,
-    placeholder: 'Name this view', 'aria-label': 'Name of the view',
-  });
-  const nameButton = el('button', { class: 'btn primary', type: 'submit' }, 'Save');
-  const named = (name) => saved.find((s) => s.name.toLowerCase() === name.trim().toLowerCase());
-  const nameForm = el('form', {
-    class: 'name-form',
-    onsubmit: (e) => {
-      e.preventDefault();
-      saveAs(nameInput.value.trim());
-    },
-  }, nameInput, nameButton, el('button', { class: 'btn ctl', type: 'button', onclick: () => stopNaming() }, 'Cancel'));
-  const showName = () => {
-    const same = named(nameInput.value);
-    nameButton.textContent = same ? 'Replace' : 'Save';
-    nameButton.title = same ? `Replace the filters of “${same.name}” with these` : `Keep these filters as a view of ${key}`;
-  };
-  nameInput.addEventListener('input', () => {
-    nameInput.setCustomValidity('');
-    showName();
-  });
-  nameInput.addEventListener('keydown', (e) => escaped(e) && stopNaming());
-  const startNaming = () => {
-    naming = true;
-    nameInput.value = '';
-    saveError = '';
-    redraw();
-    nameInput.focus();
-  };
-  // stopNaming closes the name box and gives the focus back to Save view….
-  const stopNaming = () => {
-    naming = false;
-    saveError = '';
-    redraw();
-    chips.querySelector('.save-filters')?.focus();
-  };
-  const saveAs = async (name) => {
-    if (!name) {
-      nameInput.setCustomValidity('Give this view a name');
-      nameInput.reportValidity();
-      return;
-    }
-    const query = filterKey(f);
-    const stored = await editSaved((list) => {
-      const i = list.findIndex((s) => s.name.toLowerCase() === name.toLowerCase());
-      return i < 0 ? [...list, { name, query }] : list.with(i, { ...list[i], query });
-    });
-    if (view !== v) return;
-    if (stored) naming = false;
-    redraw();
-    if (stored && !prefs.savedHidden) side.querySelector('.nav-views a[aria-current]')?.focus();
-  };
-  const update = async (name) => {
-    const query = filterKey(f);
-    await editSaved((list) => list.map((s) => (s.name === name ? { ...s, query } : s)));
-    if (view === v) redraw();
-  };
-  const setDefault = async (name, on) => {
-    await editSaved((list) => list.map((s) => ({ ...s, default: on && s.name === name })));
-    if (view === v) redraw();
-  };
-  // write is :w. With a name it saves the filters as a view of that name,
-  // and replaces the view of that name only with bang; without one it
-  // updates the view picked last, as Update does, or opens the box that
-  // names it. It returns what to say once it is done.
-  v.write = async (name, bang) => {
-    if (!filtering(f)) return ['No filters to save', true];
-    const lit = litView();
-    if (name) {
-      const same = named(name);
-      // One view is lit at most: these filters keep their name.
-      if (lit && same !== lit) return [`Already saved as “${lit.name}”`, true];
-      if (same && same !== lit && !bang) return [`A view named “${same.name}” exists: add ! to replace it`, true];
-      await saveAs(name);
-      return saveError ? [saveError, true] : [`Saved as “${same ? same.name : name}”`];
-    }
-    if (lit) return [`Saved as “${lit.name}” already`];
-    const base = saved.find((s) => s.name === picked);
-    if (base) {
-      await update(base.name);
-      return saveError ? [saveError, true] : [`Updated “${base.name}”`];
-    }
-    startNaming();
-    return [''];
-  };
-
-  // editing is the saved view the nav renames or asks to delete, in place
-  // of its entry: { name, how: 'rename' | 'delete' }.
-  let editing = null;
-  // The box says how it ends: emptied, in its place, and on hover.
-  const renameInput = el('input', {
-    type: 'text', class: 'filter-text', required: true, maxlength: 100, 'aria-label': 'New name', 'data-act': 'name',
-    placeholder: 'Enter renames · Esc cancels', title: 'Enter renames · Esc cancels',
-  });
-  renameInput.addEventListener('input', () => renameInput.setCustomValidity(''));
-  renameInput.addEventListener('keydown', (e) => escaped(e) && stopEditing(true));
-  // Clicking or tabbing away leaves the name as it was.
-  renameInput.addEventListener('blur', () => setTimeout(() => {
-    if (editing?.how === 'rename' && document.activeElement !== renameInput) stopEditing(false);
-  }));
-  const startEditing = (name, how) => {
-    editing = { name, how };
-    saveError = '';
-    renameInput.value = name;
-    renameInput.setCustomValidity('');
-    renderSaved();
-    if (how === 'rename') {
-      renameInput.focus();
-      renameInput.select();
-    } else {
-      side.querySelector('.deleting [data-act="cancel"]').focus();
-    }
-  };
-  // focusAct puts the focus back on a button of a view's entry. Its buttons
-  // show only while the entry holds the focus or the pointer (style.css),
-  // and a hidden one takes no focus: its link takes it first.
-  const focusAct = (btn, opts) => {
-    if (btn && !shown(btn)) btn.closest('.saved-item')?.querySelector('[data-act="open"]')?.focus({ preventScroll: true });
-    btn?.focus(opts);
-  };
-  // stopEditing puts the entry back in place of its rename box or question.
-  // The rest of the nav stays as it is, so a click that ended the rename
-  // lands where it was aimed; refocus gives the focus back to the entry.
-  const stopEditing = (refocus) => {
-    const row = side.querySelector('.editing, .deleting');
-    const s = editing && saved.find((x) => x.name === editing.name);
-    const how = editing?.how;
-    editing = null;
-    if (!row || !s) {
-      renderSaved();
-      return;
-    }
-    const entry = savedEntry(s);
-    row.replaceWith(entry);
-    if (refocus) focusAct(entry.querySelector(`[data-act="${how}"]`));
-  };
-  const rename = async (name) => {
-    const to = renameInput.value.trim();
-    if (!to || to === name) {
-      stopEditing(true);
-      return;
-    }
-    const taken = saved.find((s) => s.name !== name && s.name.toLowerCase() === to.toLowerCase());
-    if (taken) {
-      renameInput.setCustomValidity(`${key} has a view named “${taken.name}” already`);
-      renameInput.reportValidity();
-      return;
-    }
-    const stored = await editSaved((list) => list.map((s) => (s.name === name ? { ...s, name: to } : s)));
-    if (view !== v) return;
-    if (stored) {
-      editing = null;
-      if (picked === name) picked = to;
-    }
-    redraw();
-    if (stored) focusAct(side.querySelector(`[data-name="${CSS.escape(to)}"] [data-act="rename"]`));
-  };
-  const remove = async (name) => {
-    const at = saved.findIndex((s) => s.name === name);
-    const stored = await editSaved((list) => list.filter((s) => s.name !== name));
-    if (view !== v) return;
-    if (stored) editing = null;
-    redraw();
-    // The focus goes to the view that took its place, or the one above, or
-    // the inbox when none is left.
-    const links = side.querySelectorAll('.nav-views a');
-    if (stored) (links[at] || links[links.length - 1] || side.querySelector('.saved-list a'))?.focus();
-  };
-
-  // navLink opens filters: it is a link, so it opens in a new tab as any
-  // link does, and a plain click applies the filters in place.
-  const navLink = (next, attrs, ...children) => el('a', {
-    href: repoHash(owner, repo, next, 1),
-    ...attrs,
-    onclick: (e) => {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      e.preventDefault();
-      apply(next);
-    },
-  }, ...children);
-  const countOf = (n) => n != null && el('span', { class: 'count' }, num(n));
-  const savedTitle = (s) => [...new URLSearchParams(s.query)].map(([k, val]) => `${k}=${val}`)
-    .concat(s.default ? [`${key} opens with it`] : []).join('\n');
-  const icon = (text, title, act, onclick, cls = '') => el('button', {
-    class: `icon-btn ${cls}`, type: 'button', title, 'aria-label': title, 'data-act': act, onclick,
-  }, text);
-  // savedEntry is a saved view in the nav, lit when the list shows it, with
-  // its count and buttons that make it the default, rename it and delete
-  // it; or, while it is renamed or deleted, the box for its new name or the
-  // question.
-  const savedEntry = (s) => {
-    if (editing?.name === s.name && editing.how === 'rename') {
-      return el('form', {
-        class: 'saved-item editing',
-        'data-name': s.name,
-        onsubmit: (e) => {
-          e.preventDefault();
-          rename(s.name);
-        },
-      }, renameInput);
-    }
-    if (editing?.name === s.name && editing.how === 'delete') {
-      const question = `Delete “${s.name}”?`;
-      return el('div', {
-        class: 'saved-item deleting',
-        'data-name': s.name,
-        role: 'group',
-        'aria-label': question,
-        onkeydown: (e) => escaped(e) && stopEditing(true),
-      }, el('span', { class: 'name' }, question),
-      el('button', { class: 'btn small danger', 'data-act': 'confirm', onclick: () => remove(s.name) }, 'Delete'),
-      el('button', { class: 'btn small ctl', 'data-act': 'cancel', onclick: () => stopEditing(true) }, 'Cancel'));
-    }
-    const on = savedKey(s) === filterKey(f);
-    return el('div', { class: `saved-item${on ? ' on' : ''}`, 'data-name': s.name },
-      navLink(filtersFrom(new URLSearchParams(s.query)), { title: savedTitle(s), 'aria-current': on ? 'page' : null, 'data-act': 'open' },
-        el('span', { class: 'name' }, s.name), countOf(v.page?.data.savedCounts?.[s.name])),
-      icon(s.default ? '★' : '☆', s.default ? `Default: ${key} opens with it. Click to open it on every open pull request`
-        : `Make it the default: ${key} opens with it`, 'default', () => setDefault(s.name, !s.default), s.default ? 'on' : ''),
-      icon('✎︎', `Rename “${s.name}”`, 'rename', () => startEditing(s.name, 'rename')),
-      icon('×', `Delete “${s.name}”`, 'delete', () => startEditing(s.name, 'delete'), 'danger'));
-  };
-  // inboxEntry is All open, or the section of a status, with its count: a
-  // link to the filters set now with those statuses only. It is lit when the
-  // list shows those statuses and no saved view, and dimmed when it keeps
-  // none. All open has an empty glyph, so that every name starts in line.
-  const inboxEntry = (s, lit) => {
-    const statuses = s ? [s] : [];
-    const on = !lit && f.statuses.join() === statuses.join();
-    const counts = v.page?.data.counts;
-    const unknown = s === 'mine' && !v.me;
-    const n = counts && !unknown ? (s ? counts[s] : STATUS_KEYS.reduce((sum, x) => sum + counts[x], 0)) : null;
-    return el('div', { class: `saved-item${on ? ' on' : ''}${n === 0 ? ' zero' : ''}` },
-      navLink({ ...f, statuses }, {
-        'data-key': `inbox:${s || 'all'}`,
-        'aria-current': on ? 'page' : null,
-        title: s ? `${STATUS_NAME[s]}: ${statusWhy(s, v.me)}` : `Every open pull request of ${key} the other filters keep`,
-      }, el('span', { class: 'name' }, s ? STATUS_NAME[s] : 'All open'),
-      unknown ? el('span', { class: 'count', title: `Who you are on GitHub is not known: ${v.meError || 'GitHub has not said yet'}` }, '—')
-        : countOf(n)));
-  };
-  // renderSaved draws the nav: the inbox, All open and each section with its
-  // count; the saved views; the repositories; and the closed pull requests
-  // still tracked; Save view… stands once, next to the filters it keeps.
-  // One view is lit at most: the saved view the list shows, else the inbox
-  // entry of its statuses. Drawing it again drops the focus, so it goes back
-  // to the same control of the same entry.
-  const renderSaved = () => {
-    const at = side.contains(document.activeElement) && document.activeElement;
-    const was = at && [at.closest('[data-name]')?.dataset.name, at.dataset.act, at.dataset.key];
-    const range = at === renameInput && [renameInput.selectionStart, renameInput.selectionEnd];
-    const data = v.page?.data;
-    const lit = litView();
-    const here = (r) => r.owner === owner && r.repo === repo;
-    const toggleFocused = document.activeElement === sideToggle;
-    sideBody.replaceChildren(...[
-      el('nav', { class: 'saved-list nav-inbox', 'aria-label': 'Inbox' },
-        // The heading is named by its word alone: the button that folds the
-        // nav goes in it while it is open.
-        el('h2', { 'aria-labelledby': 'nav-inbox-title' }, el('span', { id: 'nav-inbox-title' }, 'Inbox')), inboxEntry('', lit), STATUS_KEYS.map((s) => inboxEntry(s, lit))),
-      el('nav', { class: 'saved-list nav-views', 'aria-label': 'Saved views' },
-        el('h2', {}, 'Saved views'),
-        saved.map(savedEntry),
-        saved.length === 0 && el('p', { class: 'muted small' }, 'No saved views yet. Filter the list, then Save view…'),
-        saveError && el('p', { class: 'error small', role: 'alert' }, saveError)),
-      el('nav', { class: 'saved-list nav-repos', 'aria-label': 'Repositories' },
-        el('h2', {}, 'Repositories'),
-        (repos.some(here) ? repos : [...repos, { owner, repo }]).map((r) => el('div', { class: `saved-item${here(r) ? ' here' : ''}` },
-          el('a', { href: `#/r/${r.owner}/${r.repo}`, 'data-key': `repo:${r.owner}/${r.repo}`, 'aria-current': here(r) ? 'true' : null },
-            el('span', { class: 'name' }, `${r.owner}/${r.repo}`), here(r) && countOf(data?.open)))),
-        el('div', { class: 'saved-item' },
-          el('button', {
-            class: 'nav-act', type: 'button', 'data-key': 'nav:open', title: 'Open a repository or a pull request from the box in the top bar (:e)',
-            onclick: () => document.querySelector('.topbar .track-form input')?.focus(),
-          }, '+ Open another repository'))),
-      data?.closed.length > 0 && el('div', { class: 'saved-list nav-closed' }, el('div', { class: 'saved-item' },
-        el('button', { class: 'nav-act', type: 'button', 'data-key': 'nav:closed', title: 'The pull requests dejadiff tracks that are no longer open', onclick: showClosed },
-          el('span', { class: 'name' }, 'Closed, still tracked'), countOf(data.closed.length)))),
-    ].filter(Boolean));
-    placeToggle();
-    if (toggleFocused) sideToggle.focus({ preventScroll: true });
-    if (!was) return;
-    const back = was[0] !== undefined ? side.querySelector(`[data-name="${CSS.escape(was[0])}"] [data-act="${was[1]}"]`)
-      : was[2] && side.querySelector(`[data-key="${CSS.escape(was[2])}"]`);
-    focusAct(back, { preventScroll: true });
-    if (back && range) renameInput.setSelectionRange(...range);
-  };
-  // showClosed opens the closed pull requests under the list and goes there.
-  const showClosed = () => {
-    const closed = body.querySelector('section.closed details');
-    if (!closed) return;
-    closed.open = true;
-    closed.scrollIntoView({ block: 'start' });
-    closed.querySelector('summary').focus({ preventScroll: true });
-  };
-
-  // renderFilters shows the filters set now: in the toolbar, which stays
-  // as it is, and in the chips under it, which are drawn again with the
-  // focus on the control it was on.
-  const renderFilters = (data) => {
-    // The saved view the list shows is lit; after a change to the filters
-    // of the one picked last, Update puts the change in it.
-    const lit = litView();
-    if (lit) picked = lit.name;
-    else if (!filtering(f)) picked = null;
-    // Filters saved already need no name.
-    if (lit || !filtering(f)) naming = false;
-    const base = !lit && saved.find((s) => s.name === picked);
-    listed = data;
-    if (document.activeElement !== search) search.value = f.q;
-    labels.update(data.labels, f.labels, f.notLabels);
-    authors.update(data.authors.map((name) => ({ name })), f.authors, f.notAuthors);
-    effort.update();
-    more.update();
-    sort.update();
-    group.classList.toggle('on', !prefs.flat);
-    group.setAttribute('aria-pressed', String(!prefs.flat));
-    keepFocus(chips, () => drawChips(data, lit, base));
-  };
-  const drawChips = (data, lit, base) => {
-    const known = new Map(data.labels.map((l) => [l.name, l]));
-    // Moving a text box in the DOM drops its focus: give it back.
-    const focused = chips.contains(document.activeElement) && document.activeElement.type === 'text' && document.activeElement;
-    const range = focused && [focused.selectionStart, focused.selectionEnd];
-    chips.hidden = !filtering(f);
-    chips.replaceChildren(...[
-      f.statuses.map((s) => statusChip(s, () => apply({ ...f, statuses: f.statuses.filter((x) => x !== s) }))),
-      f.labels.map((name) => labelChip(known.get(name) || { name }, { onclick: () => pickLabel(name, ''), title: `Stop filtering by ${name}`, remove: true })),
-      f.notLabels.map((name) => labelChip(known.get(name) || { name },
-        { prefix: 'not', onclick: () => pickLabel(name, ''), title: `Stop leaving out ${name}`, remove: true })),
-      f.authors.map((name) => labelChip({ name }, { prefix: 'by', onclick: () => pickAuthor(name, ''), title: `Stop filtering by ${name}`, remove: true })),
-      f.notAuthors.map((name) => labelChip({ name },
-        { prefix: 'not by', onclick: () => pickAuthor(name, ''), title: `Stop leaving out ${name}`, remove: true })),
-      !lit && !naming && el('button', { class: 'linkish save-filters', 'data-key': 'save', title: `Name these filters and keep them as a view of ${key}`, onclick: startNaming },
-        'Save view…'),
-      !lit && naming && nameForm,
-      base && el('button', { class: 'linkish', 'data-key': 'update', title: `Save the filters set now in “${base.name}”`, onclick: () => update(base.name) },
-        `Update “${base.name}”`),
-      (naming || base) && saveError && el('span', { class: 'error', role: 'alert' }, saveError),
-      el('button', { class: 'linkish', 'data-key': 'clear', onclick: () => apply(filtersFrom(new URLSearchParams())) }, 'Clear filters'),
-    ].flat().filter(Boolean));
-    if (focused) {
-      focused.focus();
-      focused.setSelectionRange(...range);
-    }
-  };
-  // renderHead names the list after the view it shows, and says how many
-  // pull requests it holds of how many open, how many of them the folded
-  // sections hold and how many wait for an effort estimate.
-  const renderHead = (data) => {
-    const lit = litView();
-    heading.textContent = lit ? lit.name : f.statuses.length > 1 ? 'Filtered' : STATUS_NAME[f.statuses[0]] || 'All open';
-    const total = (statuses) => statuses.reduce((n, s) => n + (data.counts?.[s] || 0), 0);
-    const folded = [...foldedStatuses(f)];
-    const inFolded = total(folded);
-    count.replaceChildren(...[
-      narrowing(f) ? `${num(total(shownStatuses(f)))} of ${num(data.open)} open` : `${num(data.open)} open`,
-      inFolded > 0 && el('span', {
-        title: `In the folded sections, which the list leaves out: ${folded.map((s) => STATUS_NAME[s]).join(', ')}`,
-      }, ` · ${num(inFolded)} folded`),
-      data.unestimated.length > 0 && el('span', {
-        title: [f.effort.length > 0
-          ? 'dejadiff has no review effort estimate for them yet: the page syncs them, then lists the ones that match'
-          : 'dejadiff has no review effort estimate for them yet: they come last while the page syncs them, then take their place',
-        ...Object.entries(data.failed).map(([n, msg]) => `#${n}: ${msg}`)].join('\n'),
-      }, ` · ${num(data.unestimated.length)} not estimated yet`,
-      Object.keys(data.failed).length > 0 && el('span', { class: 'error' }, `, ${Object.keys(data.failed).length} failed to sync`)),
-    ].filter(Boolean));
-    headPager.replaceChildren(...pagerCompact(owner, repo, data, f));
-  };
-
-  // fold folds or unfolds the sections of statuses, the focus on the fold
-  // button of the first.
-  let focusKey = null;
-  const fold = (statuses, folded) => {
-    const set = new Set(Array.isArray(prefs.folded) ? prefs.folded : []);
-    for (const s of statuses) {
-      if (folded) set.add(s);
-      else set.delete(s);
-    }
-    prefs.folded = STATUS_KEYS.filter((s) => set.has(s));
-    local.set('dejadiff:folded', prefs.folded);
-    const counts = v.page?.data.counts || {};
-    const first = statuses.find((s) => counts[s] > 0) || statuses[0];
-    pageNo = 1;
-    focusKey = `sec:${first}`;
-    history.replaceState(null, '', repoHash(owner, repo, f, pageNo));
-    load(false);
-  };
-  // foldable tells whether the list has sections to fold, and says why not.
-  const foldable = () => {
-    if (prefs.flat) say('Sections show with Group by status');
-    else if (shownStatuses(f).length < 2) say('Only one section is shown');
-    else return true;
-    return false;
-  };
-  // v.fold is za, zo and zc on the section of status, and v.foldAll zR and zM.
-  v.fold = (status, how) => {
-    if (!foldable() || !status) return;
-    const folded = foldedStatuses(f).has(status);
-    if (how === 'a' || (how === 'o') === folded) fold([status], !folded);
-  };
-  v.foldAll = (open) => {
-    if (foldable()) fold(shownStatuses(f), !open);
-  };
-
-  // render draws a page of the list. The focus stays on the row it was on;
-  // coming back from a pull request it goes to that one's row. When that row
-  // left the page, opened and so now up to date, or moved by a sync, the
-  // focus goes to the row now in its place, and the line says so. Opening a
-  // pull request moves it only when it was updated or not opened yet, to
-  // Not reviewed yet or Up to date, and only a view that lists that section
-  // shows it there; any other one it took off the page left by a filter.
-  const render = (page, refreshed = true) => {
-    bar.hidden = false;
-    renderFilters(page.data);
-    renderHead(page.data);
-    renderSaved();
-    refreshing(!refreshed);
-    body.classList.remove('stale');
-    const at = document.activeElement;
-    const held = body.contains(at) && at.matches('a.pr-title:focus-visible') && at.getAttribute('href');
-    // A row's menu open while a refresh answers opens again on the new row.
-    const opened = body.querySelector('details.picker[open] > summary')?.dataset.key;
-    keepFocus(body, () => body.replaceChildren(...[
-      inboxTable(owner, repo, page, f, { me: v.me, meError: v.meError, onLabel: toggleLabel, onFold: (s) => v.fold(s, 'a') }),
-      pager(owner, repo, page.data, f),
-      closedTable(page.data.closed, 'Closed, still tracked', true)].filter(Boolean)));
-    const again = opened && body.querySelector(`details.picker > summary[data-key="${CSS.escape(opened)}"]`)?.parentElement;
-    if (again) again.show ? again.show() : (again.open = true);
-    // A section folded or unfolded takes the focus to its fold button.
-    const folding = focusKey && body.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
-    const back = backTo && body.querySelector(`a.pr-title[href="${CSS.escape(backTo)}"]`);
-    if (backTo) v.cameFrom = backTo;
-    const gone = !folding && (backTo && !back ? backTo === lastRow && backTo : held && !body.contains(document.activeElement) && held);
-    backTo = null;
-    if (folding) {
-      focusKey = null;
-      focusItem(folding);
-    } else if (back) {
-      back.focus({ preventScroll: true });
-    } else if (gone) {
-      // Read before the focus moves: the row it lands on becomes the last.
-      const opened = gone === v.cameFrom && lastRowOpens && shownStatuses(f).includes(lastRowOpens) && !f.updated;
-      const rows = [...body.querySelectorAll('table.inbox a.pr-title')];
-      rows[Math.min(lastRowIndex, rows.length - 1)]?.focus({ preventScroll: true });
-      const n = gone.split('/').pop();
-      say(opened ? `#${n} is now in ${STATUS_NAME[lastRowOpens]}` : `#${n} left this page`);
-    }
-    // A list drawn before GitHub answered may lack the matches yet.
-    if (firstRow && (toFirstRow() || refreshed)) firstRow = false;
-  };
-
-  let seq = 0;
-  const load = async (restoreScroll) => {
-    loaded = true;
-    const mine = ++seq;
-    const live = () => view === v && mine === seq;
-    // The query has what the page shows, the login and the sections, so a
-    // page kept for one view is never drawn for another.
-    const query = apiQuery(f, pageNo, v.me, v.teams);
-    const pageKey = `${key}?${query}`;
-    lastRepoPage = repoHash(owner, repo, f, pageNo);
-    v.page = repoPages.get(pageKey);
-    if (!v.page) {
-      body.classList.add('stale');
-      // GitHub can take seconds: draw at once what the server knows without
-      // it. Which rows need a sync waits for GitHub's answer.
-      const qs = new URLSearchParams(query);
-      qs.set('offline', '1');
-      const known = await api(`/repos/${owner}/${repo}/open?${qs}`).catch(() => null);
-      if (!live()) return;
-      if (known) {
-        known.failed = {};
-        v.page = { data: known, rows: new Map(known.prs.map((p) => [p.number, { sum: p, tracked: p.tracked || null, sync: null }])) };
-      }
-    }
-    if (v.page) {
-      render(v.page, false);
-      if (restoreScroll) {
-        window.scrollTo(0, v.page.scroll || 0);
-        if (body.contains(document.activeElement)) (document.activeElement.closest('tr') || document.activeElement).scrollIntoView({ block: 'nearest' });
-      }
-    }
-
-    let data;
-    try {
-      data = await api(`/repos/${owner}/${repo}/open?${query}`);
-    } catch (err) {
-      if (!live()) return;
-      body.classList.remove('stale');
-      refreshing(false);
-      if (v.page) {
-        body.prepend(errorBox(`Could not refresh the list from GitHub: ${err.message}`));
-        return;
-      }
-      // Without GitHub the tracked pull requests are still on disk. The page
-      // is named after the repository until a list names it.
-      const tracked = await api('/prs').catch(() => []);
-      if (live()) {
-        heading.textContent ||= key;
-        body.replaceChildren(...[errorBox(err.message),
-          closedTable(tracked.filter((p) => p.owner === owner && p.repo === repo), 'Tracked pull requests', false)].filter(Boolean));
-      }
-      return;
-    }
-    if (!live()) return;
-    data.failed = {}; // the sync errors of the unestimated pull requests, by number
-    const page = {
-      data,
-      rows: new Map(data.prs.map((p) => [p.number, { sum: p, tracked: p.tracked || null, sync: needsSync(p) ? 'syncing' : null }])),
-      scroll: window.scrollY,
-    };
-    v.page = page;
-    repoPages.set(pageKey, page);
-    render(page);
-    // Tracked pull requests that left the open list but still say OPEN got
-    // merged or closed; the unestimated ones wait for the effort filter, or
-    // come last in a list sorted by effort, rows of this page among them.
-    const numbers = [...new Set([
-      ...data.prs.filter(needsSync).map((p) => p.number),
-      ...data.closed.filter((p) => p.state === 'OPEN').map((p) => p.number),
-      ...data.unestimated,
-    ])].slice(0, 4 * PAGE_SIZE);
-    if (!numbers.length) return;
-    const sent = new Set(numbers);
-    const waiting = new Set(data.unestimated);
-    let relist = false;
-    try {
-      const res = await api(`/repos/${owner}/${repo}/sync`, { method: 'POST', body: { numbers } });
-      for (const pr of res.prs) {
-        const row = page.rows.get(pr.number);
-        // A list sorted by effort placed a row by the estimate of the head
-        // it had: one the sync moved takes its place on the next listing.
-        const moved = effortSort(f) && Boolean(row?.tracked) && headOf(row.tracked) !== headOf(pr);
-        relist ||= waiting.has(pr.number) || moved;
-        if (row) Object.assign(row, { tracked: pr, sync: null });
-        const i = data.closed.findIndex((c) => c.number === pr.number);
-        if (i >= 0) data.closed[i] = pr;
-      }
-      for (const [n, msg] of Object.entries(res.errors)) {
-        const row = page.rows.get(Number(n));
-        if (row) row.sync = { error: msg };
-        else if (waiting.has(Number(n))) data.failed[n] = msg;
-      }
-    } catch (err) {
-      for (const [n, row] of page.rows) if (sent.has(n)) row.sync = { error: err.message };
-      for (const n of waiting) if (sent.has(n)) data.failed[n] = err.message;
-    }
-    for (const row of page.rows.values()) if (row.sync === 'syncing') row.sync = null;
-    if (!live()) return;
-    render(page);
-    // A sync stores a pull request only with its estimate: list the page
-    // again to place the ones it sized, and the rows it moved, until none of
-    // those waiting is left or a sync sizes and moves none of them.
-    if (relist) load(false);
-  };
-  renderSaved();
-  await load(true);
-}
-
-// needsSync tells whether a pull request as GitHub lists it, with what
-// dejadiff tracked of it, needs a sync: it is new, moved, failed last time,
-// has no review effort estimate yet or has a review of the user that moves
-// the reviewed mark.
 const needsSync = (p) => !p.tracked || Boolean(p.tracked.syncError) || headOf(p.tracked) !== p.headOid
   || p.tracked.forcePushes !== p.forcePushes || !estimated(p.tracked) || takesReview(p.tracked, p.review);
 
@@ -1908,6 +770,9 @@ function seenTitle(tracked, seen) {
 
 const seenTag = (tracked, seen) => seen === 'updated'
   && el('span', { class: 'tag updated', title: seenTitle(tracked, seen) }, 'updated');
+
+
+const opensTo = (sum, tracked) => (['updated', 'unopened'].includes(sum.status) ? (tracked?.reviewed ? 'seen' : 'unreviewed') : '');
 
 // ---------- review effort ----------
 //
@@ -2046,383 +911,11 @@ document.addEventListener('error', (e) => {
 // REVIEW_MARKS are the shapes of reviewMark: a filled circle with a tick
 // for a review of the head, its outline for a review of an earlier
 // revision, an empty ring for none.
-const REVIEW_MARKS = {
-  done: '<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.75 8.25l2.25 2.25 4.25-4.5" fill="none" stroke="var(--bg)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>',
-  stale: '<circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5 8.25l2 2 4-4.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
-  none: '<circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.25"/>',
-};
-
-// reviewMark tells, at the start of a row, whether you reviewed the pull
-// request: at its head, at an earlier revision (pushed to since), or not at
-// all. Your review is the revision marked reviewed in dejadiff or the commit
-// of your latest review on GitHub that approved or requested changes, the
-// later of them. A pull request of yours, which you do not review, has none.
-function reviewMark(sum, tracked) {
-  if (sum.status === 'mine') return el('span', { class: 'rv', role: 'img', 'aria-label': 'Your pull request', title: 'Your pull request' });
-  const revs = tracked?.revisions || [];
-  const at = (sha) => revs.findLastIndex((r) => r.sha === sha && !r.missing);
-  const marks = [tracked?.reviewed, sum.review].filter(Boolean);
-  const mark = marks.sort((a, b) => at(b) - at(a))[0];
-  const rev = mark && revs[at(mark)];
-  const [kind, text] = !mark ? ['none', 'You have not reviewed it']
-    : mark === sum.headOid ? ['done', `You reviewed it${rev ? ` at r${rev.n}` : ''}, its latest revision`]
-      : ['stale', `You reviewed ${rev ? `r${rev.n}` : 'an earlier revision'}; it was pushed to since`];
-  // The HTML parser puts the drawing in SVG's namespace, which
-  // createElement would not.
-  return el('span', { class: `rv rv-${kind}`, role: 'img', 'aria-label': text, title: text,
-    html: `<svg viewBox="0 0 16 16" aria-hidden="true">${REVIEW_MARKS[kind]}</svg>` });
-}
-
-// ROW_ICONS are the outlines of the counters of a row: a speech bubble for
-// its review threads, sheets on one another for its stack.
-const ROW_ICONS = {
-  threads: '<path d="M2.75 3.25h10.5v7.5h-5.5l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
-  stack: '<path d="M8 2.25l5.75 2.9L8 8.05 2.25 5.15z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>'
-    + '<path d="M2.25 8.1L8 11l5.75-2.9M2.25 11L8 13.9l5.75-2.9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
-};
-
-// counter is an icon with a figure after it, named whole in its title and
-// to a screen reader; nothing when there is nothing to count.
-const counter = (kind, text, title) => text && el('span', { class: `counter ${kind}`, role: 'img', 'aria-label': title, title,
-  html: `<svg viewBox="0 0 16 16" aria-hidden="true">${ROW_ICONS[kind]}</svg>` }, el('span', { 'aria-hidden': 'true' }, text));
-
-// ROW_LABELS is how many labels a row shows; the others wait in a menu.
-const ROW_LABELS = 3;
-
-// rowLabels shows a row's labels, each a filter: the first ROW_LABELS, then,
-// when there are more, a "+N" button, as the stack's counter is, whose menu
-// lists them all, so the ones the line would cut are a click away. Its
-// panel is fixed to the window, out of the line, which clips.
-function rowLabels(sum, labels, onLabel) {
-  const chip = (l) => labelChip(l, { quiet: true, onclick: () => onLabel(l.name), title: `Filter by ${labelName(l.name)}`, tabindex: '-1' });
-  if (labels.length <= ROW_LABELS) return labels.map(chip);
-  const rest = labels.length - ROW_LABELS;
-  const title = `${plural(labels.length, 'label')}: ${labels.map((l) => labelName(l.name)).join(', ')}`;
-  const box = menu({
-    cls: 'labels-menu',
-    key: `labels:#${sum.number}`,
-    title: `${title}. Click for all of them`,
-    label: `${plural(rest, 'more label')}, ${title}`,
-    summary: [`+${rest}`],
-    panel: [el('div', { class: 'menu-head' }, `${plural(labels.length, 'label')}: click one to filter by it`),
-      labels.map((l) => el('button', {
-        class: 'menu-item label-item', type: 'button', style: labelColor(l), title: `Filter by ${labelName(l.name)}`,
-        onclick: () => {
-          box.open = false;
-          onLabel(l.name);
-        },
-      }, el('span', { class: 'label-dot' }), labelText(l.name)))],
-  });
-  // As the labels on the line, it is no stop for Tab: Label ▾ reaches them.
-  box.querySelector(':scope > summary').tabIndex = -1;
-  return [...labels.slice(0, ROW_LABELS).map(chip), fixedPanel(box, 'left')];
-}
-
-// stackMenu is where a row stands in its stack, as "3/6" from the bottom,
-// a menu that lists the pull requests of the stack, top first, as stacks
-// are drawn, each a link to it; the row's own is marked. Its panel is fixed
-// to the window, out of the row's cell, which clips.
-function stackMenu(owner, repo, sum) {
-  const stack = sum.stack || [];
-  const at = stack.findIndex((m) => m.number === sum.number) + 1;
-  if (at < 1) return null;
-  const title = [`Stacked: ${at} of ${stack.length} from the bottom`, sum.stackedOn > 0 && `based on the branch of #${sum.stackedOn}`]
-    .filter(Boolean).join(', ');
-  const items = stack.map((m, i) => {
-    const here = m.number === sum.number;
-    return el('a', { class: `menu-item stack-item${here ? ' here' : ''}`, href: prHash({ owner, repo, number: m.number }), 'aria-current': here ? 'page' : null },
-      el('span', { class: 'pos' }, String(i + 1)),
-      el('span', { class: 'name' }, titleParts(m.title || `#${m.number}`)),
-      m.draft && el('span', { class: 'muted' }, 'draft'),
-      el('span', { class: 'n' }, `#${m.number}`));
-  }).reverse();
-  return fixedPanel(menu({
-    cls: 'stack-menu',
-    key: `stack:#${sum.number}`,
-    title: `${title}. Click for its pull requests`,
-    label: title,
-    summary: [el('span', { class: 'counter stack', html: `<svg viewBox="0 0 16 16" aria-hidden="true">${ROW_ICONS.stack}</svg>` },
-      el('span', { 'aria-hidden': 'true' }, `${at}/${stack.length}`))],
-    panel: [el('div', { class: 'menu-head' }, `Stack of ${plural(stack.length, 'pull request')}, top first`), items],
-  }), 'right');
-}
-
-// rowIcons are the counters of a row before its checks, each in a slot of
-// its own width so they line up down the list: the review threads not
-// resolved yet, then where it stands in its stack.
-function rowIcons(owner, repo, sum) {
-  const n = sum.unresolved || 0;
-  return el('span', { class: 'icons' },
-    el('span', { class: 'slot threads' }, n > 0 && counter('threads', num(n), plural(n, 'review thread') + ' not resolved')),
-    el('span', { class: 'slot stack' }, stackMenu(owner, repo, sum)),
-    el('span', { class: 'slot ci' }, ciIcon(sum.ci)));
-}
-
-// syncNote is what the line under a row's title says of its sync, when
-// there is anything to say: that it is syncing or that its sync failed.
-function syncNote(tracked, sync) {
-  if (sync === 'syncing') return el('span', { class: 'syncing' }, 'syncing');
-  const failed = sync?.error || tracked?.syncError;
-  return failed ? el('span', { class: 'error', title: failed }, 'sync failed') : null;
-}
-
-// sizeText is the size of a revision without its generated files, which its
-// title counts apart; all of it while the revision has no estimate.
-function sizeText(r) {
-  const e = r.effort;
-  const all = `All told +${num(r.additions)} −${num(r.deletions)} in ${plural(r.files, 'file')}`;
-  const [add, del] = e ? [e.additions, e.deletions + (e.deletedLines || 0)] : [r.additions, r.deletions];
-  const generated = e?.generated || 0;
-  return el('span', { title: all + (generated > 0 ? `, ${plural(generated, 'generated file')} with ${lines(e.generatedLines)} among them` : '') },
-    el('span', { class: add ? 'add' : 'add zero' }, `+${num(add)}`), ' ', el('span', { class: del ? 'del' : 'del zero' }, `−${num(del)}`));
-}
-
-// effortCell is the review effort of a row: of its latest revision or, with
-// sinceOn, of what is left since your review.
-function effortCell(sum, tracked, sinceOn) {
-  if (sinceOn && tracked?.reviewed) {
-    if (tracked.reviewed === sum.headOid) return el('span', { class: 'muted', title: 'Nothing left since your review' }, '—');
-    if (sinceHolds(tracked)) return effortChip(tracked.sinceReview, 'what changed since your review', { cls: 'effort', lead: 'Left since your review: ', level: true });
-  }
-  const sized = (tracked?.revisions || []).findLast((r) => !r.missing);
-  if (!sized?.effort?.level) return el('span', { class: 'muted', title: sized ? NO_ESTIMATE : null }, '—');
-  return effortChip(sized.effort, `r${sized.n} against its base`, { cls: 'effort', level: true });
-}
-
-// opensTo is the section opening a pull request moves it to from the one
-// the server said, or '' when it stays: one never reviewed waits for its
-// review, one reviewed at the head is up to date (prStatus in server.go).
-const opensTo = (sum, tracked) => (['updated', 'unopened'].includes(sum.status) ? (tracked?.reviewed ? 'seen' : 'unreviewed') : '');
-
-// inboxRow is a row of the list. Its section stays the one the server
-// said; a pull request opened since only takes the mark of the one it
-// moves to, until the list moves it.
-// It leaves out the labels the list is filtered by, kept, which every row
-// would repeat.
-function inboxRow(owner, repo, { sum, tracked, sync, seenNow }, { sinceOn, onLabel, kept }) {
-  const href = prHash({ owner, repo, number: sum.number });
-  const glyph = (seenNow && opensTo(sum, tracked)) || sum.status;
-  const sized = (tracked?.revisions || []).findLast((r) => !r.missing);
-  const latest = tracked?.revisions?.at(-1);
-  const statusLine = tracked?.reviewed && tracked.reviewed !== sum.headOid ? 'Pushed after the revision you marked reviewed'
-    : seenTitle(tracked, seenState(tracked, sum.headOid, sum.forcePushes));
-  const asksWhy = sum.asks && (sum.asks === 'me' ? 'GitHub waits for your review' : `GitHub waits for a review of @${sum.asks}, a team you are in`);
-  return el('tr', {
-    class: `row st-${sum.status}${UNREAD.has(glyph) ? ' unread' : ''}`,
-    'data-opens': opensTo(sum, tracked) || null,
-    // A click on the row opens it, unless it lands on a control or selects text.
-    onclick: (e) => {
-      if (e.target.closest('a, button, details') || String(getSelection())) return;
-      location.hash = href;
-    },
-  },
-  // The first column says whether you reviewed it; its section says its
-  // status, and so does the title's tooltip.
-  el('td', { class: 'c-st' }, reviewMark(sum, tracked)),
-  // The title has a line of its own; under it, after who opened it, its
-  // number, whose review it waits for and its labels. The author's picture
-  // stands before both.
-  el('td', { class: 'c-title' }, el('div', { class: 't' },
-    avatar(sum.author),
-    el('div', { class: 'lines' },
-      el('a', { class: 'pr-title', href, title: [sum.title, `${STATUS_NAME[glyph]}: ${statusLine}`, asksWhy].filter(Boolean).join('\n'), 'data-key': `#${sum.number}` }, titleParts(sum.title)),
-      // The line under the title is clipped whole at its end. Its links are
-      // no stops for Tab: a clipped one would take the focus out of sight,
-      // and Label ▾ and the stack strip reach them.
-      el('span', { class: 'extras' },
-        el('span', { class: 'by', title: `Opened by ${sum.author || 'ghost'}` }, sum.author || 'ghost'),
-        el('span', { class: 'n' }, `#${sum.number}`),
-        syncNote(tracked, sync),
-        // Whose review it waits for, of yours, first of all, which the
-        // sections Needs your review and Needs your teams' review tell, and
-        // the team's name, which they do not.
-        sum.asks && !(sum.asks === 'me' && glyph === 'review') && el('span', { class: `asks${sum.asks === 'me' ? ' me' : ''}`, title: asksWhy }, sum.asks === 'me' ? 'asks you' : `asks @${sum.asks.split('/').pop()}`),
-      // A draft says so after its number, a muted word, where neither its
-      // section nor its mark does: a pill before the title would start
-      // that title off the edge of the others.
-      sum.draft && glyph !== 'draft' && (prefs.flat || sum.status === 'mine') && el('span', {}, 'draft'),
-      rowLabels(sum, (sum.labels || []).filter((l) => !kept.has(l.name.toLowerCase())), onLabel))))),
-  el('td', { class: 'c-icons' }, rowIcons(owner, repo, sum)),
-  el('td', { class: 'c-effort' }, effortCell(sum, tracked, sinceOn)),
-  el('td', { class: 'c-size' }, sized ? sizeText(sized) : el('span', { class: 'muted' }, '—')),
-  el('td', {
-    class: 'c-when',
-    title: [`Updated ${when(sum.updatedAt)}`, latest?.at && `last push ${when(latest.at)}`, tracked?.syncedAt && `synced ${when(tracked.syncedAt)}`]
-      .filter(Boolean).join(' · '),
-  }, shortAge(sum.updatedAt)));
-}
-
-// INBOX_COLUMNS are the class, the heading and, for a column headed by no
-// word, the name a screen reader gives it.
-const INBOX_COLUMNS = [['c-st', '', 'Your review'], ['c-title', 'Pull request'], ['c-icons', '', 'Review threads, stack and checks'],
-  ['c-effort', 'Effort'], ['c-size', 'Size'], ['c-when', 'Updated']];
-
-// inboxTable lays out a page of the list. Grouped by status, with two
-// sections shown or more, each section that has pull requests comes under
-// its header, in section order, its first rows and, when it has more, a link
-// to it alone; a folded one is its header alone. Else the rows come in the
-// sort's order, without headers. Every row keeps its glyph.
-function inboxTable(owner, repo, page, f, { me, meError, onLabel, onFold }) {
-  const { data } = page;
-  const rows = [...page.rows.values()];
-  const counts = data.counts || {};
-  const shown = shownStatuses(f);
-  const folded = foldedStatuses(f);
-  const sections = grouped(f);
-  const foldedLeft = sections && shown.some((s) => folded.has(s) && counts[s] > 0);
-  if (!rows.length && !foldedLeft) {
-    const empty = (...text) => el('div', { class: 'empty' }, text);
-    if (data.open === 0) return empty(`No open pull requests in ${owner}/${repo}.`);
-    if (f.statuses.join() === 'mine' && !me) {
-      return empty(`Who you are on GitHub is not known, so dejadiff cannot tell your pull requests: ${meError || 'GitHub has not said yet'}`);
-    }
-    if (f.statuses.length === 1 && !narrowing({ ...f, statuses: [] })) return empty(statusEmpty(f.statuses[0]));
-    // Clear filters is in the row of chips above, whenever filters are set.
-    return empty('No open pull request matches these filters.');
-  }
-  const sinceOn = f.sinceReview && (f.effort.length > 0 || effortSort(f));
-  // The filters match a label in any case, as GitHub does: so do the rows.
-  const kept = new Set(f.labels.map((l) => l.toLowerCase()));
-  const tbodies = [];
-  let into = null;
-  // head starts the section of a status: open, with its rows to come, or
-  // folded, a header alone that unfolds it on a click.
-  const head = (s, open) => {
-    // What the status means follows the count, the sentence the row's
-    // glyph says in its own; on a narrow window, where it has no room, it
-    // is the name's title.
-    const why = statusWhy(s, me);
-    const fold = el('button', {
-      class: 'sec-fold ctl',
-      type: 'button',
-      'data-key': `sec:${s}`,
-      'aria-expanded': String(open),
-      'aria-label': `${open ? 'Fold' : 'Unfold'} ${STATUS_NAME[s]}, ${num(counts[s] || 0)}`,
-      title: 'Fold or unfold this section (za)',
-      onclick: (e) => {
-        e.stopPropagation();
-        onFold(s);
-      },
-    }, el('span', { class: 'chevron', 'aria-hidden': 'true' }));
-    // Each section is a card of its own: a row of no content parts it from
-    // the one before, which no margin of a table's rows could.
-    into = el('tbody', { class: `sec${open ? '' : ' folded'}`, 'data-status': s },
-      tbodies.length > 0 && el('tr', { class: 'sec-gap', 'aria-hidden': 'true' }, el('td', { colspan: INBOX_COLUMNS.length })),
-      el('tr', { class: `sec-head${open ? '' : ' folded'}`, onclick: open ? null : () => onFold(s) },
-        el('th', { colspan: INBOX_COLUMNS.length, scope: 'rowgroup' }, el('div', { class: 'sec-line' },
-          fold, el('span', { class: 'sec-name', title: `${why[0].toUpperCase()}${why.slice(1)}`, 'aria-description': why }, STATUS_NAME[s]),
-          el('span', { class: 'sec-count' }, num(counts[s] || 0)),
-          el('span', { class: 'sec-why', 'aria-hidden': 'true' }, why)))));
-    tbodies.push(into);
-  };
-  const draw = (row) => into.append(inboxRow(owner, repo, row, { sinceOn, onLabel, kept }));
-  if (!sections) {
-    into = el('tbody', {});
-    tbodies.push(into);
-    rows.forEach(draw);
-  }
-  for (const s of sections ? shown : []) {
-    if (!counts[s]) continue;
-    head(s, !folded.has(s));
-    if (folded.has(s)) continue;
-    const mine = rows.filter((row) => row.sum.status === s);
-    mine.forEach(draw);
-    if (counts[s] > mine.length) {
-      into.append(el('tr', { class: 'sec-more' }, el('td', { colspan: INBOX_COLUMNS.length },
-        el('a', { href: repoHash(owner, repo, { ...f, statuses: [s] }, 1), 'data-key': `more:${s}` },
-          `Show all ${num(counts[s])} in ${STATUS_NAME[s]}`, el('span', { 'aria-hidden': 'true' }, ' →')))));
-    }
-  }
-  return el('table', { class: `prs inbox${prefs.flat ? ' flat' : ''}` },
-    el('thead', {}, el('tr', {}, INBOX_COLUMNS.map(([c, h, name]) => el('th', { class: c, scope: 'col', 'aria-label': name || null }, h)))),
-    tbodies);
-}
-
-// rowsShown says which rows of how many the page shows, in the same words
-// at the head of the list and at its foot.
-function rowsShown(data) {
-  const from = (data.page - 1) * PAGE_SIZE + 1;
-  return `${num(from)}–${num(from + data.prs.length - 1)} of ${num(data.total)}`;
-}
-
-// pager links the pages of the list; ]] and [[ follow the links rel names.
-function pager(owner, repo, data, f) {
-  if (data.pages <= 1) return null;
-  const link = (p, label, rel, title) => (p < 1 || p > data.pages || p === data.page
-    ? el('span', { class: `btn small ctl${p === data.page && !label ? ' on' : ' disabled'}` }, label || String(p))
-    : el('a', { class: 'btn small ctl', href: repoHash(owner, repo, f, p), rel, title }, label || String(p)));
-  const pages = Array.from({ length: data.pages }, (_, i) => link(i + 1));
-  return el('nav', { class: 'pager', 'aria-label': 'Pages' },
-    el('span', { class: 'muted small' }, rowsShown(data)),
-    el('span', { class: 'spacer' }),
-    link(data.page - 1, '‹ Prev', 'prev', 'Previous page ([[)'), pages, link(data.page + 1, 'Next ›', 'next', 'Next page (]])'));
-}
-
-// pagerCompact says which rows of how many the page shows, with the pages
-// before and after it, at the head of the list. A list on one page is said
-// whole by the head's count, as the foot's pager leaves it too.
-function pagerCompact(owner, repo, data, f) {
-  if (!data.prs.length || data.pages <= 1) return [];
-  const link = (p, text, rel, title) => (p < 1 || p > data.pages
-    ? el('span', { class: 'btn small ctl disabled', 'aria-hidden': 'true' }, text)
-    : el('a', { class: 'btn small ctl', href: repoHash(owner, repo, f, p), rel, title, 'aria-label': title }, text));
-  return [el('span', { class: 'muted small' }, rowsShown(data)),
-    link(data.page - 1, '‹', 'prev', 'Previous page ([[)'), link(data.page + 1, '›', 'next', 'Next page (]])')];
-}
-
-// closedTable lists tracked pull requests that are no longer open, each
-// with a button that stops tracking it. Under the list they fold away, as
-// the browser remembers; alone, without a list, they show under title.
-function closedTable(closed, title, folds) {
-  if (!closed.length) return null;
-  const rows = closed.map((pr) => {
-    const remove = el('button', {
-      class: 'btn small ctl',
-      type: 'button',
-      title: `Stop tracking #${pr.number}`,
-      onclick: async () => {
-        // A merged pull request is done with: it goes at once. A closed
-        // one may still be opened again, so that asks first.
-        if (pr.state !== 'MERGED' && !confirm(`Stop tracking ${pr.owner}/${pr.repo}#${pr.number}? dejadiff forgets its review marks and review comments not posted yet.`)) return;
-        try {
-          await api(prPath(pr), { method: 'DELETE' });
-          // The repository's other pages kept still list it.
-          for (const k of repoPages.keys()) if (k.startsWith(`${pr.owner}/${pr.repo}?`)) repoPages.delete(k);
-          route();
-        } catch (err) {
-          alert(err.message);
-        }
-      },
-    }, 'Remove');
-    // Its state is a dot of its colour where the list's rows have their
-    // glyph, so that the titles start where theirs do, and a word before
-    // its revisions, which a long title does not push out of a phone's row.
-    const state = stateOf(pr);
-    const n = (pr.revisions || []).length;
-    return el('tr', { class: 'row' },
-      el('td', { class: 'c-st' }, el('span', { class: `state-dot state-${state}`, 'aria-hidden': 'true' })),
-      el('td', { class: 'c-title' }, el('div', { class: 't' },
-        avatar(pr.author),
-        el('div', { class: 'lines' },
-          el('a', { class: 'pr-title', href: prHash(pr), title: pr.title, 'data-key': `#${pr.number}` }, titleParts(pr.title || '(untitled)')),
-          el('span', { class: 'extras' }, el('span', { class: 'by' }, pr.author || 'ghost'), el('span', { class: 'n' }, `#${pr.number}`))))),
-      el('td', { class: 'c-rev', title: plural(n, 'revision') }, `${state} · r${n}`),
-      el('td', { class: 'c-act' }, remove));
-  });
-  const table = el('table', { class: 'prs closed-prs' }, el('tbody', {}, rows));
-  if (!folds) return el('section', { class: 'closed' }, el('h2', {}, title), table);
-  const box = el('details', {
-    open: prefs.closedOpen,
-    ontoggle: () => {
-      prefs.closedOpen = box.open;
-      local.set('dejadiff:closed-open', box.open);
-    },
-  }, el('summary', { 'data-key': 'closed' }, el('span', { class: 'sec-fold ctl' }, el('span', { class: 'chevron', 'aria-hidden': 'true' })),
-    el('span', { class: 'sec-name' }, title), el('span', { class: 'sec-count' }, num(closed.length))), table);
-  return el('section', { class: 'closed' }, box);
-}
 
 // ---------- pull request page ----------
+
+// PR_ICON is the mark of a pull request at the start of its header.
+const PR_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4"/><path d="m13 3.5-2.5 2.5 2.5 2.5"/></svg>';
 
 const KIND_LABEL = { initial: 'first push', push: 'pushed', 'force-push': 'force-pushed' };
 
@@ -2444,7 +937,9 @@ async function openPR(owner, repo, number) {
     if (current === page && page.threadPanel) renderThreadPanel(page);
     if (current === page && page.blind) load(page, true);
   });
-  const listHash = lastRepoPage?.startsWith(`#/r/${owner}/${repo}?`) ? lastRepoPage : `#/r/${owner}/${repo}`;
+  const last = lastRepoStore.get() || '';
+  const listHash = last.startsWith(`#/r/${owner}/${repo}?`) ? last : `#/r/${owner}/${repo}`;
+  page.listHash = listHash;
   // The title after the number shows once the header has scrolled away
   // (watchTitle); the header fills it in.
   page.crumbTitle = el('span', { class: 'crumb-title' });
@@ -2453,8 +948,8 @@ async function openPR(owner, repo, number) {
     class: 'crumb-status',
     onclick: () => window.scrollTo({ top: 0 }),
   });
-  crumb.replaceChildren(el('a', { href: listHash, title: 'Back to the open pull requests (-)' }, `${owner}/${repo}`),
-    el('span', { class: 'sep', 'aria-hidden': 'true' }, ' / '), el('span', {}, `#${number}`, page.crumbTitle), page.crumbStatus);
+  crumbsStore.set([{ label: `${owner}/${repo}`, href: listHash, mono: true },
+    { label: domCrumb([el('span', { class: 'crumb-num' }, `#${number}`), page.crumbTitle, page.crumbStatus]) }]);
   setPageTitle(key);
   app.replaceChildren(el('div', { class: 'loading' }, 'Loading'));
   try {
@@ -2502,14 +997,6 @@ async function markSeen(pr) {
     return null; // the list keeps flagging it until the next time
   }
   pollUpdates(); // the tab's count drops now, not at the next poll
-  for (const [k, page] of repoPages) {
-    if (!k.startsWith(`${marked.owner}/${marked.repo}?`)) continue;
-    const row = page.rows.get(marked.number);
-    if (row) row.tracked = marked;
-    if (row && opensTo(row.sum, marked)) row.seenNow = true;
-    const i = page.data.closed.findIndex((c) => c.number === marked.number);
-    if (i >= 0) page.data.closed[i] = marked;
-  }
   return marked;
 }
 
@@ -2825,34 +1312,46 @@ function renderHeader(page) {
     if (actions.open) showSyncNote(page, actions);
     else if (page.headStale) renderHeader(page);
   });
+  // The header is a card, after the reference look: the pull request's
+  // mark, its title with its state, its branch into the base, and a grid
+  // of what a reviewer reads first, then who reviewed it.
+  const latest = revs.findLast((r) => !r.missing);
+  const field = (label, ...value) => el('div', { class: 'meta-field' }, el('dt', {}, label), el('dd', {}, ...value));
+  const checks = checksToggle(page);
   keepFocus(page.header, () => page.header.replaceChildren(el('header', { class: 'pr-header' },
     el('div', { class: 'pr-title' },
-      el('span', { class: `state state-${state}` }, state),
-      checksToggle(page),
-      el('h1', { title: pr.title }, titleParts(pr.title), el('span', { class: 'num' }, ` #${pr.number}`)),
-      el('button', {
-        class: `btn small ctl act-toggle${prefs.activityHidden ? '' : ' on'}`,
-        type: 'button',
-        'data-key': 'activity',
-        'aria-pressed': String(!prefs.activityHidden),
-        title: 'Show or hide the activity column: reviewers, comments and pushes',
-        onclick: () => setActivity(page, prefs.activityHidden),
-      }, el('span', { class: 'ico', 'aria-hidden': 'true', html: '<svg viewBox="0 0 16 16"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 3v10" stroke="currentColor" stroke-width="1.4"/></svg>' }), 'Activity'),
-      el('a', { class: 'btn small ctl', href: pr.url, target: '_blank', rel: 'noopener' }, 'Open on GitHub ↗'),
-      actions),
-    el('div', { class: 'pr-sub' }, el('div', {},
-      el('span', { class: 'by' }, avatar(pr.author), el('b', {}, pr.author || 'ghost')),
-      // Its branch into the base, as an arrow; the words are read out.
-      el('span', { class: 'branches', title: `${pr.author || 'ghost'} wants to merge ${pr.headRef} into ${pr.baseRef}` },
-        el('code', { class: 'branch' }, pr.headRef), el('span', { class: 'into', 'aria-label': 'into' }, ' → '), el('code', { class: 'branch' }, pr.baseRef)),
-      // The Revisions tab counts the revisions: the line says only how
-      // many of them rewrote the branch.
-      el('span', { title: plural(revs.length, 'revision') }, plural(forced, 'force push', 'force pushes')),
-      // A review posted is done, and done recedes: a fact of the line, with
+      el('span', { class: `pr-mark state-${state}`, 'aria-hidden': 'true', html: PR_ICON }),
+      el('div', { class: 'pr-title-text' },
+        el('div', { class: 'pr-title-line' },
+          el('h1', { title: pr.title }, titleParts(pr.title), el('span', { class: 'num' }, ` #${pr.number}`)),
+          el('span', { class: `state state-${state}` }, state)),
+        // Its branch into the base, as an arrow; the words are read out.
+        el('div', { class: 'branches', title: `${pr.author || 'ghost'} wants to merge ${pr.headRef} into ${pr.baseRef}` },
+          el('code', { class: 'branch' }, pr.headRef), el('span', { class: 'into', 'aria-label': 'into' }, ' → '), el('code', { class: 'branch base' }, pr.baseRef))),
+      el('div', { class: 'pr-actions' },
+        el('button', {
+          class: `btn small ctl act-toggle${prefs.activityHidden ? '' : ' on'}`,
+          type: 'button',
+          'data-key': 'activity',
+          'aria-pressed': String(!prefs.activityHidden),
+          title: 'Show or hide the activity column: reviewers, comments and pushes',
+          onclick: () => setActivity(page, prefs.activityHidden),
+        }, el('span', { class: 'ico', 'aria-hidden': 'true', html: '<svg viewBox="0 0 16 16"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 3v10" stroke="currentColor" stroke-width="1.4"/></svg>' }), 'Activity'),
+        el('a', { class: 'btn small', href: pr.url, target: '_blank', rel: 'noopener' }, 'Open on GitHub ↗'),
+        actions)),
+    el('dl', { class: 'pr-meta' },
+      field('Author', el('span', { class: 'by' }, avatar(pr.author), el('b', {}, pr.author || 'ghost'))),
+      // The Revisions tab lists the revisions: the field says how many
+      // of them rewrote the branch.
+      field('Revisions', el('span', { title: plural(revs.length, 'revision') }, plural(revs.length, 'revision'),
+        el('span', { class: 'muted' }, ` · ${plural(forced, 'force push', 'force pushes')}`))),
+      latest?.effort && field('Review effort', effortChip(latest.effort, `r${latest.n} against its base`)),
+      checks && field('Checks', checks),
+      // A review posted is done, and done recedes: a fact of the grid, with
       // its link, rather than a box over the diff.
-      page.posted && el('span', {}, 'Review posted, ', el('a', { href: page.posted, target: '_blank', rel: 'noopener' }, 'see it on GitHub ↗')),
-      pr.labels?.length > 0 && el('span', { class: 'labels' }, pr.labels.map((l) => labelChip(l, { quiet: true })))),
-      reviewersLine(page)),
+      page.posted && field('Your review', el('a', { href: page.posted, target: '_blank', rel: 'noopener' }, 'Posted, see it on GitHub ↗')),
+      pr.labels?.length > 0 && field('Labels', el('span', { class: 'labels' }, pr.labels.map((l) => labelChip(l, { quiet: true }))))),
+    el('div', { class: 'pr-sub' }, reviewersLine(page)),
     page.checksOpen && checksPanel(page),
     pr.syncError && el('div', { class: 'warn' }, `Last sync failed: ${pr.syncError}`),
     page.viewedErrors?.size > 0 && el('div', { class: 'warn' }, `Could not read Viewed from GitHub: ${
@@ -4088,68 +2587,17 @@ function showThreads(page) {
 }
 
 // diffTheme is the diff theme in use: the one picked, or the page's.
-const diffTheme = () => (prefs.diffTheme === 'auto' ? document.documentElement.dataset.theme : prefs.diffTheme);
+const diffTheme = () => effectiveDiffTheme();
 
 // setTheme puts on a theme and a diff theme. The built-in diff only changes
 // colours; the external engines colour on the server, so the files are asked
 // for again when what they were rendered for changes.
+// setTheme picks the page's theme and the diff's, as :set does; the page
+// draws the diff again when an external engine colours it otherwise
+// (watchTheme in mountPR).
 function setTheme(theme, diff) {
-  const before = current?.sel && JSON.stringify(engineOptions(current));
   prefs.theme = theme;
   prefs.diffTheme = diff;
-  local.set('dejadiff:theme', theme === 'system' ? null : theme);
-  local.set('dejadiff:diff-theme', diff === 'auto' ? null : diff);
-  applyTheme();
-  showPrefs();
-  if (before && before !== JSON.stringify(engineOptions(current))) load(current, true);
-}
-
-// showPrefs ticks the theme and diff theme in use in the theme
-// picker, which :set changes them behind.
-function showPrefs() {
-  for (const radio of document.querySelectorAll('.theme-picker input[type="radio"]')) radio.checked = radio.value === prefs[radio.dataset.pref];
-}
-
-// notifyToggle is the opt-in to desktop notifications of pushes, off until
-// it is turned on here.
-function notifyToggle() {
-  const box = el('input', { type: 'checkbox', 'data-pref': 'notify', disabled: !('Notification' in window) || null });
-  box.checked = prefs.notify;
-  box.addEventListener('change', async () => {
-    box.checked = await setNotify(box.checked);
-  });
-  return el('label', {
-    class: `menu-item${box.disabled ? ' disabled' : ''}`,
-    title: 'Desktop notifications when a pull request gets pushed to, while this page is open',
-  }, box, el('span', {}, 'Notify on pushes'));
-}
-
-// themePicker sits in the top bar: the theme of the page and, apart, the
-// diff's. It is a menu as the list's are, its choices rows
-// of radio buttons that apply as they are ticked, so the open picker is
-// the app's own panel, not the browser's list, and j and k move in it.
-function themePicker() {
-  const group = (head, options, pref, pick) => [el('div', { class: 'menu-head' }, head), options.map(([value, text]) => {
-    const [row, radio] = menuCheck({ key: `${pref}:${value}`, text, name: `pref-${pref}`, onchange: () => pick(value) });
-    radio.value = value;
-    radio.dataset.pref = pref;
-    radio.checked = value === prefs[pref];
-    return row;
-  })];
-  return menu({
-    cls: 'theme-picker',
-    key: 'appearance',
-    title: 'Appearance',
-    label: 'Appearance',
-    summary: el('span', { class: 'theme-icon' }),
-    panel: [
-      el('div', { class: 'theme-cols' },
-        el('div', {}, group('Theme', THEMES, 'theme', (theme) => setTheme(theme, prefs.diffTheme))),
-        el('div', {}, group('Diff theme', DIFF_THEMES, 'diffTheme', (diff) => setTheme(prefs.theme, diff)))),
-      el('hr'),
-      notifyToggle(),
-      el('p', { class: 'picker-foot' }, 'Remembered in this browser. Also :set\u00a0theme=, difftheme=.')],
-  });
 }
 
 function setEngine(page, engine) {
@@ -4181,7 +2629,7 @@ function setOwnersInPlace(page, inPlace) {
 function engineOptions(page) {
   if (prefs.engine === 'builtin') return null;
   const probe = el('span', { class: 'mono-probe' }, '0'.repeat(100));
-  document.body.append(probe);
+  app.append(probe);
   const charWidth = probe.getBoundingClientRect().width / 100 || 7.2;
   probe.remove();
   const theme = diffTheme();
@@ -4316,7 +2764,6 @@ function viewOf(page, sel) {
         what: from ? `what changed from r${from.n} to r${to.n}` : `r${to.n} against its base`,
         conflicts: d.conflicts,
         comments,
-        summary: Boolean(from),
       })];
     },
   };
@@ -4951,102 +3398,6 @@ function stackRangeDiffView(page, d) {
 // asks GitHub once per repository who you are and which teams of its owner
 // you are in, to tell the files you own, yourself or through a team.
 
-const viewers = new Map(); // owner/repo: a promise of who you are there
-// logins keeps your login of every answer that has it, with your teams as
-// far as GitHub said them: the list waits for the login while it has none,
-// and puts the reviews asked of you and of your teams first.
-const logins = new Map(); // owner/repo: { login, teams } of you there
-
-// The tab shows how many pull requests got pushed to since you last opened
-// them, in its title and favicon. The page asks the server every minute, which
-// costs GitHub nothing: the server counts what its poller stored. Desktop
-// notifications are opt-in and only fire while the page is open.
-const UPDATES_EVERY = 60_000;
-const favicon = document.querySelector('link[rel="icon"]');
-const faviconBase = favicon.href;
-let pageTitle = 'dejadiff';
-let updates = 0; // pull requests pushed to since you last opened them
-let lastUpdates = null; // the count of the poll before, null until the first answer
-
-// setPageTitle names the page; the count goes in front of its name.
-function setPageTitle(text) {
-  pageTitle = text;
-  showUpdates();
-}
-
-function showUpdates() {
-  document.title = updates ? `(${updates}) ${pageTitle}` : pageTitle;
-  drawFavicon(updates);
-}
-
-// drawFavicon puts the count on the icon, the blue one of the page, or the
-// icon back when nothing waits.
-function drawFavicon(count) {
-  if (!count) {
-    favicon.href = faviconBase;
-    return;
-  }
-  const canvas = document.createElement('canvas');
-  canvas.width = 32;
-  canvas.height = 32;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#005ec6';
-  ctx.fillRect(0, 0, 32, 32);
-  ctx.fillStyle = '#d1242f';
-  ctx.beginPath();
-  ctx.arc(22, 22, 11, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#fff';
-  ctx.font = 'bold 15px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(count > 9 ? '9+' : String(count), 22, 23);
-  favicon.href = canvas.toDataURL('image/png');
-}
-
-async function pollUpdates() {
-  const me = [...logins.values()][0]?.login || '';
-  let count;
-  try {
-    ({ count } = await api(`/updates?me=${encodeURIComponent(me)}`));
-  } catch {
-    return; // the server is down or busy: the title keeps its count
-  }
-  if (lastUpdates !== null && count > lastUpdates && prefs.notify && 'Notification' in window && Notification.permission === 'granted') {
-    new Notification('dejadiff', { body: `${plural(count, 'pull request')} pushed to since you last opened ${count === 1 ? 'it' : 'them'}`, tag: 'dejadiff-updates' });
-  }
-  lastUpdates = count;
-  updates = count;
-  showUpdates();
-}
-
-// setNotify turns desktop notifications on or off, asking the browser for
-// permission the first time it is turned on. It returns what is in effect.
-async function setNotify(on) {
-  if (!('Notification' in window)) return false;
-  if (on && Notification.permission === 'default') await Notification.requestPermission().catch(() => {});
-  prefs.notify = on && Notification.permission === 'granted';
-  local.set('dejadiff:notify', prefs.notify);
-  return prefs.notify;
-}
-
-// viewerOf asks who you are on GitHub and which teams you are in. It never
-// fails: an answer it could not have, or without your teams, says why, and
-// is asked again next time.
-function viewerOf(owner, repo) {
-  const key = `${owner}/${repo}`;
-  if (!viewers.has(key)) {
-    viewers.set(key, api(`/repos/${owner}/${repo}/viewer`).then((me) => {
-      if (me.login) logins.set(key, { login: me.login, teams: me.teams || [] });
-      if (me.teamsError) viewers.delete(key);
-      return me;
-    }, (err) => {
-      viewers.delete(key);
-      return { error: err.message };
-    }));
-  }
-  return viewers.get(key);
-}
 
 // ownership tells which code owners of a diff are you: your login and your
 // teams, as GitHub said. me is null while GitHub has not said, pending, or
@@ -6353,7 +4704,7 @@ const composerHeight = () => document.documentElement.style.setProperty('--compo
 // It tells whether it opened on target.
 function openComposer(page, target) {
   if (!composer) {
-    composer = el('dialog', { class: 'composer', 'aria-label': 'Review comment', onfocusin: showHints, onfocusout: showHints });
+    composer = el('dialog', { class: 'composer pr-pop', 'aria-label': 'Review comment', onfocusin: showHints, onfocusout: showHints });
     new ResizeObserver(composerHeight).observe(composer);
     document.body.append(composer);
   }
@@ -6518,7 +4869,7 @@ function redrawReview(page) {
 function openReview(page) {
   if (!reviewBox) {
     reviewBox = el('dialog', {
-      class: 'review-box',
+      class: 'review-box pr-pop',
       'aria-label': 'Submit review',
       // A click outside closes it, as Escape does, but not while it posts.
       onclick: (e) => e.target === reviewBox && !reviewBox.page.posting && reviewBox.close(),
@@ -6692,2107 +5043,8 @@ function openReview(page) {
   body.scrollTop = 0;
 }
 
-// ---------- diff rendering ----------
-//
-// A diff arrives as its list of files with their line counts. A file's patch
-// is fetched when the file is open and comes near the screen, batched with
-// its neighbours; a big patch is drawn in chunks, each when it comes near
-// the screen and dropped again when it goes far away. However big the diff,
-// the page only holds what is around the screen.
+// ---------- keys ----------
 
-const STATUS = { A: 'added', D: 'deleted', M: 'modified', R: 'renamed', C: 'copied', T: 'type changed' };
-const CHUNK = 400; // lines drawn together
-const MAX_BLOCK = 4 * CHUNK; // change blocks over this many lines are cut by pair
-// sizes are what the style draws a diff with, in px, which big diffs are laid
-// out with before they are drawn: a line of table.diff and of pre.ansi, and a
-// closed file. readSizes takes them from the style.
-const sizes = { line: 20, ansiLine: 18, closedFile: 40 };
-function readSizes() {
-  const css = getComputedStyle(document.documentElement);
-  sizes.line = parseFloat(css.getPropertyValue('--code-lh')) || 20;
-  sizes.ansiLine = parseFloat(css.getPropertyValue('--ansi-lh')) || 18;
-  // A closed file is its header, which styles shape: measured on one, with
-  // its Comment and its tallest Viewed box.
-  const probe = el('section', { class: 'file collapsed', style: 'position: absolute; visibility: hidden; content-visibility: visible' },
-    el('div', { class: 'file-head' }, el('span', { class: 'fpath' }, 'x'), el('button', { class: 'btn small ctl comment' }, 'Comment'),
-      el('label', { class: 'viewed' }, el('input', { type: 'checkbox' }), 'Viewed', el('span', { class: 'scope' }, '· r1→r2'))));
-  document.body.append(probe);
-  sizes.closedFile = probe.offsetHeight || 40;
-  probe.remove();
-}
-const LIST_SLICE = 1000; // file tree rows built per task
-const MAX_LINE = 1000; // characters shown before a long line is cut
-const LEX_LINE = 4 * MAX_LINE; // characters of a line its syntax colours are found in
-const AUTO_OPEN_FILE = 2000; // changed lines over which a file starts closed
-const AUTO_OPEN_TOTAL = 100000; // changed lines opened before the rest start closed
-const BODY_CACHE = 64 << 20; // characters of patches kept per pull request page
-const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
-const HUNK_RANGE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
-const DIFF_CONTEXT = 3; // lines a patch keeps around each change
-const EXPAND_STEP = 20; // lines an expander shows at a time
-const EXPAND_MAX = 2000; // lines one request for a gap asks for, most the server returns
-
-const fileKey = (f) => `${f.old}\0${f.new}`;
-
-// nearObserver tells elements, through their onNear, when they come within
-// a few screens of the viewport and when they leave it.
-function nearObserver(page) {
-  page.observer?.disconnect();
-  page.observer = new IntersectionObserver((entries) => {
-    for (const e of entries) e.target.onNear?.(e.isIntersecting);
-  }, { rootMargin: '1500px 0px' });
-  return page.observer;
-}
-
-// lazyBox holds drawn HTML only while it is near the screen; away from it
-// the box keeps its height and drops its content.
-function lazyBox(near, height, draw) {
-  const box = el('div', { class: 'chunk' });
-  box.style.height = `${height}px`;
-  let shown = false;
-  box.onNear = (isNear) => {
-    if (isNear && !shown) {
-      box.innerHTML = draw();
-      showPicked(box);
-      box.style.height = '';
-      shown = true;
-    } else if (!isNear && shown && box.offsetParent !== null) { // a closed file's box measures 0: leave it
-      box.style.height = `${box.offsetHeight}px`;
-      box.textContent = '';
-      shown = false;
-    }
-  };
-  near.observe(box);
-  return box;
-}
-
-// dirOf is the folder of a path, with its slash: "src/app/" for
-// "src/app/main.go", "" at the top.
-const dirOf = (path) => path.slice(0, path.lastIndexOf('/') + 1);
-
-// pathLabel is the path in a file's header: its folder, muted, and its name.
-// A renamed file names only what changed, in braces, as git's diffstat
-// does: src/{old/dir → new/dir}/main.go, or src/{a.go → b.go} when the name
-// changed too. Both full paths would fill the header, and the folder, cut
-// from its start to fit, would lose the part that differs first; name, on
-// hover, keeps them. The parts are apart, so that a header too narrow drops
-// the shared folder first, then the old side, then the new folder, and
-// keeps the name the file has now.
-function pathLabel(f, name) {
-  const base = (path) => path.slice(dirOf(path).length);
-  if (f.old === f.new) {
-    return el('span', { class: 'fpath', title: name },
-      el('span', { class: 'dir' }, el('bdi', {}, dirOf(f.new))), el('span', { class: 'base' }, base(f.new)));
-  }
-  const [o, n] = [f.old.split('/'), f.new.split('/')];
-  let pre = 0;
-  while (pre < o.length - 1 && pre < n.length - 1 && o[pre] === n[pre]) pre++;
-  let post = 0;
-  while (post < o.length - pre && post < n.length - pre && o[o.length - 1 - post] === n[n.length - 1 - post]) post++;
-  // The arrow's spaces are fixed ones: a flex item would drop a space at its start.
-  const old = el('span', { class: 'old' }, `{${o.slice(pre, o.length - post).join('/')}`);
-  const arrow = el('span', { class: 'arrow' }, '\u00a0→\u00a0');
-  const to = [el('span', { class: 'new' }, n.slice(pre, n.length - post).join('/')), '}'];
-  const head = el('span', { class: 'dir' }, el('bdi', {}, n.slice(0, pre).map((s) => `${s}/`).join('')));
-  // The name kept, the new folder and the rest of the path go before it; a
-  // new name holds them. The arrow is a part of its own, out of the new
-  // folder, which is cut from its start, so that the header still reads as
-  // a rename when it is cut.
-  if (post) {
-    return el('span', { class: 'fpath', title: name }, head, old, arrow,
-      el('span', { class: 'renamed' }, el('bdi', {}, ...to, n.slice(n.length - post, -1).map((s) => `/${s}`).join(''), '/')),
-      el('span', { class: 'base' }, base(f.new)));
-  }
-  return el('span', { class: 'fpath', title: name }, head, old, el('span', { class: 'base' }, arrow, ...to));
-}
-
-// byFolder orders files by their folder, then by name, byte by byte as git
-// orders paths.
-const byteOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-const byFolder = (a, b) => byteOrder(dirOf(a.new), dirOf(b.new)) || byteOrder(a.new, b.new);
-
-// diffView shows a diff: its files, and their tree in the Files tab of the
-// left column. In the diff of a stack, prTag tags each file with the pull
-// requests that touch it, and replays are the files whose right side holds
-// conflict markers. With code owners, the files come by owner, the ones you
-// own first, in the tree and in the diff. comments is what the diff takes
-// of review comments (commentsOf).
-function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [], replays = [], empty = 'No changes.', prTag, comments, summary = false }) {
-  const near = nearObserver(page);
-  // The tree drawn again for the same diff (load) keeps where it was
-  // scrolled to and the file the keys were on; another diff starts at its top.
-  const keep = page.treeKeep || null;
-  page.treeKeep = null;
-  if (!keep) {
-    if (page.tree.hidden) page.sideScroll.files = 0;
-    else page.side.scrollTop = 0;
-  }
-  if (!d.files?.length) {
-    page.groupable = null;
-    updateView(page);
-    page.tree.replaceChildren(el('div', { class: 'empty' }, 'No changes.'));
-    return el('div', { class: 'empty' }, empty);
-  }
-  const loader = bodyLoader(page, d);
-  const conflicted = new Set(conflicts);
-  const replayed = new Set(replays);
-  // The files come folder by folder, each folder's own files before its
-  // subfolders, so that the tree heads each folder once; d.files keeps
-  // git's order, which the moves number the files by.
-  const sorted = [...d.files].sort(byFolder);
-  const written = sorted.filter((f) => !f.generated);
-  const generated = sorted.filter((f) => f.generated);
-  // Grouped, the generated files come last, in the tree and in the diff: in
-  // a group of their own, or last of their owners' group.
-  const grouped = generated.length > 0 && !prefs.genInPlace;
-  const owners = d.codeowners ? ownership(page, d) : null;
-  page.groupable = { codeowners: owners?.file, generated: generated.length };
-  updateView(page);
-  const groups = owners && !prefs.ownersInPlace ? ownerGroups(owners, sorted) : null;
-  for (const g of (grouped && groups) || []) g.files = [...g.files.filter((f) => !f.generated), ...g.files.filter((f) => f.generated)];
-  const files = groups ? groups.flatMap((g) => g.files) : grouped ? [...written, ...generated] : sorted;
-  // A move links its two ends: label names the other end of one, jump shows it.
-  const sectionOf = new Map();
-  const moves = {
-    label: (f, m) => {
-      const other = d.files[m.file];
-      return `moved ${m.side === '+' ? 'from' : 'to'} ${other === f ? 'line ' : `${m.side === '+' ? other.old : other.new}:`}${m.to}`;
-    },
-    jump: (m) => sectionOf.get(d.files[m.file])?.reveal((body) => body.revealLine?.(m.side === '+' ? '-' : '+', m.to)),
-  };
-  // How many files are viewed, in words and on a meter; the column folded
-  // to its tabs keeps the meter as a line under them (--viewed).
-  const viewedText = el('span');
-  const meter = el('i');
-  let map = null;
-  let onTriage = null;
-  const countViewed = () => {
-    const n = d.files.filter((f) => viewed.has(f)).length;
-    map?.queue();
-    onTriage?.();
-    viewedText.textContent = `${num(n)} of ${num(d.files.length)} viewed`;
-    meter.style.width = `${(100 * n) / d.files.length}%`;
-    page.side?.style.setProperty('--viewed', meter.style.width);
-  };
-  countViewed();
-  // The tree draws each file's lines as a bar under its row, against the
-  // biggest file written by hand, so where the work is shows before any file
-  // opens. A generated file bigger than that fills its row.
-  const most = written.reduce((n, f) => Math.max(n, f.add + f.del), 1);
-  // Where each file stands in the review, for the tree's triage: viewed,
-  // generated, viewed once and changed since, or not viewed yet.
-  const triage = (f) => (viewed.has(f) ? 'viewed' : f.generated ? 'generated' : viewed.before?.(f) ? 'again' : 'new');
-  const touched = new Set(d.baseTouched || []);
-  let budget = AUTO_OPEN_TOTAL;
-  const sections = files.map((f) => {
-    const lines = f.add + f.del;
-    // Generated files start closed and are fetched once opened, like GitHub's "Load diff".
-    const autoOpen = !f.generated && lines <= AUTO_OPEN_FILE && budget > 0;
-    if (autoOpen) budget -= lines;
-    const conflict = (conflicted.has(f.new) && 'Did not replay cleanly onto the new base: the left side holds conflict markers')
-      || (replayed.has(f.new) && 'Did not replay cleanly onto the pull request below: the right side holds conflict markers, or the side git kept');
-    const section = fileSection(f, { viewed, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves, owners, inGroup: Boolean(groups), lines: lineSource(page, d), onViewed: countViewed, comments, most,
-      again: !viewed.has(f) && Boolean(viewed.before?.(f)), baseTouched: touched.has(f.new) });
-    section.triage = () => triage(f);
-    sectionOf.set(f, section);
-    return section;
-  });
-  const stat = (fs) => {
-    const [add, del] = [fs.reduce((n, f) => n + f.add, 0), fs.reduce((n, f) => n + f.del, 0)];
-    return [el('span', { class: add ? 'add' : 'add zero' }, `+${num(add)}`), ' ', el('span', { class: del ? 'del' : 'del zero' }, `−${num(del)}`)];
-  };
-  // A group's head: its chevron, its name, how many files it has, which
-  // the filter turns into how many of them are left (filterTree), and their
-  // lines, which the filter hides.
-  const groupHead = (title, fs, attrs) => el('summary', attrs, el('span', { class: 'chevron', 'aria-hidden': 'true' }), title,
-    el('span', { class: 'n', 'data-n': fs.length }, ` ${num(fs.length)}`), el('span', { class: 'fstat' }, stat(fs)));
-  const ul = el('ul', { class: 'tree-list' });
-  // The generated files, grouped, hang in a list of their own, the whole
-  // diff's or each owner's group's, which lays out their folders apart: in
-  // the list of the files written by hand, their folders would come twice.
-  page.genListOpen ||= {};
-  const genList = (key, fs) => {
-    const list = el('ul');
-    return [list, el('li', { class: 'gen-group' }, el('details', {
-      open: page.genListOpen[key] ?? false,
-      ontoggle: (e) => {
-        page.genListOpen[key] = e.target.open;
-      },
-    }, groupHead('Generated', fs), list))];
-  };
-  const [genUl, genGroup] = grouped && !groups ? genList('all', generated) : [];
-  // Whether the files are yours goes first, when GitHub has not said.
-  const notice = owners && (owners.pending ? 'Asking GitHub which files are yours'
-    : !owners.me ? `Which files are yours is not known: ${owners.error}`
-      : owners.error && `Your teams are not known, so only the files owned by @${owners.me.login} count as yours: ${owners.error}`);
-  // Each owner's group opens and closes apart, and stays so while the page does.
-  page.ownerListOpen ||= {};
-  for (const g of groups || []) {
-    g.ul = el('ul');
-    const gen = grouped ? g.files.filter((f) => f.generated) : [];
-    if (gen.length) [g.genUl, g.genGroup] = genList(g.key, gen);
-    // An empty group of yours draws no row: the head says none is yours.
-    if (g.yours && !g.files.length) continue;
-    ul.append(el('li', { class: `owner-group${g.yours ? ' yours' : ''}` }, el('details', {
-        open: page.ownerListOpen[g.key] ?? true,
-        ontoggle: (e) => {
-          page.ownerListOpen[g.key] = e.target.open;
-        },
-      }, groupHead(groupTitle(owners, g), g.files, { title: groupNote(owners, g) }), g.ul)));
-  }
-  const noneYours = groups?.some((g) => g.yours && !g.files.length);
-  const yours = owners ? d.files.filter(owners.yours) : [];
-  // The filter box hides the files whose path does not hold its text, in
-  // the tree only; Enter or the down arrow goes on to the first file left,
-  // and Escape back to the file the keys were on, keeping the text.
-  const filter = el('input', {
-    type: 'search',
-    class: 'filter-text tree-filter',
-    placeholder: 'Filter files',
-    'aria-label': 'Filter files',
-    'data-key': 'tree:filter',
-    value: page.treeQuery || null,
-  });
-  filter.addEventListener('input', () => {
-    page.treeQuery = filter.value;
-    filterTree(page);
-  });
-  filter.addEventListener('keydown', (e) => {
-    if (escaped(e)) {
-      const back = [ul.querySelector('a[tabindex="0"]'), sideLit(page.side)].find((a) => a && shown(a));
-      if (!back) return; // escape() leaves the box
-      e.preventDefault();
-      focusItem(back);
-      return;
-    }
-    if (e.key !== 'Enter' && e.key !== 'ArrowDown') return;
-    e.preventDefault();
-    const first = [...ul.querySelectorAll('li a, li > details:not([open]) > summary')].find(shown);
-    if (first) focusItem(first);
-  });
-  // The lines dimmed as moved, both ends of each move, as the files' headers
-  // count them.
-  const moved = d.files.reduce((n, f) => n + movedCount(f), 0);
-  // The DOM's replaceChildren, unlike el, writes a false or undefined child
-  // out as text: the children that may be missing are filtered.
-  // The head's facts, each kept whole by style.css. A separator ends a fact
-  // rather than starting the next, so a line the column is too narrow for
-  // never starts with one. It counts every file, as the tab and the meter
-  // do, so the three agree; its lines are those written by hand, the
-  // generated files' in the count's title: a second stat would cost the
-  // head its one line in a monospace style, as would the review effort,
-  // which goes on the line of the meter: the meter gives way to it. Your
-  // files are counted only when not grouped by code owner: grouped, the
-  // head of your group right under counts them, and the head says only
-  // that none is yours.
-  const genLines = [generated.reduce((n, f) => n + f.add, 0), generated.reduce((n, f) => n + f.del, 0)];
-  const facts = [
-    el('span', { class: 'fstat' }, stat(written)),
-    el('span', {
-      class: 'muted',
-      title: generated.length ? `The lines count the files written by hand: they leave out ${plural(generated.length, 'generated file')}, +${num(genLines[0])} −${num(genLines[1])}, closed until opened` : null,
-    }, plural(d.files.length, 'file')),
-    yours.length > 0 && !groups && el('span', { class: 'muted', title: groupNote(owners, { yours: true }) }, `${num(yours.length)} yours`),
-    noneYours && el('span', { class: 'muted', title: groupNote(owners, { yours: true }) }, 'none yours'),
-  ].filter(Boolean);
-  facts.slice(0, -1).forEach((f) => f.append(el('span', { class: 'muted' }, ' · ')));
-  // The triage: a chip for each place a file can stand that some file does,
-  // with how many do; one pressed shows only those files in the tree, and
-  // pressed again, all. A file viewed meanwhile moves to Viewed.
-  const triageRow = el('div', { class: 'tree-triage', role: 'group', 'aria-label': 'Show the files by where they stand in the review' });
-  const drawTriage = () => {
-    const n = {};
-    for (const f of d.files) n[triage(f)] = (n[triage(f)] || 0) + 1;
-    if (page.treeStatus && !n[page.treeStatus]) page.treeStatus = null;
-    const shown = TRIAGE.filter(([k]) => n[k]);
-    triageRow.hidden = shown.length < 2;
-    triageRow.replaceChildren(...shown.map(([k, label, title]) => el('button', {
-      type: 'button',
-      class: `triage t-${k}`,
-      'aria-pressed': String(page.treeStatus === k),
-      title,
-      onclick: () => {
-        page.treeStatus = page.treeStatus === k ? null : k;
-        drawTriage();
-        filterTree(page);
-      },
-    }, label, el('span', { class: 'n' }, num(n[k])))));
-  };
-  drawTriage();
-  onTriage = () => {
-    drawTriage();
-    if (page.treeStatus) filterTree(page);
-  };
-  page.tree.replaceChildren(...[
-    el('div', { class: 'tree-head' }, facts),
-    filter,
-    el('div', { class: 'tree-progress' }, viewedText, el('span', { class: 'meter', 'aria-hidden': 'true' }, meter),
-      d.effort?.level && effortChip(d.effort, what)),
-    triageRow,
-    notice && el('div', { class: 'tree-notice' }, notice),
-    ul,
-    el('p', { class: 'tree-none', hidden: true }, 'No file matches the filter.'),
-    moved > 0 && el('div', { class: 'tree-foot' }, `${num(moved)} moved ${moved === 1 ? 'line' : 'lines'} dimmed`),
-  ].filter(Boolean));
-  // A long tree is built a slice per task, so the page shows at once. The
-  // files of each list hang under their folders, which folderRows lays out.
-  const into = groups ? groups.flatMap((g) => g.files.map((f) => (g.genUl && f.generated ? g.genUl : g.ul)))
-    : files.map((f, i) => (genGroup && i >= written.length ? genUl : ul));
-  // A list of generated files goes under its parent once its first file does.
-  const genHome = new Map([[genUl, { parent: ul, li: genGroup }], ...(groups || []).map((g) => [g.genUl, { parent: g.ul, li: g.genGroup }])]);
-  const layout = [];
-  const byList = new Map();
-  into.forEach((list, i) => byList.set(list, [...(byList.get(list) || []), i]));
-  for (const at of byList.values()) folderRows(at.map((i) => files[i].new)).forEach((r, k) => { layout[at[k]] = r; });
-  page.shutDirs ||= new Set();
-  let next = 0;
-  const fill = () => {
-    if (page.observer !== near) return; // the view was replaced
-    const end = Math.min(next + LIST_SLICE, sections.length);
-    const first = next === 0;
-    for (; next < end; next++) {
-      const list = into[next];
-      const gen = genHome.get(list);
-      if (gen && gen.li.parentNode !== gen.parent) gen.parent.append(gen.li);
-      for (const r of layout[next].dirs) list.append(folderItem(page, r));
-      const li = sections[next].listItem();
-      li.dataset.dir = dirOf(files[next].new);
-      li.style.setProperty('--depth', layout[next].depth);
-      li.classList.toggle('away', foldedAway(page, li.dataset.dir));
-      list.append(li);
-    }
-    if (first) roveStop(page.tree);
-    markFile();
-    if (page.treeQuery || page.treeStatus) filterTree(page);
-    // The tree drawn again puts the focus back once the file is there, and
-    // the scroll once the tree is that long.
-    if (keep?.key) {
-      const at = page.tree.querySelector(`[data-key="${CSS.escape(keep.key)}"]`);
-      if (at) {
-        at.focus({ preventScroll: true });
-        keep.key = null;
-      }
-    }
-    if (keep && keep.scroll != null && (next === sections.length || page.side.scrollHeight - page.side.clientHeight >= keep.scroll)) {
-      page.side.scrollTop = keep.scroll;
-      keep.scroll = null;
-    }
-    if (next < sections.length) setTimeout(fill, 0);
-  };
-  fill();
-  let body = sections;
-  if (groups) {
-    let at = 0;
-    body = groups.map((g) => {
-      const part = sections.slice(at, at + g.files.length);
-      at += g.files.length;
-      return part.length > 0 && [el('div', { class: `gen-divider owner-divider${g.yours ? ' yours' : ''}`, title: groupNote(owners, g) },
-        groupTitle(owners, g), el('span', { class: 'n' }, num(part.length))), part];
-    });
-  } else if (grouped) {
-    body = [sections.slice(0, written.length),
-      el('div', { class: 'gen-divider', title: 'Generated files are closed until you open them' }, 'Generated', el('span', { class: 'n' }, num(generated.length))),
-      sections.slice(written.length)];
-  }
-  const box = el('div', { class: 'diff-box' }, summary && changeSummary(page, d, sectionOf), body);
-  map = diffMap(box, files, sections, viewed);
-  box.append(map.strip);
-  pinKeeper.disconnect();
-  pinKeeper.observe(box);
-  return box;
-}
-
-// TRIAGE are the places a file can stand in the review, as the tree's chips
-// name them, in the order a reviewer takes them.
-const TRIAGE = [
-  ['again', 'Changed', 'Viewed once, and changed since: look at it again'],
-  ['new', 'Not viewed', 'Not viewed yet'],
-  ['viewed', 'Viewed', 'Viewed at what the diff shows'],
-  ['generated', 'Generated', 'Generated files, closed until opened'],
-];
-
-// changeSummary lists, over the diff of one revision against another, each
-// run of changes in it: its file, the function git names it in, or its line,
-// and its lines added and deleted. It reads them from the server once
-// shown, as git diff with no context gives them. A click on one opens its
-// file there; its box ticks it off, for this page only, and the head counts
-// how many are left. A long list shows its first ones and the rest on ask.
-const SUMMARY_FIRST = 12;
-function changeSummary(page, d, sectionOf) {
-  const box = el('section', { class: 'change-summary', 'aria-label': 'What changed' });
-  const key = `${d.from}..${d.to}`;
-  page.summaryTicks ||= new Map();
-  if (!page.summaryTicks.has(key)) page.summaryTicks.set(key, new Set());
-  const ticks = page.summaryTicks.get(key);
-  const byPath = new Map(d.files.map((f) => [f.new, f]));
-  const draw = (files, all) => {
-    const hunks = files.flatMap((f) => f.hunks.map((h) => ({ f, h, id: `${f.new}\0${h.side}${h.line}` })));
-    const count = el('span', { class: 'muted' });
-    const counted = () => {
-      const left = hunks.filter((x) => !ticks.has(x.id)).length;
-      count.textContent = left ? `${num(left)} of ${num(hunks.length)} left` : 'all checked';
-      box.classList.toggle('done', left === 0);
-    };
-    const open = page.summaryOpen ?? true;
-    const head = el('button', {
-      type: 'button',
-      class: 'cs-head',
-      'aria-expanded': String(open),
-      onclick: () => {
-        page.summaryOpen = !open;
-        draw(files, all);
-      },
-    }, el('span', { class: 'chevron', 'aria-hidden': 'true' }), el('b', {}, 'What changed'),
-    el('span', { class: 'muted' }, `${plural(hunks.length, 'change')} in ${plural(files.length, 'file')}`), ' · ', count);
-    counted();
-    if (!open) {
-      box.replaceChildren(head);
-      return;
-    }
-    const shown = all || hunks.length <= SUMMARY_FIRST + 3 ? hunks : hunks.slice(0, SUMMARY_FIRST);
-    const list = el('ul', { class: 'cs-list' });
-    let last = null;
-    for (const { f, h, id } of shown) {
-      if (f !== last) {
-        last = f;
-        list.append(el('li', { class: 'cs-file' }, el('span', { class: 'muted' }, dirOf(f.new)), f.new.slice(dirOf(f.new).length)));
-      }
-      const tick = el('input', {
-        type: 'checkbox',
-        checked: ticks.has(id) || null,
-        'aria-label': `Checked ${f.new}:${h.line}`,
-        onchange: (e) => {
-          if (e.target.checked) ticks.add(id);
-          else ticks.delete(id);
-          e.target.closest('li').classList.toggle('ticked', e.target.checked);
-          counted();
-        },
-      });
-      const section = sectionOf.get(byPath.get(f.new));
-      list.append(el('li', { class: `cs-item${ticks.has(id) ? ' ticked' : ''}` }, tick,
-        el('button', {
-          type: 'button',
-          class: 'cs-go',
-          disabled: !section || null,
-          title: `Go to ${f.new}:${h.line}`,
-          onclick: () => section?.reveal((body) => body.revealLine?.(h.side, h.line)),
-        }, el('span', { class: 'cs-fn' }, h.func || (h.side === '-' ? `deleted at line ${h.line}` : `line ${h.line}`)),
-        el('span', { class: 'fstat' }, h.add > 0 && el('span', { class: 'add' }, `+${num(h.add)}`), h.add > 0 && h.del > 0 && ' ',
-          h.del > 0 && el('span', { class: 'del' }, `−${num(h.del)}`)),
-        el('span', { class: 'cs-line muted' }, `:${h.line}`))));
-    }
-    box.replaceChildren(...[head, list, shown.length < hunks.length && el('button', {
-      type: 'button',
-      class: 'btn small cs-more',
-      onclick: () => draw(files, true),
-    }, `Show all ${num(hunks.length)}`)].filter(Boolean));
-  };
-  box.append(el('div', { class: 'cs-head muted' }, 'Reading what changed…'));
-  const params = diffParams();
-  params.set('from', d.from);
-  params.set('to', d.to);
-  // fetchView answers with the data itself once it has it: a diff drawn
-  // again (split, back, a mark) takes the list from there.
-  Promise.resolve(fetchView(page.cache ||= new Map(), `${prPath(page.pr)}/hunks?${params}`)).then(
-    (res) => box.isConnected && (res.files?.length ? draw(res.files, false) : box.remove()),
-    (err) => box.isConnected && box.replaceChildren(el('div', { class: 'cs-head muted' }, `Could not list what changed: ${err.message}`)),
-  );
-  return box;
-}
-
-// diffMap is the strip along the right edge of a diff, the whole diff
-// scaled to the window's height: each file a band as tall as it stands,
-// green as far as its lines are added and red for the rest, faint once
-// viewed, and the part on the screen framed. A click or a drag on it scrolls
-// there. It draws on a canvas, at most once a frame, so a diff of thousands
-// of files costs one pass; a diff that fits in about a screen and a half
-// draws none.
-function diffMap(box, files, sections, viewed) {
-  const canvas = el('canvas', { 'aria-hidden': 'true' });
-  const strip = el('div', { class: 'diff-map', title: 'Map of the diff: click or drag to go there', hidden: true }, canvas);
-  let queued = false;
-  const queue = () => {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(draw);
-  };
-  const sized = new ResizeObserver(queue);
-  const stop = () => {
-    sized.disconnect();
-    window.removeEventListener('scroll', queue);
-    window.removeEventListener('resize', queue);
-  };
-  const frame = () => {
-    const top = stickyOffset();
-    return { top, shown: screenBottom() - top, at: box.getBoundingClientRect().top, total: box.offsetHeight };
-  };
-  function draw() {
-    queued = false;
-    if (!box.isConnected) {
-      stop();
-      return;
-    }
-    const { top, shown, at, total } = frame();
-    strip.hidden = total < shown * 1.5;
-    if (strip.hidden) return;
-    const [w, h] = [canvas.clientWidth, canvas.clientHeight];
-    const dpr = window.devicePixelRatio || 1;
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-    }
-    const g = canvas.getContext('2d');
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, w, h);
-    const css = getComputedStyle(strip);
-    const [add, del, none, edge] = ['--map-add', '--map-del', '--map-none', '--map-frame'].map((v) => css.getPropertyValue(v).trim());
-    const k = h / total;
-    sections.forEach((s, i) => {
-      const f = files[i];
-      const lines = f.add + f.del;
-      const tall = s.offsetHeight * k;
-      const [y, bh] = [s.offsetTop * k, Math.max(1, tall >= 4 ? tall - 1 : tall)];
-      const aw = lines ? (w * f.add) / lines : 0;
-      g.globalAlpha = viewed.has(f) ? 0.2 : 0.6;
-      if (!lines) {
-        g.fillStyle = none;
-        g.fillRect(0, y, w, bh);
-        return;
-      }
-      g.fillStyle = add;
-      g.fillRect(0, y, aw, bh);
-      g.fillStyle = del;
-      g.fillRect(aw, y, w - aw, bh);
-    });
-    // The part on the screen: veiled and framed, at least a few pixels tall.
-    const vh = Math.max(6, shown * k);
-    const vy = Math.min(Math.max(0, (top - at) * k), h - vh);
-    g.fillStyle = edge;
-    g.globalAlpha = 0.18;
-    g.fillRect(0, vy, w, vh);
-    g.globalAlpha = 1;
-    g.strokeStyle = edge;
-    g.lineWidth = 1.5;
-    g.strokeRect(0.75, vy + 0.75, w - 1.5, vh - 1.5);
-  }
-  // A point of the strip scrolls the diff so that place stands in the
-  // middle of the screen.
-  const go = (e) => {
-    const { top, shown, at, total } = frame();
-    const r = canvas.getBoundingClientRect();
-    const share = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
-    window.scrollTo({ top: window.scrollY + at + share * total - top - shown / 2 });
-  };
-  strip.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    strip.setPointerCapture(e.pointerId);
-    go(e);
-  });
-  strip.addEventListener('pointermove', (e) => {
-    if (strip.hasPointerCapture(e.pointerId)) go(e);
-  });
-  sized.observe(box);
-  window.addEventListener('scroll', queue, { passive: true });
-  window.addEventListener('resize', queue, { passive: true });
-  return { strip, queue };
-}
-
-// folderRows lays the files of one list of the tree out as GitHub does: a
-// row for each folder, under its parent, and the files under their folder.
-// A chain of folders that hold nothing but the next one is one row,
-// src/main/java. The files come folder by folder (byFolder), so each folder's
-// files and subfolders are a run of the list. It gives, for each file in
-// order, the folder rows that come before it and how deep it sits.
-function folderRows(paths) {
-  const node = () => ({ kids: new Map(), files: 0 });
-  const root = node();
-  for (const p of paths) {
-    let n = root;
-    for (const s of dirOf(p).split('/').slice(0, -1)) {
-      if (!n.kids.has(s)) n.kids.set(s, node());
-      n = n.kids.get(s);
-    }
-    n.files++;
-  }
-  const rowOf = new Map();
-  const lay = (n, path, depth) => {
-    for (const [name, kid] of n.kids) {
-      let [label, at, k] = [name, `${path}${name}/`, kid];
-      while (k.files === 0 && k.kids.size === 1) {
-        const [[s, only]] = k.kids;
-        [label, at, k] = [`${label}/${s}`, `${at}${s}/`, only];
-      }
-      rowOf.set(at, { label, path: at, depth });
-      lay(k, at, depth + 1);
-    }
-  };
-  lay(root, '', 0);
-  let before = [];
-  return paths.map((p) => {
-    const dir = dirOf(p);
-    const chain = [];
-    for (let i = dir.indexOf('/'); i >= 0; i = dir.indexOf('/', i + 1)) {
-      const row = rowOf.get(dir.slice(0, i + 1));
-      if (row) chain.push(row);
-    }
-    let same = 0;
-    while (same < chain.length && chain[same] === before[same]) same++;
-    before = chain;
-    return { dirs: chain.slice(same), depth: chain.length };
-  });
-}
-
-// foldedAway tells whether a closed folder holds the path: a file's folder,
-// or a folder row's own path, which its own closing leaves shown.
-const foldedAway = (page, path, self = null) => [...page.shutDirs].some((p) => p !== self && path.startsWith(p));
-
-// folderItem is a folder's row of the tree: a click opens or closes it, and
-// it stays so while the page does, in each group the folder is in.
-function folderItem(page, r) {
-  const shut = page.shutDirs.has(r.path);
-  const li = el('li', { class: `dir${shut ? ' shut' : ''}`, 'data-path': r.path, style: `--depth: ${r.depth}` });
-  const button = el('button', {
-    type: 'button',
-    class: 'dir-row',
-    tabindex: '-1',
-    title: r.path,
-    'aria-expanded': String(!shut),
-    onclick: () => {
-      const open = page.shutDirs.has(r.path);
-      if (open) page.shutDirs.delete(r.path);
-      else page.shutDirs.add(r.path);
-      for (const row of page.tree.querySelectorAll(`li.dir[data-path="${CSS.escape(r.path)}"]`)) {
-        row.classList.toggle('shut', !open);
-        row.firstChild.setAttribute('aria-expanded', String(open));
-      }
-      for (const x of page.tree.querySelectorAll('li[data-dir], li[data-path]')) {
-        x.classList.toggle('away', x.dataset.path ? foldedAway(page, x.dataset.path, x.dataset.path) : foldedAway(page, x.dataset.dir));
-      }
-    },
-  }, el('span', { class: 'chevron', 'aria-hidden': 'true' }), el('span', { class: 'ficon', 'aria-hidden': 'true', html: ICON.folder }),
-  el('span', { class: 'name' }, el('bdi', {}, r.label)));
-  li.classList.toggle('away', foldedAway(page, r.path, r.path));
-  li.append(button);
-  return li;
-}
-
-// ICON holds the tree's glyphs, drawn in the colour of their text.
-const glyph = (d) => `<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor">${d}</svg>`;
-const ICON = {
-  folder: glyph('<path d="M1.75 2.5h3.9c.5 0 .97.24 1.25.65l.6.85h6.75c.97 0 1.75.78 1.75 1.75v6.5c0 .97-.78 1.75-1.75 1.75H1.75C.78 14 0 13.22 0 12.25v-8C0 3.28.78 2.5 1.75 2.5Z"/>'),
-  file: glyph('<path d="M3.75 1.5a.25.25 0 0 0-.25.25v12.5c0 .14.11.25.25.25h8.5a.25.25 0 0 0 .25-.25V5.5H9.75A1.75 1.75 0 0 1 8 3.75V1.5Zm5.75.56v1.69c0 .14.11.25.25.25h1.69ZM2 1.75C2 .78 2.78 0 3.75 0h5.09c.46 0 .9.18 1.23.51l3.42 3.42c.33.33.51.77.51 1.23v9.09A1.75 1.75 0 0 1 12.25 16h-8.5A1.75 1.75 0 0 1 2 14.25Z"/>'),
-};
-const SQUARE = '<path d="M2.75 1h10.5c.97 0 1.75.78 1.75 1.75v10.5A1.75 1.75 0 0 1 13.25 15H2.75A1.75 1.75 0 0 1 1 13.25V2.75C1 1.78 1.78 1 2.75 1Zm0 1.5a.25.25 0 0 0-.25.25v10.5c0 .14.11.25.25.25h10.5a.25.25 0 0 0 .25-.25V2.75a.25.25 0 0 0-.25-.25Z"/>';
-const STATUS_ICON = {
-  A: glyph(`${SQUARE}<path d="M8 4.5a.75.75 0 0 1 .75.75v2h2a.75.75 0 0 1 0 1.5h-2v2a.75.75 0 0 1-1.5 0v-2h-2a.75.75 0 0 1 0-1.5h2v-2A.75.75 0 0 1 8 4.5Z"/>`),
-  D: glyph(`${SQUARE}<path d="M4.5 8a.75.75 0 0 1 .75-.75h5.5a.75.75 0 0 1 0 1.5h-5.5A.75.75 0 0 1 4.5 8Z"/>`),
-  M: glyph(`${SQUARE}<circle cx="8" cy="8" r="2"/>`),
-  R: glyph(`${SQUARE}<path d="M8.47 4.97a.75.75 0 0 1 1.06 0l2.5 2.5a.75.75 0 0 1 0 1.06l-2.5 2.5a.75.75 0 1 1-1.06-1.06l1.22-1.22H4.75a.75.75 0 0 1 0-1.5h4.94L8.47 6.03a.75.75 0 0 1 0-1.06Z"/>`),
-};
-STATUS_ICON.C = STATUS_ICON.R;
-STATUS_ICON.T = STATUS_ICON.M;
-
-// filterTree shows the files of the tree whose path holds the text of its
-// filter box, in any case; the others hide, and so do the folder rows and
-// the groups they leave empty. It filters the tree, not the diff.
-function filterTree(page) {
-  const q = (page.treeQuery || '').trim().toLowerCase();
-  const status = page.treeStatus;
-  const list = page.tree.querySelector('.tree-list');
-  if (!list) return;
-  let any = false;
-  for (const ul of [list, ...list.querySelectorAll('ul')]) {
-    const rows = [...ul.children];
-    for (const li of rows) {
-      if (!li.firstChild?.section) continue;
-      li.hidden = (Boolean(q) && !li.firstChild.section.path.toLowerCase().includes(q))
-        || (Boolean(status) && li.firstChild.section.triage?.() !== status);
-      any ||= !li.hidden;
-    }
-    // A folder shows while a file of its run of rows does.
-    rows.forEach((li, i) => {
-      if (!li.matches('.dir')) return;
-      let left = false;
-      for (let j = i + 1; j < rows.length && (rows[j].dataset.path ?? rows[j].dataset.dir ?? '').startsWith(li.dataset.path) && !left; j++) {
-        left = Boolean(rows[j].firstChild?.section) && !rows[j].hidden;
-      }
-      li.hidden = !left;
-    });
-  }
-  // A group the filter leaves files of says how many: 3 of 16. Its lines,
-  // which count all 16, hide meanwhile, so no total stands beside the 3 it
-  // does not add up. The tree's head keeps its own: it counts the whole
-  // diff, as the tab and the meter do, with no filtered count beside it.
-  for (const g of list.querySelectorAll(':is(.owner-group, .gen-group)')) {
-    const left = g.querySelectorAll('li:not(.dir, .gen-group, [hidden])').length;
-    const n = g.querySelector('summary > .n');
-    n.textContent = ` ${q || status ? `${num(left)} of ` : ''}${num(Number(n.dataset.n))}`;
-    g.querySelector('summary > .fstat').hidden = Boolean(q || status);
-    g.hidden = !left;
-  }
-  page.tree.querySelector('.tree-none').hidden = any || !(q || status);
-}
-
-// BASE_TOUCHED says why a file wears the base's mark.
-const BASE_TOUCHED = 'The base branch changed this file too between the two revisions, and the replay left its changes out: the code round the author\'s change may have moved under it.';
-
-// fileSection is one file of a diff. Its header and body are built when it
-// first comes near the screen or is jumped to: until then a file costs one
-// empty element, however many files the diff has.
-function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previous, prTag, moves, owners, inGroup, lines, onViewed, comments, most = 1, again = false, baseTouched = false }) {
-  const wasViewed = marks.has(f);
-  // What the file stands for before it is drawn: its height when this diff
-  // was last drawn, else a guess from its line counts.
-  const estimate = previous?.open && previous.height > 60 ? previous.height - sizes.closedFile
-    : Math.min(sizes.line * Math.ceil((f.add + f.del) * 1.3 + 4), 200000);
-  const name = f.old !== f.new ? `${f.old} → ${f.new}` : f.new;
-  // The keys put the focus on the file, so Enter opens and closes it.
-  const section = el('section', { class: f.generated ? 'file collapsed generated' : 'file collapsed', tabindex: '-1' });
-  section.fileKey = fileKey(f);
-  section.path = name;
-  section.newPath = f.new;
-  let body = null;
-  let notes = null; // the review threads on the file and your drafts for it
-  let li = null;
-  let loadHint = null;
-  let fold = null;
-  let state = 'idle'; // idle, loading, shown
-  let isNear = false;
-  let onShown = null; // a jump to a line, waiting for the patch to be drawn
-  const isOpen = () => !section.classList.contains('collapsed');
-  const show = async () => {
-    if (!body || state !== 'idle' || !isOpen()) return;
-    loadHint?.remove();
-    // Until the diff is drawn, a thread on a line waits for it; a file that
-    // draws no line lists it over the file.
-    if (f.binary) {
-      body.drawsLine = () => false;
-      body.innerHTML = '<div class="file-note">Binary file changed.</div>';
-      state = 'shown';
-      drawComments();
-      return;
-    }
-    state = 'loading';
-    body.style.minHeight = `${estimate}px`;
-    const res = await loader(f, section, () => isNear && section.isConnected && isOpen());
-    if (!res) {
-      state = 'idle'; // it left the screen before its turn: asked again when back
-      return;
-    }
-    body.style.minHeight = '';
-    if (res.failed) {
-      state = 'idle';
-      body.innerHTML = `<div class="file-note error">Could not load this file: ${esc(res.error)}</div>`;
-      body.drawsLine = () => false;
-      drawComments();
-      return;
-    }
-    state = 'shown';
-    renderBody(body, f, res, near, moves, (start, count) => lines(f, start, count), comments);
-    onShown?.();
-    onShown = null;
-  };
-  const setOpen = (open) => {
-    section.classList.toggle('collapsed', !open);
-    fold?.setAttribute('aria-expanded', String(open));
-    const room = `${open && state !== 'shown' ? estimate + sizes.closedFile : sizes.closedFile}px`;
-    // Off screen the browser sizes the section from contain-intrinsic-size;
-    // on screen but not built yet, min-height keeps its room.
-    section.style.containIntrinsicSize = `auto ${room}`;
-    if (!body) section.style.minHeight = room;
-    if (open && isNear) show();
-  };
-  // A modified file, most of them, wears no badge: the others stand out.
-  const badge = () => f.status !== 'M' && el('span', { class: `fstatus s-${f.status}`, title: STATUS[f.status] }, f.status);
-  const conflictTag = () => conflict && el('span', { class: 'tag conflict', title: conflict }, 'conflict');
-  const baseTag = () => baseTouched && el('span', { class: 'tag base-touched', title: BASE_TOUCHED }, '⟲ base');
-  const genTag = () => f.generated && el('span', {
-    class: 'tag generated',
-    title: `${f.generated.detail}\nGenerated files start closed; open one to load it.`,
-  }, 'generated');
-  // A side that changed nothing is faint.
-  const stat = () => el('span', { class: 'fstat' }, el('span', { class: f.add ? 'add' : 'add zero' }, `+${num(f.add)}`), ' ',
-    el('span', { class: f.del ? 'del' : 'del zero' }, `−${num(f.del)}`));
-  // The tree is made of links, which cannot hold the tags' own: there the
-  // pull requests of a stack are dots of their colour, five at most and an
-  // ellipsis for the others, so the name keeps its room; a count there would
-  // read as one of the file's lines. The header has room for all of them.
-  const prTags = (link) => {
-    if (!prTag || !f.prs?.length) return false;
-    const rest = link || f.prs.length <= 5 ? [] : f.prs.slice(4);
-    return el('span', { class: 'pr-tags' }, (rest.length ? f.prs.slice(0, 4) : f.prs).map((n) => prTag(n, link)),
-      rest.length > 0 && el('span', { class: 'more', title: `Also changed by ${rest.map((n) => `#${n}`).join(', ')}` }, '…'));
-  };
-  // Its code owners in a run of text, yours lit; the title says which are
-  // you and the rules of CODEOWNERS that name them. In the tree, out of the
-  // owners' groups, only whether it is yours.
-  const ownerTags = () => owners && el('span', {
-    class: 'owner-tags',
-    title: [...(f.owners?.names || []).map((n) => (owners.isMe(n)
-      ? `${n}: ${n.toLowerCase() === `@${owners.me.login}`.toLowerCase() ? 'you' : 'a team you are in'}` : n)), owners.rules(f)].join('\n'),
-  }, f.owners?.names.length ? f.owners.names.map((n, i) => [i > 0 && ', ', owners.isMe(n) ? el('b', {}, ownerName(n)) : ownerName(n)])
-    : el('i', {}, 'no owner'));
-  const yours = owners && !inGroup && owners.yours(f);
-  // The lines of it that moved within the diff, which it draws dimmed.
-  const movedLines = movedCount(f);
-  // The review comments on the file, which its row of the tree counts: the
-  // open threads, and your drafts but the replies to an open one, which count
-  // with their thread. The diff of a stack takes none.
-  const reviewCount = () => {
-    if (comments.stack) return null;
-    const threads = threadsOf(comments.page).filter((t) => t.path === f.new);
-    const open = new Set(threads.filter((t) => !t.resolved).map((t) => t.id));
-    const drafts = draftsOf(comments.page.pr).filter((d) => d.path === f.new);
-    return {
-      n: open.size + drafts.filter((d) => !open.has(d.thread)).length,
-      open: open.size,
-      resolved: threads.length - open.size,
-      drafts: drafts.length,
-    };
-  };
-  // A bubble and the count, filled while drafts of yours wait: told by its
-  // shape, not the accent; the row's title says it in words.
-  const notesTag = () => {
-    const c = reviewCount();
-    return c?.n > 0 && el('span', { class: `notes${c.drafts ? ' mine' : ''}`, 'aria-hidden': 'true' }, num(c.n));
-  };
-  const notesLine = () => {
-    const c = reviewCount();
-    return c && [c.open && plural(c.open, 'open review thread'),
-      c.resolved && (c.open ? `${num(c.resolved)} resolved` : plural(c.resolved, 'resolved review thread')),
-      c.drafts && plural(c.drafts, 'draft of yours', 'drafts of yours')].filter(Boolean).join(', ');
-  };
-  // The tree's row is named by the file's path and its tags, in words.
-  const rowTitle = (viewedNow) => [f.new, f.old !== f.new && `Renamed from ${f.old}`, f.status !== 'M' && f.status !== 'R' && STATUS[f.status],
-    conflict && 'conflict', baseTouched && 'base changed too', again && !viewedNow && 'changed since you viewed it', f.generated && 'generated',
-    yours && 'yours', viewedNow && 'viewed', notesLine()].filter(Boolean).join('\n');
-  section.prepare = () => {
-    if (body) return;
-    section.style.minHeight = '';
-    body = el('div', { class: 'file-body' });
-    // The patch, drawn or shown further by an expander, may now draw the
-    // lines of drafts the list holds.
-    body.onLines = () => drawComments();
-    if (isOpen()) body.style.minHeight = `${estimate}px`;
-    const viewed = el('input', { type: 'checkbox', checked: marks.has(f) });
-    const showViewed = (on) => {
-      viewed.checked = on;
-      li?.classList.toggle('viewed', on);
-      if (li) li.firstChild.title = rowTitle(on);
-      onViewed();
-    };
-    viewed.addEventListener('change', async () => {
-      const on = viewed.checked;
-      showViewed(on);
-      setOpen(!on);
-      if (on && section.getBoundingClientRect().top < stickyOffset()) scrollToFile(section);
-      const done = viewedQueue.then(() => marks.set(f, on));
-      viewedQueue = done.catch(() => {});
-      try {
-        await done;
-      } catch (err) {
-        showViewed(marks.has(f));
-        alert(`Could not mark ${name} ${on ? 'viewed' : 'not viewed'}: ${err.message}`);
-      }
-      onViewed();
-    });
-    const big = !f.generated && f.add + f.del > AUTO_OPEN_FILE && el('span', { class: 'tag', title: 'Big diffs start closed; open it to load it' }, 'large');
-    // A click anywhere on the header opens the file; the button says so, and
-    // the chevron is a button for the keyboard.
-    loadHint = f.generated ? el('button', { class: 'linkish load-diff', type: 'button' }, 'Load diff') : null;
-    fold = el('button', { class: 'fold', type: 'button', title: 'Open or close the file (za)', 'aria-label': `Open or close ${name}`,
-      'aria-expanded': String(isOpen()) }, el('span', { class: 'chevron' }));
-    // Comment writes a comment on the whole file; its click opens no file.
-    const comment = !comments.stack && el('button', {
-      class: 'btn small ctl comment',
-      type: 'button',
-      'data-key': `comment:${f.new}`,
-      title: 'Comment on the whole file, in your review',
-      onclick: (e) => {
-        e.stopPropagation();
-        openComposer(comments.page, { path: f.new });
-      },
-    }, 'Comment');
-    const head = el('header', {
-      class: 'file-head',
-      onclick: (e) => {
-        if (!e.target.closest('label, a')) setOpen(!isOpen());
-      },
-    }, fold, badge() || el('span', { class: 'fstatus-slot' }), pathLabel(f, name),
-    prTags(true), ownerTags(), conflictTag(), baseTag(), genTag(), big, loadHint,
-    movedLines > 0 && el('span', { class: 'moved', title: `${plural(movedLines, 'line')} moved within the diff are dimmed` }, `${num(movedLines)} moved`),
-    stat(), comment,
-    el('label', {
-      class: 'viewed',
-      title: marks.whole ? 'Marks the file viewed in every diff with this version of it, and on GitHub when it is the version of the latest push (v)'
-        : `Marks the file viewed in ${marks.label} only: this diff starts neither from the base nor from the revision you marked reviewed, so it may not show all of the file's changes, and GitHub is not told (v)`,
-    }, viewed, 'Viewed', !marks.whole && el('span', { class: 'scope' }, `· ${marks.label}`)));
-    notes = el('div', {
-      class: 'file-comments',
-      onclick: (e) => {
-        const button = e.target.closest('button[data-act]');
-        if (!button) return;
-        // A button in the head of a folded thread leaves it folded.
-        e.preventDefault();
-        if (button.dataset.act === 'threads') {
-          const shown = (comments.page.threadsShown ||= new Set());
-          if (!shown.delete(f.new)) shown.add(f.new);
-          section.drawReview();
-          return;
-        }
-        // A draft's line in the list goes to the draft under it. The list
-        // links only the drafts the diff draws, so the composer, which
-        // deletes a draft too, is only the way out should it not find one.
-        if (button.dataset.act === 'goto') {
-          const d = draftsOf(comments.page.pr).find((x) => x.id === button.closest('[data-draft]').dataset.draft);
-          if (d) section.reveal((shown) => shown.revealDraft?.(d) || openComposer(comments.page, { draft: d }));
-          return;
-        }
-        if (!threadAct(comments.page, button)) draftAct(comments.page, button.closest('[data-draft]')?.dataset.draft, button.dataset.act);
-      },
-    });
-    section.append(head, notes, body);
-    drawComments();
-  };
-  // drawComments lists, between the header and the body, the review threads
-  // on the file the View menu shows, and any it keeps (threadKept), each
-  // with your replies to it, but those the diff draws under their lines; a
-  // line counts the others, with a button that shows them in this file, or
-  // hides them again, there and under the lines. Then come your other
-  // drafts for it, one line each: the diff may not draw the lines they are on.
-  // The ones on the code the built-in view shows on their side, as
-  // lineDrafts finds them, on a line the drawn diff holds, as revealDraft
-  // finds it, are links to them under their lines. A diff between two
-  // revisions leaves out the lines neither changed: a draft on one keeps
-  // its Edit and Delete here, until an expander shows its line. Before the
-  // file is drawn no draft is under its line, and the list draws again
-  // once it is (onLines).
-  const drawComments = () => {
-    if (comments.stack) return;
-    const { page } = comments;
-    const at = (t) => (t.file ? 0 : t.line || t.originalLine);
-    const threads = threadsOf(page).filter((t) => t.path === f.new).sort((a, b) => at(a) - at(b));
-    const drafts = draftsOf(page.pr).filter((d) => d.path === f.new);
-    const replies = (t) => drafts.filter((d) => d.thread === t.id);
-    const all = Boolean(page.threadsShown?.has(f.new));
-    const hidden = threads.filter((t) => threadHidden(t) && !threadKept(page, t, replies(t)));
-    const shown = threads.filter((t) => threadShown(page, t, replies(t)) && !(lineThread(comments, t) && (body?.drawsLine?.(t) ?? true)));
-    const ids = new Set(threads.map((t) => t.id));
-    const others = drafts.filter((d) => !ids.has(d.thread));
-    const under = (d) => comments.builtin && d.line > 0 && d.blob === (d.side === 'LEFT' ? f.oldBlob : f.blob)
-      && Boolean(body?.drawsLine?.(d));
-    keepFocus(notes, () => notes.replaceChildren(...shown.map((t) => threadBox(page, t, replies(t))),
-      ...(hidden.length ? [el('button', {
-        class: 'linkish threads-more',
-        type: 'button',
-        'data-act': 'threads',
-        'data-key': `threads:${f.new}`,
-        'aria-expanded': String(all),
-        title: `${all ? 'Hide them again' : 'Show them in this file'}: the View menu picks the review threads the files show`,
-      }, all ? `Hide ${hiddenText(hidden)}` : `${hiddenText(hidden)} hidden · Show`)] : []),
-      ...(others.length ? [el('ul', { class: 'draft-list' }, others.map((d) => draftItem(page, d, under(d))))] : [])), section);
-  };
-  // showNotes counts the review comments again on the file's row of the
-  // tree, once the tree has built it, in place: the tree keeps its focus,
-  // filter and scroll.
-  const showNotes = () => {
-    if (!li) return;
-    const a = li.firstChild;
-    a.querySelector(':scope > .notes')?.remove();
-    const tag = notesTag();
-    if (tag) a.querySelector(':scope > .fstat').before(tag);
-    a.title = rowTitle(li.classList.contains('viewed'));
-  };
-  // drawReview shows the review as it is now: the count on the file's row,
-  // which the tree may have built before the file, the threads and drafts
-  // above the body and, when drafts says they changed, those under its lines.
-  section.drawReview = () => {
-    showNotes();
-    if (!body) return;
-    drawComments();
-    body.redrawNotes?.();
-  };
-  section.setOpen = setOpen;
-  section.isOpen = isOpen;
-  section.onNear = (n) => {
-    isNear = n;
-    if (n) {
-      section.prepare();
-      show();
-    }
-  };
-  // reveal opens the file, with the focus, and shows a place in it, by
-  // show, once its patch is drawn: a line of a side, a draft under its line.
-  // Not when the reader went elsewhere meanwhile: scrolled, jumped or closed
-  // it, which takes the file off the pin.
-  section.reveal = (show) => {
-    section.prepare();
-    setOpen(true);
-    jumpTo(section);
-    onShown = () => {
-      if (pinned === section && section.isConnected && isOpen()) show(body);
-    };
-    if (state === 'shown') {
-      onShown();
-      onShown = null;
-    }
-  };
-  // The row of the file in the tree: its tick, its badge, its name and its
-  // marks. It knows its file, so the keys that act on a file act on it. A
-  // click opens the file and goes there with the focus; Enter does the same
-  // and leaves the focus in the tree, so j Enter j Enter walks the files.
-  section.listItem = () => {
-    const a = el('a', {
-      href: '#',
-      tabindex: '-1',
-      'data-key': `file:${f.new}`,
-      title: rowTitle(wasViewed),
-      onclick: (e) => {
-        e.preventDefault();
-        const fromKeys = a.matches(':focus-visible');
-        // A file clicked in the column above the diff folds it, so the file
-        // comes up under the bars; from the keys the cursor stays in it.
-        if (!fromKeys) current?.side?.classList.add('folded');
-        section.prepare();
-        setOpen(true);
-        scrollToFile(section);
-        if (!fromKeys) section.focus({ preventScroll: true });
-      },
-    }, el('span', { class: 'ficon tick', 'aria-hidden': 'true', html: ICON.file }),
-    el('span', { class: 'name' }, f.new.slice(dirOf(f.new).length)),
-    prTags(false),
-    conflict && el('span', { class: 'conflict-mark', 'aria-hidden': 'true' }, '!'),
-    baseTouched && el('span', { class: 'base-mark', 'aria-hidden': 'true' }, '⟲'),
-    yours && el('span', { class: 'yours-dot', 'aria-hidden': 'true' }),
-    notesTag(),
-    stat(),
-    el('span', { class: `ficon st-icon s-${f.status}`, 'aria-hidden': 'true', html: STATUS_ICON[f.status] || STATUS_ICON.M }));
-    // Its bar: a square root of its share, so a small file still shows,
-    // green as far as its lines are added and red for the rest.
-    if (f.add + f.del > 0) {
-      a.classList.add('sized');
-      a.style.setProperty('--size', Math.min(1, Math.sqrt((f.add + f.del) / most)).toFixed(3));
-      a.style.setProperty('--adds', `${((100 * f.add) / (f.add + f.del)).toFixed(1)}%`);
-    }
-    a.section = section;
-    section.treeLink = a;
-    return (li = el('li', { class: wasViewed ? 'viewed' : again ? 'again' : '' }, a));
-  };
-  setOpen(previous ? previous.open : autoOpen && !wasViewed);
-  near.observe(section);
-  return section;
-}
-
-// bodyLoader fetches the patches of files, batching the ones asked for in
-// the same moment, and keeps them for the page so drawing the diff again
-// (split view, coming back to it) does not fetch them again. A file that is
-// no longer wanted (it left the screen, the view was replaced) when its turn
-// comes is dropped, so the file on screen never waits behind them. The files
-// on screen go first, then the nearest. An external engine answers a batch
-// only once it rendered every file of it, so with one each file goes on its
-// own, three at a time: the browser opens six connections to a host, and the
-// page's other requests need some.
-function bodyLoader(page, d) {
-  const engine = engineOptions(page);
-  const { ws, algo } = prefs;
-  const prefix = `${d.from}..${d.to}|${ws ? 'ws' : ''}|${algo}|${engine ? JSON.stringify(engine) : 'builtin'}`;
-  page.bodies ||= new Map();
-  page.bodiesSize ||= 0;
-  const size = (res) => res.diff.length + (res.html?.length || 0);
-  const remember = (key, res) => {
-    const old = page.bodies.get(key);
-    if (old) {
-      page.bodies.delete(key);
-      page.bodiesSize -= size(old);
-    }
-    page.bodies.set(key, res);
-    page.bodiesSize += size(res);
-    for (const [k, v] of page.bodies) {
-      if (page.bodiesSize <= BODY_CACHE || k === key) break;
-      page.bodies.delete(k);
-      page.bodiesSize -= size(v);
-    }
-  };
-  const weight = (f) => f.add + f.del + 10;
-  const queue = [];
-  let inFlight = 0;
-  let scheduled = false;
-  const drop = () => {
-    while (queue.length && !queue[0].wanted()) queue.shift().resolve(null);
-  };
-  // away is how far a file is from the screen, under the bars: 0 on it.
-  const away = (section, top) => {
-    const r = section.getBoundingClientRect();
-    return r.bottom < top ? top - r.bottom : Math.max(0, r.top - window.innerHeight);
-  };
-  const pump = () => {
-    scheduled = false;
-    const top = stickyOffset();
-    for (const item of queue) item.away = away(item.section, top);
-    queue.sort((a, b) => a.away - b.away);
-    for (drop(); queue.length && inFlight < (engine ? 3 : 2); drop()) {
-      const batch = [];
-      let lines = 0;
-      while (queue.length && batch.length < (engine ? 1 : 100) && (!batch.length || lines + weight(queue[0].f) <= 20000)) {
-        lines += weight(queue[0].f);
-        batch.push(queue.shift());
-        drop();
-      }
-      inFlight++;
-      api(`${prPath(page.pr)}/files`, {
-        method: 'POST',
-        body: { from: d.from, to: d.to, files: batch.map(({ f }) => ({ old: f.old, new: f.new })), ws, algo, ...engine },
-      }).then((res) => batch.forEach((item, i) => {
-        remember(item.key, res.files[i]);
-        item.resolve(res.files[i]);
-      })).catch((err) => batch.forEach((item) => item.resolve({ diff: '', failed: true, error: err.message })))
-        .finally(() => {
-          inFlight--;
-          pump();
-        });
-    }
-  };
-  return (f, section, wanted = () => true) => {
-    const key = `${prefix}|${f.old}|${f.new}`;
-    const hit = page.bodies.get(key);
-    if (hit) return Promise.resolve(hit);
-    return new Promise((resolve) => {
-      queue.push({ f, section, key, resolve, wanted });
-      if (!scheduled) {
-        scheduled = true;
-        setTimeout(pump, 0);
-      }
-    });
-  };
-}
-
-// renderBody draws a file's patch. In the built-in view a line's number takes
-// a review comment, by what the diff takes of them, comments.
-function renderBody(body, f, res, near, moves, fetchLines, comments) {
-  body.drawsLine = () => false;
-  if (res.html != null) {
-    const lines = (res.html.match(/\n/g) || []).length + 1;
-    body.replaceChildren(lazyBox(near, lines * sizes.ansiLine + 16, () => `<pre class="ansi">${res.html}</pre>`));
-    body.onLines?.();
-    return;
-  }
-  const model = fileModel(res.diff);
-  const notes = [
-    res.error && `${prefs.engine} could not render this file, so it is shown with the built-in view: ${res.error}`,
-    model.notes.length && `File ${model.notes.join(', ')}.`,
-  ].filter(Boolean).map((n) => `<div class="file-note">${esc(n)}</div>`).join('');
-  if (!model.chunks.length) {
-    const what = model.binary ? 'Binary file changed.'
-      : { R: 'File renamed without changes.', A: 'Empty file added.', D: 'Empty file deleted.' }[f.status] || 'No textual changes.';
-    body.innerHTML = notes || `<div class="file-note">${what}</div>`;
-    body.onLines?.();
-    return;
-  }
-  // An added or deleted file has lines on one side only: split view would
-  // leave the other half empty, so it is drawn as one side, without the
-  // column of numbers of the side it lacks or its one "@@ -0,0" hunk header.
-  model.whole = { A: 'added', D: 'deleted' }[f.status] || '';
-  model.split = prefs.split && !model.whole;
-  model.moved = movedLines(f);
-  model.moveLabel = (m) => moves.label(f, m);
-  model.lang = syntax.languageOf(f.new);
-  // The lines an expander shows, by their number on the new side; a deleted file has no new side to show.
-  model.texts = new Map();
-  model.gaps = f.status === 'D' ? new Map() : gapsOf(model.lines);
-  model.page = comments.page;
-  model.notes = lineNotes(comments, f);
-  model.notesSeen = JSON.stringify([...(model.notes || [])]);
-  // The sides whose lines take comments light their numbers, the others dim them.
-  const takes = comments.builtin && res.hunks?.length > 0;
-  body.classList.toggle('takes-right', takes && comments.right);
-  body.classList.toggle('takes-left', takes && comments.left);
-  body.innerHTML = notes;
-  const boxes = model.chunks.map((chunk) => {
-    const draw = () => chunkTable(model, chunk);
-    const box = lazyBox(near, chunkRows(model, chunk) * sizes.line, draw);
-    // redraw draws the chunk again, with the lines its expanders have shown since.
-    box.redraw = () => {
-      box.innerHTML = draw();
-      showPicked(box);
-    };
-    // ]c and [c find the hunks of a chunk not drawn yet by this; the file of
-    // one side draws no hunk header, so they stop at the file itself.
-    box.hunks = !chunk.slice && !model.whole && model.lines.slice(chunk.from, chunk.to).some((l) => l[0] === '@');
-    return box;
-  });
-  // expandGap shows more of a gap, from the new side of the file, and draws its chunk again.
-  const expandGap = async (btn) => {
-    const row = btn.closest('tr.expander');
-    const gap = model.gaps.get(row.dataset.gap);
-    const act = btn.dataset.act;
-    const rest = gap.hi - gap.lo + 1;
-    const count = Math.min(act === 'all' ? EXPAND_MAX : EXPAND_STEP, rest);
-    const start = act === 'up' ? gap.hi - count + 1 : gap.lo;
-    row.querySelectorAll('button').forEach((b) => { b.disabled = true; });
-    let got;
-    try {
-      got = await fetchLines(start, count);
-    } catch (err) {
-      // The error goes under the row's text, which may be its hunk's
-      // header, and the arrows try again.
-      const cell = row.lastElementChild;
-      cell.querySelector('.file-note')?.remove();
-      cell.insertAdjacentHTML('beforeend', `<div class="file-note error">Could not load these lines: ${esc(err.message)}</div>`);
-      row.querySelectorAll('button').forEach((b) => { b.disabled = false; });
-      return;
-    }
-    got.lines.forEach((s, k) => model.texts.set(start + k, { s, i: model.lines.push(` ${s}`) - 1 }));
-    if (act === 'up') gap.hi = start - 1;
-    else gap.lo = start + got.lines.length;
-    // The end of the file is known once a line of it is asked for.
-    if (gap.hi === Infinity) gap.hi = got.total;
-    row.closest('.chunk').redraw();
-    body.onLines?.();
-  };
-  body.append(...boxes);
-  // revealLine draws the chunk that holds a line of a side, the first line
-  // of a move or any changed one, scrolls to it and flashes it.
-  body.revealLine = (side, line) => {
-    const box = boxes[chunkOf(model, side, line)];
-    box?.onNear(true);
-    const row = (box?.querySelector(`[data-mv="${side}${line}"]`) || box?.querySelector(`td.ln[data-${side === '-' ? 'o' : 'n'}="${line}"]`))?.closest('tr');
-    if (!row) return;
-    scrollToLine(row);
-    row.classList.add('flash');
-    row.addEventListener('animationend', () => row.classList.remove('flash'), { once: true });
-  };
-  // draftChunk is the index of the chunk that draws the line a draft is on,
-  // -1 when the diff leaves it out. A line an expander showed is in its
-  // gap, which the chunk with the hunk header under it draws, or the last
-  // one for the end of the file. A line of a hunk is in the last chunk
-  // starting at or before it on its side: a chunk knows where it starts,
-  // not every line.
-  const draftChunk = (d) => {
-    const left = d.side === 'LEFT';
-    for (const [key, gap] of model.gaps) {
-      const n = left ? d.line - gap.delta : d.line;
-      if (n < gap.first || n > gap.last) continue;
-      if (!model.texts.has(n)) return -1;
-      return key === 'tail' ? boxes.length - 1 : model.chunks.findIndex((chunk) => !chunk.slice && chunk.from <= Number(key) && Number(key) < chunk.to);
-    }
-    const inHunk = model.lines.some((l) => {
-      const m = l[0] === '@' && HUNK_RANGE.exec(l);
-      if (!m) return false;
-      const [start, count] = left ? [m[1], m[2]] : [m[3], m[4]];
-      return d.line >= Number(start) && d.line < Number(start) + (count === undefined ? 1 : Number(count));
-    });
-    return inHunk ? model.chunks.findLastIndex((chunk) => (left ? chunk.oldNo : chunk.newNo) <= d.line) : -1;
-  };
-  // revealThread draws the chunk a thread's line is in, if the diff draws
-  // the thread under it, and gives its card.
-  body.revealThread = (t) => {
-    const box = boxes[draftChunk(t)];
-    box?.onNear(true);
-    return box?.querySelector(`details.thread[data-thread="${CSS.escape(t.id)}"]`) || null;
-  };
-  // drawsLine tells whether the diff draws the line of a side a draft or a
-  // thread is on, now or as its chunk comes near: what it draws under it
-  // leaves the list over the file, or is linked from there.
-  body.drawsLine = (d) => draftChunk(d) >= 0;
-  // revealDraft draws the chunk a draft's line is in, if the diff draws that
-  // line, scrolls to the draft under it and gives its Edit the focus. It
-  // tells whether it did.
-  body.revealDraft = (d) => {
-    const box = boxes[draftChunk(d)];
-    box?.onNear(true);
-    const draft = box?.querySelector(`[data-draft="${CSS.escape(d.id)}"]`);
-    if (!draft) return false;
-    scrollToLine(draft.closest('tr'));
-    draft.querySelector('[data-act="edit"]').focus({ preventScroll: true });
-    return true;
-  };
-  // redrawNotes draws the chunks on screen again when what goes under the
-  // lines changed, the threads or the drafts; the others take it as they
-  // come near.
-  body.redrawNotes = () => {
-    const notes = lineNotes(comments, f);
-    const seen = JSON.stringify([...(notes || [])]);
-    if (seen === model.notesSeen) return;
-    model.notes = notes;
-    model.notesSeen = seen;
-    keepFocus(body, () => {
-      for (const box of boxes) if (box.childElementCount) box.redraw();
-    }, body.parentElement);
-  };
-  // A Shift-click on a line's number picks lines, not text.
-  body.onmousedown = (e) => {
-    if (e.shiftKey && e.target.closest('td.ln[data-n], td.ln[data-o]')) e.preventDefault();
-  };
-  body.onclick = (e) => {
-    // A cut long line shows in full on click.
-    const cut = e.target.closest('.trunc');
-    if (cut) cut.replaceWith(model.lines[Number(cut.dataset.i)].slice(1 + MAX_LINE));
-    const more = e.target.closest('.expand-btn');
-    if (more) expandGap(more);
-    const link = e.target.closest('.mv-link');
-    if (link) {
-      e.preventDefault();
-      const at = link.parentElement.dataset.mv;
-      moves.jump(model.moved[at[0]].get(Number(at.slice(1))));
-    }
-    // A line's number comments on it, and Shift-clicked, on the lines from
-    // the one commented on to it; a draft drawn under it edits it.
-    const number = e.target.closest('td.ln[data-n], td.ln[data-o]');
-    if (number) commentLine(comments, f, res, number, e.shiftKey);
-    const act = e.target.closest('.comment-draft [data-act]');
-    if (act) draftAct(comments.page, act.closest('[data-draft]').dataset.draft, act.dataset.act);
-    // A thread under its line takes a reply, in its card, and is resolved
-    // or unresolved there.
-    const button = e.target.closest('.thread button[data-thread]');
-    if (button) threadAct(comments.page, button);
-  };
-  body.onLines?.();
-}
-
-// movedLines maps the lines of a file that moved, by side and number, to the
-// move they start or to true.
-function movedLines(f) {
-  const moved = { '-': new Map(), '+': new Map() };
-  for (const m of f.moved || []) {
-    for (let k = 0; k < m.lines; k++) moved[m.side].set(m.line + k, k === 0 ? m : true);
-  }
-  return moved;
-}
-
-// movedCount is how many lines of a file moved within the diff, removed here
-// or added here: the lines it draws dimmed.
-const movedCount = (f) => (f.moved || []).reduce((n, m) => n + m.lines, 0);
-
-// chunkOf is the index of the chunk of a file's model that holds a line of a side.
-function chunkOf(model, side, line) {
-  return model.chunks.findIndex((c) => {
-    if (!c.slice) return line >= c.lo[side] && line <= c.hi[side];
-    const start = side === '-' ? c.oldNo : c.newNo;
-    return line >= start && line < start + c.slice[side === '-' ? 'dels' : 'adds'].length;
-  });
-}
-
-// fileModel reads one file's patch: its header notes, its lines, and its
-// chunks. A chunk is either a run of about CHUNK lines that ends where a
-// context line or hunk header starts, or a slice of a change block too big
-// for one chunk, cut by pair so split view keeps old and new lines side by
-// side. Each chunk knows the line numbers it starts at and, unless it is a
-// slice, the first and last numbers of the lines each side removes or adds
-// in it, lo and hi.
-function fileModel(text) {
-  const lines = text.split('\n');
-  if (lines[lines.length - 1] === '') lines.pop();
-  const model = { lines, notes: [], binary: false, chunks: [] };
-  let i = 0;
-  for (; i < lines.length && !lines[i].startsWith('@@'); i++) {
-    const l = lines[i];
-    if (l.startsWith('old mode ')) model.notes.push(`mode ${l.slice(9)}`);
-    else if (l.startsWith('new mode ') && model.notes.length) model.notes[model.notes.length - 1] += ` → ${l.slice(9)}`;
-    else if (l.startsWith('Binary files ') || l.startsWith('GIT binary patch')) model.binary = true;
-  }
-  let from = i;
-  let oldNo = 0;
-  let newNo = 0;
-  let startOld = 0;
-  let startNew = 0;
-  let lo = { '-': Infinity, '+': Infinity };
-  let hi = { '-': -Infinity, '+': -Infinity };
-  // holds notes that the chunk being built removes or adds n lines from first on.
-  const holds = (side, first, n) => {
-    if (n > 0) [lo[side], hi[side]] = [Math.min(lo[side], first), Math.max(hi[side], first + n - 1)];
-  };
-  const close = (to) => {
-    if (to > from) model.chunks.push({ from, to, oldNo: startOld, newNo: startNew, lo, hi });
-    lo = { '-': Infinity, '+': Infinity };
-    hi = { '-': -Infinity, '+': -Infinity };
-  };
-  while (i < lines.length) {
-    const c = lines[i][0];
-    if (c === '-' || c === '+') {
-      // A change block: deletions, then additions, each maybe followed by "\ No newline".
-      const dels = [];
-      const adds = [];
-      let j = i;
-      for (; j < lines.length && lines[j][0] === '-'; j++) {
-        dels.push(j);
-        if (lines[j + 1]?.[0] === '\\') j++;
-      }
-      for (; j < lines.length && lines[j][0] === '+'; j++) {
-        adds.push(j);
-        if (lines[j + 1]?.[0] === '\\') j++;
-      }
-      if (j - i > MAX_BLOCK) {
-        close(i);
-        for (let p = 0; p < Math.max(dels.length, adds.length); p += MAX_BLOCK) {
-          model.chunks.push({
-            slice: { dels: dels.slice(p, p + MAX_BLOCK), adds: adds.slice(p, p + MAX_BLOCK) },
-            oldNo: oldNo + p,
-            newNo: newNo + p,
-          });
-        }
-        [from, startOld, startNew] = [j, oldNo + dels.length, newNo + adds.length];
-      } else {
-        holds('-', oldNo, dels.length);
-        holds('+', newNo, adds.length);
-      }
-      oldNo += dels.length;
-      newNo += adds.length;
-      i = j;
-      continue;
-    }
-    if (c !== '\\' && i - from >= CHUNK) {
-      close(i);
-      [from, startOld, startNew] = [i, oldNo, newNo];
-    }
-    if (c === '@') {
-      const m = HUNK.exec(lines[i]);
-      if (m) [oldNo, newNo] = [Number(m[1]), Number(m[2])];
-      if (i === from) [startOld, startNew] = [oldNo, newNo];
-    } else if (c === ' ') {
-      oldNo++;
-      newNo++;
-    }
-    i++;
-  }
-  close(i);
-  return model;
-}
-
-// chunkRows is how many table rows a chunk takes, for its placeholder.
-function chunkRows(model, chunk) {
-  if (!chunk.slice) return chunk.to - chunk.from;
-  const { dels, adds } = chunk.slice;
-  return model.split ? Math.max(dels.length, adds.length) : dels.length + adds.length;
-}
-
-// chunkTable draws the lines of one chunk as a table, the drafts on a line
-// under it.
-function chunkTable(model, chunk) {
-  const rows = [];
-  let run = [];
-  const note = notesUnder(model);
-  const flush = () => {
-    for (const b of blocks(run)) rows.push(model.split ? splitRows(b, note) : unifiedRows(b, note));
-    run = [];
-  };
-  const nonlAfter = (i) => model.lines[i + 1]?.[0] === '\\';
-  // mv is how a moved line is drawn: dimmed, and the first of a move with the link to its other end.
-  const mv = (side, no) => {
-    const m = model.moved[side].get(no);
-    return m && { label: m !== true && model.moveLabel(m) };
-  };
-  // tk is the syntax tokens of a line of a side, which goes on from the
-  // state the side's line before left, from the start of the chunk or hunk.
-  // A line cut on screen is lexed whole, so that a string it closes past the
-  // cut stays closed; past LEX_LINE its state is not known, and dropped.
-  const states = { '-': null, '+': null };
-  const tk = (side, s) => {
-    if (!model.lang) return undefined;
-    const [tokens, next] = syntax.lex(model.lang, s.length > LEX_LINE ? s.slice(0, LEX_LINE) : s, states[side]);
-    states[side] = s.length > LEX_LINE ? null : next;
-    return tokens;
-  };
-  if (chunk.slice) {
-    run = [
-      ...chunk.slice.dels.map((i, k) => {
-        const s = model.lines[i].slice(1);
-        return { t: '-', s, o: chunk.oldNo + k, i, nonl: nonlAfter(i), mv: mv('-', chunk.oldNo + k), tk: tk('-', s) };
-      }),
-      ...chunk.slice.adds.map((i, k) => {
-        const s = model.lines[i].slice(1);
-        return { t: '+', s, n: chunk.newNo + k, i, nonl: nonlAfter(i), mv: mv('+', chunk.newNo + k), tk: tk('+', s) };
-      }),
-    ];
-  } else {
-    let oldNo = chunk.oldNo;
-    let newNo = chunk.newNo;
-    for (let i = chunk.from; i < chunk.to; i++) {
-      const line = model.lines[i];
-      switch (line[0]) {
-        case '@': {
-          flush();
-          const gap = model.gaps.get(String(i));
-          if (gap) rows.push(gapHTML(model, String(i), gap, line));
-          else if (!model.whole) rows.push(hunkRow(model, line));
-          const m = HUNK.exec(line);
-          if (m) [oldNo, newNo] = [Number(m[1]), Number(m[2])];
-          states['-'] = states['+'] = null;
-          break;
-        }
-        case '+': {
-          const s = line.slice(1);
-          run.push({ t: '+', s, n: newNo, i, mv: mv('+', newNo), tk: tk('+', s) });
-          newNo++;
-          break;
-        }
-        case '-': {
-          const s = line.slice(1);
-          run.push({ t: '-', s, o: oldNo, i, mv: mv('-', oldNo), tk: tk('-', s) });
-          oldNo++;
-          break;
-        }
-        case ' ': {
-          // A context line is on both sides, each coloured in its own run of lines.
-          const s = line.slice(1);
-          run.push({ t: ' ', s, o: oldNo++, n: newNo++, i, tko: tk('-', s), tk: tk('+', s) });
-          break;
-        }
-        case '\\':
-          if (run.length) run[run.length - 1].nonl = true;
-          break;
-        default:
-      }
-    }
-  }
-  flush();
-  // The lines after the last hunk come after the last chunk's rows.
-  if (model.gaps.has('tail') && chunk === model.chunks[model.chunks.length - 1]) rows.push(gapHTML(model, 'tail', model.gaps.get('tail')));
-  const cols = model.split ? '<col class="c-ln"><col><col class="c-ln"><col>' : '<col class="c-ln"><col class="c-ln"><col>';
-  const layout = model.split ? 'split' : model.whole ? `unified whole-side ${model.whole}` : 'unified';
-  return `<table class="diff ${layout}"><colgroup>${cols}</colgroup><tbody>${rows.join('')}</tbody></table>`;
-}
-
-// lineSource is how the lines of a file are fetched for its expanders: from
-// the new side, since the lines a gap leaves out are the same on both sides.
-function lineSource(page, d) {
-  return (f, start, count) => api(`${prPath(page.pr)}/lines?${new URLSearchParams({ rev: d.to, path: f.new, start, count })}`);
-}
-
-// gapsOf finds the lines a patch leaves out: between its hunks, before the
-// first and after the last. A gap is keyed by the index of the hunk header
-// below it, and the end of the file by 'tail'. lo and hi are the new-side
-// numbers of the lines the gap still hides, first and last those it hid at
-// first, and delta is the old number less the new one. The end of the file
-// is a gap only when the patch keeps all its context after the last change,
-// since a patch cut short by the end of the file keeps less.
-function gapsOf(lines) {
-  const gaps = new Map();
-  let [nextOld, nextNew, seen] = [1, 1, false];
-  lines.forEach((l, i) => {
-    const m = HUNK_RANGE.exec(l);
-    if (!m) return;
-    const [oldCount, newCount] = [m[2] === undefined ? 1 : Number(m[2]), m[4] === undefined ? 1 : Number(m[4])];
-    // A side with no lines in the hunk names the line before it.
-    const oldFirst = oldCount ? Number(m[1]) : Number(m[1]) + 1;
-    const newFirst = newCount ? Number(m[3]) : Number(m[3]) + 1;
-    if (newFirst > nextNew) {
-      const hi = newFirst - 1;
-      gaps.set(String(i), { lo: nextNew, hi, first: nextNew, last: hi, delta: nextOld - nextNew, above: seen, below: true });
-    }
-    [nextOld, nextNew, seen] = [oldFirst + oldCount, newFirst + newCount, true];
-  });
-  let trailing = 0;
-  for (let i = lines.length - 1; i >= 0 && (lines[i][0] === ' ' || lines[i][0] === '\\'); i--) {
-    if (lines[i][0] === ' ') trailing++;
-  }
-  if (seen && trailing >= DIFF_CONTEXT) {
-    gaps.set('tail', { lo: nextNew, hi: Infinity, first: nextNew, last: Infinity, delta: nextOld - nextNew, above: true, below: false });
-  }
-  return gaps;
-}
-
-// gapHTML draws a gap: the lines shown above its expander, the expander while
-// it still hides lines, and the lines shown below it. The expander of the
-// gap above a hunk is its header too, hunk the header's line, while it
-// touches the hunk; once lines are shown up from the hunk, or the gap is all
-// shown, the header is a row of its own, under them, since its ranges name
-// the hunk's lines, not those.
-function gapHTML(model, key, gap, hunk) {
-  const rest = gap.hi - gap.lo + 1;
-  const above = gap.above && gap.lo > gap.first ? revealedRows(model, gap.first, gap.lo - 1, gap.delta) : '';
-  const below = gap.below && gap.hi < gap.last ? revealedRows(model, gap.hi + 1, gap.last, gap.delta) : '';
-  const header = hunk ? hunkRow(model, hunk) : '';
-  if (rest <= 0) return above + below + header;
-  if (below) return above + expanderRow(model, key, gap, rest) + below + header;
-  return above + expanderRow(model, key, gap, rest, hunk);
-}
-
-// hunkHTML is the text of a hunk header: its ranges faint, since the numbers
-// in the gutter say the same, and the function git names after them as it is.
-function hunkHTML(line) {
-  const m = /^(@@ [^@]* @@)(.*)$/.exec(line);
-  return m ? `<span class="hunk-range">${esc(m[1])}</span>${esc(m[2])}` : esc(line);
-}
-
-// hunkRow is the header of a hunk with no lines hidden above it.
-function hunkRow(model, line) {
-  return `<tr class="hunk"><td class="ln" colspan="${model.split ? 1 : 2}"></td><td class="code" colspan="${model.split ? 3 : 1}">${hunkHTML(line)}</td></tr>`;
-}
-
-// revealedRows draws the shown lines of a gap, numbered from..to on the new side, as context rows.
-function revealedRows(model, from, to, delta) {
-  const ctx = [];
-  let state = null;
-  for (let n = from; n <= to; n++) {
-    const shown = model.texts.get(n);
-    if (!shown) continue;
-    const { s, i } = shown;
-    let tokens;
-    if (model.lang) {
-      const [t, next] = syntax.lex(model.lang, s.length > LEX_LINE ? s.slice(0, LEX_LINE) : s, state);
-      tokens = t;
-      state = s.length > LEX_LINE ? null : next;
-    }
-    ctx.push({ o: n + delta, n, s, i, tk: tokens, tko: tokens });
-  }
-  return model.split ? splitRows({ ctx }, notesUnder(model)) : unifiedRows({ ctx }, notesUnder(model));
-}
-
-// expanderRow is the row that shows more of a gap, as GitHub's: in the
-// gutter, arrows that show a step of it from the hunk above or below it, or
-// the rest at once, each named in its title; then the header of the hunk
-// under it, "Rest of the file" at its end, or nothing when shown lines part
-// it from its hunk, and how many lines it hides, when that is known. One
-// row, so that a gap costs one band, not two. The count comes first in the
-// page, for the style to float it right of the text's first line, so that a
-// long header wraps under it at the cell's whole width; screen readers skip
-// it and read it, hidden, after the text, so that they name the hunk first.
-function expanderRow(model, key, gap, rest, hunk) {
-  const lines = (n) => `${num(n)} more ${n === 1 ? 'line' : 'lines'}`;
-  const button = (act, glyph, label) => `<button type="button" class="expand-btn" data-act="${act}" title="${label}" aria-label="${label}">${glyph}</button>`;
-  const step = Math.min(EXPAND_STEP, rest);
-  let buttons;
-  if (gap.above && gap.below && rest <= EXPAND_STEP) {
-    buttons = button('all', '↕', `Show ${lines(rest)}`);
-  } else {
-    buttons = (gap.above ? button('down', '↓', `Show ${lines(step)}, down from the hunk above`) : '')
-      + (gap.below ? button('up', '↑', `Show ${lines(step)}, up from the hunk below`) : '')
-      + (rest > EXPAND_STEP ? button('all', '↕', rest === Infinity ? 'Show the rest of the file' : `Show all ${num(rest)} lines`) : '');
-  }
-  const text = hunk ? hunkHTML(hunk) : key === 'tail' ? 'Rest of the file' : '';
-  const count = rest === Infinity ? '' : `${num(rest)} hidden ${rest === 1 ? 'line' : 'lines'}`;
-  const shown = count && `<span class="gap-n" aria-hidden="true">${count}</span>`;
-  const read = count && `<span class="gap-sr">${text ? `, ${count}` : count}</span>`;
-  return `<tr class="${hunk ? 'hunk expander' : 'expander'}" data-gap="${key}"><td class="ln expand-gutter" colspan="${model.split ? 1 : 2}">${buttons}</td>`
-    + `<td class="code" colspan="${model.split ? 3 : 1}"><div class="gap-text">${shown}${text}${read}</div></td></tr>`;
-}
-
-// lineHTML escapes a line, coloured by its syntax tokens and with the changed
-// words of marks, cutting it when it is too long to draw.
-function lineHTML(s, i, tokens = [], marks = []) {
-  if (s.length <= MAX_LINE) return syntax.paint(s, tokens, marks);
-  return `${syntax.paint(s.slice(0, MAX_LINE), tokens, marks)}<button type="button" class="trunc" data-i="${i}" title="Show the whole line">… ${num(s.length - MAX_LINE)} more characters</button>`;
-}
-
-const nonl = (l) => (l.nonl ? '<span class="nonl" title="No newline at end of file">⊘</span>' : '');
-
-// codeCell is the code of a removed or added line. A moved line is dimmed, and
-// the first line of a move links to its other end; the style draws the link's
-// text, so that a copy of the code leaves it out.
-function codeCell(l, html) {
-  const start = l.mv?.label;
-  const at = start ? ` data-mv="${l.t}${l.t === '-' ? l.o : l.n}"` : '';
-  const link = start ? `<a class="mv-link" href="#" data-label="${esc(start)}" aria-label="${esc(start)}" title="Go to the other end of the move"></a>` : '';
-  return `<td class="code ${l.t === '-' ? 'del' : 'add'}${l.mv ? ' moved' : ''}" data-s="${l.t}"${at}>${link}${html}${nonl(l)}</td>`;
-}
-
-// unifiedRows and splitRows draw a block of lines, and note the rows under
-// a line, keyed by its side and number (R12, L12), when the file has any.
-// A line's number says which line a comment on it is about: a removed line
-// is one of the left side (data-o), an added or unchanged one of the right
-// (data-n), from either of its numbers.
-function unifiedRows(b, note) {
-  if (b.ctx) {
-    return b.ctx.map((l) => `<tr><td class="ln" data-n="${l.n}">${l.o}</td><td class="ln" data-n="${l.n}">${l.n}</td><td class="code">${lineHTML(l.s, l.i, l.tk)}${nonl(l)}</td></tr>`
-      + (note ? note(`L${l.o}`) + note(`R${l.n}`) : '')).join('');
-  }
-  const [dels, adds] = highlight(b);
-  return b.dels.map((l, i) => `<tr><td class="ln del" data-o="${l.o}">${l.o}</td><td class="ln del"></td>${codeCell(l, dels[i])}</tr>${note ? note(`L${l.o}`) : ''}`).join('')
-    + b.adds.map((l, i) => `<tr><td class="ln add"></td><td class="ln add" data-n="${l.n}">${l.n}</td>${codeCell(l, adds[i])}</tr>${note ? note(`R${l.n}`) : ''}`).join('');
-}
-
-function splitRows(b, note) {
-  if (b.ctx) {
-    return b.ctx.map((l) => `<tr><td class="ln" data-n="${l.n}">${l.o}</td><td class="code">${lineHTML(l.s, l.i, l.tko)}${nonl(l)}</td>`
-      + `<td class="ln" data-n="${l.n}">${l.n}</td><td class="code">${lineHTML(l.s, l.i, l.tk)}${nonl(l)}</td></tr>${note ? note(`L${l.o}`) + note(`R${l.n}`) : ''}`).join('');
-  }
-  const EMPTY = '<td class="ln empty"></td><td class="code empty"></td>';
-  const [dels, adds] = highlight(b);
-  let html = '';
-  for (let i = 0; i < Math.max(b.dels.length, b.adds.length); i++) {
-    const d = b.dels[i];
-    const a = b.adds[i];
-    html += '<tr>'
-      + (d ? `<td class="ln del" data-o="${d.o}">${d.o}</td>${codeCell(d, dels[i])}` : EMPTY)
-      + (a ? `<td class="ln add" data-n="${a.n}">${a.n}</td>${codeCell(a, adds[i])}` : EMPTY)
-      + '</tr>'
-      + (note ? (d ? note(`L${d.o}`) : '') + (a ? note(`R${a.n}`) : '') : '');
-  }
-  return html;
-}
-
-// notesUnder draws what goes under a line of the file of model, its review
-// threads and your drafts, the rows under it; null when nothing is on its
-// lines here. In split view a note sits under its side.
-function notesUnder(model) {
-  return model.notes && ((key) => {
-    const notes = model.notes.get(key);
-    if (!notes) return '';
-    const cell = `<td colspan="${model.split ? 2 : 3}" class="note-cell">${notes.map((n) => noteHTML(model.page, n)).join('')}</td>`;
-    const empty = '<td colspan="2" class="note-cell empty"></td>';
-    return `<tr class="note-row">${!model.split ? cell : key[0] === 'L' ? cell + empty : empty + cell}</tr>`;
-  });
-}
-
-// blocks groups hunk lines into context runs and change runs (deletions, then additions).
-function blocks(lines) {
-  const out = [];
-  let cur = null;
-  for (const l of lines) {
-    if (l.t === ' ') {
-      if (!cur?.ctx) out.push((cur = { ctx: [] }));
-      cur.ctx.push(l);
-      continue;
-    }
-    if (!cur || cur.ctx || (l.t === '-' && cur.adds.length)) out.push((cur = { dels: [], adds: [] }));
-    (l.t === '-' ? cur.dels : cur.adds).push(l);
-  }
-  return out;
-}
-
-// highlight draws the deleted and added lines of a block, marking the words
-// that changed between paired ones. A moved line pairs with its other end,
-// elsewhere: the lines that did not move pair in order.
-function highlight(b) {
-  const delMarks = [];
-  const addMarks = [];
-  const stay = (ls) => ls.flatMap((l, i) => (l.mv ? [] : [i]));
-  const [d, a] = [stay(b.dels), stay(b.adds)];
-  for (let k = 0; k < Math.min(d.length, a.length); k++) {
-    const w = wordDiff(b.dels[d[k]].s, b.adds[a[k]].s);
-    if (w) [delMarks[d[k]], addMarks[a[k]]] = w;
-  }
-  return [b.dels.map((l, i) => lineHTML(l.s, l.i, l.tk, delMarks[i])), b.adds.map((l, i) => lineHTML(l.s, l.i, l.tk, addMarks[i]))];
-}
-
-const TOKEN = /\w+|\s+|[^\w\s]/g;
-
-// wordDiff finds the words that changed between two lines: the runs of
-// characters of each, as [start, end], that the other lacks. A run keeps
-// no spaces at its ends, and one of spaces alone goes: a block realigned,
-// as gofmt does, would light only its gaps.
-function wordDiff(a, b) {
-  if (a.length > MAX_LINE || b.length > MAX_LINE) return null;
-  const ta = a.match(TOKEN) || [];
-  const tb = b.match(TOKEN) || [];
-  const n = ta.length;
-  const m = tb.length;
-  if (!n || !m || n * m > 40000) return null;
-  const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      dp[i][j] = ta[i] === tb[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
-  if (dp[0][0] * 3 < Math.max(n, m)) return null; // lines too different for word highlights to help
-  const ma = [];
-  const mb = [];
-  // mark adds a changed word at p to the run it follows, or starts a run.
-  const mark = (marks, p, word) => {
-    const last = marks[marks.length - 1];
-    if (last?.[1] === p) last[1] += word.length;
-    else marks.push([p, p + word.length]);
-  };
-  let i = 0;
-  let j = 0;
-  let pa = 0;
-  let pb = 0;
-  while (i < n && j < m) {
-    if (ta[i] === tb[j]) {
-      pa += ta[i++].length;
-      pb += tb[j++].length;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      mark(ma, pa, ta[i]);
-      pa += ta[i++].length;
-    } else {
-      mark(mb, pb, tb[j]);
-      pb += tb[j++].length;
-    }
-  }
-  for (; i < n; pa += ta[i++].length) mark(ma, pa, ta[i]);
-  for (; j < m; pb += tb[j++].length) mark(mb, pb, tb[j]);
-  const trim = (s, marks) => marks.flatMap(([from, to]) => {
-    while (from < to && /\s/.test(s[from])) from++;
-    while (to > from && /\s/.test(s[to - 1])) to--;
-    return from < to ? [[from, to]] : [];
-  });
-  return [trim(a, ma), trim(b, mb)];
-}
-
-// ---------- range-diff ----------
-
-const RD_HEAD = /^\s*(-|\d+):\s+(-+|[0-9a-f]+)\s+([=!<>])\s+(-|\d+):\s+(-+|[0-9a-f]+)\s+(.*)$/;
-// A commit only the right side has is new, as the tab and the revisions
-// call it, and in no colour: green is a diff's added lines.
-const RD_STATUS = { '=': 'unchanged', '!': 'changed', '>': 'new', '<': 'dropped' };
-// RD_HOW says how to read a range-diff, on its count line.
-const RD_HOW = 'The commits of the two revisions paired (git range-diff). For a changed commit the first column says how its patch changed, the second is the patch itself.';
-
-function rangeDiffView(pr, text, from, to) {
-  const counts = rangeDiffCounts(text);
-  return el('div', {}, counts && el('p', { class: 'note', title: RD_HOW }, counts), rangeDiffEntries(pr, text, from, to));
-}
-
-// rangeDiffCounts is the line over a range-diff, what it holds rather than
-// how to read it: "13 unchanged · 6 new", the statuses with no commit left
-// out, each dot kept after its word.
-function rangeDiffCounts(text) {
-  const n = {};
-  for (const line of text.split('\n')) {
-    const m = RD_HEAD.exec(line);
-    if (m) n[RD_STATUS[m[3]]] = (n[RD_STATUS[m[3]]] || 0) + 1;
-  }
-  return Object.values(RD_STATUS).filter((s) => n[s]).map((s) => `${num(n[s])} ${s}`).join('\u00a0· ');
-}
-
-// rangeDiffEntries shows the commits a range-diff paired, each linked to its
-// diff in its revision of pr; from is null when every commit is new.
-function rangeDiffEntries(pr, text, from, to) {
-  // side links "3: abc1234" to that commit's diff within its revision: the
-  // label has the usual seven characters of the sha, the lookup the longer
-  // ones range-diff prints. A side the pair lacks is null.
-  const side = (rev, n, sha) => {
-    if (n === '-') return null;
-    const c = (rev?.commits || []).find((x) => x.sha.startsWith(sha));
-    const label = el('code', {}, el('span', { class: 'rd-n' }, `${n}:`), ` ${sha.slice(0, 7)}`);
-    return c ? el('a', { href: prHash(pr, { commit: c.sha, rev: rev.n }), title: `Commit diff in r${rev.n}` }, label) : label;
-  };
-  const entries = [];
-  for (const line of text.split('\n')) {
-    const m = RD_HEAD.exec(line);
-    if (m) {
-      // The same commit on both sides is written once, on the new one.
-      entries.push({
-        left: m[2] === m[5] ? null : side(from, m[1], m[2]),
-        status: RD_STATUS[m[3]],
-        right: side(to, m[4], m[5]),
-        subject: m[6],
-        body: [],
-      });
-    } else if (entries.length && line.startsWith('    ')) {
-      entries[entries.length - 1].body.push(line.slice(4));
-    }
-  }
-  if (!entries.length) return el('div', { class: 'empty' }, 'No commits to compare.');
-  return entries.map(rangeDiffEntry);
-}
-
-// rangeDiffEntry is a commit of a range-diff: its status, its two sides in
-// slots of a fixed width, so the subjects start in line whether a side is
-// missing or not (on a phone the subject goes on a line of its own), and for a changed one the diff of its patch. That one
-// folds as a file does, on its header, its button or za; its header stays
-// under the bars while its patch scrolls by. Every header has the button's
-// slot, so the statuses start in line too. An entry with no patch, new,
-// dropped or unchanged, is a line rather than a card (rd-line): a frame
-// groups a header with its patch, and around one line it only repeats.
-function rangeDiffEntry(e) {
-  const slot = (x) => x || el('span');
-  // An unchanged commit with two sides is the same patch as a new commit,
-  // rebased or committed again: its arrow is the ↻ of a force push, so it
-  // does not read as the same commit without comparing the hashes.
-  const arrow = e.left && e.right && (e.status === 'unchanged'
-    ? el('span', { class: 'rd-arrow', title: 'The same patch in a new commit: rebased' }, '↻')
-    : el('span', { class: 'rd-arrow' }, '→'));
-  const fold = e.body.length > 0 && el('button', { class: 'fold', type: 'button', title: 'Open or close the patch (za)', 'aria-label': 'Open or close the patch', 'aria-expanded': 'true' },
-    el('span', { class: 'chevron' }));
-  const entry = el('div', { class: `rd-entry rd-${e.status}-entry${fold ? '' : ' rd-line'}`, tabindex: '-1' },
-    el('div', {
-      class: 'rd-head',
-      onclick: (ev) => {
-        if (fold && !ev.target.closest('a')) entry.setOpen(!entry.isOpen());
-      },
-    }, fold || el('span', { class: 'fold', 'aria-hidden': 'true' }),
-    el('span', { class: `tag rd-${e.status}` }, e.status),
-    el('span', { class: 'rd-sides' }, slot(e.left), slot(arrow), slot(e.right)),
-    el('span', { class: 'rd-subject' }, e.subject)),
-    fold && el('pre', { class: 'rd-body', html: e.body.map(rdLine).join('') }));
-  if (fold) {
-    entry.isOpen = () => !entry.classList.contains('collapsed');
-    entry.setOpen = (open) => {
-      entry.classList.toggle('collapsed', !open);
-      fold.setAttribute('aria-expanded', String(open));
-    };
-  }
-  return entry;
-}
-
-// RD_FILE is a file's header in a commit's patch, as range-diff writes it:
-// "## path ##" after the outer mark and a space.
-const RD_FILE = /^. ## .+ ##$/;
-
-// rdLine draws a line of a range-diff's body, which is a diff of two
-// patches: its first mark says how the line changed between them, and
-// takes the background; the mark after it, the patch's own, takes the text
-// colour. A hunk of the outer diff is a band, where ]c stops; a file of the
-// patch is a band too, and a hunk of the patch is muted.
-function rdLine(line) {
-  const outer = { '+': 'add', '-': 'del' }[line[0]];
-  const inner = line.startsWith('@@') ? 'hunk' : RD_FILE.test(line) ? 'rd-file' : line.startsWith('@@', 1) ? 'ihunk'
-    : { '+': 'i-add', '-': 'i-del' }[line[1]];
-  const cls = [outer, inner].filter(Boolean).join(' ');
-  return `<span${cls ? ` class="${cls}"` : ''}>${esc(line) || ' '}</span>`;
-}
-
-// ---------- keyboard ----------
-//
-// The keys work as vim's normal mode whenever the focus is not in a text box
-// or a list box; Escape leaves one. A page has two panes, the left column
-// and the main one, and h and l go from one to the other. In a list the
-// cursor is the focus: the rows of the repository page, the links of a left
-// column, its file tree. A diff and the Commits tab go by the scroll position, as j
-// and k always did, since their files are built only near the screen: the
-// current one is the file or commit the keys put the focus on while it is on
-// screen, else the one under the bars. KEYS lists every command; the help
-// is drawn from it.
-
-// KEYS are the commands: their keys, where they work, what they do, and
-// what runs them, given the count typed before and whether there was one.
-const KEYS = [
-  ['j', 'all', 'Next item: pull request, file, commit, link of the left column', (n) => step(n)],
-  ['k', 'all', 'Previous item', (n) => step(-n)],
-  ['gg', 'all', 'First item, or item n; the top of a pull request', (n, counted) => goTo(counted ? n : 1, !counted)],
-  ['G', 'all', 'Last item, or item n', (n, counted) => goTo(counted ? n : Infinity)],
-  ['C-d', 'all', 'Half a screen down', () => half(1)],
-  ['C-u', 'all', 'Half a screen up', () => half(-1)],
-  ['h', 'all', 'To the left column: the views, the files, the revisions, the stack, the review comments', toSide],
-  ['l', 'all', 'Back to the main pane', toMain],
-  ['za', 'all', 'Open or close the file, the patch of a commit in Commits, the commits of a revision, a section of the list, the left column of the list', () => fold('a')],
-  ['zo', 'all', 'Open it', () => fold('o')],
-  ['zc', 'all', 'Close it', () => fold('c')],
-  ['zR', 'all', 'Open every file, every section, or the commits of every revision', () => foldAll(true)],
-  ['zM', 'all', 'Close them all', () => foldAll(false)],
-  ['gt', 'all', 'Next tab: Changes and Commits; in the left column Files, Revisions and Comments; on the list the next repository; n gt the nth',
-    (n, counted) => tab(counted ? n : 0, 1)],
-  ['gT', 'all', 'Previous tab', (n) => tab(0, -n)],
-  ['/', 'all', 'Search: filter the list, find a file of the diff by its path, or filter the file tree', search],
-  [':', 'all', 'Command line', () => ask(':', { done: command, placeholder: 'w, q, e owner/repo#123, set; h lists them' })],
-  ['C-o', 'all', 'Back', () => history.back()],
-  ['C-i', 'all', 'Forward', () => history.forward()],
-  ['?', 'all', 'These keys', help],
-  [']]', 'list', 'Next page', () => pageTo('next')],
-  ['[[', 'list', 'Previous page', () => pageTo('prev')],
-  [']c', 'pr', 'Next hunk', (n) => hunk(n)],
-  ['[c', 'pr', 'Previous hunk', (n) => hunk(-n)],
-  ['v', 'pr', 'Viewed: tick the file, or clear it', viewed],
-  [']r J', 'pr', 'Next push: what it changed; in a commit, the next commit', (n) => push(n)],
-  ['[r K', 'pr', 'Previous push, or commit', (n) => push(-n)],
-  ['n', 'pr', 'Next match of the search', (n) => again(n)],
-  ['N', 'pr', 'Previous match', (n) => again(-n)],
-  ['gs', 'pr', 'This pull request or the whole stack', stackView],
-  ['-', 'pr', 'Up: from a commit to its revisions, from a pull request to the list', up],
-  ['c', 'pr', 'Compare: pick the two revisions, or a preset', compare],
-];
-// COMPARE_KEYS are the keys of the Compare menu, which reads its own: the
-// help lists them.
-const COMPARE_KEYS = [
-  ['j k', 'Next or previous revision'],
-  ['f', 'Make it the left side (From)'],
-  ['t', 'Make it the right side (To)'],
-  ['Space', 'Tick the radio with the focus'],
-  ['Enter', 'Compare'],
-  ['Esc', 'Close'],
-  ['c', 'Close, as Esc does'],
-];
-const COMMANDS = [
-  [':w', 'Mark the revision on the right reviewed, or the stack shown; on the list, save the view: :w name, :w! name to replace'],
-  [':wq', 'Mark it reviewed and go up; also :x'],
-  [':q', 'Go up, as -'],
-  [':e owner/repo#123', 'Open a pull request or a repository; :e alone syncs this one, :e! rebuilds every revision'],
-  [':12', 'Item 12'],
-  [':set', 'split, nosplit, ws, nows (hide whitespace), threads=all|open|none, nobots, nogroupowners, nogroupgen (leave the files in place), engine=delta, algo=histogram, theme=dark, difftheme=dracula; alone, list them'],
-  [':colo dracula', 'The diff theme'],
-  [':h', 'These keys'],
-];
-const NATIVE = [
-  ['Enter', 'Open what has the focus; on a file, open or close it'],
-  ['Tab', 'Every other control, Shift-Tab back; Space and Enter use it'],
-  ['Esc', 'Leave a text box or a list box, close a picker, drop a count'],
-  ['C-Enter', 'In the box of a review comment, save the draft (Cmd-Enter on a Mac)'],
-];
-
-const CTRL_KEYS = new Set(['C-d', 'C-u', 'C-o', 'C-i']);
-const PREFIXES = new Set(['g', 'z', '[', ']']);
-let count = ''; // the count typed so far
-let prefix = ''; // the first key of a two-key command
-let lastRow = null; // the address of the row of the list the focus was on last
-let lastRowIndex = 0; // and its place among the rows, where the focus goes when the row left
-let lastRowOpens = ''; // and the section opening it moves it to, if any
-let lastSearch = '';
-
-// showcmd shows the keys typed half way, as vim's showcmd.
-const showcmd = el('kbd', { class: 'showcmd', hidden: true });
-const showKeys = () => {
-  showcmd.textContent = count + prefix;
-  showcmd.hidden = !showcmd.textContent;
-};
-const resetKeys = () => {
-  count = '';
-  prefix = '';
-  showKeys();
-};
-
-// isTextBox tells whether keys typed in t go into it rather than run commands.
-const isTextBox = (t) => t instanceof Element && (t.isContentEditable
-  || t.matches('textarea, select, input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"])'));
-
-function onKey(e) {
-  if (!asking && !cmdline.classList.contains('idle')) say('');
-  if (e.defaultPrevented || e.isComposing) return;
-  if (escaped(e)) {
-    escape(e);
-    return;
-  }
-  if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.matches?.('section.file, .rd-entry')) {
-    e.preventDefault();
-    enter(e.target);
-    return;
-  }
-  // Keys typed in a dialog stay there, as do keys while the review dialog
-  // holds the page, its text box left.
-  if (e.key.length !== 1 || isTextBox(e.target) || e.target.closest?.('details.picker[open], dialog') || reviewBox?.open) return;
-  // AltGr types [ and ] on many layouts; Windows tells it as Ctrl and Alt.
-  const altGr = e.getModifierState('AltGraph') || (e.ctrlKey && e.altKey);
-  if (e.metaKey || (e.altKey && !altGr && /^[a-z0-9]$/i.test(e.key))) return;
-  const key = e.ctrlKey && !altGr ? `C-${e.key}` : e.key;
-  if (key.startsWith('C-') && !CTRL_KEYS.has(key)) return;
-  if (!prefix && /^[0-9]$/.test(key) && (count || key !== '0')) {
-    count = (count + key).slice(0, 4);
-  } else if (!prefix && PREFIXES.has(key)) {
-    prefix = key;
-  } else {
-    const seq = prefix + key;
-    const n = Number(count) || 1;
-    const counted = count !== '';
-    const bound = KEYS.find(([keys]) => keys.split(' ').includes(seq));
-    resetKeys();
-    // A first key that starts nothing lets the second one go alone.
-    if (!bound) {
-      if (seq !== key) onKey(e);
-      return;
-    }
-    e.preventDefault();
-    bound[3](n, counted);
-    return;
-  }
-  e.preventDefault();
-  showKeys();
-}
-
-// escape drops the keys typed half way and the open pickers, and leaves a
-// text box, keeping its text (a search box would clear itself), or any
-// control of the composer, which stays open: the keys go back to the page.
-function escape(e) {
-  resetKeys();
-  for (const picker of document.querySelectorAll('details.picker[open]')) picker.open = false;
-  if ((isTextBox(e.target) || composer?.contains(e.target)) && e.target === document.activeElement) {
-    e.preventDefault();
-    e.target.blur();
-  }
-}
-
-// enter opens or closes the file with the focus, or opens the commit of the
-// Commits tab with the focus, on its new side when it has one.
 function enter(item) {
   if (item.matches('.rd-entry')) [...item.querySelectorAll('.rd-head a')].at(-1)?.click();
   else setFileOpen(item, !item.isOpen());
@@ -8801,7 +5053,7 @@ function enter(item) {
 // keepFocus draws box again, then gives the focus back to the control with
 // the same data-key, when the keyboard had put it there, or to fallback when
 // that control is gone. A control a click focused is let go, as before, so j
-// and k still jump files after a click.
+
 function keepFocus(box, draw, fallback) {
   const at = document.activeElement;
   const key = box.contains(at) && at.matches(':focus-visible') && at.dataset.key;
@@ -8814,7 +5066,8 @@ function keepFocus(box, draw, fallback) {
   if (to?.matches?.(text) && at.matches(text)) to.setSelectionRange(at.selectionStart, at.selectionEnd, at.selectionDirection);
 }
 
-const onPR = () => document.body.dataset.page === 'pr';
+const onPR = () => true;
+let lastRow = null; // the list's; toMain goes there on the list page only
 // shown tells whether x is drawn. A closed details still lays out what it
 // hides, so offsetParent alone counts its rows as shown, where focus() fails;
 // its summary shows.
@@ -9294,8 +5547,8 @@ function pageTo(rel) {
 // to its revisions, from a pull request to the list.
 function up() {
   if (!current?.pr) return;
-  const back = (current.sel?.commit && current.bar.querySelector('[data-key="revisions"]')) || crumb.querySelector('a');
-  if (back) location.hash = back.getAttribute('href');
+  const back = (current.sel?.commit && current.bar.querySelector('[data-key="revisions"]')) || null;
+  location.hash = back ? back.getAttribute('href') : current.listHash;
 }
 
 // search filters the list, in its box, or the file tree, in its box, with
@@ -9381,59 +5634,6 @@ function again(n) {
   else say(`/${lastSearch}`);
 }
 
-// command runs what the command line got: :w marks reviewed, or saves the
-// filters of the list; :q goes up and :wq does both; :e opens a pull request
-// or a repository, or syncs the one shown; :12 goes to item 12; :set changes
-// the options and :colo the diff theme; :h shows the keys.
-async function command(text) {
-  const t = text.trim();
-  if (!t) return;
-  if (/^\d+$/.test(t)) {
-    goTo(Number(t));
-    return;
-  }
-  const [, name, bang, arg] = /^(\w+)(!?)\s*(.*)$/.exec(t) || [];
-  const page = current?.sel ? current : null;
-  switch (name) {
-    case 'w':
-      if (page) write(page);
-      else if (view?.write) say(...(await view.write(arg, Boolean(bang))));
-      return;
-    case 'wq':
-    case 'x':
-      if (page && (await write(page)) && current === page) up();
-      return;
-    case 'q':
-      up();
-      return;
-    case 'e':
-      if (arg) {
-        const hash = targetHash(arg);
-        if (hash) location.hash = hash;
-        else say(`Not a pull request or a repository: ${arg}`, true);
-      } else if (page) {
-        syncNow(page, Boolean(bang));
-      } else {
-        route();
-      }
-      return;
-    case 'set':
-    case 'se':
-      setOptions(arg);
-      return;
-    case 'colo':
-    case 'colorscheme':
-      setOptions(arg ? `difftheme=${arg}` : 'difftheme');
-      return;
-    case 'h':
-    case 'help':
-      help();
-      return;
-    default:
-      say(`Not a command: ${t}`, true);
-  }
-}
-
 // write marks what the page shows reviewed, as its button does: the revision
 // on the right, or the stack shown. It tells whether the mark is on.
 async function write(page) {
@@ -9516,123 +5716,7 @@ function setOptions(arg) {
 
 // help shows the keys and the commands in a dialog, which Escape, q or ?
 // closes, as a click outside it does.
-let helpBox = null;
-function help() {
-  if (!helpBox) {
-    const kbd = (keys) => keys.split(' ').map((k) => el('kbd', {}, k.replace(/^C-/, 'Ctrl-')));
-    const list = (title, rows) => [el('h3', {}, title), el('dl', {}, rows.map(([keys, what]) => [el('dt', {}, kbd(keys)), el('dd', {}, what)]))];
-    const keys = (where) => KEYS.filter((k) => k[1] === where).map(([k, , what]) => [k, what]);
-    helpBox = el('dialog', {
-      class: 'keys',
-      'aria-label': 'Keys',
-      onclick: (e) => e.target === helpBox && helpBox.close(),
-      onkeydown: (e) => {
-        if (e.key !== 'q' && e.key !== '?') return;
-        e.preventDefault();
-        helpBox.close();
-      },
-    }, el('div', { class: 'keys-body' },
-      el('div', { class: 'keys-head' },
-        el('h2', {}, 'Keys'),
-        el('span', { class: 'muted small' }, 'as in vim: a count before a key repeats it'),
-        el('span', { class: 'spacer' }),
-        el('button', { class: 'btn small ctl', type: 'button', onclick: () => helpBox.close() }, 'Close')),
-      list('Everywhere', keys('all')), list('Pull request list', keys('list')), list('Pull request', keys('pr')),
-      list('In the Compare menu', COMPARE_KEYS),
-      el('h3', {}, 'Commands'),
-      el('dl', {}, COMMANDS.map(([c, what]) => [el('dt', {}, el('kbd', {}, c)), el('dd', {}, what)])),
-      list('And the browser’s', NATIVE)));
-    document.body.append(helpBox);
-  }
-  // The dialog takes the focus itself, not its Close button, which would
-  // open lit by a ring; the keys still scroll it.
-  if (!helpBox.open) {
-    helpBox.showModal();
-    helpBox.focus();
-  }
-}
 
-// The command line sits at the foot of the window, as vim's: ':' takes a
-// command, '/' a search, which runs as it is typed, and messages show there
-// until the next key. Idle, it shows the keys of the page, which a screen
-// reader leaves out: its status is the messages. asking is what the line
-// asks for: its input, done and cancel run as it changes, on Enter and on
-// Escape.
-let asking = null;
-const cmdMark = el('span', { class: 'cmd-mark' });
-const cmdInput = el('input', { type: 'text', hidden: true, autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Command line' });
-const cmdText = el('span', { class: 'cmd-text', role: 'status' });
-const hints = el('span', { class: 'hints', 'aria-hidden': 'true' });
-const cmdline = el('form', {
-  class: 'cmdline idle',
-  onsubmit: (e) => {
-    e.preventDefault();
-    const was = asking;
-    closeCmd();
-    was?.done(cmdInput.value);
-  },
-}, cmdMark, cmdInput, cmdText, hints);
-cmdInput.addEventListener('input', () => asking?.input?.(cmdInput.value));
-// Escape, or Backspace on an empty line, cancels it, as does leaving it for
-// another part of the page; another window leaves it as it is.
-cmdInput.addEventListener('keydown', (e) => {
-  if (!escaped(e) && !(e.key === 'Backspace' && !cmdInput.value && !e.isComposing)) return;
-  e.preventDefault();
-  cancelCmd();
-});
-cmdInput.addEventListener('blur', () => asking && document.hasFocus() && cancelCmd());
-
-// ask opens the command line; it gives the focus back to cmdFrom when it
-// closes from the keyboard. While it asks, the line takes the page's fill
-// and a full edge, as a text box does, and how.placeholder says what it
-// takes.
-let cmdFrom = null;
-function ask(mark, how) {
-  cmdFrom = document.activeElement;
-  asking = how;
-  cmdMark.textContent = mark;
-  cmdInput.value = '';
-  cmdInput.placeholder = how.placeholder || '';
-  cmdInput.hidden = false;
-  cmdText.textContent = '';
-  cmdline.classList.remove('error', 'idle');
-  cmdline.classList.add('asking');
-  cmdInput.focus();
-}
-
-function closeCmd() {
-  asking = null;
-  cmdline.classList.remove('asking');
-  if (document.activeElement === cmdInput) {
-    if (cmdFrom?.isConnected && cmdFrom !== document.body) cmdFrom.focus({ preventScroll: true });
-    else cmdInput.blur();
-  }
-  say('');
-}
-
-function cancelCmd() {
-  const was = asking;
-  closeCmd();
-  was?.cancel?.();
-}
-
-// say shows a message on the command line until the next key, an error in
-// red; an empty one leaves the line idle, with the keys of the page.
-function say(text, error = false) {
-  if (asking) return;
-  cmdMark.textContent = '';
-  cmdInput.hidden = true;
-  cmdText.textContent = text;
-  cmdline.classList.toggle('error', error);
-  cmdline.classList.toggle('idle', !text);
-  if (!text) showHints();
-}
-
-// HINTS are the keys the idle command line shows on each kind of page,
-// which hintMode tells: the few a review goes by, and ? for the rest; or
-// those of the composer while it has the focus: of a comment, or of why a
-// line takes none. A pull request that did not load shows home's. The
-// Commits tab lists commits, not files, and its left column the revisions.
 const HINTS = {
   home: [[':e', 'open a repository or pull request'], ['?', 'all keys']],
   list: [['j k', 'move'], ['Enter', 'open'], ['za', 'fold section'], ['/', 'filter'], [']] [[', 'pages'], ['h', 'views'], ['?', 'all keys']],
@@ -9655,51 +5739,174 @@ function hintMode() {
 }
 
 // showHints puts the keys of the page in the command line, which shows them
-// while it is idle; a message showing stays.
-function showHints() {
-  hints.replaceChildren(...HINTS[hintMode()].map(([keys, what]) => el('span', {},
-    keys.split(' ').map((k) => el('kbd', {}, k.replace(/^C-/, 'Ctrl-'))), what)));
+
+// ---------- mounting ----------
+
+// mountPR gives the page its container; it returns what unmounts it. A
+// change of theme that changes what an external engine draws draws the
+// diff again, as :set theme did.
+export function mountPR(container) {
+  app = container;
+  readSizes();
+  let before = current?.sel && JSON.stringify(engineOptions(current));
+  const unwatch = prefStore.subscribe(() => {
+    if (!current?.sel) return;
+    const now = JSON.stringify(engineOptions(current));
+    if (before && now !== before) load(current, true);
+    before = now;
+    updateView(current);
+  });
+  return () => {
+    unwatch();
+    closeComposer();
+    reviewBox?.close();
+    if (current?.pr) backTo = prHash(current.pr);
+    current?.titleWatch?.disconnect();
+    current = null;
+    app = document.createElement('div');
+  };
 }
 
-// The focus tells which row of the list toMain goes back to, and where the
-// focus goes when that row leaves the list; resting on a link, as the
-// pointer does, starts computing the view it leads to.
+// backTo is the address of the pull request last shown, for the list to put
+// its focus on.
+export let backTo = null;
+
+// show opens a pull request, or shows what the address picks of the one
+// open. Keys typed half way and an open menu go with what was shown, as the
+// old router had them.
+export function show(owner, repo, number) {
+  for (const picker of document.querySelectorAll('details.picker[open]')) picker.open = false;
+  say('');
+  return openPR(owner, repo, number);
+}
+
+// The focus on a file lights its row in the tree; resting on a link of the
+// pull request, as the pointer does, starts computing the view it leads to.
 let focusTimer = 0;
 document.addEventListener('focusin', (e) => {
-  if (e.target.matches?.('table.prs a.pr-title')) {
-    lastRow = e.target.getAttribute('href');
-    lastRowIndex = Math.max(0, [...app.querySelectorAll('table.inbox a.pr-title')].indexOf(e.target));
-    lastRowOpens = e.target.closest('tr')?.dataset.opens || '';
-  }
+  if (!current) return;
   if (e.target.matches?.('section.file')) markFile();
   clearTimeout(focusTimer);
   const a = e.target.closest?.('a[href^="#/pr/"]');
   if (a) focusTimer = setTimeout(() => document.activeElement === a && prefetch(a), 300);
 });
-window.addEventListener('blur', resetKeys);
-document.addEventListener('mousedown', resetKeys);
 
-document.querySelector('.topbar .hint').before(trackForm('Open owner/repo#123 or a GitHub URL', { compact: true }));
-document.querySelector('.topbar .hint').addEventListener('click', help);
-document.body.append(cmdline, showcmd);
-readSizes();
-document.querySelector('.topbar').append(themePicker());
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTheme(prefs.theme, prefs.diffTheme));
-pollUpdates();
-setInterval(pollUpdates, UPDATES_EVERY);
-api('/emojis').then((found) => {
-  emoji = found;
-  for (const name of document.querySelectorAll('.label-name')) name.textContent = labelName(name.dataset.name);
-}).catch(() => {});
-// A remembered engine no longer installed gives way to the built-in view,
-// and stays remembered for when it is installed again.
-api('/engines').then((found) => {
-  engines = found;
-  const gone = !engines[prefs.engine];
-  if (gone) prefs.engine = 'builtin';
-  updateView(current);
-  if (gone && current?.sel) load(current, true);
-}).catch(() => {});
-window.addEventListener('hashchange', route);
-document.addEventListener('keydown', onKey);
-route();
+// keyActions are the vim keys' actions on a pull request (features/keys).
+export const keyActions = {
+  step, goTo, half, toSide, toMain, fold, foldAll, tab, search, again, hunk, viewed, push, stackView, up, compare,
+  enter: (item) => {
+    if (!item.matches?.('section.file, .rd-entry')) return false;
+    enter(item);
+    return true;
+  },
+  write: async () => {
+    if (current?.sel) await write(current);
+  },
+  quit: () => up(),
+  wq: async () => {
+    const page = current?.sel ? current : null;
+    if (page && (await write(page)) && current === page) up();
+  },
+  edit: (arg, bang) => {
+    if (arg) {
+      const hash = targetHash(arg);
+      if (hash) location.hash = hash;
+      else say(`Not a pull request or a repository: ${arg}`, true);
+    } else if (current?.sel) {
+      syncNow(current, Boolean(bang));
+    }
+  },
+  item: (n) => goTo(n),
+  // set changes an option of :set the page owns, drawing the diff again;
+  // the theme and the diff theme the keys module sets itself.
+  set: (name, value) => {
+    const key = OPTION_NAMES[name] || name;
+    const o = OPTIONS[key];
+    if (!o || key === 'theme' || key === 'difftheme') return false;
+    o.set(value);
+    return true;
+  },
+  hintMode: () => hintMode(),
+};
+
+// A picture that does not load gives way to its letter. The diff draws the
+// threads under its lines as HTML, which keeps no handler: one listener
+// hears them all.
+document.addEventListener('error', (e) => {
+  if (e.target instanceof HTMLImageElement && e.target.matches('img.avatar')) e.target.replaceWith(avatarLetter(e.target.dataset.login));
+}, true);
+
+
+// What the diff (features/diff/diff.js) takes of the page.
+const setViewedQueue = (p) => {
+  viewedQueue = p;
+};
+export {
+  again,
+  api,
+  commentLine,
+  compare,
+  current,
+  diffParams,
+  draftAct,
+  draftItem,
+  draftsOf,
+  drawReview,
+  effortChip,
+  el,
+  engineOptions,
+  esc,
+  escaped,
+  fetchView,
+  find,
+  focusItem,
+  fold,
+  groupNote,
+  groupTitle,
+  hiddenText,
+  hunk,
+  jumpTo,
+  keepFocus,
+  lineNotes,
+  lineThread,
+  lines,
+  load,
+  markFile,
+  menu,
+  noteHTML,
+  num,
+  openComposer,
+  ownerGroups,
+  ownerName,
+  ownership,
+  pinKeeper,
+  pinned,
+  plural,
+  prHash,
+  prPath,
+  prefs,
+  push,
+  roveStop,
+  screenBottom,
+  scrollToFile,
+  scrollToLine,
+  search,
+  showPicked,
+  shown,
+  sideLit,
+  step,
+  stickyOffset,
+  threadAct,
+  threadBox,
+  threadHidden,
+  threadKept,
+  threadShown,
+  threadsOf,
+  up,
+  updateView,
+  view,
+  viewed,
+  viewedQueue,
+  when,
+  setViewedQueue,
+};

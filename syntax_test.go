@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"os/exec"
 	"reflect"
 	"regexp"
@@ -25,7 +26,7 @@ process.stdout.write(JSON.stringify(cases.map(({ path, lines, marks }) => {
 })));
 `
 
-// TestSyntax runs web/syntax.js in node, when it is installed: the colours
+// TestSyntax runs web/src/lib/syntax.js in node, when it is installed: the colours
 // of the built-in view, by the language of a file's path, over lines that go
 // on from the line before.
 func TestSyntax(t *testing.T) {
@@ -373,11 +374,11 @@ func TestSyntax(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, err := webFS.ReadFile("web/syntax.js")
+	src, err := os.ReadFile("web/src/lib/syntax.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("node", "-")
+	cmd := exec.Command("node", "--input-type=module", "-")
 	cmd.Stdin = strings.NewReader(string(src) + "\nconst cases = " + string(input) + ";\n" + syntaxHarness)
 	out, err := cmd.Output()
 	if err != nil {
@@ -396,11 +397,11 @@ func TestSyntax(t *testing.T) {
 	}
 }
 
-// TestSyntaxColours checks that every theme of style.css colours every role
+// TestSyntaxColours checks that every theme of diff.css colours every role
 // of the syntax colours, so that no diff theme draws code in its text colour
 // alone.
 func TestSyntaxColours(t *testing.T) {
-	css, err := webFS.ReadFile("web/style.css")
+	css, err := os.ReadFile("web/src/styles/diff.css")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +410,7 @@ func TestSyntaxColours(t *testing.T) {
 		roles[m[1]] = true
 	}
 	if len(roles) == 0 {
-		t.Fatal("style.css colours no syntax")
+		t.Fatal("diff.css colours no syntax")
 	}
 	themes := 0
 	for _, m := range regexp.MustCompile(`(?s)\n([^\n{}]*data-(?:diff-)?theme[^\n{}]*)\{([^{}]*--ansi-0:[^{}]*)\}`).FindAllStringSubmatch(string(css), -1) {
@@ -421,6 +422,6 @@ func TestSyntaxColours(t *testing.T) {
 		}
 	}
 	if themes < 8 {
-		t.Errorf("found %d themes in style.css, want 8", themes)
+		t.Errorf("found %d themes in diff.css, want 8", themes)
 	}
 }

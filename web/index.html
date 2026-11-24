@@ -1,42 +1,32 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>dejadiff</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3.5' fill='%23005ec6'/%3E%3Cpath d='M4 5h8M4 8h5M4 11h8' stroke='white' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css">
-  <script>
-    // applyTheme puts the saved theme and diff theme on before the
-    // first paint, so the page never flashes another one; app.js calls it
-    // again when they change. "system" becomes light or dark here.
-    function applyTheme() {
-      const saved = (key) => {
-        try {
-          return JSON.parse(localStorage.getItem(key));
-        } catch {
-          return null;
-        }
-      };
-      const root = document.documentElement;
-      const theme = saved('dejadiff:theme') || 'system';
-      root.dataset.theme = theme !== 'system' ? theme : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-      const diff = saved('dejadiff:diff-theme');
-      if (diff) root.dataset.diffTheme = diff;
-      else delete root.dataset.diffTheme;
-    }
-    applyTheme();
-  </script>
-</head>
-<body>
-  <header class="topbar">
-    <a class="brand" href="#/">deja<span>diff</span></a>
-    <nav id="crumb" class="crumb"></nav>
-    <span class="spacer"></span>
-    <button class="btn ctl hint" type="button" title="Keyboard shortcuts (?)"><kbd>?</kbd> Keys</button>
-  </header>
-  <main id="app"></main>
-  <script src="syntax.js"></script>
-  <script src="app.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>dejadiff</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect width='24' height='24' rx='6' fill='%23141414'/%3E%3Crect x='3.5' y='5' width='9' height='14' rx='2.5' stroke='%23999999' stroke-width='1.6'/%3E%3Crect x='11.5' y='5' width='9' height='14' rx='2.5' fill='%233fbfa826' stroke='%233fbfa8' stroke-width='1.6'/%3E%3C/svg%3E" />
+    <script>
+      // The saved theme and diff theme go on before the first paint, so the
+      // page never flashes another one; lib/theme.ts keeps them on after.
+      (function () {
+        var saved = function (key) {
+          try {
+            return JSON.parse(localStorage.getItem(key));
+          } catch (e) {
+            return null;
+          }
+        };
+        var root = document.documentElement;
+        var theme = saved('dejadiff:theme') || 'system';
+        var dark = theme.indexOf('dark') === 0 || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+        if (dark) root.classList.add('dark');
+        var diff = saved('dejadiff:diff-theme');
+        if (diff && diff !== 'auto') root.dataset.diffTheme = diff;
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
 </html>

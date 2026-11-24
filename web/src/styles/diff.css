@@ -1,0 +1,834 @@
+/* ---------- the diff's colours ----------
+
+   The diff bodies (.diff-scope) take tokens of their own, prefixed --d- where
+   the page's shadcn tokens have the same name, so a diff theme recolours the
+   code without touching the controls around it. Without a diff theme they
+   follow the page: light, or the dark grey. A diff theme is put on <html
+   data-diff-theme>; a theme's block may set only some tokens, the rest come
+   from the page's. engine_test.go and syntax_test.go read these blocks. */
+
+.diff-scope, :root[data-diff-theme="light"] .diff-scope {
+  color-scheme: light;
+  --d-bg: #ffffff;
+  --d-bg-subtle: #f6f8fa;
+  --d-bg-inset: #eff2f5;
+  --d-border: #d1d9e0;
+  --d-border-muted: #e4e8ec;
+  --d-fg: #1f2328;
+  --d-muted: #59636e;
+  --d-accent: #005ec6;
+  --d-accent-bg: #ddf4ff;
+  --add-fg: #00712b;
+  --add-bg: #e6ffec;
+  --add-ln: #ccffd8;
+  --add-x: #abf2bc;
+  --del-fg: #c30c25;
+  --del-bg: #ffebe9;
+  --del-ln: #ffd7d5;
+  --del-x: #ff818266;
+  --warn-fg: #7d4e00;
+  --warn-bg: #fff8c5;
+  --warn-border: #d4a72c66;
+  --force: #a64200;
+  --push: #00712b;
+  --initial: #8250df;
+  --initial-bg: #fbefff;
+  --d-selection: #0969da33;
+  --ansi-dim: 0.7;
+  --ansi-0: #24292f; --ansi-1: #cf222e; --ansi-2: #116329; --ansi-3: #4d2d00;
+  --ansi-4: #0969da; --ansi-5: #8250df; --ansi-6: #1b7c83; --ansi-7: #6e7781;
+  --ansi-8: #57606a; --ansi-9: #a40e26; --ansi-10: #1a7f37; --ansi-11: #633c01;
+  --ansi-12: #218bff; --ansi-13: #a475f9; --ansi-14: #3192aa; --ansi-15: #8c959f;
+  --syn-comment: #59636e; --syn-keyword: #cf222e; --syn-string: #0a3069; --syn-constant: #0550ae;
+  --syn-entity: #6639ba; --syn-variable: #953800; --syn-tag: #116329;
+}
+
+.dark .diff-scope {
+  color-scheme: dark;
+  /* The page's dark grey under GitHub dark's syntax colours, with added and
+     deleted lines a step softer than GitHub's. */
+  --d-bg: #1a1a1a;
+  --d-bg-subtle: #202020;
+  --d-bg-inset: #141414;
+  --d-border: #2f2f2f;
+  --d-border-muted: #272727;
+  --d-fg: #e5e5e5;
+  --d-muted: #999999;
+  --d-accent: #9ba3f7;
+  --d-accent-bg: #20223a;
+  --add-fg: #56c26a;
+  --add-bg: #182a20;
+  --add-ln: #22462e;
+  --add-x: #2ea0435c;
+  --del-fg: #f47a70;
+  --del-bg: #2c1b1f;
+  --del-ln: #50272c;
+  --del-x: #f851495c;
+  --warn-fg: #e2b341;
+  --warn-bg: #2a2518;
+  --warn-border: #bb800966;
+  --force: #f0883e;
+  --push: #56c26a;
+  --initial: #ab7df8;
+  --initial-bg: #261d36;
+  --d-selection: #7c86f040;
+  --ansi-dim: 0.6;
+  --ansi-0: #484f58; --ansi-1: #ff7b72; --ansi-2: #3fb950; --ansi-3: #d29922;
+  --ansi-4: #58a6ff; --ansi-5: #bc8cff; --ansi-6: #39c5cf; --ansi-7: #b1bac4;
+  --ansi-8: #6e7681; --ansi-9: #ffa198; --ansi-10: #56d364; --ansi-11: #e3b341;
+  --ansi-12: #79c0ff; --ansi-13: #d2a8ff; --ansi-14: #56d4dd; --ansi-15: #e5e5e5;
+  --syn-comment: #999999; --syn-keyword: #ff7b72; --syn-string: #a5d6ff; --syn-constant: #79c0ff;
+  --syn-entity: #d2a8ff; --syn-variable: #ffa657; --syn-tag: #7ee787;
+}
+
+:root[data-diff-theme="light-hc"] .diff-scope {
+  color-scheme: light;
+  --d-bg: #ffffff;
+  --d-bg-subtle: #e6eaef;
+  --d-bg-inset: #d6dce3;
+  --d-border: #20252c;
+  --d-border-muted: #88929d;
+  --d-fg: #0e1116;
+  --d-muted: #424a53;
+  --d-accent: #0349b4;
+  --d-accent-bg: #dff7ff;
+  --add-fg: #055d20;
+  --add-bg: #d2fedb;
+  --add-ln: #a8f2ba;
+  --add-x: #43c663;
+  --del-fg: #a0111f;
+  --del-bg: #fff0ee;
+  --del-ln: #ffccc7;
+  --del-x: #ee5a5d;
+  --warn-fg: #603700;
+  --warn-bg: #fcf7be;
+  --warn-border: #744500;
+  --force: #873800;
+  --push: #055d20;
+  --initial: #622cbc;
+  --initial-bg: #faf0fe;
+  --d-selection: #0349b426;
+  --ansi-dim: 0.8;
+  --ansi-0: #0e1116; --ansi-1: #a0111f; --ansi-2: #024c1a; --ansi-3: #3f2200;
+  --ansi-4: #0349b4; --ansi-5: #622cbc; --ansi-6: #1b7c83; --ansi-7: #66707b;
+  --ansi-8: #4b535d; --ansi-9: #86061d; --ansi-10: #055d20; --ansi-11: #4e2c00;
+  --ansi-12: #1168e3; --ansi-13: #844ae7; --ansi-14: #3192aa; --ansi-15: #88929d;
+  --syn-comment: #424a53; --syn-keyword: #a0111f; --syn-string: #032563; --syn-constant: #023b95;
+  --syn-entity: #622cbc; --syn-variable: #702c00; --syn-tag: #024c1a;
+}
+
+:root[data-diff-theme="dark"] .diff-scope {
+  color-scheme: dark;
+  --d-bg: #0d1117;
+  --d-bg-subtle: #151b23;
+  --d-bg-inset: #010409;
+  --d-border: #3d444d;
+  --d-border-muted: #2a313a;
+  --d-fg: #e6edf3;
+  --d-muted: #9198a1;
+  --d-accent: #4493f8;
+  --d-accent-bg: #121d2f;
+  --add-fg: #3fb950;
+  --add-bg: #12261e;
+  --add-ln: #1b4721;
+  --add-x: #2ea04366;
+  --del-fg: #fe564d;
+  --del-bg: #25171c;
+  --del-ln: #542426;
+  --del-x: #f8514966;
+  --warn-fg: #e3b341;
+  --warn-bg: #272115;
+  --warn-border: #bb800966;
+  --force: #f0883e;
+  --push: #3fb950;
+  --initial: #ab7df8;
+  --initial-bg: #231a35;
+  --d-selection: #1f6feb40;
+  --ansi-dim: 0.6;
+  --ansi-0: #484f58; --ansi-1: #ff7b72; --ansi-2: #3fb950; --ansi-3: #d29922;
+  --ansi-4: #58a6ff; --ansi-5: #bc8cff; --ansi-6: #39c5cf; --ansi-7: #b1bac4;
+  --ansi-8: #6e7681; --ansi-9: #ffa198; --ansi-10: #56d364; --ansi-11: #e3b341;
+  --ansi-12: #79c0ff; --ansi-13: #d2a8ff; --ansi-14: #56d4dd; --ansi-15: #f0f6fc;
+  --syn-comment: #9198a1; --syn-keyword: #ff7b72; --syn-string: #a5d6ff; --syn-constant: #79c0ff;
+  --syn-entity: #d2a8ff; --syn-variable: #ffa657; --syn-tag: #7ee787;
+}
+
+:root[data-diff-theme="dark-dimmed"] .diff-scope {
+  color-scheme: dark;
+  --d-bg: #22272e;
+  --d-bg-subtle: #2d333b;
+  --d-bg-inset: #1c2128;
+  --d-border: #444c56;
+  --d-border-muted: #373e47;
+  /* The text is GitHub's emphasis and muted a little darker than theirs:
+     a step between the two the eye can see, and muted still 4.5:1 on a
+     hovered row of --d-bg-subtle. */
+  --d-fg: #cdd9e5;
+  --d-muted: #9aa7b5;
+  --d-accent: #70abff;
+  --d-accent-bg: #263346;
+  --add-fg: #6bc46d;
+  --add-bg: #263730;
+  --add-ln: #2f4f39;
+  --add-x: #46954a4d;
+  --del-fg: #ff867c;
+  --del-bg: #3a2b31;
+  --del-ln: #5a3438;
+  --del-x: #e5534b4d;
+  --warn-fg: #daaa3f;
+  --warn-bg: #37332a;
+  --warn-border: #ae7c1466;
+  --force: #f2924c;
+  --push: #6bc46d;
+  --initial: #c194ff;
+  --initial-bg: #343249;
+  --d-selection: #4184e433;
+  --ansi-dim: 0.75;
+  --ansi-0: #545d68; --ansi-1: #f47067; --ansi-2: #57ab5a; --ansi-3: #c69026;
+  --ansi-4: #539bf5; --ansi-5: #b083f0; --ansi-6: #39c5cf; --ansi-7: #909dab;
+  --ansi-8: #636e7b; --ansi-9: #ff938a; --ansi-10: #6bc46d; --ansi-11: #daaa3f;
+  --ansi-12: #6cb6ff; --ansi-13: #dcbdfb; --ansi-14: #56d4dd; --ansi-15: #cdd9e5;
+  --syn-comment: #9eabb9; --syn-keyword: #f4766d; --syn-string: #96d0ff; --syn-constant: #6cb6ff;
+  --syn-entity: #dcbdfb; --syn-variable: #f69d50; --syn-tag: #8ddb8c;
+}
+
+:root[data-diff-theme="dark-hc"] .diff-scope {
+  color-scheme: dark;
+  --d-bg: #0a0c10;
+  --d-bg-subtle: #272b33;
+  --d-bg-inset: #010409;
+  --d-border: #7a828e;
+  --d-border-muted: #525964;
+  --d-fg: #f0f3f6;
+  --d-muted: #b7bdc8;
+  --d-accent: #71b7ff;
+  --d-accent-bg: #122234;
+  --add-fg: #26cd4d;
+  --add-bg: #0a2516;
+  --add-ln: #0b4220;
+  --add-x: #09b43a66;
+  --del-fg: #ff6a69;
+  --del-bg: #2f1a1d;
+  --del-ln: #5c2629;
+  --del-x: #ff6a6966;
+  --warn-fg: #f0b72f;
+  --warn-bg: #2e2412;
+  --warn-border: #f0b72f99;
+  --force: #e7811d;
+  --push: #26cd4d;
+  --initial: #b780ff;
+  --initial-bg: #251c3a;
+  --d-selection: #409eff59;
+  --ansi-dim: 0.7;
+  --ansi-0: #7a828e; --ansi-1: #ff9492; --ansi-2: #26cd4d; --ansi-3: #f0b72f;
+  --ansi-4: #71b7ff; --ansi-5: #cb9eff; --ansi-6: #39c5cf; --ansi-7: #d9dee3;
+  --ansi-8: #9ea7b3; --ansi-9: #ffb1af; --ansi-10: #4ae168; --ansi-11: #f7c843;
+  --ansi-12: #91cbff; --ansi-13: #dbb7ff; --ansi-14: #56d4dd; --ansi-15: #ffffff;
+  --syn-comment: #bdc4cc; --syn-keyword: #ff9492; --syn-string: #addcff; --syn-constant: #91cbff;
+  --syn-entity: #dbb7ff; --syn-variable: #ffb757; --syn-tag: #72f088;
+}
+
+:root[data-diff-theme="solarized-light"] .diff-scope {
+  color-scheme: light;
+  --d-bg: #fdf6e3;
+  --d-bg-subtle: #eee8d5;
+  --d-border: #d6cfb9;
+  --d-border-muted: #e6dfc9;
+  --d-fg: #073642;
+  --d-muted: #546a71;
+  --d-accent: #1e6aa3;
+  --add-fg: #5b6a00;
+  --add-bg: #ebe8c1;
+  --add-ln: #dcdca6;
+  --add-x: #85990059;
+  --del-fg: #b52a27;
+  --del-bg: #f9decd;
+  --del-ln: #f3c8b8;
+  --del-x: #dc322f40;
+  --d-selection: #268bd233;
+  --ansi-dim: 0.75;
+  --ansi-0: #073642; --ansi-1: #b52a27; --ansi-2: #5b6a00; --ansi-3: #7d5e00;
+  --ansi-4: #1e6aa3; --ansi-5: #a8296a; --ansi-6: #1a7068; --ansi-7: #eee8d5;
+  --ansi-8: #002b36; --ansi-9: #cb4b16; --ansi-10: #586e75; --ansi-11: #657b83;
+  --ansi-12: #839496; --ansi-13: #6c71c4; --ansi-14: #93a1a1; --ansi-15: #fdf6e3;
+  --syn-comment: #56686d; --syn-keyword: #5b6a00; --syn-string: #1a7068; --syn-constant: #a8296a;
+  --syn-entity: #1d68a0; --syn-variable: #7d5e00; --syn-tag: #a63d0c;
+}
+
+:root[data-diff-theme="solarized-dark"] .diff-scope {
+  color-scheme: dark;
+  --d-bg: #002b36;
+  --d-bg-subtle: #073642;
+  --d-border: #2a4f58;
+  --d-border-muted: #0d3f4b;
+  --d-fg: #bfcece;
+  --d-muted: #8c9d9f;
+  --d-accent: #4ea4e8;
+  --add-fg: #95a81d;
+  --add-bg: #143c2e;
+  --add-ln: #1b3e26;
+  --add-x: #85990040;
+  --del-fg: #ff736a;
+  --del-bg: #302c34;
+  --del-ln: #462d34;
+  --del-x: #dc322f4d;
+  --d-selection: #268bd233;
+  --ansi-dim: 0.75;
+  --ansi-0: #073642; --ansi-1: #f2605a; --ansi-2: #859900; --ansi-3: #b58900;
+  --ansi-4: #4ea4e8; --ansi-5: #e6609f; --ansi-6: #2aa198; --ansi-7: #eee8d5;
+  --ansi-8: #586e75; --ansi-9: #f2605a; --ansi-10: #9cb300; --ansi-11: #d4a200;
+  --ansi-12: #4ea4e8; --ansi-13: #e6609f; --ansi-14: #35c0b5; --ansi-15: #fdf6e3;
+  --syn-comment: #91a1a3; --syn-keyword: #9cb300; --syn-string: #35c0b5; --syn-constant: #ea79ae;
+  --syn-entity: #4ea4e8; --syn-variable: #d4a200; --syn-tag: #f07f4f;
+}
+
+:root[data-diff-theme="dracula"] .diff-scope {
+  color-scheme: dark;
+  --d-bg: #282a36;
+  --d-bg-subtle: #21222c;
+  --d-border: #44475a;
+  --d-border-muted: #343746;
+  --d-fg: #f8f8f2;
+  --d-muted: #a4aed4;
+  --d-accent: #8be9fd;
+  --add-fg: #50fa7b;
+  --add-bg: #2e4940;
+  --add-ln: #325e47;
+  --add-x: #50fa7b4d;
+  --del-fg: #ff6e6e;
+  --del-bg: #412e39;
+  --del-ln: #5e353e;
+  --del-x: #ff555566;
+  --d-selection: #44475a;
+  --ansi-dim: 0.65;
+  --ansi-0: #21222c; --ansi-1: #ff5555; --ansi-2: #50fa7b; --ansi-3: #f1fa8c;
+  --ansi-4: #bd93f9; --ansi-5: #ff79c6; --ansi-6: #8be9fd; --ansi-7: #f8f8f2;
+  --ansi-8: #6272a4; --ansi-9: #ff6e6e; --ansi-10: #69ff94; --ansi-11: #ffffa5;
+  --ansi-12: #d6acff; --ansi-13: #ff92df; --ansi-14: #a4ffff; --ansi-15: #ffffff;
+  --syn-comment: #a7b0cc; --syn-keyword: #ff89cd; --syn-string: #f1fa8c; --syn-constant: #c5a0fa;
+  --syn-entity: #50fa7b; --syn-variable: #ffb86c; --syn-tag: #ff89cd;
+}
+
+/* The roles of the syntax colours (lib/syntax.js gives each token one). */
+.t-com { color: var(--syn-comment); }
+.t-kw { color: var(--syn-keyword); }
+.t-str { color: var(--syn-string); }
+.t-con { color: var(--syn-constant); }
+.t-fn { color: var(--syn-entity); }
+.t-var { color: var(--syn-variable); }
+.t-tag { color: var(--syn-tag); }
+.t-head { color: var(--syn-constant); font-weight: 600; }
+.t-b { font-weight: 600; }
+.t-i { font-style: italic; }
+
+
+/* ---------- the old page's tokens, on the new theme ----------
+
+   The pull request page and the diff were ported from the old page, whose
+   rules name its tokens (now --o-*). They take the shadcn tokens here; in
+   the diff bodies (.diff-scope) they take the diff's own, which a diff
+   theme sets, so the rules read the same in both. */
+:root {
+  --o-bg: var(--background);
+  --o-surface-raised: var(--popover);
+  --o-bg-subtle: color-mix(in srgb, var(--foreground) 4%, var(--background));
+  --o-bg-inset: var(--muted);
+  --o-border: var(--border);
+  --o-border-muted: color-mix(in srgb, var(--border) 75%, var(--background));
+  --o-hairline: var(--o-border-muted);
+  --o-fg: var(--foreground);
+  --o-muted: var(--muted-foreground);
+  --o-fg-faint: color-mix(in srgb, var(--muted-foreground) 65%, var(--background));
+  --o-accent: var(--highlight-text);
+  --o-accent-bg: var(--highlight-soft);
+  --o-on-accent: var(--highlight-foreground);
+  --o-hover-bg: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --o-selected-bg: color-mix(in srgb, var(--foreground) 9%, transparent);
+  --o-ring: color-mix(in srgb, var(--ring) 45%, transparent);
+  --o-selection: color-mix(in srgb, var(--ring) 30%, transparent);
+  --o-backdrop: rgb(0 0 0 / 0.45);
+  --o-add-fg: var(--success);
+  --o-add-bg: color-mix(in srgb, var(--success) 12%, var(--background));
+  --o-add-ln: color-mix(in srgb, var(--success) 22%, var(--background));
+  --o-add-x: color-mix(in srgb, var(--success) 35%, transparent);
+  --o-del-fg: var(--danger);
+  --o-del-bg: color-mix(in srgb, var(--danger) 12%, var(--background));
+  --o-del-ln: color-mix(in srgb, var(--danger) 22%, var(--background));
+  --o-del-x: color-mix(in srgb, var(--danger) 35%, transparent);
+  --o-warn-fg: var(--warning);
+  --o-warn-bg: color-mix(in srgb, var(--warning) 10%, var(--background));
+  --o-warn-border: color-mix(in srgb, var(--warning) 40%, transparent);
+  --o-force: var(--warning);
+  --o-push: var(--success);
+  --o-initial: var(--violet);
+  --o-initial-bg: color-mix(in srgb, var(--violet) 12%, var(--background));
+  --o-label-fg: 35;
+  --o-label-bg: 96;
+  --o-label-dot-lmin: 0;
+  --o-label-dot-lmax: 72;
+  --o-radius-xs: 4px;
+  --o-radius-sm: 6px;
+  --o-radius-md: 8px;
+  --o-radius-lg: 10px;
+  --o-radius-xl: 12px;
+  --o-radius-pill: 999px;
+  --o-shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --o-shadow-card: 0 1px 3px 0 rgb(0 0 0 / 0.08), 0 1px 2px -1px rgb(0 0 0 / 0.08);
+  --o-shadow-pop: 0 10px 30px -8px rgb(0 0 0 / 0.35), 0 2px 6px -2px rgb(0 0 0 / 0.2);
+}
+.dark {
+  --o-bg-subtle: color-mix(in srgb, var(--foreground) 3%, var(--card));
+  --o-label-fg: 80;
+  --o-label-bg: 20;
+  --o-label-dot-lmin: 45;
+  --o-label-dot-lmax: 80;
+}
+.diff-scope {
+  --o-bg: var(--d-bg);
+  --o-bg-subtle: var(--d-bg-subtle);
+  --o-bg-inset: var(--d-bg-inset);
+  --o-border: var(--d-border);
+  --o-border-muted: var(--d-border-muted);
+  --o-hairline: var(--d-border-muted);
+  --o-fg: var(--d-fg);
+  --o-muted: var(--d-muted);
+  --o-fg-faint: color-mix(in srgb, var(--d-muted) 72%, var(--d-bg));
+  --o-accent: var(--d-accent);
+  --o-accent-bg: var(--d-accent-bg);
+  --o-selection: var(--d-selection);
+  --o-add-fg: var(--add-fg);
+  --o-add-bg: var(--add-bg);
+  --o-add-ln: var(--add-ln);
+  --o-add-x: var(--add-x);
+  --o-del-fg: var(--del-fg);
+  --o-del-bg: var(--del-bg);
+  --o-del-ln: var(--del-ln);
+  --o-del-x: var(--del-x);
+  --o-warn-fg: var(--warn-fg);
+  --o-warn-bg: var(--warn-bg);
+  --o-warn-border: var(--warn-border);
+  --o-force: var(--force);
+  --o-push: var(--push);
+  --o-initial: var(--initial);
+  --o-initial-bg: var(--initial-bg);
+  color: var(--o-fg);
+  background: var(--o-bg);
+}
+.diff-scope ::selection { background: var(--o-selection); }
+
+/* ---------- shape ---------- */
+/* ---------- shape ----------
+
+   The shape of the page apart from its colours: fonts, the type scale,
+   corners, density and shadows, after shadcn/ui (the look, at the end of
+   this file). The diff's line heights are read by app.js too, which lays
+   big diffs out before drawing. */
+
+:root {
+  --mono: var(--font-mono);
+  --sans: var(--font-sans);
+  --lh: 1.5;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-base: 14px;
+  --fs-lg: 15px;
+  --fs-xl: 16px;
+  --fs-2xl: 18px;
+  --fs-3xl: 24px;
+  --code-fs: 12px;
+  --code-lh: 20px;
+  --ansi-lh: 18px;
+  --o-radius-xs: 4px;
+  --o-radius-sm: 6px;
+  --o-radius-md: 8px;
+  --o-radius-lg: 10px;
+  --o-radius-xl: 14px;
+  --o-radius-pill: 999px;
+  --row-px: 12px;
+  --head-py: 6px;
+  --ctl-sm: 26px;
+  --ctl: 32px;
+  --ctl-md: 32px;
+  --ctl-lg: 36px;
+  /* A state's pill, and what shares its row in the header. */
+  --pill-h: 22px;
+  --topbar-h: 56px;
+  --bar-h: 52px;
+  /* What the bar takes at the top of a pull request: one row of --bar-h,
+     or more when it wraps, as app.js measures. */
+  --bar-stick: var(--bar-h);
+  --cmdline-h: 26px;
+  /* The list: the nav, the rows, the column header and the section headers,
+     and the columns of a fixed width, which fit the widest of their texts. */
+  --nav-w: 232px;
+  --row-h: 36px;
+  /* A row of the inbox, two lines: its title, then who opened it, its
+     number and its labels. */
+  --row2-h: 52px;
+  --cols-h: 30px;
+  --sec-h: 40px;
+  --col-size-w: 104px;
+  --col-effort-w: 104px;
+  --col-when-w: 52px;
+  /* The pull request: its left column, a line of its revisions and of its
+     file tree, and the View and Compare menus. */
+  --side-w: 288px;
+  --rev-row-h: 26px;
+  --tree-row-h: 28px;
+  --pop-w: 380px;
+  --compare-w: min(800px, 100vw - 32px);
+  --o-shadow-xs: 0 1px 2px 0 light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.3));
+  --o-shadow-card: 0 1px 3px 0 light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.35)), 0 1px 2px -1px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.35));
+  --o-shadow-pop: 0 4px 6px -1px light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.5)), 0 2px 4px -2px light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.5));
+}
+
+
+:where(.pr-page, .pr-pop, .diff-scope) .muted { color: var(--o-muted); }
+:where(.pr-page, .pr-pop, .diff-scope) .small { font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop, .diff-scope) .spacer { flex: 1; }
+:where(.pr-page, .pr-pop, .diff-scope) .add { color: var(--o-add-fg); }
+:where(.pr-page, .pr-pop, .diff-scope) .del { color: var(--o-del-fg); }
+:where(.pr-page, .pr-pop, .diff-scope) .error { color: var(--o-del-fg); }
+:where(.pr-page, .pr-pop, .diff-scope) a { color: var(--o-accent); text-decoration: none; }
+:where(.pr-page, .pr-pop) a:hover { text-decoration: underline; }
+:where(.pr-page, .pr-pop) :where(code, pre) { font-family: var(--mono); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) kbd { display: inline-block; padding: 0 5px; border: 0; border-radius: var(--o-radius-xs); background: color-mix(in srgb, var(--o-fg) 7%, var(--o-bg)); color: var(--o-muted); font: 500 var(--fs-xs)/18px var(--sans); }
+:where(.pr-page, .pr-pop, .diff-scope) .md ul { list-style: disc; }
+:where(.pr-page, .pr-pop, .diff-scope) .md ol { list-style: decimal; }
+:where(.pr-page, .pr-pop, .diff-scope) .md a { color: var(--o-accent); }
+:where(.pr-page, .pr-pop, .diff-scope) .md a:hover { text-decoration: underline; }
+:where(.pr-page, .pr-pop, .diff-scope) .md hr { margin: 12px 0; border: 0; border-top: 1px solid var(--o-hairline); }
+:where(.pr-page, .pr-pop, .diff-scope) .md :is(th, td) { padding: 4px 10px; border: 1px solid var(--o-border); }
+:where(.pr-page, .pr-pop, .diff-scope) .md input[type="checkbox"] { margin-right: 4px; vertical-align: -2px; }
+
+/* ---------- commit header ---------- */
+
+:where(.pr-page, .pr-pop, .diff-scope) .commit-head { margin-bottom: 16px; }
+:where(.pr-page, .pr-pop, .diff-scope) .commit-head h2 { font-size: var(--fs-lg); font-weight: 600; }
+/* A body keeps to a measure, the 72 columns git wraps at and some room;
+   past it a line wraps. */
+:where(.pr-page, .pr-pop, .diff-scope) .commit-body { max-width: 80ch; margin: 8px 0; white-space: pre-wrap; font-size: var(--fs-sm); color: var(--o-fg); }
+/* The fold of a long body is one muted line under its first lines; opened,
+   the line goes and the rest follows on as if never cut. */
+:where(.pr-page, .pr-pop, .diff-scope) .commit-more > summary { width: fit-content; margin: -4px 0 8px; color: var(--o-muted); font-size: var(--fs-sm); cursor: pointer; }
+:where(.pr-page, .pr-pop, .diff-scope) .commit-more > summary:hover { color: var(--o-fg); }
+:where(.pr-page, .pr-pop, .diff-scope) .commit-more[open] > summary { display: none; }
+:where(.pr-page, .pr-pop, .diff-scope) .commit-more > .commit-body { margin-top: -8px; }
+
+/* ---------- diff ---------- */
+
+:where(.pr-page, .pr-pop, .diff-scope) .fstatus {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--o-radius-sm);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent);
+  font: 700 10px/16px var(--mono);
+  text-align: center;
+  color: var(--o-muted);
+  background: var(--o-bg-subtle);
+}
+/* A file with no status, modified, keeps the badge's slot, so the paths
+   in a run of headers start in line. */
+:where(.pr-page, .pr-pop, .diff-scope) .file-head .fstatus-slot { flex: none; width: 16px; }
+:where(.pr-page, .pr-pop, .diff-scope) .s-A { color: var(--o-add-fg); background: var(--o-add-bg); }
+:where(.pr-page, .pr-pop, .diff-scope) .s-D { color: var(--o-del-fg); background: var(--o-del-bg); }
+:where(.pr-page, .pr-pop, .diff-scope) .fstat { flex: none; font: var(--fs-sm) var(--mono); white-space: nowrap; }
+
+:where(.pr-page, .pr-pop, .diff-scope) .file { margin-bottom: 12px; border: 1px solid var(--o-border); border-radius: var(--o-radius-lg); box-shadow: var(--o-shadow-card); }
+:where(.pr-page, .pr-pop, .diff-scope) .file-head {
+  position: sticky;
+  top: calc(var(--topbar-h) + var(--bar-stick));
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: var(--head-py) var(--row-px);
+  background: var(--o-bg-subtle);
+  border-bottom: 1px solid var(--o-border);
+  border-radius: var(--o-radius-lg) var(--o-radius-lg) 0 0;
+  cursor: pointer;
+}
+:where(.pr-page, .pr-pop, .diff-scope) .file.collapsed .file-head { border-bottom: 0; border-radius: var(--o-radius-lg); }
+:where(.pr-page, .pr-pop, .diff-scope) .file.collapsed .file-body { display: none; }
+/* A closed file's counts step back with it, viewed or generated; open, or
+   pointed at, its header keeps them in colour. */
+:where(.pr-page, .pr-pop, .diff-scope) .file.collapsed .file-head:not(:hover, :focus-within) .fstat :is(.add, .del):not(.zero) { color: var(--o-muted); }
+:where(.pr-page, .pr-pop, .diff-scope) .file-head .fpath { display: flex; flex: 1; min-width: 0; overflow: hidden; font: var(--fs-sm) var(--mono); white-space: nowrap; }
+/* The header keeps to one line: the folder gives way first, cut from its
+   start, then the file's name. */
+:where(.pr-page, .pr-pop, .diff-scope) .fpath .dir { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--o-muted); direction: rtl; text-align: left; text-overflow: ellipsis; }
+:where(.pr-page, .pr-pop, .diff-scope) .fpath .base { flex: none; max-width: 100%; overflow: hidden; color: var(--o-fg); font-weight: 600; text-overflow: ellipsis; }
+/* A rename names only the part that changed, in braces: the old part stays
+   muted, as the folder, the arrow is faint and the new part has the text's
+   colour, so the eye lands on where the file went. Too narrow, the shared
+   folder gives way first, then the old part, cut at its end down to its
+   brace, then the new folder, cut from its start, and the name last; the
+   arrow between them never gives way, for the header to read as a rename
+   down to "{… → …/archival}/name". Flex
+   shrinks every part at once, by its share: each shrinks 100,000 times
+   faster than the next, so that the next one's share is too small to draw,
+   and does not light its ellipsis, until the one before is gone. */
+:where(.pr-page, .pr-pop, .diff-scope) .fpath .dir:has(+ .old) { flex-shrink: 10000000000; }
+:where(.pr-page, .pr-pop, .diff-scope) .fpath .old { flex: 0 100000 auto; min-width: 2ch; overflow: hidden; color: var(--o-muted); text-overflow: ellipsis; }
+:where(.pr-page, .pr-pop, .diff-scope) .fpath .renamed { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--o-muted); direction: rtl; text-align: left; text-overflow: ellipsis; }
+:where(.pr-page, .pr-pop, .diff-scope) .fpath .old + .base { flex-shrink: 1; }
+:where(.pr-page, .pr-pop, .diff-scope) .fpath .arrow { flex: none; color: var(--o-fg-faint); font-weight: 400; }
+:where(.pr-page, .pr-pop, .diff-scope) .fpath .renamed .new { color: var(--o-fg); }
+:where(.pr-page, .pr-pop, .diff-scope) .file-head .moved { flex: none; color: var(--o-muted); font-size: var(--fs-sm); white-space: nowrap; }
+:where(.pr-page, .pr-pop, .diff-scope) .fold { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0 -5px; padding: 0; border: 0; border-radius: var(--o-radius-sm); background: none; cursor: pointer; }
+:where(.pr-page, .pr-pop, .diff-scope) .chevron { flex: none; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid var(--o-muted); transition: transform 0.1s; }
+:where(.pr-page, .pr-pop, .diff-scope) .file.collapsed .chevron { transform: rotate(-90deg); }
+:where(.pr-page, .pr-pop, .diff-scope) label.viewed {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--ctl-sm);
+  padding: 0 8px;
+  border: 1px solid var(--o-border);
+  border-radius: var(--o-radius-md);
+  background: var(--o-bg);
+  font-size: var(--fs-sm);
+  color: var(--o-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+/* Viewed is done, not news: it steps back to a neutral fill. */
+:where(.pr-page, .pr-pop, .diff-scope) label.viewed:has(input:checked) { border-color: transparent; background: var(--o-selected-bg); }
+:where(.pr-page, .pr-pop, .diff-scope) label.viewed input { margin: 0; }
+/* The keys ring the whole toggle, as they do a button, not its box. */
+:where(.pr-page, .pr-pop, .diff-scope) label.viewed:has(input:focus-visible) { outline: 2px solid var(--o-accent); outline-offset: -2px; }
+:where(.pr-page, .pr-pop, .diff-scope) label.viewed input:focus-visible { outline: none; }
+/* A diff that shows part of a file's changes marks it viewed there only, and says where. */
+:where(.pr-page, .pr-pop, .diff-scope) label.viewed .scope { color: var(--o-muted); font-size: var(--fs-xs); }
+:where(.pr-page, .pr-pop, .diff-scope) .file-body { overflow-x: auto; border-radius: 0 0 var(--o-radius-lg) var(--o-radius-lg); background: var(--o-bg); color: var(--o-fg); }
+:where(.pr-page, .pr-pop, .diff-scope) .file-note { padding: 10px 12px; color: var(--o-muted); font-size: var(--fs-sm); }
+/* A body is empty only while its patch loads, an empty patch having a note
+   of its own: it says so, rather than stand as a blank card that could be
+   a file with nothing in it or one that failed. */
+:where(.pr-page, .pr-pop, .diff-scope) .file-body:empty::before { content: "Loading diff…"; display: block; padding: 10px 12px; color: var(--o-muted); font-size: var(--fs-sm); }
+
+:where(.pr-page, .pr-pop, .diff-scope) table.diff { width: 100%; border-collapse: collapse; table-layout: fixed; font: var(--code-fs)/var(--code-lh) var(--mono); tab-size: 4; }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff col.c-ln { width: 52px; }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff td { padding: 0; vertical-align: top; }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff td.ln {
+  padding: 0 8px;
+  text-align: right;
+  color: var(--o-muted);
+  -webkit-user-select: none; /* Safari */
+  user-select: none;
+  background: var(--o-bg);
+}
+:where(.pr-page, .pr-pop, .diff-scope) table.diff td.code { padding: 0 10px 0 22px; white-space: pre-wrap; overflow-wrap: anywhere; position: relative; }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff td.code::before { content: attr(data-s); position: absolute; left: 8px; user-select: none; color: var(--o-muted); }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff :is(tr.hunk, tr.expander) td { background: var(--o-bg-subtle); color: var(--o-muted); }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff :is(tr.hunk, tr.expander) td.code { padding-left: 10px; }
+/* An expander is a row of arrows in the gutter, as GitHub's, then the
+   header of the hunk under it, or "Rest of the file", and, at the right, how
+   many lines the gap hides: floated there, before the text in the page, so
+   that it shares only the first line and a long header wraps under it at
+   the cell's whole width, as a flex column beside it would not. Screen
+   readers skip it for its hidden copy after the text. The block holds the
+   float when there is no text. Its text sits in the middle of the arrows. */
+:where(.pr-page, .pr-pop, .diff-scope) table.diff tr.expander td { vertical-align: middle; }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff tr.expander td.code { padding-block: 2px; }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff tr.expander td.expand-gutter { padding: 0; text-align: center; white-space: nowrap; }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff .gap-text { display: flow-root; }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff .gap-n { float: right; margin-left: 12px; font: var(--fs-xs) var(--sans); line-height: inherit; }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff .gap-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; -webkit-user-select: none; user-select: none; }
+/* The note of a gap that failed to load is prose, not code: it breaks
+   between words, not inside them as the phone's code cells do. */
+:where(.pr-page, .pr-pop, .diff-scope) table.diff td.code .file-note { white-space: normal; word-break: normal; }
+/* A hunk's ranges are faint: the numbers in the gutter say the same. The
+   faint colour is mixed here, from the diff theme's own tokens, which the
+   root's --o-fg-faint does not know; high contrast keeps them muted. */
+:where(.pr-page, .pr-pop, .diff-scope) table.diff .hunk-range { color: color-mix(in srgb, var(--o-muted) 72%, var(--o-bg)); }
+:root[data-diff-theme$="-hc"] .diff-scope table.diff .hunk-range { color: inherit; }
+:where(.pr-page, .pr-pop, .diff-scope) .expand-btn { width: 28px; height: 22px; padding: 0; border: 0; border-radius: var(--o-radius-sm); background: none; color: var(--o-muted); font: 600 var(--fs-md) var(--sans); line-height: 22px; cursor: pointer; }
+:where(.pr-page, .pr-pop, .diff-scope) .expand-btn:hover { background: var(--o-border-muted); color: var(--o-fg); }
+:where(.pr-page, .pr-pop, .diff-scope) .expand-btn:disabled { color: var(--o-muted); background: none; cursor: default; }
+/* Split, the gutter is one number's width: the arrows stack, as GitHub's. */
+:where(.pr-page, .pr-pop, .diff-scope) table.split tr.expander td.expand-gutter { white-space: normal; }
+:where(.pr-page, .pr-pop, .diff-scope) table.split .expand-btn { display: block; width: 100%; height: 18px; line-height: 18px; }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff td.add { background: var(--o-add-bg); color: inherit; }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff td.ln.add { background: var(--o-add-ln); color: var(--o-fg); }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff td.del { background: var(--o-del-bg); color: inherit; }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff td.ln.del { background: var(--o-del-ln); color: var(--o-fg); }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff td.add::before { color: var(--o-add-fg); }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff td.del::before { color: var(--o-del-fg); }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff td.empty { background: var(--o-bg-subtle); }
+/* An added or deleted file is drawn as one side, in split view too: the
+   column of numbers of the side it lacks takes no room. */
+:where(.pr-page, .pr-pop, .diff-scope) table.diff.whole-side.added col.c-ln:first-child,
+:where(.pr-page, .pr-pop, .diff-scope) table.diff.whole-side.deleted col.c-ln:nth-child(2) { width: 0; }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff.whole-side.added td.ln:first-child,
+:where(.pr-page, .pr-pop, .diff-scope) table.diff.whole-side.deleted td.ln:nth-child(2) { padding: 0; }
+:where(.pr-page, .pr-pop, .diff-scope) table.split td.code + td.ln { border-left: 1px solid var(--o-border-muted); }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff .add .x { background: var(--o-add-x); border-radius: var(--o-radius-xs); }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff .del .x { background: var(--o-del-x); border-radius: var(--o-radius-xs); }
+/* No newline at the end is routine on a line both sides keep: the mark is
+   muted, its title says what it means, and on a changed line the row's
+   tint carries the change. */
+:where(.pr-page, .pr-pop, .diff-scope) .nonl { color: var(--o-muted); margin-left: 4px; cursor: help; }
+/* Moved code, removed in one place and added in another, is dimmed: its text
+   is muted, on its side's colours, which every theme keeps readable. Its
+   first line links to the other end, with the text drawn here so that a copy
+   of the code leaves it out. */
+:where(.pr-page, .pr-pop, .diff-scope) table.diff td.code.moved { color: var(--o-muted); }
+:where(.pr-page, .pr-pop, .diff-scope) .mv-link {
+  float: right;
+  max-width: 45%;
+  margin-left: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--fs-xs)/var(--code-lh) var(--sans);
+  color: var(--o-accent);
+  -webkit-user-select: none; /* Safari */
+  user-select: none;
+}
+:where(.pr-page, .pr-pop, .diff-scope) .mv-link::after { content: "↪ " attr(data-label); }
+@keyframes mv-flash { from { background: var(--o-accent-bg); } }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff tr.flash td { animation: mv-flash 1.6s ease-out; }
+/* The syntax colours of the built-in view (syntax.js), from the diff theme.
+   Moved code keeps its muted text. The high contrast themes and Dracula
+   keep changed words, on their strong highlights, in the text colour. */
+:where(.pr-page, .pr-pop, .diff-scope) .t-com { color: var(--syn-comment); }
+:where(.pr-page, .pr-pop, .diff-scope) .t-kw { color: var(--syn-keyword); }
+:where(.pr-page, .pr-pop, .diff-scope) .t-str { color: var(--syn-string); }
+:where(.pr-page, .pr-pop, .diff-scope) .t-con { color: var(--syn-constant); }
+:where(.pr-page, .pr-pop, .diff-scope) .t-fn { color: var(--syn-entity); }
+:where(.pr-page, .pr-pop, .diff-scope) .t-var { color: var(--syn-variable); }
+:where(.pr-page, .pr-pop, .diff-scope) .t-tag { color: var(--syn-tag); }
+:where(.pr-page, .pr-pop, .diff-scope) .t-head { color: var(--syn-constant); font-weight: 600; }
+:where(.pr-page, .pr-pop, .diff-scope) .t-b { font-weight: 600; }
+:where(.pr-page, .pr-pop, .diff-scope) .t-i { font-style: italic; }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff td.code.moved [class^="t-"],
+:root:is([data-diff-theme$="-hc"], [data-diff-theme="dracula"]) .diff-scope table.diff .x [class^="t-"] { color: inherit; }
+
+/* ---------- range-diff ---------- */
+
+/* Clipped rather than hidden, so a header can stay under the bars. */
+:where(.pr-page, .pr-pop, .diff-scope) .rd-entry { margin-bottom: 10px; border: 1px solid var(--o-hairline); border-radius: var(--o-radius-lg); overflow: clip; box-shadow: var(--o-shadow-card); }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-head { position: sticky; top: calc(var(--topbar-h) + var(--bar-stick)); z-index: 10; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; background: var(--o-bg-subtle); font-size: var(--fs-sm); }
+/* A patch's rule is its header's, so the header keeps it under the bars. */
+:where(.pr-page, .pr-pop, .diff-scope) .rd-head:has(> button.fold) { cursor: pointer; }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-entry:not(.collapsed) > .rd-head:has(> button.fold) { border-bottom: 1px solid var(--o-border-muted); }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-head code { color: var(--o-muted); }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-entry.collapsed > .rd-body { display: none; }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-entry.collapsed .chevron { transform: rotate(-90deg); }
+/* The two sides of a pair, in slots of one width in one face: the subjects
+   start in line whatever the numbers, and whether a side is missing. */
+:where(.pr-page, .pr-pop, .diff-scope) .rd-sides { display: inline-grid; flex: none; grid-template-columns: 11ch 3ch 11ch; font: var(--fs-sm) var(--mono); white-space: nowrap; }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-sides code { font: inherit; }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-n { display: inline-block; min-width: 3ch; text-align: right; }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-arrow { color: var(--o-muted); text-align: center; }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-subject { font-weight: 600; }
+:where(.pr-page, .pr-pop, .diff-scope) .tag.rd-unchanged { color: var(--o-muted); }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-body { margin: 0; padding: 6px 0; overflow-x: auto; background: var(--o-bg); color: var(--o-fg); font: var(--code-fs)/var(--ansi-lh) var(--mono); }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-body span { display: block; padding: 0 12px; white-space: pre; }
+/* The outer mark takes the background, the patch's own the text colour. */
+:where(.pr-page, .pr-pop, .diff-scope) .rd-body .hunk,
+:where(.pr-page, .pr-pop, .diff-scope) .rd-body .rd-file { background: var(--o-bg-subtle); color: var(--o-muted); }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-body .rd-file { color: var(--o-fg); font-weight: 600; }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-body .add { background: var(--o-add-bg); color: inherit; }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-body .del { background: var(--o-del-bg); color: inherit; }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-body .i-add { color: var(--o-add-fg); }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-body .i-del { color: var(--o-del-fg); }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-body .ihunk { color: var(--o-muted); }
+/* On a line the outer mark tints, the patch's colour goes 40% of the way to
+   the text colour: some diff themes' reds and greens fall under 4.5:1 on
+   the other's tint, and mixed they keep 5:1 in every one. */
+:where(.pr-page, .pr-pop, .diff-scope) .rd-body :is(.add, .del).i-add { color: color-mix(in srgb, var(--o-add-fg) 60%, var(--o-fg)); }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-body :is(.add, .del).i-del { color: color-mix(in srgb, var(--o-del-fg) 60%, var(--o-fg)); }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-body :is(.add, .del).ihunk { color: color-mix(in srgb, var(--o-muted) 60%, var(--o-fg)); }
+/* A commit with no patch to show, new, dropped or shared unchanged, is a
+   line, not a card: a frame groups a header with its patch, and a run of
+   six frames around six lines would push the commits that changed out of
+   sight. It keeps its place for the keys, a gap parts it from a card, and
+   its frame is unseen rather than gone, so it starts where a card does.
+   Its subject is in the regular weight; an unchanged one is muted too, so
+   a new one reads against it by its colour alone, and its word is hidden:
+   the count over the list says how many are unchanged, and the word on
+   every one of them would only repeat it. It keeps its slot, so the sides
+   and subjects stay in line with the others'. Every status word takes
+   the width of the longest, unchanged, as written in the style shown (its
+   letters, case and spacing), so the subjects start in line: the word is
+   under each tag too, hidden, on a line of no height. */
+:where(.pr-page, .pr-pop, .diff-scope) .rd-head > .tag { text-align: center; }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-head > .tag::after { content: "unchanged"; display: block; height: 0; overflow: hidden; visibility: hidden; }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-entry.rd-line { margin: 0; border-color: transparent; border-radius: 0; box-shadow: none; }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-line > .rd-head { padding-block: 2px; background: none; }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-line .tag { border-color: transparent; }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-line .rd-subject { font-weight: 400; }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-unchanged-entry .rd-subject { color: var(--o-muted); }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-unchanged-entry > .rd-head > .tag { visibility: hidden; }
+:where(.pr-page, .pr-pop, .diff-scope) .rd-line + .rd-entry:not(.rd-line) { margin-top: 10px; }
+
+@media (max-width: 900px) {
+  :where(.pr-page, .pr-pop, .diff-scope) .layout { display: block; }
+  :where(.pr-page, .pr-pop, .diff-scope) .sidebar { position: static; height: auto; max-height: 50vh; border-right: 0; border-bottom: 1px solid var(--o-border); }
+  
+  :where(.pr-page, .pr-pop, .diff-scope) .sidebar.pr-side { border-bottom-color: var(--o-hairline); }
+  /* Opened, the column is as tall as its tab, as the list's nav is: the
+     page scrolls past it, rather than a box of half the window inside the
+     page. Picking a file, a revision or a commit folds it again (app.js).
+     Its tabs scroll away with it, clear of the top bar. */
+  :where(.pr-page, .pr-pop, .diff-scope) .sidebar.pr-side:not(.folded) { max-height: none; overflow: visible; }
+  :where(.pr-page, .pr-pop, .diff-scope) .pr-side:not(.folded) > .side-tabs { position: static; }
+  /* A file's name wraps, at any letter when it must: its end tells a test
+     from its code, and a touch screen has no pointer to show its title. */
+  :where(.pr-page, .pr-pop, .diff-scope) .tree li a { height: auto; min-height: var(--tree-row-h); padding-block: 3px; }
+  :where(.pr-page, .pr-pop, .diff-scope) .tree .name { white-space: normal; overflow-wrap: anywhere; }
+  /* Above the diff the left column starts folded to its row of tabs, so
+     the first screen shows a change (app.js). The share of files viewed
+     stays, as a muted line along the column's foot, whichever tab
+     the column opens on, unless the diff has no files (Commits). */
+  :where(.pr-page, .pr-pop, .diff-scope) .sidebar.pr-side.folded { overflow: visible; }
+  :where(.pr-page, .pr-pop, .diff-scope) .pr-side.folded > :not(.side-tabs) { display: none; }
+  :where(.pr-page, .pr-pop, .diff-scope) .pr-side.folded > .side-tabs { border-bottom: 0; }
+  :where(.pr-page, .pr-pop, .diff-scope) .pr-side.folded:has(#side-tab-files:not(:disabled)) > .side-tabs::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: -1px;
+    width: var(--viewed, 0%);
+    height: 2px;
+    background: var(--o-muted);
+  }
+}
+
+
+/* ---------- external diff engines ---------- */
+
+:where(.pr-page, .pr-pop, .diff-scope) pre.ansi { margin: 0; padding: 8px 12px; overflow-x: auto; font: var(--code-fs)/var(--ansi-lh) var(--mono); white-space: pre; tab-size: 4; }
+:where(.pr-page, .pr-pop, .diff-scope) .ansi .b { font-weight: 700; }
+:where(.pr-page, .pr-pop, .diff-scope) .ansi .d { opacity: var(--ansi-dim); }
+:where(.pr-page, .pr-pop, .diff-scope) .ansi .i { font-style: italic; }
+:where(.pr-page, .pr-pop, .diff-scope) .ansi .u { text-decoration: underline; }
+:where(.pr-page, .pr-pop, .diff-scope) .ansi .rc { color: var(--o-bg); }
+:where(.pr-page, .pr-pop, .diff-scope) .ansi .rk { background: var(--o-fg); }
+:where(.pr-page, .pr-pop, .diff-scope) .c0 { color: var(--ansi-0); } :where(.pr-page, .pr-pop, .diff-scope) .c1 { color: var(--ansi-1); } :where(.pr-page, .pr-pop, .diff-scope) .c2 { color: var(--ansi-2); } :where(.pr-page, .pr-pop, .diff-scope) .c3 { color: var(--ansi-3); }
+:where(.pr-page, .pr-pop, .diff-scope) .c4 { color: var(--ansi-4); } :where(.pr-page, .pr-pop, .diff-scope) .c5 { color: var(--ansi-5); } :where(.pr-page, .pr-pop, .diff-scope) .c6 { color: var(--ansi-6); } :where(.pr-page, .pr-pop, .diff-scope) .c7 { color: var(--ansi-7); }
+:where(.pr-page, .pr-pop, .diff-scope) .c8 { color: var(--ansi-8); } :where(.pr-page, .pr-pop, .diff-scope) .c9 { color: var(--ansi-9); } :where(.pr-page, .pr-pop, .diff-scope) .c10 { color: var(--ansi-10); } :where(.pr-page, .pr-pop, .diff-scope) .c11 { color: var(--ansi-11); }
+:where(.pr-page, .pr-pop, .diff-scope) .c12 { color: var(--ansi-12); } :where(.pr-page, .pr-pop, .diff-scope) .c13 { color: var(--ansi-13); } :where(.pr-page, .pr-pop, .diff-scope) .c14 { color: var(--ansi-14); } :where(.pr-page, .pr-pop, .diff-scope) .c15 { color: var(--ansi-15); }
+:where(.pr-page, .pr-pop, .diff-scope) .k0 { background: var(--ansi-0); } :where(.pr-page, .pr-pop, .diff-scope) .k1 { background: var(--ansi-1); } :where(.pr-page, .pr-pop, .diff-scope) .k2 { background: var(--ansi-2); } :where(.pr-page, .pr-pop, .diff-scope) .k3 { background: var(--ansi-3); }
+:where(.pr-page, .pr-pop, .diff-scope) .k4 { background: var(--ansi-4); } :where(.pr-page, .pr-pop, .diff-scope) .k5 { background: var(--ansi-5); } :where(.pr-page, .pr-pop, .diff-scope) .k6 { background: var(--ansi-6); } :where(.pr-page, .pr-pop, .diff-scope) .k7 { background: var(--ansi-7); }
+:where(.pr-page, .pr-pop, .diff-scope) .k8 { background: var(--ansi-8); } :where(.pr-page, .pr-pop, .diff-scope) .k9 { background: var(--ansi-9); } :where(.pr-page, .pr-pop, .diff-scope) .k10 { background: var(--ansi-10); } :where(.pr-page, .pr-pop, .diff-scope) .k11 { background: var(--ansi-11); }
+:where(.pr-page, .pr-pop, .diff-scope) .k12 { background: var(--ansi-12); } :where(.pr-page, .pr-pop, .diff-scope) .k13 { background: var(--ansi-13); } :where(.pr-page, .pr-pop, .diff-scope) .k14 { background: var(--ansi-14); } :where(.pr-page, .pr-pop, .diff-scope) .k15 { background: var(--ansi-15); }
+.mono-probe { position: absolute; visibility: hidden; font: var(--code-fs) var(--mono); white-space: pre; }
+
+/* ---------- big diffs ---------- */
+
+:where(.pr-page, .pr-pop, .diff-scope) .trunc { padding: 0; border: 0; background: none; font: inherit; color: var(--o-accent); font-style: italic; cursor: pointer; -webkit-user-select: none; user-select: none; }
+:where(.pr-page, .pr-pop, .diff-scope) .trunc:hover { text-decoration: underline; }
+:where(.pr-page, .pr-pop, .diff-scope) .file-note.error { color: var(--o-del-fg); }
+/* Off-screen files and file tree rows are not laid out or painted. A group
+   of the tree is laid out, for its rows to be, and so is a folder line,
+   which is shorter than a row: a row's room taken for one would put the
+   tree drawn again elsewhere than where it was scrolled to. */
+:where(.pr-page, .pr-pop, .diff-scope) section.file { content-visibility: auto; contain-intrinsic-size: auto 40px; }
+:where(.pr-page, .pr-pop, .diff-scope) .tree li { content-visibility: auto; contain-intrinsic-size: auto var(--tree-row-h); }
+:where(.pr-page, .pr-pop, .diff-scope) .tree li:is(.gen-group, .owner-group) { content-visibility: visible; }
+

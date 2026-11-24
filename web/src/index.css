@@ -8,111 +8,114 @@
 
 /* ---------- the page's colours ----------
 
-   shadcn/ui's tokens. Light is slate, dark a neutral grey; green is the brand and indigo the
-   highlight. index.html puts .dark on <html> before the first paint. The diff
-   has colours of its own (styles/diff.css), which follow these unless a diff
-   theme is picked. */
+   shadcn/ui's tokens, after Grafana's theme: panels on a canvas, blue for
+   what you act on, orange for the brand and the bar of what you are on,
+   and Grafana's green, amber and red for states. index.html puts .dark on
+   <html> before the first paint. The diff has colours of its own
+   (styles/diff.css), which follow these unless a diff theme is picked. */
 
 :root {
   color-scheme: light;
-  --radius: 0.625rem;
-  --background: #ffffff;
-  --foreground: #0f172a;
+  --radius: 0.25rem;
+  --background: #f4f5f5;
+  --foreground: #24292e;
   --card: #ffffff;
-  --card-foreground: #0f172a;
+  --card-foreground: #24292e;
   --popover: #ffffff;
-  --popover-foreground: #0f172a;
-  --primary: #5b5bd6;
+  --popover-foreground: #24292e;
+  --primary: #3871dc;
   --primary-foreground: #ffffff;
-  --secondary: #f1f5f9;
-  --secondary-foreground: #0f172a;
-  --muted: #f1f5f9;
-  --muted-foreground: #64748b;
-  --accent: #f1f5f9;
-  --accent-foreground: #0f172a;
-  --destructive: #dc2626;
-  --border: #e2e8f0;
-  --input: #e2e8f0;
-  --ring: #5b5bd6;
-  --brand: #059669;
+  --primary-border: #3871dc;
+  --secondary: #eceeef;
+  --secondary-foreground: #24292e;
+  --muted: #eceeef;
+  --muted-foreground: #5f646a;
+  --accent: #e9eaec;
+  --accent-foreground: #24292e;
+  --destructive: #e0226e;
+  --border: #dcdee1;
+  --input: #c7cace;
+  --ring: #3871dc;
+  --brand: #f46800;
   --brand-foreground: #ffffff;
-  --success: #16a34a;
-  --warning: #d97706;
-  --danger: #dc2626;
-  --info: #2563eb;
-  --violet: #7c3aed;
-  --chart-1: #059669;
-  --chart-2: #2563eb;
-  --chart-3: #7c3aed;
-  --chart-4: #d97706;
-  --chart-5: #db2777;
-  --sidebar: #f8fafc;
-  --sidebar-foreground: #334155;
-  --sidebar-primary: #5b5bd6;
+  --success: #1b855e;
+  --warning: #bd4b00;
+  --danger: #cf0e5b;
+  --info: #1f62e0;
+  --violet: #8a4fb7;
+  --chart-1: #1b855e;
+  --chart-2: #1f62e0;
+  --chart-3: #8a4fb7;
+  --chart-4: #bd4b00;
+  --chart-5: #cf0e5b;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #3d4247;
+  --sidebar-primary: #3871dc;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #e8edf3;
-  --sidebar-accent-foreground: #0f172a;
-  --sidebar-border: #e2e8f0;
-  --sidebar-ring: #5b5bd6;
-  /* The highlight, the third colour after the greys and the brand green:
-     what you act on or have picked. Buttons, focus, links, the tab and
-     the revisions selected. */
-  --highlight: #5b5bd6;
+  --sidebar-accent: #eff0f2;
+  --sidebar-accent-foreground: #24292e;
+  --sidebar-border: #e2e3e5;
+  --sidebar-ring: #3871dc;
+  /* The accent: what you act on or have picked, in Grafana's blue.
+     Buttons, focus, links, the revisions selected. */
+  --highlight: #3871dc;
   --highlight-foreground: #ffffff;
-  --highlight-text: #4c4cc4;
-  --highlight-soft: #ededfc;
-
+  --highlight-text: #1f62e0;
+  --highlight-soft: #e6eefc;
+  /* The bar under the tab and beside the item you are on: Grafana's
+     orange, its brand. */
+  --bar: linear-gradient(270deg, #f55f3e, #ff8833);
 }
 
 .dark {
   color-scheme: dark;
-  /* A dark grey of no hue (red, green and blue alike), between black and
-     a dimmed grey: the text crisp
-     but a touch short of white, the accents clear but not neon. Grey for the page, green for the brand
-     and what is fine, indigo for what you act on or have picked. */
-  --background: #141414;
-  --foreground: #e5e5e5;
-  --card: #1a1a1a;
-  --card-foreground: #e5e5e5;
-  --popover: #1e1e1e;
-  --popover-foreground: #e5e5e5;
-  --primary: #5e6ad2;
+  /* After Grafana's dark theme: a canvas under panels a step lighter, the
+     text a cool light grey, blue for what you act on, orange for the
+     brand and the bar of what you are on. */
+  --background: #111217;
+  --foreground: #ccccdc;
+  --card: #181b1f;
+  --card-foreground: #ccccdc;
+  --popover: #22252b;
+  --popover-foreground: #ccccdc;
+  --primary: #3d71d9;
   --primary-foreground: #ffffff;
-  --secondary: #242424;
-  --secondary-foreground: #e5e5e5;
-  --muted: #1f1f1f;
-  --muted-foreground: #999999;
-  --accent: #262626;
-  --accent-foreground: #eeeeee;
-  --destructive: #e86464;
-  --border: #2b2b2b;
-  --input: #343434;
-  --ring: #7c86f0;
-  --brand: #3ecf8e;
-  --brand-foreground: #062b1b;
-  --success: #3ecf8e;
-  --warning: #e2ae45;
-  --danger: #ee7070;
-  --info: #6aa6ee;
-  --violet: #a993ec;
-  --chart-1: #3ecf8e;
-  --chart-2: #6aa6ee;
-  --chart-3: #a993ec;
-  --chart-4: #e2ae45;
-  --chart-5: #e486b9;
-  --sidebar: #101010;
-  --sidebar-foreground: #c8c8c8;
-  --sidebar-primary: #5e6ad2;
+  --primary-border: #5585e5;
+  --secondary: #22252b;
+  --secondary-foreground: #ccccdc;
+  --muted: #1e2126;
+  --muted-foreground: #9a9aab;
+  --accent: #262a30;
+  --accent-foreground: #e4e4ef;
+  --destructive: #d10e5c;
+  --border: #2c2f36;
+  --input: #3a3d44;
+  --ring: #6e9fff;
+  --brand: #ff8833;
+  --brand-foreground: #111217;
+  --success: #6ccf8e;
+  --warning: #fbad37;
+  --danger: #ff5286;
+  --info: #6e9fff;
+  --violet: #b877d9;
+  --chart-1: #73bf69;
+  --chart-2: #5794f2;
+  --chart-3: #b877d9;
+  --chart-4: #fade2a;
+  --chart-5: #f2495c;
+  --sidebar: #181b1f;
+  --sidebar-foreground: #ccccdc;
+  --sidebar-primary: #3d71d9;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #222222;
-  --sidebar-accent-foreground: #eeeeee;
-  --sidebar-border: #242424;
-  --sidebar-ring: #7c86f0;
-  --highlight: #5e6ad2;
+  --sidebar-accent: #22252b;
+  --sidebar-accent-foreground: #e4e4ef;
+  --sidebar-border: #24272d;
+  --sidebar-ring: #6e9fff;
+  --highlight: #3d71d9;
   --highlight-foreground: #ffffff;
-  --highlight-text: #9ba3f7;
-  --highlight-soft: #20223a;
-
+  --highlight-text: #6e9fff;
+  --highlight-soft: #182034;
+  --bar: linear-gradient(270deg, #f55f3e, #ff8833);
 }
 
 @theme inline {
@@ -142,6 +145,7 @@
   --color-ring: var(--ring);
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
+  --color-primary-border: var(--primary-border);
   --color-highlight: var(--highlight);
   --color-highlight-foreground: var(--highlight-foreground);
   --color-highlight-text: var(--highlight-text);
@@ -191,8 +195,43 @@
   scrollbar-color: color-mix(in oklab, var(--muted-foreground) 35%, transparent) transparent;
 }
 
-/* The item of the sidebar you are on carries a bar of the highlight on its
-   left, as Linear marks it. */
+
+/* A GitHub label wears its own colour: its hue at lightnesses the theme
+   sets, behind, round and in the text, so a pale label and a dark one show
+   alike. */
+.label-chip {
+  background: lch(from var(--label) 93 min(c, 28) h);
+  border-color: lch(from var(--label) 78 min(c, 45) h);
+  color: lch(from var(--label) 34 min(c, 65) h);
+}
+.dark .label-chip {
+  background: lch(from var(--label) 20 min(c, 26) h);
+  border-color: lch(from var(--label) 36 min(c, 40) h);
+  color: lch(from var(--label) 82 min(c, 55) h);
+}
+button.label-chip:hover { border-color: lch(from var(--label) 55 min(c, 60) h); }
+
+/* A letter in place of a picture takes a hue of its own from the name
+   (--hue, set where it is drawn), so teams and people tell apart. */
+.hue-avatar {
+  background: oklch(0.9 0.06 var(--hue)) !important;
+  color: oklch(0.38 0.1 var(--hue)) !important;
+}
+.dark .hue-avatar {
+  background: oklch(0.36 0.08 var(--hue)) !important;
+  color: oklch(0.9 0.06 var(--hue)) !important;
+}
+
+/* The item of the sidebar you are on carries Grafana's orange bar on its
+   left, as Grafana's own menu marks it. */
 [data-sidebar="menu-button"][data-active="true"] {
-  box-shadow: inset 2px 0 0 var(--highlight);
+  position: relative;
+}
+[data-sidebar="menu-button"][data-active="true"]::before {
+  content: "";
+  position: absolute;
+  inset: 4px auto 4px 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--bar);
 }

@@ -449,7 +449,7 @@
 :where(.pr-page, .pr-pop) .side-tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 14px; overflow-x: auto; scrollbar-width: none; height: var(--bar-h); padding: 0 12px; border-bottom: 1px solid var(--o-hairline); background: var(--o-bg-subtle); }
 :where(.pr-page, .pr-pop) .side-tabs .ctl { display: inline-flex; align-items: center; gap: 6px; height: 100%; padding: 0 2px; border: 0; border-radius: 0; background: none; color: var(--o-muted); font: 500 var(--fs-md) var(--sans); white-space: nowrap; }
 :where(.pr-page, .pr-pop) .side-tabs .ctl:hover { background: none; color: var(--o-fg); }
-:where(.pr-page, .pr-pop) .side-tabs .ctl[aria-selected="true"] { color: var(--o-fg); box-shadow: inset 0 -2px 0 var(--highlight); }
+:where(.pr-page, .pr-pop) .side-tabs .ctl[aria-selected="true"] { color: var(--o-fg); background: var(--bar) bottom / 100% 2px no-repeat; }
 :where(.pr-page, .pr-pop) .side-tabs .ctl:disabled { color: var(--o-fg-faint); cursor: default; }
 :where(.pr-page, .pr-pop) .side-tabs .n { color: var(--o-muted); font-size: var(--fs-sm); font-weight: 400; font-variant-numeric: tabular-nums; }
 :where(.pr-page, .pr-pop) .side-tabs .ctl:disabled .n { color: var(--o-fg-faint); }
@@ -507,7 +507,7 @@
    focus lay their lift over its fill, so they still show on it. Forced
    colours drop fills and edges: it takes a thin ring there, thinner than
    the focus's. */
-:where(.pr-page, .pr-pop) .tree li a[aria-current] { border-radius: 0 var(--o-radius-md) var(--o-radius-md) 0; background: var(--o-selected-bg); box-shadow: inset 2px 0 0 var(--highlight); }
+:where(.pr-page, .pr-pop) .tree li a[aria-current] { border-radius: 0 var(--o-radius-md) var(--o-radius-md) 0; background: var(--o-selected-bg); }
 :where(.pr-page, .pr-pop) .tree li a[aria-current]:is(:hover, :focus-visible) { background: linear-gradient(var(--o-hover-bg), var(--o-hover-bg)), var(--o-selected-bg); }
 @media (forced-colors: active) { :where(.pr-page, .pr-pop) .tree li a[aria-current] { outline: 1px solid CanvasText; outline-offset: -1px; } }
 /* A file's bar, under its name: its lines against the biggest file's,
@@ -802,7 +802,7 @@
 :where(.pr-page, .pr-pop) .tabs { display: flex; align-self: stretch; min-height: calc(var(--ctl-md) + 8px); margin-block: -4px; }
 :where(.pr-page, .pr-pop) .tab { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--o-muted); font: 500 var(--fs-md) var(--sans); white-space: nowrap; }
 :where(.pr-page, .pr-pop) .tab:hover { color: var(--o-fg); text-decoration: none; }
-:where(.pr-page, .pr-pop) .tab.on { color: var(--o-fg); box-shadow: inset 0 -2px 0 var(--highlight); }
+:where(.pr-page, .pr-pop) .tab.on { color: var(--o-fg); background: var(--bar) bottom / 100% 2px no-repeat; }
 :where(.pr-page, .pr-pop) .tab.disabled { color: var(--o-fg-faint); cursor: default; }
 :where(.pr-page, .pr-pop) .tab .n { color: var(--o-muted); font-size: var(--fs-sm); font-weight: 400; font-variant-numeric: tabular-nums; }
 
@@ -1836,14 +1836,14 @@ dialog.review-box::backdrop { background: var(--o-backdrop); }
 
 
 /* Buttons: outlined on the page's ground, a faint shadow, the muted fill
-   on hover; the primary one is the highlight, filled. A ghost control
+   on hover; the primary one is blue, filled, as Grafana's. A ghost control
    keeps no edge nor shadow. */
 :where(.pr-page, .pr-pop) .btn { padding: 0 12px; gap: 6px; background: var(--o-bg); box-shadow: var(--o-shadow-xs); font-weight: 500; transition: background-color 0.15s, box-shadow 0.15s, color 0.15s; }
 :where(.pr-page, .pr-pop) .btn:hover { background: var(--o-bg-subtle); }
 :where(.pr-page, .pr-pop) .btn.small { padding: 0 10px; }
-:where(.pr-page, .pr-pop) .btn.primary { background: var(--highlight); border-color: var(--highlight); color: var(--highlight-foreground); }
-:where(.pr-page, .pr-pop) .btn.primary:hover { background: color-mix(in srgb, var(--highlight) 88%, white); filter: none; }
-:where(.pr-page, .pr-pop) .btn.primary:is(:disabled, .disabled) { opacity: 0.5; background: var(--highlight); border-color: var(--highlight); color: var(--highlight-foreground); }
+:where(.pr-page, .pr-pop) .btn.primary { background: var(--primary); border-color: var(--primary-border); color: var(--primary-foreground); }
+:where(.pr-page, .pr-pop) .btn.primary:hover { background: color-mix(in srgb, var(--primary) 85%, var(--primary-border)); filter: none; }
+:where(.pr-page, .pr-pop) .btn.primary:is(:disabled, .disabled) { opacity: 0.5; background: var(--primary); border-color: var(--primary-border); color: var(--primary-foreground); }
 :where(.pr-page, .pr-pop) .btn.toggle.on { background: var(--o-bg-subtle); }
 :where(.pr-page, .pr-pop) .ctl { box-shadow: none; }
 :where(.pr-page, .pr-pop) .ctl:not(.btn):hover,
@@ -1890,7 +1890,7 @@ dialog.review-box::backdrop { background: var(--o-backdrop); }
 
 /* The columns and the bars: the muted ground and faint edges. */
 :where(.pr-page, .pr-pop) .bar { border-bottom-color: var(--o-border-muted); }
-:where(.pr-page, .pr-pop) .tab.on { box-shadow: inset 0 -2px 0 var(--highlight); }
+:where(.pr-page, .pr-pop) .tab.on { box-shadow: none; background: var(--bar) bottom / 100% 2px no-repeat; }
 
 :where(.pr-page, .pr-pop) .n,
 :where(.pr-page, .pr-pop) .fstat { font-variant-numeric: tabular-nums; }
@@ -2018,9 +2018,11 @@ dialog.review-box::backdrop { background: var(--o-backdrop); }
 :where(.pr-page, .pr-pop) .pr-title { align-items: flex-start; gap: 14px; }
 :where(.pr-page, .pr-pop) .pr-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; border: 1px solid var(--o-border); border-radius: var(--o-radius-lg); background: var(--card); color: var(--o-muted); }
 :where(.pr-page, .pr-pop) .pr-mark svg { width: 20px; height: 20px; }
-:where(.pr-page, .pr-pop) .pr-mark.state-open { color: var(--o-add-fg); }
-:where(.pr-page, .pr-pop) .pr-mark.state-merged { color: var(--o-initial); }
-:where(.pr-page, .pr-pop) .pr-mark.state-closed { color: var(--o-del-fg); }
+/* The mark takes its state's colour, tinted behind it too. */
+:where(.pr-page, .pr-pop) .pr-mark[class*="state-"] { border-color: color-mix(in srgb, currentColor 35%, transparent); background: color-mix(in srgb, currentColor 12%, var(--card)); }
+:where(.pr-page, .pr-pop) .pr-mark.state-open { color: var(--success); }
+:where(.pr-page, .pr-pop) .pr-mark.state-merged { color: var(--violet); }
+:where(.pr-page, .pr-pop) .pr-mark.state-closed { color: var(--danger); }
 :where(.pr-page, .pr-pop) .pr-title-text { display: grid; flex: 1; gap: 4px; min-width: 0; }
 :where(.pr-page, .pr-pop) .pr-title-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
 :where(.pr-page, .pr-pop) .pr-title-line h1 { flex: 0 1 auto; font-size: 20px; letter-spacing: -0.3px; }

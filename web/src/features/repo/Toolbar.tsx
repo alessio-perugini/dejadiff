@@ -32,7 +32,7 @@ function MenuButton({ children, n, title, dataKey, className }: { children: Reac
     <DropdownMenuTrigger asChild>
       <Button variant="outline" size="sm" title={title} data-key={dataKey} className={cn('gap-1.5 font-normal', (n ?? 0) > 0 && 'border-ring/50', className)}>
         {children}
-        {(n ?? 0) > 0 && <span className="rounded-full bg-highlight/15 px-1.5 text-xs font-medium text-highlight-text tabular-nums">{n}</span>}
+        {(n ?? 0) > 0 && <span className="rounded-full bg-highlight-soft px-1.5 text-xs font-medium text-highlight-text tabular-nums">{n}</span>}
         <ChevronDown className="size-3.5 text-muted-foreground" />
       </Button>
     </DropdownMenuTrigger>

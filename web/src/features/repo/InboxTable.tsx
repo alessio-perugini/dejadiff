@@ -10,6 +10,16 @@ import { prHash } from '@/lib/router';
 import { labelName, useEmoji } from '@/lib/server-info';
 import type { Label, PR, Revision } from '@/lib/types';
 import { cn } from '@/lib/utils';
+
+// SECTION_TINT is the badge of a section's count, in its status's colour.
+const SECTION_TINT: Record<string, [string, string]> = {
+  success: ['bg-success/[0.06]', 'bg-success/15 text-success'],
+  warning: ['bg-warning/[0.06]', 'bg-warning/15 text-warning'],
+  danger: ['bg-danger/[0.06]', 'bg-danger/15 text-danger'],
+  info: ['bg-info/[0.06]', 'bg-info/15 text-info'],
+  violet: ['bg-violet/[0.06]', 'bg-violet/15 text-violet'],
+  muted: ['bg-muted/30', 'bg-muted text-muted-foreground'],
+};
 import { listFocus, type ListPage, type OpenRow, opensTo, type Row, seenState, seenTitle } from './data';
 import {
   effortSort,
@@ -212,7 +222,9 @@ const dash = (title?: string) => <span className="text-muted-foreground/60" titl
 // EffortCell is the review effort of a row: of its latest revision or, with
 // sinceOn, of what is left since your review.
 function EffortCell({ sum, tracked, sinceOn, unread }: { sum: OpenRow; tracked: PR | null; sinceOn: boolean; unread: boolean }) {
-  const cls = cn('border-transparent bg-transparent px-0', !unread && '[&_b]:text-muted-foreground');
+  // A tinted badge of the level's colour; on a row that no longer waits for
+  // you it steps back.
+  const cls = cn('min-w-8 justify-center', !unread && 'opacity-55 saturate-50');
   if (sinceOn && tracked?.reviewed) {
     if (tracked.reviewed === sum.headOid) return dash('Nothing left since your review');
     if (sinceHolds(tracked)) return <EffortBadge effort={tracked.sinceReview!} what="what changed since your review" lead="Left since your review: " levelOnly className={cls} />;
@@ -397,7 +409,7 @@ export function InboxTable({ owner, repo, page, f, me, meError, onLabel, onFold 
             className="overflow-hidden rounded-xl border bg-card shadow-xs"
           >
             <div
-              className={cn('flex items-center gap-2.5 px-3 py-2', open ? 'border-b bg-muted/30' : 'cursor-pointer hover:bg-accent/40')}
+              className={cn('flex items-center gap-2.5 px-3 py-2', open ? 'border-b bg-muted/40' : 'cursor-pointer hover:bg-accent/40')}
               onClick={open ? undefined : () => onFold(s)}
             >
               <button
@@ -417,12 +429,12 @@ export function InboxTable({ owner, repo, page, f, me, meError, onLabel, onFold 
               </button>
               <LiveDot tone={STATUS_TONE[s]} className="size-2" />
               <h2 className="text-sm font-semibold" title={why[0].toUpperCase() + why.slice(1)}>{STATUS_NAME[s]}</h2>
-              <span className="rounded-full bg-muted px-1.5 text-xs font-medium text-muted-foreground tabular-nums">{num(counts[s] || 0)}</span>
+              <span className={cn('rounded-full px-1.5 text-xs font-medium tabular-nums', counts[s] ? SECTION_TINT[STATUS_TONE[s]]?.[1] : 'bg-muted text-muted-foreground')}>{num(counts[s] || 0)}</span>
               <span aria-hidden="true" className="truncate text-xs text-muted-foreground max-sm:hidden">{why}</span>
             </div>
             {open && mine.map((row) => <InboxRow key={row.sum.number} row={row} o={o} />)}
             {open && counts[s] > mine.length && (
-              <a href={listHash(owner, repo, { ...f, statuses: [s] }, 1)} data-key={`more:${s}`} className="block border-t px-4 py-2 pl-[52px] text-xs text-brand hover:underline">
+              <a href={listHash(owner, repo, { ...f, statuses: [s] }, 1)} data-key={`more:${s}`} className="block border-t px-4 py-2 pl-[52px] text-xs text-highlight-text hover:underline">
                 Show all {num(counts[s])} in {STATUS_NAME[s]} <span aria-hidden="true">→</span>
               </a>
             )}

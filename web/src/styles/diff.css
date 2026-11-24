@@ -3,7 +3,7 @@
    The diff bodies (.diff-scope) take tokens of their own, prefixed --d- where
    the page's shadcn tokens have the same name, so a diff theme recolours the
    code without touching the controls around it. Without a diff theme they
-   follow the page: light, or the dark grey. A diff theme is put on <html
+   follow the page: light, or Grafana's dark. A diff theme is put on <html
    data-diff-theme>; a theme's block may set only some tokens, the rest come
    from the page's. engine_test.go and syntax_test.go read these blocks. */
 
@@ -45,39 +45,39 @@
 
 .dark .diff-scope {
   color-scheme: dark;
-  /* The page's dark grey under GitHub dark's syntax colours, with added and
-     deleted lines a step softer than GitHub's. */
-  --d-bg: #1a1a1a;
-  --d-bg-subtle: #202020;
-  --d-bg-inset: #141414;
-  --d-border: #2f2f2f;
-  --d-border-muted: #272727;
-  --d-fg: #e5e5e5;
-  --d-muted: #999999;
-  --d-accent: #9ba3f7;
-  --d-accent-bg: #20223a;
-  --add-fg: #56c26a;
-  --add-bg: #182a20;
-  --add-ln: #22462e;
-  --add-x: #2ea0435c;
-  --del-fg: #f47a70;
-  --del-bg: #2c1b1f;
-  --del-ln: #50272c;
-  --del-x: #f851495c;
-  --warn-fg: #e2b341;
+  /* Grafana's panels, its green and pink for what is added and deleted,
+     and GitHub dark's syntax colours. */
+  --d-bg: #181b1f;
+  --d-bg-subtle: #1e2126;
+  --d-bg-inset: #111217;
+  --d-border: #2c2f36;
+  --d-border-muted: #24272d;
+  --d-fg: #ccccdc;
+  --d-muted: #8e8e9b;
+  --d-accent: #6e9fff;
+  --d-accent-bg: #182034;
+  --add-fg: #6ccf8e;
+  --add-bg: #182a26;
+  --add-ln: #19392c;
+  --add-x: #1a7f4b66;
+  --del-fg: #ff5286;
+  --del-bg: #2e1824;
+  --del-ln: #4a1830;
+  --del-x: #d10e5c66;
+  --warn-fg: #fbad37;
   --warn-bg: #2a2518;
   --warn-border: #bb800966;
   --force: #f0883e;
-  --push: #56c26a;
+  --push: #6ccf8e;
   --initial: #ab7df8;
   --initial-bg: #261d36;
-  --d-selection: #7c86f040;
+  --d-selection: #3d71d955;
   --ansi-dim: 0.6;
   --ansi-0: #484f58; --ansi-1: #ff7b72; --ansi-2: #3fb950; --ansi-3: #d29922;
   --ansi-4: #58a6ff; --ansi-5: #bc8cff; --ansi-6: #39c5cf; --ansi-7: #b1bac4;
   --ansi-8: #6e7681; --ansi-9: #ffa198; --ansi-10: #56d364; --ansi-11: #e3b341;
   --ansi-12: #79c0ff; --ansi-13: #d2a8ff; --ansi-14: #56d4dd; --ansi-15: #e5e5e5;
-  --syn-comment: #999999; --syn-keyword: #ff7b72; --syn-string: #a5d6ff; --syn-constant: #79c0ff;
+  --syn-comment: #8e8e9b; --syn-keyword: #ff7b72; --syn-string: #a5d6ff; --syn-constant: #79c0ff;
   --syn-entity: #d2a8ff; --syn-variable: #ffa657; --syn-tag: #7ee787;
 }
 

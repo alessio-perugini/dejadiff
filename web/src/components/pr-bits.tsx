@@ -1,7 +1,7 @@
 import { CircleDot, GitMerge, GitPullRequestClosed, GitPullRequestDraft } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { CHECKS, GLYPHS, RESULT_TONE } from '@/lib/checks';
-import { EFFORT_TONE, effortTime, effortTitle } from '@/lib/effort';
+import { EFFORT_BG, EFFORT_TONE, effortTime, effortTitle } from '@/lib/effort';
 import { titleParts } from '@/lib/pr';
 import { labelHex, labelName, useEmoji } from '@/lib/server-info';
 import type { Effort, Label } from '@/lib/types';
@@ -26,14 +26,10 @@ export function LabelChip({ label, onClick, title, prefix, remove, className }: 
       type={onClick ? 'button' : undefined}
       title={title || label.name}
       onClick={onClick}
-      className={cn(
-        'inline-flex h-5 max-w-56 items-center gap-1.5 rounded-full border bg-background/40 px-2 text-xs leading-none text-muted-foreground',
-        onClick && 'hover:bg-accent hover:text-foreground',
-        className,
-      )}
+      style={{ '--label': labelHex(label.color) } as React.CSSProperties}
+      className={cn('label-chip inline-flex h-5 max-w-56 items-center gap-1 rounded-full border px-2 text-xs leading-none font-medium', className)}
     >
-      <span className="size-2 shrink-0 rounded-full" style={{ background: labelHex(label.color) }} />
-      {prefix && <span className="text-muted-foreground">{prefix}</span>}
+      {prefix && <span className="font-normal opacity-75">{prefix}</span>}
       <span className="truncate">{labelName(label.name, emoji)}</span>
       {remove && <span aria-hidden="true" className="ml-0.5 opacity-70">×</span>}
     </Comp>
@@ -46,7 +42,7 @@ export function EffortBadge({ effort, what, levelOnly, lead = '', className }: {
   return (
     <span
       title={lead + effortTitle(effort, what)}
-      className={cn('inline-flex h-5 items-center gap-1 rounded-md border bg-muted/50 px-1.5 text-xs tabular-nums', className)}
+      className={cn('inline-flex h-5 items-center gap-1 rounded-md border px-1.5 text-xs tabular-nums', EFFORT_BG[effort.level] || 'bg-muted/50', className)}
     >
       <b className={cn('font-semibold', EFFORT_TONE[effort.level])}>{effort.level}</b>
       {!levelOnly && effort.minutes > 0 && <span className="text-muted-foreground">· {effortTime(effort.minutes)}</span>}

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { hueOf } from '@/lib/hue';
 import { cn } from '@/lib/utils';
 
 // GitHubAvatar is the picture of a GitHub user, from github.com, lazily; one
@@ -11,7 +12,7 @@ export function GitHubAvatar({ login, size = 20, className }: { login?: string |
   const style = { width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.45)) };
   if (!login || login === 'ghost' || failed) {
     return (
-      <span aria-hidden="true" style={style} className={cn('inline-flex shrink-0 items-center justify-center rounded-full bg-muted font-medium uppercase text-muted-foreground', className)}>
+      <span aria-hidden="true" style={{ ...style, '--hue': hueOf(name) } as React.CSSProperties} className={cn('hue-avatar inline-flex shrink-0 items-center justify-center rounded-full font-medium uppercase', className)}>
         {name.charAt(0)}
       </span>
     );
@@ -36,6 +37,6 @@ export function GitHubAvatar({ login, size = 20, className }: { login?: string |
 export function avatarHTML(login: string, size = 20) {
   const name = (login || '?').replace(/^app\//, '');
   const letter = name.charAt(0).replace(/[<>&"']/g, '');
-  if (!login || login === 'ghost') return `<span class="gh-avatar letter" style="width:${size}px;height:${size}px">${letter}</span>`;
+  if (!login || login === 'ghost') return `<span class="gh-avatar letter hue-avatar" style="width:${size}px;height:${size}px;--hue:${hueOf(name)}">${letter}</span>`;
   return `<img class="gh-avatar" data-login="${encodeURIComponent(login)}" src="https://github.com/${encodeURIComponent(name)}.png?size=${size * 2}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" style="width:${size}px;height:${size}px">`;
 }

@@ -1135,40 +1135,66 @@ func TestGitHubURLRedirects(t *testing.T) {
 	}
 }
 
-func TestCountPushed(t *testing.T) {
-	pr := func(author string, mutate func(*PR)) PR {
-		p := PR{PRRef: PRRef{Owner: "o", Repo: "r", Number: 1}, State: "OPEN", Author: author, Revisions: []Revision{{N: 1, SHA: "a"}, {N: 2, SHA: "b"}}, ForcePushes: 1}
+func TestPendingUpdates(t *testing.T) {
+	repo := RepoRef{Owner: "o", Repo: "r"}
+	pr := func(n int, author string, mutate func(*PR)) PR {
+		p := PR{PRRef: PRRef{Owner: "o", Repo: "r", Number: n}, Title: fmt.Sprintf("PR %d", n), State: "OPEN", Author: author, Revisions: []Revision{{N: 1, SHA: "a"}, {N: 2, SHA: "b"}}, ForcePushes: 1}
 		mutate(&p)
 		return p
 	}
+	sum := func(n int, author string, requested ...string) PRSummary {
+		return PRSummary{Number: n, Title: fmt.Sprintf("PR %d", n), State: "OPEN", Author: author, HeadOID: "b", ForcePushes: 1, Requested: requested}
+	}
+	later := func(s PRSummary) PRSummary { s.UpdatedAt = time.Unix(10, 0); return s }
+	pushed := func(p *PR) { p.Seen = Seen{Head: "a", ForcePushes: 1} }
 	tests := []struct {
-		name string
-		prs  []PR
-		me   string
-		want int
+		name    string
+		listed  []PRSummary
+		tracked []PR
+		me      string
+		want    []string // key:reason, in order
 	}{
-		{name: "never opened", prs: []PR{pr("bob", func(*PR) {})}, me: "alice", want: 0},
-		{name: "opened at the head", prs: []PR{pr("bob", func(p *PR) { p.Seen = Seen{Head: "b", ForcePushes: 1} })}, me: "alice", want: 0},
-		{name: "pushed since opened", prs: []PR{pr("bob", func(p *PR) { p.Seen = Seen{Head: "a", ForcePushes: 1} })}, me: "alice", want: 1},
-		{name: "force pushed since opened", prs: []PR{pr("bob", func(p *PR) { p.Seen = Seen{Head: "b", ForcePushes: 0} })}, me: "alice", want: 1},
-		{name: "pushed since opened but closed", prs: []PR{pr("bob", func(p *PR) { p.Seen = Seen{Head: "a", ForcePushes: 1}; p.State = "MERGED" })}, me: "alice", want: 0},
-		{name: "pushed since opened as a draft", prs: []PR{pr("bob", func(p *PR) { p.Seen = Seen{Head: "a", ForcePushes: 1}; p.Draft = true })}, me: "alice", want: 0},
-		{name: "your own pull request", prs: []PR{pr("Alice", func(p *PR) { p.Seen = Seen{Head: "a", ForcePushes: 1} })}, me: "alice", want: 0},
-		{name: "no login leaves your own in", prs: []PR{pr("alice", func(p *PR) { p.Seen = Seen{Head: "a", ForcePushes: 1} })}, want: 1},
+		{name: "never opened", tracked: []PR{pr(1, "bob", func(*PR) {})}, me: "alice"},
+		{name: "opened at the head", tracked: []PR{pr(1, "bob", func(p *PR) { p.Seen = Seen{Head: "b", ForcePushes: 1} })}, me: "alice"},
+		{name: "pushed since opened", tracked: []PR{pr(1, "bob", pushed)}, me: "alice", want: []string{"o/r#1:updated"}},
+		{name: "force pushed since opened", tracked: []PR{pr(1, "bob", func(p *PR) { p.Seen = Seen{Head: "b"} })}, me: "alice", want: []string{"o/r#1:updated"}},
+		{name: "pushed since your review", tracked: []PR{pr(1, "bob", func(p *PR) { pushed(p); p.Reviewed = "a" })}, me: "alice", want: []string{"o/r#1:changed"}},
+		{name: "reviewed, opened since the push", tracked: []PR{pr(1, "bob", func(p *PR) { p.Seen = Seen{Head: "b", ForcePushes: 1}; p.Reviewed = "a" })}, me: "alice"},
+		{name: "closed", tracked: []PR{pr(1, "bob", func(p *PR) { pushed(p); p.State = "MERGED" })}, me: "alice"},
+		{name: "draft", tracked: []PR{pr(1, "bob", func(p *PR) { pushed(p); p.Draft = true })}, me: "alice"},
+		{name: "your own", tracked: []PR{pr(1, "Alice", pushed)}, me: "alice"},
+		{name: "no login leaves your own in", tracked: []PR{pr(1, "alice", pushed)}, want: []string{"o/r#1:updated"}},
+		{name: "review asked, never tracked", listed: []PRSummary{sum(1, "bob", "Alice")}, me: "alice", want: []string{"o/r#1:review"}},
+		{name: "review asked, opened at the head", listed: []PRSummary{sum(1, "bob", "alice")}, tracked: []PR{pr(1, "bob", func(p *PR) { p.Seen = Seen{Head: "b", ForcePushes: 1} })}, me: "alice"},
+		{name: "review asked, pushed since opened", listed: []PRSummary{sum(1, "bob", "alice")}, tracked: []PR{pr(1, "bob", pushed)}, me: "alice", want: []string{"o/r#1:review"}},
+		{name: "review asked of a team only", listed: []PRSummary{sum(1, "bob", "o/core")}, me: "alice"},
+		{name: "review asked with no login", listed: []PRSummary{sum(1, "bob", "alice")}},
 		{
-			name: "several pull requests",
-			prs: []PR{
-				pr("bob", func(p *PR) { p.Seen = Seen{Head: "a", ForcePushes: 1} }),
-				pr("carol", func(p *PR) { p.Seen = Seen{Head: "b", ForcePushes: 1} }),
-				pr("dan", func(p *PR) { p.Seen = Seen{Head: "a", ForcePushes: 1} }),
-			},
-			me: "alice", want: 2,
+			name:    "a tracked one the listing has no longer falls back to what was stored",
+			listed:  []PRSummary{sum(1, "bob")},
+			tracked: []PR{pr(2, "bob", pushed)},
+			me:      "alice", want: []string{"o/r#2:updated"},
+		},
+		{
+			name:    "reviews asked first, then the most recently updated",
+			listed:  []PRSummary{sum(1, "bob"), later(sum(2, "carol")), sum(3, "dan", "alice"), sum(4, "erin")},
+			tracked: []PR{pr(1, "bob", pushed), pr(2, "carol", pushed), pr(4, "erin", func(p *PR) { pushed(p); p.Reviewed = "a" })},
+			me:      "alice",
+			want:    []string{"o/r#3:review", "o/r#4:changed", "o/r#2:updated", "o/r#1:updated"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := countPushed(tt.prs, tt.me); got != tt.want {
-				t.Errorf("countPushed = %d, want %d", got, tt.want)
+			listed := map[RepoRef][]PRSummary{}
+			if tt.listed != nil {
+				listed[repo] = tt.listed
+			}
+			var got []string
+			for _, u := range pendingUpdates(listed, tt.tracked, tt.me) {
+				got = append(got, u.Key()+":"+u.Reason)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
 			}
 		})
 	}

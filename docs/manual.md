@@ -320,6 +320,16 @@ builder that keeps multi-platform images.
   pushed to since you last opened them, or since the revision you marked
   reviewed, in any section: unlike the sections, they keep drafts and your
   own pull requests too.
+- **Updates**: the bell in the top bar counts the open pull requests with
+  something new for you, and so do the tab's title and icon: a review
+  GitHub asks of you by name, or a push since you last opened one, after
+  the revision you marked reviewed or not. Opening one clears it until
+  the next push; drafts, your own pull requests and reviews asked of a
+  team stay out. The bell lists them, reviews asked first, each opening
+  its pull request. *Desktop notifications*, at its foot, off until you
+  turn it on, says which pull request got new, while a dejadiff page is
+  open and you look elsewhere; a click opens it. Three or more at once
+  come as one.
 - **Mark reviewed**: next time, the pull request opens on the changes since
   the revision you marked. The list puts the ones with newer pushes in
   *Changed since your review*, with the revisions that came since and

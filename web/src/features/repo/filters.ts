@@ -4,9 +4,11 @@ import { prefs } from '@/lib/prefs';
 // SORTS order the list, like GitHub's sorts. The first, the order the
 // server lists in, is the default the address leaves out. Newest and Oldest
 // go by number, which follows creation; the effort ones put the pull
-// requests without a level last either way.
+// requests without a level last either way, and the waiting ones those
+// whose review GitHub does not ask of you or your team.
 export const SORTS = [['', 'Recently updated'], ['updated-asc', 'Least recently updated'], ['created-desc', 'Newest'],
-  ['created-asc', 'Oldest'], ['effort-asc', 'Least effort'], ['effort-desc', 'Most effort']] as const;
+  ['created-asc', 'Oldest'], ['effort-asc', 'Least effort'], ['effort-desc', 'Most effort'],
+  ['asked-asc', 'Waiting longest'], ['asked-desc', 'Waiting shortest']] as const;
 const SORT_KEYS = new Set<string>(SORTS.map(([key]) => key));
 
 // STATUSES are the sections of the list, in their order, what needs you

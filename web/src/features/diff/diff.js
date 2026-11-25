@@ -9,6 +9,7 @@
    HTML too. Its colours are the diff's own (.diff-scope, styles/diff.css). */
 
 import syntax from '@/lib/syntax.js';
+import { EDITOR_NOTE, editorLink } from '@/lib/editor';
 import {
   again,
   api,
@@ -44,6 +45,7 @@ import {
   noteHTML,
   num,
   openComposer,
+  openLine,
   ownerGroups,
   ownerName,
   ownership,
@@ -912,6 +914,24 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
         openComposer(comments.page, { path: f.new });
       },
     }, 'Comment');
+    // Open opens the file in the editor, in the local clone, at its first
+    // line; the title, asked as the pointer comes, says how to set a clone
+    // while there is none.
+    const pr = comments.page.pr;
+    const open = f.status !== 'D' && el('button', {
+      class: 'btn small ctl open-file',
+      type: 'button',
+      'data-key': `open:${f.new}`,
+      'aria-label': `Open ${f.new} in your editor`,
+      html: OPEN_ICON,
+      onpointerenter: (e) => {
+        e.currentTarget.title = editorTitle(pr, f.new, 1);
+      },
+      onclick: (e) => {
+        e.stopPropagation();
+        openLine(pr, f.new, 1);
+      },
+    });
     const head = el('header', {
       class: 'file-head',
       onclick: (e) => {
@@ -920,7 +940,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     }, fold, badge() || el('span', { class: 'fstatus-slot' }), pathLabel(f, name),
     prTags(true), ownerTags(), conflictTag(), baseTag(), genTag(), big, loadHint,
     movedLines > 0 && el('span', { class: 'moved', title: `${plural(movedLines, 'line')} moved within the diff are dimmed` }, `${num(movedLines)} moved`),
-    stat(), comment,
+    stat(), open, comment,
     el('label', {
       class: 'viewed',
       title: marks.whole ? 'Marks the file viewed in every diff with this version of it, and on GitHub when it is the version of the latest push (v)'
@@ -1318,11 +1338,27 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
       for (const box of boxes) if (box.childElementCount) box.redraw();
     }, body.parentElement);
   };
+  // A line of the right side shows an Open in editor at its end while the
+  // pointer is on it: one button, moved from line to line.
+  const pr = comments.page.pr;
+  body.onmouseover = (e) => {
+    const row = e.target.closest?.('tr');
+    if (!row || row === opener.parentElement?.parentElement || f.status === 'D') return;
+    const ln = [...row.querySelectorAll(':scope > td.ln')].at(-1);
+    if (!ln?.dataset.n) return;
+    opener.dataset.line = ln.dataset.n;
+    opener.title = editorTitle(pr, f.new, Number(ln.dataset.n));
+    ln.nextElementSibling?.append(opener);
+  };
   // A Shift-click on a line's number picks lines, not text.
   body.onmousedown = (e) => {
     if (e.shiftKey && e.target.closest('td.ln[data-n], td.ln[data-o]')) e.preventDefault();
   };
   body.onclick = (e) => {
+    if (e.target.closest('.open-editor')) {
+      openLine(pr, f.new, Number(opener.dataset.line));
+      return;
+    }
     // A cut long line shows in full on click.
     const cut = e.target.closest('.trunc');
     if (cut) cut.replaceWith(model.lines[Number(cut.dataset.i)].slice(1 + MAX_LINE));
@@ -1346,6 +1382,20 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
     if (button) threadAct(comments.page, button);
   };
   body.onLines?.();
+}
+
+// opener is the Open in editor of the line under the pointer, which the
+// file bodies share, as only one line has the pointer.
+const OPEN_ICON = glyph('<path d="M3.75 2h3.5a.75.75 0 0 1 0 1.5h-3.5a.25.25 0 0 0-.25.25v8.5c0 .14.11.25.25.25h8.5a.25.25 0 0 0 .25-.25v-3.5a.75.75 0 0 1 1.5 0v3.5A1.75 1.75 0 0 1 12.25 14h-8.5A1.75 1.75 0 0 1 2 12.25v-8.5C2 2.78 2.78 2 3.75 2Zm6.85-.5h3.65a.25.25 0 0 1 .25.25V5.4a.25.25 0 0 1-.43.17L12.75 4.3 8.53 8.53a.75.75 0 0 1-1.06-1.06l4.22-4.22-1.27-1.27a.25.25 0 0 1 .18-.43Z"/>');
+const opener = document.createElement('button');
+Object.assign(opener, { className: 'open-editor', type: 'button', tabIndex: -1, innerHTML: OPEN_ICON });
+opener.setAttribute('aria-hidden', 'true');
+
+// editorTitle is what an Open in editor says: where it opens, or why it
+// cannot and how to make it.
+function editorTitle(pr, path, line) {
+  const link = editorLink(pr.owner, pr.repo, path, line);
+  return link.why || `Open ${path}:${line} in your editor: ${EDITOR_NOTE}`;
 }
 
 // movedLines maps the lines of a file that moved, by side and number, to the

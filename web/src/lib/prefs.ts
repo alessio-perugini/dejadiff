@@ -26,6 +26,10 @@ export interface Prefs {
   // those only apps wrote.
   threads: 'open' | 'all' | 'none';
   botsHidden: boolean;
+  // The editor a line of a diff opens in (lib/editor.ts), and the link of
+  // the Custom one, with {path} and {line} in it.
+  editor: 'vscode' | 'cursor' | 'jetbrains' | 'custom';
+  editorTemplate: string;
 }
 
 const KEYS: Record<keyof Prefs, [string, unknown]> = {
@@ -46,6 +50,8 @@ const KEYS: Record<keyof Prefs, [string, unknown]> = {
   sideTab: ['dejadiff:side-tab', 'files'],
   threads: ['dejadiff:threads', 'open'],
   botsHidden: ['dejadiff:bots-hidden', false],
+  editor: ['dejadiff:editor', 'vscode'],
+  editorTemplate: ['dejadiff:editor-template', ''],
 };
 
 function load(): Prefs {

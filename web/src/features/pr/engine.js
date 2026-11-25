@@ -24,6 +24,7 @@ import { say as saySlot, ask as askSlot, markError } from '@/features/keys/regis
 import { avatarHTML } from '@/components/avatar';
 import { hueOf } from '@/lib/hue';
 import { domCrumb } from './crumb-host';
+import { cloneDialog, copyCheckout, EDITOR_NOTE, EDITORS, editorLink, launch, loadClone } from '@/lib/editor';
 import {
   RD_HOW,
   diffView,
@@ -760,8 +761,10 @@ function menu({ cls, key, title, label, summary, panel }) {
       e.preventDefault();
       to?.focus();
     };
-    if (e.key === 'j' || e.key === 'ArrowDown') go(all[i + 1]);
-    else if (e.key === 'k' || e.key === 'ArrowUp') go(all[Math.max(i - 1, 0)]);
+    // In a text box of the menu, j and k are letters.
+    const typing = e.target.matches('input[type="text"]');
+    if ((e.key === 'j' && !typing) || e.key === 'ArrowDown') go(all[i + 1]);
+    else if ((e.key === 'k' && !typing) || e.key === 'ArrowUp') go(all[Math.max(i - 1, 0)]);
     else if (e.key === 'Enter' && e.target.matches('input')) {
       e.preventDefault();
       e.target.click();
@@ -1248,6 +1251,7 @@ function renderHeader(page) {
   page.crumbTitle.title = pr.title;
   drawHeadStatus(page);
   drawCrumbTalk(page);
+  const latest = revs.findLast((r) => !r.missing);
   // Sync with GitHub closes the menu before it syncs, so the header shows
   // the sync; the header redraws with the focus kept on the menu's button.
   // While it syncs, the button says so by a dot, and its names in words.
@@ -1268,6 +1272,26 @@ function renderHeader(page) {
         syncNow(page, true);
       },
     }, 'Sync with GitHub'),
+    latest && el('button', {
+      class: 'menu-item',
+      type: 'button',
+      'data-key': 'checkout',
+      title: `Copies a git command that checks out r${latest.n}, ${short(latest.sha)}, in your clone, from dejadiff's mirror, even once GitHub has dropped the commit`,
+      onclick: () => {
+        actions.close();
+        copyCheckout(pr.owner, pr.repo, pr.number, latest.sha, `r${latest.n}`);
+      },
+    }, 'Copy checkout command'),
+    el('button', {
+      class: 'menu-item',
+      type: 'button',
+      'data-key': 'clone',
+      title: `The folder of your own clone of ${pr.owner}/${pr.repo}, for Open in editor`,
+      onclick: () => {
+        actions.close();
+        cloneDialog.set({ owner: pr.owner, repo: pr.repo });
+      },
+    }, 'Local clone…'),
     el('p', { class: 'menu-note', title: when(pr.syncedAt) }, syncing ? 'syncing…' : `synced ${ago(pr.syncedAt)}`)],
   });
   // The note says how long ago the sync was when the menu opens, not when
@@ -1279,7 +1303,6 @@ function renderHeader(page) {
   // The header is a card, after the reference look: the pull request's
   // mark, its title with its state, its branch into the base, and a grid
   // of what a reviewer reads first, then who reviewed it.
-  const latest = revs.findLast((r) => !r.missing);
   const field = (label, ...value) => el('div', { class: 'meta-field' }, el('dt', {}, label), el('dd', {}, ...value));
   const checks = checksToggle(page);
   // The header reads top down: the ticket, the title whole, then a line of
@@ -1884,7 +1907,26 @@ function revItem(page, r, prev) {
       commits.filter((c) => !prevShas.has(c.sha)).map(commitItem), more, all && unchanged.map(commitItem)),
     el('a', { class: 'rev-whole', href: prHash(pr, { from: 'base', to: r.n }), title: 'The whole pull request at this revision', 'data-key': `r${r.n}b` },
       `Whole pull request at r${r.n} ›`));
-  return el('li', { class: cls.join(' ') }, el('div', { class: 'rev-line' }, main, toggle), detail);
+  // Its ⋯ copies how to check it out, from the mirror, where it stays.
+  const revMenu = fixedPanel(menu({
+    cls: 'rev-more',
+    key: `r${r.n}:more`,
+    title: `More for r${r.n}`,
+    label: `More for r${r.n}`,
+    summary: el('span', { class: 'dots', 'aria-hidden': 'true' }, '⋯'),
+    panel: [el('button', {
+      class: 'menu-item',
+      type: 'button',
+      'data-key': `r${r.n}:checkout`,
+      title: `Copies a git command that checks out r${r.n}, ${short(r.sha)}, in your clone, from dejadiff's mirror, even once GitHub has dropped the commit`,
+      onclick: () => {
+        revMenu.close();
+        copyCheckout(pr.owner, pr.repo, pr.number, r.sha, `r${r.n}`);
+      },
+    }, 'Copy checkout command')],
+  }), 'right');
+  revMenu.querySelector('summary').tabIndex = -1;
+  return el('li', { class: cls.join(' ') }, el('div', { class: 'rev-line' }, main, revMenu, toggle), detail);
 }
 
 // What each push changed is its revision against the one before it that
@@ -2366,6 +2408,22 @@ function viewMenu(page) {
   const bots = el('input', { type: 'checkbox', 'data-key': 'bots', onchange: (e) => setBots(page, e.target.checked) });
   const owners = el('input', { type: 'checkbox', 'data-key': 'tree:owners', onchange: (e) => setOwnersInPlace(page, !e.target.checked) });
   const generated = el('input', { type: 'checkbox', 'data-key': 'tree:generated', onchange: (e) => setGenInPlace(page, !e.target.checked) });
+  const editor = seg(EDITORS.map(([name, text]) => [`editor:${name}`, text, () => {
+    prefs.editor = name;
+    updateView(page);
+  }]));
+  const template = el('input', {
+    type: 'text',
+    class: 'editor-template',
+    'data-key': 'editor-template',
+    'aria-label': 'Link of the Custom editor',
+    placeholder: 'myeditor://open?file={path}&line={line}',
+    spellcheck: 'false',
+    value: prefs.editorTemplate,
+    onchange: (e) => {
+      prefs.editorTemplate = e.target.value.trim();
+    },
+  });
   // A row's sub-line is the :set command that does the same, in the code
   // face, so it reads as something to type rather than one more sentence to
   // read; what the row means beyond its label is in its title.
@@ -2373,11 +2431,12 @@ function viewMenu(page) {
     el('span', { class: 'view-label' }, label, set && el('code', { class: 'ex' }, `:set ${set}`)), control);
   const ownersRow = row('label', 'Group files by code owner', 'nogroupowners', owners);
   const generatedRow = row('label', 'Group generated files last', 'nogroupgen', generated);
+  const templateRow = row('label', 'Custom link', null, template, 'The link that opens a line: {path} is the file in your clone, {line} the line');
   const dot = el('span', { class: 'dot', title: 'Something differs from the default' });
   const box = fixedPanel(barMenu(page, menu({
     cls: 'view',
     key: 'view',
-    title: 'Layout, whitespace, review threads, grouping of the files, diff engine and algorithm',
+    title: 'Layout, whitespace, review threads, grouping of the files, diff engine and algorithm, editor',
     summary: [el('span', { class: 'sliders', 'aria-hidden': 'true' }), 'View', dot],
     panel: [row('div', 'Layout', 'split', layout),
       row('label', 'Hide whitespace changes', 'ws', ws),
@@ -2387,6 +2446,8 @@ function viewMenu(page) {
       generatedRow,
       row('div', 'Diff engine', 'engine=difftastic', engine, 'difftastic and delta render each file on the server'),
       row('div', 'Diff algorithm', 'algo=histogram', algo, 'How git pairs the lines of a file. Histogram anchors on lines that are rare in it, such as a signature, rather than on braces and blank lines, so a block that moved or grew reads as one. difftastic pairs lines its own way'),
+      row('div', 'Editor', null, editor, 'Where Open in editor and go open a line, in the local clone set from the ⋯ menu'),
+      templateRow,
       el('p', { class: 'picker-foot' }, 'Remembered in this browser.')],
   })), 'right');
   box.update = () => {
@@ -2425,6 +2486,12 @@ function viewMenu(page) {
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', String(on));
     }
+    for (const b of editor.children) {
+      const on = b.dataset.key === `editor:${prefs.editor}`;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    templateRow.hidden = prefs.editor !== 'custom';
     dot.hidden = !prefs.split && !prefs.ws && prefs.algo === 'myers' && prefs.engine === 'builtin' && prefs.threads === 'open' && prefs.bots
       && !prefs.ownersInPlace && !prefs.genInPlace;
   };
@@ -6317,6 +6384,8 @@ export let backTo = null;
 export function show(owner, repo, number) {
   for (const picker of document.querySelectorAll('details.picker[open]')) picker.open = false;
   say('');
+  // Open in editor reads the clone as it draws, so it is asked for first.
+  loadClone(owner, repo).catch(() => {});
   return openPR(owner, repo, number);
 }
 
@@ -6339,8 +6408,36 @@ const codeOnly = (run) => (...args) => {
   else run(...args);
 };
 
+// openLine opens line of path, a file of the diff, in the editor, in the
+// local clone, or says how to set one.
+function openLine(pr, path, line) {
+  const link = editorLink(pr.owner, pr.repo, path, line);
+  if (link.why) {
+    say(link.why, true);
+    return;
+  }
+  say(`Opening ${path}:${line}: ${EDITOR_NOTE}`);
+  launch(link.href);
+}
+
+// openInEditor (go) opens the file the keys act on at the first line of
+// its right side under the bars: its last line drawn when only its foot is
+// left there, its first line when it draws none.
+function openInEditor() {
+  const file = currentFile();
+  if (!current?.pr || !file?.newPath) {
+    say('No file to open: go opens the file of the diff in view', true);
+    return;
+  }
+  const top = stickyOffset();
+  const lines = [...file.querySelectorAll('td.ln[data-n]')];
+  const at = lines.find((td) => td.getBoundingClientRect().bottom > top) || lines.at(-1);
+  openLine(current.pr, file.newPath, Number(at?.dataset.n) || 1);
+}
+
 export const keyActions = {
   step, goTo, half, toSide, toMain, search,
+  openInEditor: codeOnly(openInEditor),
   ...Object.fromEntries(Object.entries({ fold, foldAll, tab, again, hunk, viewed, push, stackView, compare }).map(([k, run]) => [k, codeOnly(run)])),
   up,
   commitViewed: codeOnly(toggleCommitViewed),
@@ -6395,6 +6492,7 @@ const setViewedQueue = (p) => {
 export {
   again,
   api,
+  openLine,
   commentLine,
   compare,
   current,

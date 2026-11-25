@@ -80,9 +80,10 @@ builder that keeps multi-platform images.
   your pull requests and the drafts start folded, a header alone where
   their rows would be. A click on a folded header opens it, a click on the
   arrow of an open one folds it, `za` does either, and the browser
-  remembers. Resting the pointer on a section's name says what it holds. A section is its name and its count, with no mark
-  of its own. *Group by status* off shows them all in one list by the
-  sort. A draft its section does not name, as your own, says *draft* after its number. In sections,
+  remembers. Resting the pointer on a section's name says what it holds. A section is its name, its count and how long
+  reviewing all of it takes, folded or not, with no mark
+  of its own: *Needs your review · 5 · ~2h10*. *Group by status* off shows them all in one list by the
+  sort, which says its review time in its head. A draft its section does not name, as your own, says *draft* after its number. In sections,
   the list is one page with the first 10 pull requests of every open
   section, so each shows however long the ones before it; a section with
   more ends in a link that shows it alone. A section alone, or the list not
@@ -542,7 +543,10 @@ builder that keeps multi-platform images.
   compare view for the diff it shows, in the sentence over the diff and in
   the file tree, beside how many files are viewed. A chip reads the level
   and about how long the reading takes, as *M · ~45 min*; hover it for what
-  it counted.
+  it counted. The list sums the minutes of the chips it shows in the header
+  of each section, *~45 min* or *~2h10*, and in the tooltip of its entry in
+  the nav, keeping to every filter as the counts do; the pull requests
+  with no estimate yet are left out, and the tooltip says how many.
   A pull request synced before dejadiff estimated effort gets its estimate
   the next time the list shows it; one estimated before dejadiff counted
   moved lines keeps its estimate until the next push, or *Sync with

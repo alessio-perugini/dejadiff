@@ -22,7 +22,7 @@ import { useKeyActions, say } from '../keys/registry';
 import { paletteItems } from '../shell/CommandPalette';
 import { setPageTitle, useCrumbs, useSidebarContent } from '../shell/slots';
 import { ClosedTable, Pager, PagerCompact } from './Closed';
-import { dropRepoPages, type ListPage, listFocus, needsSync, type OpenPage, repoPages, type Row } from './data';
+import { dropRepoPages, type ListPage, listFocus, needsSync, type OpenPage, repoPages, reviewTime, type Row } from './data';
 import {
   apiQuery,
   effortSort,
@@ -545,6 +545,7 @@ export function RepoPage({ route }: { route: Extract<Route, { name: 'repo' }> })
       repo,
       f: s.f,
       counts: data?.counts || null,
+      times: data,
       open: data?.open ?? null,
       me: s.me,
       meError: s.meError,
@@ -672,6 +673,8 @@ export function RepoPage({ route }: { route: Extract<Route, { name: 'repo' }> })
   const total = (statuses: string[]) => statuses.reduce((n, x) => n + (data?.counts?.[x] || 0), 0);
   const folded = [...foldedStatuses(f)];
   const inFolded = data ? total(folded) : 0;
+  // The list not in sections says its review time in its head.
+  const flatTime = grouped(f) ? null : reviewTime(data, shownStatuses(f));
   const failed = data ? Object.keys(data.failed || {}).length : 0;
   const known = new Map((data?.labels || []).map((l) => [l.name, l]));
 
@@ -686,6 +689,7 @@ export function RepoPage({ route }: { route: Extract<Route, { name: 'repo' }> })
             {data ? (
               <>
                 {narrowing(f) ? `${num(total(shownStatuses(f)))} of ${num(data.open)} open` : `${num(data.open)} open`}
+                {flatTime && <span data-time title={flatTime.title}> · {flatTime.text}</span>}
                 {inFolded > 0 && (
                   <span title={`In the folded sections, which the list leaves out: ${folded.map((x) => STATUS_NAME[x]).join(', ')}`}> · {num(inFolded)} folded</span>
                 )}

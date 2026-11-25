@@ -58,7 +58,10 @@ func TestOpenPRsPage(t *testing.T) {
 	// back to the same head and #12 before a push. Their review effort: #3 is
 	// L, XS since the review, #6 M, #9 and #12 XS; #15 was synced before
 	// dejadiff estimated effort and the others are not tracked.
-	rev := func(sha, level string) Revision { return Revision{SHA: sha, Effort: Effort{Level: level}} }
+	minutes := map[string]int{"XS": 5, "M": 45, "L": 120}
+	rev := func(sha, level string) Revision {
+		return Revision{SHA: sha, Effort: Effort{Level: level, Minutes: minutes[level]}}
+	}
 	tracked := []struct {
 		n        int
 		reviewed string
@@ -68,7 +71,7 @@ func TestOpenPRsPage(t *testing.T) {
 	}{
 		{
 			n: 3, reviewed: "old", revs: []Revision{rev("old", "S"), rev("h3", "L")},
-			since: SinceReview{From: "old", To: "h3", Effort: Effort{Level: "XS"}},
+			since: SinceReview{From: "old", To: "h3", Effort: Effort{Level: "XS", Minutes: 5}},
 		},
 		{n: 6, reviewed: "h6", seen: Seen{Head: "h6", ForcePushes: 2}, revs: []Revision{rev("h6", "M")}},
 		{n: 9, seen: Seen{Head: "h9", ForcePushes: 0}, revs: []Revision{rev("h9", "XS")}},
@@ -99,6 +102,10 @@ func TestOpenPRsPage(t *testing.T) {
 	// By status, the fixture has #3 changed since the review, #9 and #12
 	// updated since seen, #6 seen, the drafts and the 20 others not opened.
 	base := map[string]int{"review": 0, "team": 0, "changed": 1, "updated": 2, "unopened": 20, "unreviewed": 0, "seen": 1, "mine": 0, "draft": 6}
+	// Their minutes: #3 L, #9 and #12 XS, #6 M; the 20 not opened and the
+	// drafts have no estimate.
+	baseMinutes := map[string]int{"changed": 120, "updated": 10, "seen": 45}
+	baseNoEstimate := map[string]int{"unopened": 20, "draft": 6}
 	savedBase := map[string]int{"alice's drafts": 3, "changed": 1, "drafts": 6, "broken": 0}
 	aliceSaved := map[string]int{"alice's drafts": 3, "changed": 1, "drafts": 3, "broken": 0}
 	tests := []struct {
@@ -112,10 +119,15 @@ func TestOpenPRsPage(t *testing.T) {
 		wantUnestimated int
 		wantCounts      map[string]int // compared when set
 		wantSaved       map[string]int // savedBase when nil
+		wantMinutes     map[string]int // the statuses with minutes, compared with wantNoEstimate when either is set
+		wantNoEstimate  map[string]int // the statuses with pull requests left out of the minutes
 		wantHead        []string       // the first rows, as #number:status@asks, compared when set
 		wantTail        []string       // the last rows, the same way, compared when set
 	}{
-		{name: "counts of every status", path: "o/r/open", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25, wantCounts: base},
+		{
+			name: "counts of every status", path: "o/r/open", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25, wantCounts: base,
+			wantMinutes: baseMinutes, wantNoEstimate: baseNoEstimate,
+		},
 		{name: "one status", path: "o/r/open?status=updated", wantPage: 1, wantPages: 1, wantTotal: 2, wantFirst: 12, wantRows: 2, wantCounts: base},
 		{name: "not opened yet", path: "o/r/open?status=unopened", wantPage: 1, wantPages: 1, wantTotal: 20, wantFirst: 29, wantRows: 20},
 		{name: "drafts of others", path: "o/r/open?status=draft", wantPage: 1, wantPages: 1, wantTotal: 6, wantFirst: 30, wantRows: 6},
@@ -170,7 +182,8 @@ func TestOpenPRsPage(t *testing.T) {
 		{name: "none keeps nothing and counts all", path: "o/r/open?status=none", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantCounts: base},
 		{
 			name: "counts honour the other filters", path: "o/r/open?author=alice", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 30, wantRows: 15,
-			wantCounts: map[string]int{"review": 0, "team": 0, "changed": 0, "updated": 1, "unopened": 10, "unreviewed": 0, "seen": 1, "mine": 0, "draft": 3},
+			wantCounts:  map[string]int{"review": 0, "team": 0, "changed": 0, "updated": 1, "unopened": 10, "unreviewed": 0, "seen": 1, "mine": 0, "draft": 3},
+			wantMinutes: map[string]int{"updated": 5, "seen": 45}, wantNoEstimate: map[string]int{"unopened": 10, "draft": 3},
 		},
 		{
 			name: "counts leave out the unestimated", path: "o/r/open?effort=XS", wantPage: 1, wantPages: 1, wantTotal: 2, wantFirst: 12, wantRows: 2, wantUnestimated: 26,
@@ -206,13 +219,19 @@ func TestOpenPRsPage(t *testing.T) {
 		{name: "nothing left since my review", path: "o/r/open?effort=M&sincereview=1", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantUnestimated: 26},
 		{name: "the quick re-reviews", path: "o/r/open?unreviewed=1&effort=XS&sincereview=1", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 3, wantRows: 1},
 		{name: "only what the other conditions keep waits", path: "o/r/open?effort=XS&author=alice", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 12, wantRows: 1, wantUnestimated: 13},
-		{name: "since my review alone does nothing", path: "o/r/open?sincereview=1", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25},
+		{
+			name: "since my review alone does nothing", path: "o/r/open?sincereview=1", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25,
+			wantMinutes: baseMinutes, wantNoEstimate: baseNoEstimate,
+		},
 		{name: "least recently updated", path: "o/r/open?sort=updated-asc", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 1, wantRows: 25},
 		{name: "oldest, second page", path: "o/r/open?sort=created-asc&page=2", wantPage: 2, wantPages: 2, wantTotal: 30, wantFirst: 26, wantRows: 5},
 		{name: "unknown sort keeps the listing order", path: "o/r/open?sort=bogus", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25},
 		{name: "least effort, the unestimated last", path: "o/r/open?sort=effort-asc", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 12, wantRows: 25, wantUnestimated: 26},
 		{name: "most effort", path: "o/r/open?sort=effort-desc", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 3, wantRows: 25, wantUnestimated: 26},
-		{name: "most effort since my review", path: "o/r/open?sort=effort-desc&sincereview=1", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 12, wantRows: 25, wantUnestimated: 26},
+		{
+			name: "most effort since my review", path: "o/r/open?sort=effort-desc&sincereview=1", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 12, wantRows: 25, wantUnestimated: 26,
+			wantMinutes: map[string]int{"changed": 5, "updated": 10}, wantNoEstimate: baseNoEstimate,
+		},
 		{name: "sorted by effort and filtered by it", path: "o/r/open?effort=XS&effort=L&sort=effort-desc", wantPage: 1, wantPages: 1, wantTotal: 3, wantFirst: 3, wantRows: 3, wantUnestimated: 26},
 	}
 	for _, tt := range tests {
@@ -252,6 +271,15 @@ func TestOpenPRsPage(t *testing.T) {
 			}
 			if tt.wantCounts != nil && !maps.Equal(got.Counts, tt.wantCounts) {
 				t.Errorf("counts %v, want %v", got.Counts, tt.wantCounts)
+			}
+			set := func(m map[string]int) map[string]int {
+				m = maps.Clone(m)
+				maps.DeleteFunc(m, func(_ string, n int) bool { return n == 0 })
+				return m
+			}
+			if (tt.wantMinutes != nil || tt.wantNoEstimate != nil) &&
+				(!maps.Equal(set(got.Minutes), tt.wantMinutes) || !maps.Equal(set(got.NoEstimate), tt.wantNoEstimate)) {
+				t.Errorf("minutes %v, %v without an estimate; want %v, %v", got.Minutes, got.NoEstimate, tt.wantMinutes, tt.wantNoEstimate)
 			}
 			wantSaved := tt.wantSaved
 			if wantSaved == nil {

@@ -97,6 +97,7 @@ export interface PR {
   sinceReview?: SinceReview;
   viewed?: Record<string, string[]>;
   rangeViewed?: Record<string, string[]>;
+  viewedCommits?: string[];
   nodeId?: string;
   review?: { body?: string; drafts?: Draft[] };
   [key: string]: unknown;

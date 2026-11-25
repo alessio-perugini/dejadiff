@@ -30,8 +30,9 @@ It is a small local web app, a single Go binary, in the spirit of
   and *Up to date*,
   with filters, sorting and saved views. Approving or requesting changes on
   GitHub marks the revision reviewed.
-- **Commits view.** `git range-diff` between revisions, and commit-by-commit
-  diffs.
+- **Commits view.** `git range-diff` between revisions, commit-by-commit
+  diffs, and *By commit*: review several pushes together one commit at a
+  time, marking each commit viewed.
 - **Stacks.** Pull requests based on each other (Graphite, git-spice, spr or
   by hand) show as a stack, with one diff for the whole stack.
 - **Review on GitHub.** Mark files *Viewed* (kept in sync with GitHub), read

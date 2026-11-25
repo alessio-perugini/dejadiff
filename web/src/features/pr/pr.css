@@ -727,6 +727,9 @@
 :where(.pr-page, .pr-pop) .commits .same { color: var(--o-muted); }
 :where(.pr-page, .pr-pop) .commits .dot { flex: none; width: 6px; height: 6px; margin-top: 7px; border-radius: 50%; background: var(--node, var(--o-muted)); }
 :where(.pr-page, .pr-pop) .commits .same .dot { background: transparent; }
+/* A commit marked viewed, stepping through a range by commit, wears a tick
+   at its end. */
+:where(.pr-page, .pr-pop) .commits .seen-tick { flex: none; margin-left: auto; color: var(--o-muted); }
 /* The line that unfolds the unchanged commits reads as one more row of the
    list, its chevron in the column of the dots. */
 :where(.pr-page, .pr-pop) .commits-more { display: flex; align-items: center; gap: 6px; width: 100%; padding: 2px 6px; border: 0; border-radius: var(--o-radius-sm); background: none; color: var(--o-muted); font: inherit; text-align: left; cursor: pointer; }
@@ -796,6 +799,7 @@
 :where(.pr-page, .pr-pop) .bar-title { font-size: var(--fs-md); font-weight: 600; white-space: nowrap; }
 /* The stack's span gives way, alone on its row, rather than run out. */
 :where(.pr-page, .pr-pop) .bar > .bar-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+:where(.pr-page, .pr-pop) .bar-count { color: var(--o-muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* Tabs are underlined, the one shown in the text colour, at the bar's foot.
    On a row of their own, when the bar wraps, they are as tall as one of
    buttons. */

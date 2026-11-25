@@ -105,6 +105,10 @@ type PR struct {
 	// blobs there, as "left..right": such a file shows as viewed only in a
 	// diff between the same blobs, and GitHub is not told.
 	RangeViewed map[string][]string `json:"rangeViewed,omitempty"`
+	// ViewedCommits are the commits the user marked viewed while stepping
+	// through the commits of a range of pushes, one by one. A commit is
+	// marked by its sha, so a rebase that rewrites it clears the mark.
+	ViewedCommits []string `json:"viewedCommits,omitempty"`
 	// NodeID is the pull request's GitHub node id, set by the first read of
 	// its Viewed marks from GitHub. From then on, at the blobs of its diff
 	// there, GitHub's marks are the ones that hold, and a mark goes to GitHub.
@@ -257,6 +261,19 @@ func (p *PR) markViewed(path, oldBlob, blob, from string, on bool) {
 		toggle(ranges, path, pair, true)
 	}
 	p.Viewed, p.RangeViewed = viewed, ranges
+}
+
+// markCommitViewed marks commit sha viewed, or clears its mark, in a copy of
+// the slice: the store's readers share the one they got.
+func (p *PR) markCommitViewed(sha string, on bool) {
+	shas := slices.DeleteFunc(slices.Clone(p.ViewedCommits), func(s string) bool { return s == sha })
+	if on {
+		shas = append(shas, sha)
+	}
+	if len(shas) == 0 {
+		shas = nil
+	}
+	p.ViewedCommits = shas
 }
 
 // wholeFrom tells whether a diff whose left side is from shows the whole

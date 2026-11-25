@@ -1630,6 +1630,10 @@ function selection(pr, q) {
   const revs = available(pr);
   const commit = q.get('commit');
   if (commit) {
+    // A commit stepped through as one of a range's, from and to, keeps the
+    // range: its bar steps through the range's commits only.
+    const range = commitRange(pr, q.get('from'), q.get('to'));
+    if (range && rangeCommits(pr, range).some((c) => c.sha === commit)) return { commit, rev: range.to, range };
     const holds = (r) => (r.commits || []).some((c) => c.sha === commit);
     const rev = revs.find((r) => String(r.n) === q.get('rev') && holds(r)) || revs.slice().reverse().find(holds);
     return { commit, rev: rev?.n };
@@ -1862,14 +1866,19 @@ function revItem(page, r, prev) {
       renderTimeline(page);
     },
   }, el('span', { class: 'chevron' }));
+  // Stepping through a range by commit, the right revision's commits the
+  // range brought stay in it, and each viewed wears a tick.
+  const inRange = sel.range?.to === r.n ? new Set(rangeCommits(pr, sel.range).map((c) => c.sha)) : null;
   const commitItem = (c) => {
     const same = prevShas.has(c.sha);
+    const seen = commitViewed(pr, c.sha);
     return el('li', {}, el('a', {
       class: [same && 'same', sel.commit === c.sha && sel.rev === r.n && 'current'].filter(Boolean).join(' '),
-      href: prHash(pr, { commit: c.sha, rev: r.n }),
+      href: inRange?.has(c.sha) ? rangeHash(pr, sel.range, c.sha) : prHash(pr, { commit: c.sha, rev: r.n }),
       'data-key': `r${r.n}@${c.sha}`,
-      title: `${c.subject}\n${c.author}, ${when(c.date)}${same ? `\nunchanged since r${prev.n}` : ''}`,
-    }, el('span', { class: 'dot' }), el('code', {}, short(c.sha)), el('span', { class: 'subj' }, c.subject)));
+      title: `${c.subject}\n${c.author}, ${when(c.date)}${same ? `\nunchanged since r${prev.n}` : ''}${seen ? '\nviewed' : ''}`,
+    }, el('span', { class: 'dot' }), el('code', {}, short(c.sha)), el('span', { class: 'subj' }, c.subject),
+      seen && el('span', { class: 'seen-tick', 'aria-label': 'viewed' }, '✓')));
   };
   // What the push brought comes first; the commits the revision before had
   // already fold behind one line under them, as the rest of a long history
@@ -2052,6 +2061,75 @@ function newCommits(from, to) {
   return (to?.commits || []).filter((c) => !before.has(c.sha));
 }
 
+// commitRange is the range of pushes from and to name, as the URL has them,
+// when it is one to step through commit by commit: to a revision GitHub
+// still has, from an older one or the base. Null otherwise.
+function commitRange(pr, from, to) {
+  const revs = available(pr);
+  const right = revs.find((r) => String(r.n) === to);
+  if (!right) return null;
+  if (from === 'base') return { from: 'base', to: right.n };
+  const left = revs.find((r) => String(r.n) === from && r.n < right.n);
+  return left ? { from: left.n, to: right.n } : null;
+}
+
+// rangeCommits are the commits a range of pushes brought, oldest first: the
+// right revision's that the left one does not have, all of them from the
+// base. A rebase rewrites every commit, so after one they all count.
+const rangeCommits = (pr, range) => newCommits(range.from === 'base' ? null : revByN(pr, range.from), revByN(pr, range.to));
+
+const commitViewed = (pr, sha) => Boolean(pr.viewedCommits?.includes(sha));
+
+// rangeHash is the address of commit sha stepped through in range.
+const rangeHash = (pr, range, sha) => prHash(pr, { commit: sha, from: range.from, to: range.to });
+
+// firstUnviewed is the first commit of range not marked viewed, else its
+// first: where stepping through the range starts.
+function firstUnviewed(pr, range) {
+  const commits = rangeCommits(pr, range);
+  return commits.find((c) => !commitViewed(pr, c.sha)) || commits[0];
+}
+
+// markCommitViewed marks commit sha viewed, or clears its mark, and draws
+// the bar and the revisions again with it. With next, a commit marked goes
+// on to the next one of the range not viewed yet.
+async function markCommitViewed(page, sha, on, next = false) {
+  try {
+    page.pr = await api(`${prPath(page.pr)}/commits/${sha}/viewed`, { method: 'POST', body: { viewed: on } });
+  } catch (err) {
+    say(`Could not mark ${short(sha)} viewed: ${err.message}`, true);
+    return;
+  }
+  if (current !== page) return;
+  const { range } = page.sel;
+  if (next && on && range) {
+    const commits = rangeCommits(page.pr, range);
+    const i = commits.findIndex((c) => c.sha === sha);
+    const after = [...commits.slice(i + 1), ...commits.slice(0, i)].find((c) => !commitViewed(page.pr, c.sha));
+    if (after) {
+      location.hash = rangeHash(page.pr, range, after.sha);
+      return;
+    }
+    say(`All ${plural(commits.length, 'commit')} of ${revName(range.from)}→${revName(range.to)} viewed`);
+  }
+  renderTimeline(page);
+  renderBar(page);
+}
+
+// toggleCommitViewed is V: in a commit stepped through as one of a range's,
+// it marks the commit viewed and goes on to the next one not viewed yet,
+// or clears the mark.
+function toggleCommitViewed() {
+  const page = current;
+  const sel = page?.sel;
+  if (!sel?.commit || !sel.range) {
+    say('Step through a range by commit (the By commit tab) to mark commits viewed', true);
+    return;
+  }
+  const on = !commitViewed(page.pr, sel.commit);
+  markCommitViewed(page, sel.commit, on, on);
+}
+
 // barEnd holds the end of the bar, View and the buttons after it, which
 // keep to the right as one when the bar wraps, while what comes before them
 // keeps to the left.
@@ -2071,6 +2149,10 @@ function drawBar(page) {
   }
   if (sel.empty) {
     page.bar.replaceChildren(barEnd(view, reviewButton(page)));
+    return;
+  }
+  if (sel.commit && sel.range) {
+    drawRangeCommitBar(page, view);
     return;
   }
   if (sel.commit) {
@@ -2111,15 +2193,66 @@ function drawBar(page) {
       title: from ? 'Pair the commits of both revisions and show how each one changed, as git range-diff does (gt)'
         : 'Commits pairs the commits of two revisions: compare with a revision, not with the base',
       'data-key': 'commits',
-    }, 'Commits', from && el('span', { class: 'n' }, num((to.commits || []).filter((c) => !c.merge).length))));
-  const reviewed = to.sha === pr.reviewed;
-  const mark = el('button', {
+    }, 'Commits', from && el('span', { class: 'n' }, num((to.commits || []).filter((c) => !c.merge).length))),
+    byCommitTab(page));
+  page.bar.replaceChildren(compareMenu(page), tabs, barEnd(view, reviewButton(page), markButton(page, to)));
+}
+
+// markButton marks revision to reviewed, or clears the mark it has.
+function markButton(page, to) {
+  const reviewed = to.sha === page.pr.reviewed;
+  return el('button', {
     class: reviewed ? 'btn toggle on' : 'btn primary',
     'data-key': 'mark',
     title: reviewed ? 'Click to clear the mark' : 'From now on, dejadiff opens the changes since this revision (:w)',
     onclick: () => markReviewed(page, reviewed ? '' : to.sha),
   }, reviewed ? `✓ r${to.n} reviewed` : `Mark r${to.n} reviewed`);
-  page.bar.replaceChildren(compareMenu(page), tabs, barEnd(view, reviewButton(page), mark));
+}
+
+// byCommitTab steps through the commits the range compared brought, one by
+// one, from the first not viewed yet. It counts the ones viewed.
+function byCommitTab(page) {
+  const { pr, sel } = page;
+  const range = { from: sel.from, to: sel.to };
+  const commits = rangeCommits(pr, range);
+  const viewed = commits.filter((c) => commitViewed(pr, c.sha)).length;
+  const start = firstUnviewed(pr, range);
+  return el('a', {
+    class: `tab${start ? '' : ' disabled'}`,
+    href: start ? rangeHash(pr, range, start.sha) : null,
+    title: start ? `Step through the ${plural(commits.length, 'commit')} ${revName(sel.from)}→${revName(sel.to)} brought, one by one, and mark each viewed (gt)`
+      : 'No commit is new in this range',
+    'data-key': 'bycommit',
+  }, 'By commit', start && el('span', { class: 'n' }, `${num(viewed)}/${num(commits.length)}`));
+}
+
+// drawRangeCommitBar draws the bar of a commit stepped through as one of a
+// range's: back to the range, which commit of how many, the commits before
+// and after it in the range, and its Viewed. Once every commit of the range
+// is viewed, the bar offers to mark the range's right revision reviewed.
+function drawRangeCommitBar(page, view) {
+  const { pr, sel } = page;
+  const { range } = sel;
+  const commits = rangeCommits(pr, range);
+  const i = commits.findIndex((c) => c.sha === sel.commit);
+  const name = `${revName(range.from)}→${revName(range.to)}`;
+  const nav = (j, label) => (j >= 0 && j < commits.length
+    ? el('a', { class: 'btn ctl', href: rangeHash(pr, range, commits[j].sha), title: j < i ? 'Previous commit (K)' : 'Next commit (J)', 'data-key': label }, label)
+    : el('span', { class: 'btn ctl disabled' }, label));
+  const viewed = commitViewed(pr, sel.commit);
+  const count = commits.filter((c) => commitViewed(pr, c.sha)).length;
+  const box = el('button', {
+    class: viewed ? 'btn toggle on' : 'btn',
+    'data-key': 'commit-viewed',
+    title: viewed ? 'Click to clear the mark (V)' : 'Mark this commit viewed and go on to the next one not viewed (V)',
+    onclick: () => markCommitViewed(page, sel.commit, !viewed, !viewed),
+  }, viewed ? '✓ Commit viewed' : 'Mark commit viewed');
+  page.bar.replaceChildren(
+    el('a', { class: 'btn ctl', href: prHash(pr, { from: range.from, to: range.to }), 'data-key': 'revisions', title: `Back to the diff of ${name} (-)` }, `← ${name}`),
+    el('span', { class: 'bar-title' }, `${name} · commit ${i + 1} of ${commits.length}`),
+    nav(i - 1, '‹ Prev'), nav(i + 1, 'Next ›'),
+    el('span', { class: 'bar-count', title: 'Commits of the range marked viewed' }, `${num(count)}/${num(commits.length)} viewed`),
+    barEnd(view, reviewButton(page), box, count === commits.length && markButton(page, revByN(pr, range.to))));
 }
 
 // drawRevStrip draws the revisions as points on a line under the header,
@@ -5486,11 +5619,11 @@ function push(n) {
   }
   if (sel.commit) {
     const rev = revByN(pr, sel.rev);
-    const commits = rev?.commits || [];
+    const commits = sel.range ? rangeCommits(pr, sel.range) : rev?.commits || [];
     const i = commits.findIndex((c) => c.sha === sel.commit);
     const j = Math.max(0, Math.min(i + n, commits.length - 1));
     if (i < 0 || j === i) say(n > 0 ? 'This is the last commit' : 'This is the first commit');
-    else location.hash = prHash(pr, { commit: commits[j].sha, rev: rev.n });
+    else location.hash = sel.range ? rangeHash(pr, sel.range, commits[j].sha) : prHash(pr, { commit: commits[j].sha, rev: rev.n });
     return;
   }
   const revs = available(pr);
@@ -5660,11 +5793,11 @@ async function write(page) {
     say(marked() ? `${stackSpan(range)} marked reviewed` : 'Could not mark the stack reviewed', !marked());
     return marked();
   }
-  if (sel.commit || sel.empty) {
+  if (sel.commit && !sel.range || sel.empty) {
     say('Compare revisions to mark one reviewed', true);
     return false;
   }
-  const to = revByN(pr, sel.to);
+  const to = revByN(pr, sel.range ? sel.range.to : sel.to);
   if (pr.reviewed !== to.sha) await markReviewed(page, to.sha);
   const ok = page.pr.reviewed === to.sha;
   say(ok ? `r${to.n} marked reviewed` : `Could not mark r${to.n} reviewed`, !ok);
@@ -5744,7 +5877,7 @@ function hintMode() {
   if (composer?.open && composer.contains(document.activeElement)) return composer.target?.text ? 'compose' : 'why';
   if (onPR()) {
     const sel = current?.sel;
-    return !sel ? 'home' : sel.stack ? 'stack' : sel.commit ? 'commit' : sel.tab === 'commits' ? 'commits' : 'pr';
+    return !sel ? 'home' : sel.stack ? 'stack' : sel.range ? 'bycommit' : sel.commit ? 'commit' : sel.tab === 'commits' ? 'commits' : 'pr';
   }
   return location.hash.startsWith('#/r/') ? 'list' : 'home';
 }
@@ -5805,6 +5938,7 @@ document.addEventListener('focusin', (e) => {
 // keyActions are the vim keys' actions on a pull request (features/keys).
 export const keyActions = {
   step, goTo, half, toSide, toMain, fold, foldAll, tab, search, again, hunk, viewed, push, stackView, up, compare,
+  commitViewed: toggleCommitViewed,
   enter: (item) => {
     if (!item.matches?.('section.file, .rd-entry')) return false;
     enter(item);

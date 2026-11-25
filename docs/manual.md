@@ -293,6 +293,19 @@ builder that keeps multi-platform images.
   navigation. Commits that are new or rewritten since the previous revision
   are marked. A commit's message keeps to 80 columns, and one of more
   than ten lines shows its first eight, the rest under *N more lines*.
+- **By commit**: the third tab beside *Changes* and *Commits* reviews the
+  pushes of the range compared, *Since your review* say, together and one
+  commit at a time: the commits the right revision has and the left one
+  has not, all of them from the base, oldest first. The tab counts the
+  ones viewed, `2/7`, and opens the first not viewed yet. The bar names the
+  range and the commit, `r2→r5 · commit 3 of 7`, steps through the range's
+  commits only (`J` and `K` too), and has *Mark commit viewed*, which
+  marks it and goes on to the next one not viewed (`V`; on a commit viewed
+  it clears the mark). Once every commit is viewed the bar offers *Mark r5
+  reviewed*, as `:w` does. The marks are kept with the pull request, by
+  commit, so a rebase that rewrites a commit clears its mark; GitHub has
+  no Viewed for a commit and is not told. In the *Revisions* tab a commit
+  viewed wears a tick.
 - **Updated since you looked**: opening a pull request remembers the head
   its branch had, force pushes included. The list puts the ones pushed to
   since you last opened them in *Updated since you looked*, with the

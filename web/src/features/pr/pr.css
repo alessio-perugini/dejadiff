@@ -1666,6 +1666,15 @@ html:has(.pr-page) { scroll-padding-top: calc(var(--topbar-h) + var(--bar-stick)
 /* The lines the composer is open on, one or a Shift-clicked range, keep an
    accent bar on their numbers while it is. */
 :where(.pr-page, .pr-pop) .file-body td.ln.picked { box-shadow: inset 3px 0 0 var(--o-accent); color: var(--o-fg); font-weight: 600; }
+/* The line under the pointer shows its actions at the top right of its
+   code: ↗ opens it on GitHub, faint when there is no link, its title saying
+   why. They are drawn by the style, so copied code leaves them out. */
+:where(.pr-page, .pr-pop) .file-body .line-acts { position: absolute; top: 1px; right: 2px; display: none; gap: 2px; font-size: 13px; line-height: 16px; user-select: none; }
+:where(.pr-page, .pr-pop) .file-body tr:hover > td.code > .line-acts { display: flex; }
+:where(.pr-page, .pr-pop) .file-body .line-acts > a { padding: 0 6px; border: 1px solid var(--o-border-muted); border-radius: 4px; background: var(--o-bg); color: var(--o-muted); text-decoration: none; }
+:where(.pr-page, .pr-pop) .file-body .line-acts > .gh-line::before { content: "↗"; }
+:where(.pr-page, .pr-pop) .file-body .line-acts > a[href]:hover { color: var(--o-accent); }
+:where(.pr-page, .pr-pop) .file-body .line-acts > a:not([href]) { opacity: 0.5; cursor: help; }
 
 /* What the view takes of comments is short facts: in the diff note they
    join its row of facts; over a commit and the stack they are a row of

@@ -479,9 +479,15 @@ builder that keeps multi-platform images.
   revision that GitHub does not wait for again has *Re-request*: it asks
   GitHub for their review again, and they show as waited for (●). When
   GitHub refuses, its message shows, with what the token takes when it
-  lacks the permission. Each review links to it on GitHub. The line is
-  read from GitHub when you open the pull request, at each sync and after
-  you post a review.
+  lacks the permission. Each review links to it on GitHub. A second line,
+  *Code owners*, has a chip for each set of code owners of the pull
+  request's whole diff (see *Code owners*): ✓ with who approved, ● while
+  none of them has, or ? when dejadiff can't tell. Past three, the
+  approved sets fold behind their count, which unfolds them when clicked.
+  The tooltip names the set's owners, how many files they own, and for a
+  waiting set which of them GitHub asks for a review. The lines are read
+  from GitHub when you open the pull request, at each sync and after you
+  post a review.
 - **Review threads**: the review threads of the pull request, read from
   GitHub when you open it and at each sync that brings a push, are cards
   under the line they are on, in the built-in view of a diff whose right
@@ -657,6 +663,20 @@ builder that keeps multi-platform images.
   base branch for every member. After a rebase GitHub may also ask the
   owners of files that came in from the base branch, which are not the
   pull request's: dejadiff leaves them out.
+  A set of code owners has approved when one of them has a latest review
+  that approves and is not dismissed: a person by their login, a team
+  when the approver is a member of it or of a team under it. Approvals by
+  people outside every set count for none. The sets are those of the
+  whole diff of the pull request, from its base, whatever diff you look
+  at, and each group of the file tree and the diff wears the mark of its
+  sets after its name: ● if one waits, else ? if dejadiff can't tell for
+  one, else ✓. To tell a team's approvals, dejadiff lists the members of
+  the owner teams it needs, once each time it reads the reviewers: none
+  when nobody approved, nor for a set a person owning it by name
+  approved. Without `read:org`, for a secret team the token can't see,
+  or for an owner named by an email address, a set someone else approved
+  reads *can't tell*, and its tooltip says why. A stack's diff shows no
+  marks.
 - **Massive diffs**: a diff arrives as its list of files with their line
   counts; a file's patch is fetched when the file is open and near the
   screen (it reads *Loading diff…* until it comes), the files on screen

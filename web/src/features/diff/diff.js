@@ -47,6 +47,7 @@ import {
   openComposer,
   openLine,
   ownerGroups,
+  ownerMark,
   ownerName,
   ownership,
   pinKeeper,
@@ -387,7 +388,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
         ontoggle: (e) => {
           page.ownerListOpen[g.key] = e.target.open;
         },
-      }, groupHead(groupTitle(owners, g), g.files, { title: groupNote(owners, g) }), g.ul)));
+      }, groupHead([groupTitle(owners, g), ownerMark(page, g.files)], g.files, { title: groupNote(owners, g) }), g.ul)));
   }
   const noneYours = groups?.some((g) => g.yours && !g.files.length);
   const yours = owners ? d.files.filter(owners.yours) : [];
@@ -537,7 +538,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
       const part = sections.slice(at, at + g.files.length);
       at += g.files.length;
       return part.length > 0 && [el('div', { class: `gen-divider owner-divider${g.yours ? ' yours' : ''}`, title: groupNote(owners, g) },
-        groupTitle(owners, g), el('span', { class: 'n' }, num(part.length))), part];
+        groupTitle(owners, g), ownerMark(page, g.files), el('span', { class: 'n' }, num(part.length))), part];
     });
   } else if (grouped) {
     body = [sections.slice(0, written.length),

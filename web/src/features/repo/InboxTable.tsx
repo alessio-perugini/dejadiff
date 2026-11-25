@@ -200,6 +200,19 @@ function SyncNote({ tracked, sync }: { tracked: PR | null; sync: Row['sync'] }) 
   return failed ? <span className="text-danger" title={failed}>sync failed</span> : null;
 }
 
+// AskedAge is how long ago GitHub last asked the review a row waits for,
+// yours or your team's, the date in its tooltip: after "asks @team" just
+// the time, alone "asked 3d ago".
+function AskedAge({ asks, at, shortText }: { asks: string; at: string; shortText: boolean }) {
+  const age = shortAge(at);
+  const ago = age === 'now' ? 'just now' : `${age} ago`;
+  return (
+    <span title={`GitHub asked ${asks === 'me' ? 'your review' : `the review of @${asks}`} on ${when(at)}`} className="tabular-nums">
+      {shortText ? ago : `asked ${ago}`}
+    </span>
+  );
+}
+
 const lines = (n: number) => `${num(n)} ${n === 1 ? 'line' : 'lines'}`;
 
 // SizeText is the size of a revision without its generated files, which its
@@ -256,6 +269,7 @@ function InboxRow({ row: { sum, tracked, sync, seenNow }, o }: { row: Row; o: Ro
   const statusLine = tracked?.reviewed && tracked.reviewed !== sum.headOid ? 'Pushed after the revision you marked reviewed'
     : seenTitle(tracked, seenState(tracked, sum.headOid, sum.forcePushes));
   const asksWhy = sum.asks && (sum.asks === 'me' ? 'GitHub waits for your review' : `GitHub waits for a review of @${sum.asks}, a team you are in`);
+  const asksShown = sum.asks && !(sum.asks === 'me' && glyph === 'review');
   // A click on the row opens it, unless it lands on a control or selects text.
   const onClick = (e: MouseEvent) => {
     if ((e.target as HTMLElement).closest('a, button, [role="menu"], [data-slot="dropdown-menu-trigger"]') || String(getSelection())) return;
@@ -296,11 +310,12 @@ function InboxRow({ row: { sum, tracked, sync, seenNow }, o }: { row: Row; o: Ro
             <span title={`Opened by ${sum.author || 'ghost'}`} className={cn(unread && 'text-foreground/75')}>{sum.author || 'ghost'}</span>
             <span className="font-mono">#{sum.number}</span>
             <SyncNote tracked={tracked} sync={sync} />
-            {sum.asks && !(sum.asks === 'me' && glyph === 'review') && (
+            {asksShown && (
               <span title={asksWhy || undefined} className={cn(sum.asks === 'me' && 'font-medium text-danger')}>
-                {sum.asks === 'me' ? 'asks you' : `asks @${sum.asks.split('/').pop()}`}
+                {sum.asks === 'me' ? 'asks you' : `asks @${sum.asks!.split('/').pop()}`}
               </span>
             )}
+            {sum.asks && sum.askedAt && <AskedAge asks={sum.asks} at={sum.askedAt} shortText={Boolean(asksShown)} />}
             {/* A draft says so after its number, where neither its section
                 nor its mark does. */}
             {sum.draft && glyph !== 'draft' && (o.flat || sum.status === 'mine') && <span>draft</span>}

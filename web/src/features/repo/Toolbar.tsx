@@ -21,7 +21,7 @@ import { setPref, usePref } from '@/lib/prefs';
 import { labelHex, labelName, useEmoji } from '@/lib/server-info';
 import { cn } from '@/lib/utils';
 import type { OpenPage } from './data';
-import { effortSort, type Filters, SORTS } from './filters';
+import { DECISIONS, effortSort, type Filters, SORTS } from './filters';
 
 type Pick = (name: string, how: 'keep' | 'leave' | '') => void;
 
@@ -61,6 +61,7 @@ export function Toolbar({ f, q, setQ, onEnter, data, apply, pickLabel, pickAutho
   // address drops it.
   const sizing = f.effort.length > 0 || effortSort(f);
   const pushes = (f.draft ? 1 : 0) + (['forced', 'updated', 'unreviewed'] as const).filter((k) => f[k]).length;
+  const states = (f.decision ? 1 : 0) + (['failing', 'conflicts'] as const).filter((k) => f[k]).length;
   const sortText = SORTS.find(([value]) => value === f.sort)![1];
   return (
     <div className="flex flex-wrap items-start gap-2 max-sm:[&>*:first-child]:basis-full">
@@ -78,7 +79,12 @@ export function Toolbar({ f, q, setQ, onEnter, data, apply, pickLabel, pickAutho
           { key: 'author', hint: 'opened it', values: () => authors.map((a) => ({ value: a })) },
           { key: 'branch', hint: 'its branch holds' },
           { key: 'title', hint: 'its title holds' },
-          { key: 'is', hint: 'draft or ready', values: () => [{ value: 'draft', hint: 'drafts' }, { value: 'ready', hint: 'ready for review' }] },
+          { key: 'is', hint: 'draft, ready or conflicting', values: () => [{ value: 'draft', hint: 'drafts' }, { value: 'ready', hint: 'ready for review' },
+            { value: 'conflicting', hint: 'conflicts with its base' }] },
+          { key: 'review', hint: 'its review decision', values: () => [{ value: 'approved', hint: 'approved' },
+            { value: 'changes_requested', hint: 'changes requested' }, { value: 'required', hint: 'waits for a required review' }, { value: 'none', hint: 'no review required' }] },
+          { key: 'checks', hint: 'its checks', values: () => [{ value: 'failing', hint: 'a check failed' }, { value: 'pending', hint: 'still running' },
+            { value: 'passing', hint: 'all pass' }, { value: 'none', hint: 'no checks' }] },
         ]}
       />
       <>
@@ -162,6 +168,27 @@ export function Toolbar({ f, q, setQ, onEnter, data, apply, pickLabel, pickAutho
               </DropdownMenuCheckboxItem>
             ))}
             <p className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">In any section, drafts and yours too</p>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu>
+          <MenuButton n={states} title="Filter by review decision, checks and conflicts" dataKey="state">Review</MenuButton>
+          <DropdownMenuContent align="start" className="w-64">
+            <DropdownMenuLabel className="text-xs text-muted-foreground">Review decision</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={f.decision} onValueChange={(decision) => apply({ ...f, decision })}>
+              {DECISIONS.map(([value, text]) => (
+                <DropdownMenuRadioItem key={value} value={value} data-key={`state:${value || 'any'}`} onSelect={keepOpen}>{text}</DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-xs text-muted-foreground">Merge</DropdownMenuLabel>
+            {([
+              ['failing', 'Checks failing', 'Keeps the pull requests a check of whose head failed'],
+              ['conflicts', 'Conflicts', 'Keeps the pull requests that conflict with their base, as GitHub last computed it'],
+            ] as const).map(([name, text, title]) => (
+              <DropdownMenuCheckboxItem key={name} data-key={`state:${name}`} title={title} checked={f[name]} onSelect={keepOpen} onCheckedChange={(on) => apply({ ...f, [name]: on })}>
+                {text}
+              </DropdownMenuCheckboxItem>
+            ))}
           </DropdownMenuContent>
         </DropdownMenu>
       </>

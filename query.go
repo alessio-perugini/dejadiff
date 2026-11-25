@@ -13,8 +13,11 @@ import (
 // word) leaves out what holds, and parentheses group. NOT binds tightest,
 // then AND, then OR, and the operators count only in upper case, so "or"
 // in a title is still a word. label:, author:, branch: and title: look at
-// that field alone, is:draft and is:ready at the draft state; any other
-// word with a colon is a word. A search that does not parse whole is read
+// that field alone, is:draft and is:ready at the draft state, review: at
+// the review decision and checks: at the checks of the head, as
+// reviewDecisions and checkResults name them, and is:conflicting at
+// whether it conflicts with its base; any other word with a colon is a
+// word. A search that does not parse whole is read
 // as far as it makes sense: a missing ) closes at the end, a stray ) or an
 // operator with nothing to join is skipped.
 
@@ -222,10 +225,48 @@ func prTerm(t token) prQuery {
 			return func(p prText) bool { return p.sum.Draft }
 		case "ready":
 			return func(p prText) bool { return !p.sum.Draft }
+		case "conflicting":
+			return func(p prText) bool { return p.sum.Mergeable == "CONFLICTING" }
+		}
+	case "review":
+		if _, ok := reviewDecisions[v]; ok {
+			return func(p prText) bool { return decided(p.sum, v) }
+		}
+	case "checks":
+		if r, ok := checkResults[v]; ok {
+			return func(p prText) bool { return checksResult(p.sum) == r }
 		}
 	case "":
 		return func(p prText) bool { return strings.Contains(p.all, v) }
 	}
 	all := t.key + ":" + v
 	return func(p prText) bool { return strings.Contains(p.all, all) }
+}
+
+// reviewDecisions are GitHub's review decisions by the names its review:
+// qualifier gives them; none is a repository that requires no review.
+var reviewDecisions = map[string]string{
+	"none": "", "required": "REVIEW_REQUIRED", "approved": "APPROVED", "changes_requested": "CHANGES_REQUESTED",
+}
+
+// decided tells whether the review decision of a pull request is the one
+// name stands for in reviewDecisions, in any case; an unknown name holds for
+// none.
+func decided(sum PRSummary, name string) bool {
+	d, ok := reviewDecisions[strings.ToLower(name)]
+	return ok && sum.ReviewDecision == d
+}
+
+// checkResults are the results of checksResult by the names checks: gives
+// them.
+var checkResults = map[string]string{"failing": "fail", "pending": "wait", "passing": "pass", "none": ""}
+
+// checksResult is the result of the checks of the head of a pull request,
+// fail, wait or pass, as statusResult tells it; "" when it has none.
+func checksResult(sum PRSummary) string {
+	if sum.CI == "" {
+		return ""
+	}
+	r, _ := statusResult(sum.CI)
+	return r
 }

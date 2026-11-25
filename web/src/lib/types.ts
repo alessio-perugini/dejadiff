@@ -83,6 +83,8 @@ export interface PR {
   author: string;
   labels: Label[] | null;
   ci?: string;
+  reviewDecision?: string;
+  mergeable?: string;
   baseRef: string;
   headRef: string;
   baseOid?: string;
@@ -116,6 +118,8 @@ export interface PRSummary {
   headOid: string;
   labels: Label[] | null;
   ci?: string;
+  reviewDecision?: string;
+  mergeable?: string;
   forcePushes: number;
   crossRepo?: boolean;
   defaultHead?: boolean;

@@ -297,6 +297,12 @@ type openPage struct {
 	// statusOrder, that pass every condition of the filter but the status:
 	// the sections of the inbox add up to the pull requests it keeps.
 	Counts map[string]int `json:"counts"`
+	// Minutes sum, by status, the review time of the pull requests Counts
+	// counts, as the effort chip of each row shows it (reviewEffort), and
+	// NoEstimate counts those of them left out of it, which dejadiff has no
+	// estimate for yet.
+	Minutes    map[string]int `json:"minutes"`
+	NoEstimate map[string]int `json:"noEstimate"`
 	// SavedCounts are the open pull requests each saved filter keeps, by its
 	// name, counted the same way with the request's login.
 	SavedCounts map[string]int `json:"savedCounts"`
@@ -558,11 +564,11 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 	filter := filterFrom(q)
 	resp := openPage{
 		RepoRef: repo, Open: len(open), PRs: []openRow{}, Closed: []PR{},
-		Counts: map[string]int{}, SavedCounts: map[string]int{},
+		Counts: map[string]int{}, Minutes: map[string]int{}, NoEstimate: map[string]int{}, SavedCounts: map[string]int{},
 		Labels: []labelCount{}, Authors: []string{}, Unestimated: []int{},
 	}
 	for _, status := range statusOrder {
-		resp.Counts[status] = 0
+		resp.Counts[status], resp.Minutes[status], resp.NoEstimate[status] = 0, 0, 0
 	}
 	// A saved filter counts with the login of the request, which it does not
 	// keep. One whose query does not parse counts nothing.
@@ -584,6 +590,9 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 	for _, sum := range open {
 		byNumber[sum.Number] = sum
 	}
+	// The rows size what is left since the review only with a level or an
+	// effort sort to go by, as the page draws them.
+	sized := filter.sinceReview && (len(filter.efforts) > 0 || strings.HasPrefix(q.Get("sort"), "effort"))
 	var rows []openRow
 	for _, sum := range open {
 		isOpen[sum.Number] = true
@@ -609,6 +618,11 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 		ok, waiting := filter.match(sum, row.Tracked)
 		if ok {
 			resp.Counts[row.Status]++
+			if e, known := reviewEffort(sum, row.Tracked, sized); known {
+				resp.Minutes[row.Status] += e.Minutes
+			} else {
+				resp.NoEstimate[row.Status]++
+			}
 		}
 		for i, sf := range savedFilters {
 			if hit, _ := sf.match(sum, row.Tracked); hit && sf.keeps(row.Status) {

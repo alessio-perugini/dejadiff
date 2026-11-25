@@ -473,7 +473,7 @@
   --col-when-w: 52px;
   /* The pull request: its left column, a line of its revisions and of its
      file tree, and the View and Compare menus. */
-  --side-w: 288px;
+  --side-w: 320px;
   --rev-row-h: 26px;
   --tree-row-h: 28px;
   --pop-w: 380px;

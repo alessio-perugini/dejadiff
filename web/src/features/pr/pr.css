@@ -301,19 +301,10 @@
 :where(.pr-page, .pr-pop) .reviewer-rev { color: var(--o-muted); font-size: var(--fs-sm); }
 :where(.pr-page, .pr-pop) .pr-header .warn { margin-bottom: 0; }
 :where(.pr-page, .pr-pop) .pr-sub .branches .into { color: var(--o-fg-faint); }
-/* The toggle of the activity column, lit while it shows. */
-:where(.pr-page, .pr-pop) .act-toggle { display: inline-flex; align-items: center; gap: 6px; }
-:where(.pr-page, .pr-pop) .act-toggle .ico svg { display: block; width: 14px; height: 14px; }
-:where(.pr-page, .pr-pop) .act-toggle[aria-pressed="true"] { background: var(--o-selected-bg); color: var(--o-fg); }
 
-/* ---------- the description and the activity ----------
+/* ---------- the description ----------
 
-   The description is a card over the diff that folds. The activity is a
-   column at the right of the diff, as tall as the window and scrolled on
-   its own, as the files' column is at the left: who reviews it, then a
-   timeline of the opening, the pushes, the comments and the reviews. It
-   needs room: under 1360px it is not drawn, and the header names the
-   reviewers again, as it does while the column is hidden. */
+   The description is a card over the diff that folds. */
 :where(.pr-page, .pr-pop) .pr-desc { margin: 16px 24px 4px; border: 1px solid var(--o-border); border-radius: var(--o-radius-lg); background: var(--o-bg); box-shadow: 0 1px 2px light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.3)); }
 :where(.pr-page, .pr-pop) .desc-head { display: flex; align-items: center; gap: 8px; min-height: var(--sec-h); padding: 4px 12px 4px 6px; border-bottom: 1px solid var(--o-hairline); color: var(--o-muted); font-size: var(--fs-sm); cursor: pointer; }
 :where(.pr-page, .pr-pop) .pr-desc.folded .desc-head { border-bottom: 0; }
@@ -338,68 +329,8 @@
 :where(.pr-page, .pr-pop) .pr-desc-body .md h1:first-child,
 :where(.pr-page, .pr-pop) .pr-desc-body .md h2:first-child { margin-top: 0; }
 
-:where(.pr-page, .pr-pop) .pr-activity {
-  position: sticky;
-  top: var(--topbar-h);
-  flex: 0 0 var(--act-w, 300px);
-  height: calc(100vh - var(--topbar-h) - var(--cmdline-h));
-  overflow-y: auto;
-  border-left: 1px solid var(--o-hairline);
-  background: var(--o-bg-subtle);
-  overscroll-behavior: contain;
-  --face-ring: var(--o-bg-subtle);
-}
-:where(.pr-page, .pr-pop) .act-item.card { --face-ring: var(--o-bg); }
-:where(.pr-page, .pr-pop) .pr-activity[hidden] { display: none; }
-@media (width < 1360px) { :where(.pr-page, .pr-pop) .pr-activity,
-:where(.pr-page, .pr-pop) .act-toggle { display: none; } }
-@media (width >= 1360px) {
-  .pr-page:has(.pr-activity:not([hidden])) .pr-header :is(.reviewers, .pr-sub) { display: none; }
-  /* The composer stands over the diff, clear of the column too. */
-  body:has(.pr-activity:not([hidden])) dialog.composer { right: calc(var(--act-w, 300px) + var(--gutter)); }
-}
-:where(.pr-page, .pr-pop) .act-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; height: var(--bar-h); padding: 0 12px 0 16px; border-bottom: 1px solid var(--o-hairline); background: var(--o-bg-subtle); }
-:where(.pr-page, .pr-pop) .act-head h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
-:where(.pr-page, .pr-pop) .act-head .icon-btn { display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-xl); }
-:where(.pr-page, .pr-pop) .act-section { padding: 12px 16px 4px; }
-:where(.pr-page, .pr-pop) .act-section + .act-section { border-top: 1px solid var(--o-hairline); }
-:where(.pr-page, .pr-pop) .act-section h3 { margin: 0 0 8px; color: var(--o-muted); font-size: var(--fs-xs); font-weight: 600; }
-:where(.pr-page, .pr-pop) .act-section > p { margin: 0 0 8px; font-size: var(--fs-sm); }
-:where(.pr-page, .pr-pop) .act-reviewers { display: grid; gap: 8px; margin: 0 0 8px; padding: 0; list-style: none; font-size: var(--fs-md); }
-:where(.pr-page, .pr-pop) .act-reviewers li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-:where(.pr-page, .pr-pop) .act-reviewers li > .muted { flex: none; font-size: var(--fs-sm); }
-:where(.pr-page, .pr-pop) .act-reviewers .reviewer { min-width: 0; padding-block: 3px; }
-:where(.pr-page, .pr-pop) .act-reviewers .reviewer b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:where(.pr-page, .pr-pop) .act-more { display: block; margin-bottom: 8px; font-size: var(--fs-sm); }
-:where(.pr-page, .pr-pop) .act-list { display: flex; flex-direction: column; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
-:where(.pr-page, .pr-pop) .act-item { min-width: 0; font-size: var(--fs-sm); }
-/* A comment or a review with words is a card; the opening, a push and a
-   verdict without words are a line, its mark where a card has its face. */
-:where(.pr-page, .pr-pop) .act-item.card { padding: 8px 10px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-lg); background: var(--o-bg); }
-:where(.pr-page, .pr-pop) .act-item:not(.card) { padding: 0 10px; color: var(--o-muted); }
-:where(.pr-page, .pr-pop) .act-item:not(.card) b { color: var(--o-fg); font-weight: 500; }
-:where(.pr-page, .pr-pop) .act-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
-:where(.pr-page, .pr-pop) .act-what { flex: 1; min-width: 0; color: var(--o-muted); }
-:where(.pr-page, .pr-pop) .act-what b { color: var(--o-fg); font-weight: 600; }
-:where(.pr-page, .pr-pop) .act-when { flex: none; color: var(--o-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-:where(.pr-page, .pr-pop) .act-line .gh { flex: none; color: var(--o-muted); }
-:where(.pr-page, .pr-pop) .act-line .gh:hover { color: var(--o-accent); text-decoration: none; }
-:where(.pr-page, .pr-pop) .act-item .tag { margin-left: 6px; padding: 0 5px; font-size: var(--fs-xs); line-height: 16px; }
-:where(.pr-page, .pr-pop) .act-verdict { font-weight: 500; }
-:where(.pr-page, .pr-pop) .act-verdict.checks-pass { color: var(--o-add-fg); }
-:where(.pr-page, .pr-pop) .act-verdict.checks-fail { color: var(--o-del-fg); }
-:where(.pr-page, .pr-pop) .push-dot { flex: none; box-sizing: border-box; width: 10px; height: 10px; margin: 0 6px; border: 2px solid var(--o-push); border-radius: 50%; }
-:where(.pr-page, .pr-pop) .act-item.push { display: flex; align-items: center; gap: 8px; }
-:where(.pr-page, .pr-pop) .act-item.kind-force-push .push-dot { border-color: var(--o-force); }
-:where(.pr-page, .pr-pop) .act-item.opened .face .avatar { width: 22px; height: 22px; }
-:where(.pr-page, .pr-pop) .act-body { margin: 6px 0 0 30px; color: var(--o-fg); }
-:where(.pr-page, .pr-pop) .act-item.bot > details > summary { list-style: none; cursor: pointer; }
-:where(.pr-page, .pr-pop) .act-item.bot > details > summary::-webkit-details-marker { display: none; }
-:where(.pr-page, .pr-pop) .act-item.bot:not(:has(details[open])) { background: transparent; }
-
 /* What GitHub renders from Markdown. */
 :where(.pr-page, .pr-pop) .md { overflow-wrap: anywhere; font-size: var(--fs-md); line-height: var(--lh); }
-:where(.pr-page, .pr-pop) .act-body .md { font-size: var(--fs-sm); }
 :where(.pr-page, .pr-pop) .md > :first-child { margin-top: 0; }
 :where(.pr-page, .pr-pop) .md > :last-child { margin-bottom: 0; }
 :where(.pr-page, .pr-pop) .md :is(p, ul, ol, pre, table, blockquote) { margin: 0 0 10px; }
@@ -444,7 +375,17 @@
 
 /* The left column of a pull request: its tabs stay at its top, as tall as
    the bar beside it, and each tab keeps its own scroll. */
-:where(.pr-page, .pr-pop) .sidebar.pr-side { flex-basis: var(--side-w); padding: 0; border-right-color: var(--o-hairline); }
+:where(.pr-page, .pr-pop) .sidebar.pr-side { flex-basis: var(--side-w); padding: 0; border-right-color: var(--o-hairline); scrollbar-width: thin; scrollbar-color: var(--o-border-muted) transparent; }
+/* The column's edge widens or narrows it (app.js): a strip over its
+   border, which shows the accent while hovered, dragged or focused. */
+:where(.pr-page, .pr-pop) .side-resize { position: sticky; top: var(--topbar-h); z-index: 3; flex: none; width: 9px; height: calc(100vh - var(--topbar-h) - var(--cmdline-h)); margin: 0 -5px 0 -4px; cursor: col-resize; touch-action: none; }
+:where(.pr-page, .pr-pop) .side-resize::after { content: ""; position: absolute; inset: 0 3px; border-radius: 2px; background: transparent; transition: background-color 0.15s 0.1s; }
+:where(.pr-page, .pr-pop) .side-resize:is(:hover, :focus-visible)::after,
+.side-resizing :where(.pr-page, .pr-pop) .side-resize::after { background: var(--o-accent); }
+:where(.pr-page, .pr-pop) .side-resize:focus-visible { outline: none; }
+/* While the column is dragged nothing else takes the pointer or selects. */
+.side-resizing, .side-resizing * { cursor: col-resize !important; user-select: none !important; }
+@media (max-width: 900px) { :where(.pr-page, .pr-pop) .side-resize { display: none; } }
 /* Three tabs keep to the column: past its width they scroll, never spill. */
 :where(.pr-page, .pr-pop) .side-tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 14px; overflow-x: auto; scrollbar-width: none; height: var(--bar-h); padding: 0 12px; border-bottom: 1px solid var(--o-hairline); background: var(--o-bg-subtle); }
 :where(.pr-page, .pr-pop) .side-tabs .ctl { display: inline-flex; align-items: center; gap: 6px; height: 100%; padding: 0 2px; border: 0; border-radius: 0; background: none; color: var(--o-muted); font: 500 var(--fs-md) var(--sans); white-space: nowrap; }
@@ -598,12 +539,17 @@
    compared is a band, its nodes in the accent. */
 :where(.pr-page, .pr-pop) .timeline { padding: 8px 8px 24px; }
 
-/* The Comments tab: the search box and Filters on a row, the state below
-   them, then the filters when shown, or the ones set as chips; the threads
-   by file, each a button of three lines: who started it, where and when,
-   its first words, what it holds. A resolved one is muted. */
+/* The Comments tab reads as the Files tab does: how far the review is
+   resolved over a meter, the search box and Filters on a row, chips for
+   the state and Your turn, the filters when shown or the ones set as
+   chips; then the threads under a row for each file, each a card as the
+   Activity column's comments are: who started it, where and when, its first words, what
+   it holds. A file's row stays at the top while its threads scroll under
+   it. A resolved thread steps back. */
 :where(.pr-page, .pr-pop) .thread-panel { padding: 10px 10px 24px 12px; }
-:where(.pr-page, .pr-pop) .tf-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 12px; }
+:where(.pr-page, .pr-pop) .tf-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 10px; }
+:where(.pr-page, .pr-pop) .tf-head > .tree-progress,
+:where(.pr-page, .pr-pop) .tf-head > .tree-triage { margin: 0; }
 :where(.pr-page, .pr-pop) .tf-row { display: flex; align-items: flex-start; gap: 6px; }
 :where(.pr-page, .pr-pop) .tf-query { flex: 1; }
 /* Filters is a funnel, square, with the count of the filters set after it
@@ -611,47 +557,247 @@
 :where(.pr-page, .pr-pop) .tf-toggle { flex: none; justify-content: center; gap: 4px; min-width: var(--ctl); height: var(--ctl); padding: 0 8px; }
 :where(.pr-page, .pr-pop) .tf-toggle .funnel { display: inline-flex; }
 :where(.pr-page, .pr-pop) .tf-toggle .funnel svg { width: 15px; height: 15px; }
-:where(.pr-page, .pr-pop) .tf-toggle[aria-expanded="true"] { background: var(--o-bg-subtle); color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .tf-toggle[aria-expanded="true"] { background: var(--o-selected-bg); color: var(--o-fg); }
 :where(.pr-page, .pr-pop) .tf-toggle.on { border-color: var(--o-accent); color: var(--o-accent); }
+:where(.pr-page, .pr-pop) .tf-toggle .n { color: var(--o-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 :where(.pr-page, .pr-pop) .tf-toggle.on .n { color: var(--o-accent); font-weight: 600; }
-:where(.pr-page, .pr-pop) .tf-toggle .n,
-:where(.pr-page, .pr-pop) .tf-seg .n { color: var(--o-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-:where(.pr-page, .pr-pop) .tf-seg { display: flex; padding: 2px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-md); background: var(--o-bg); }
-:where(.pr-page, .pr-pop) .tf-seg .ctl { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 5px; height: 24px; padding: 0 6px; border: 0; border-radius: var(--o-radius-sm); background: none; color: var(--o-muted); font-size: var(--fs-sm); }
+/* Your turn is in the warning's colour while some thread waits on you. */
+:where(.pr-page, .pr-pop) .tf-triage .tf-turn { color: var(--o-warn-fg); border-color: color-mix(in srgb, var(--o-warn-fg) 45%, transparent); }
+:where(.pr-page, .pr-pop) .tf-triage .tf-turn .n { color: inherit; font-weight: 600; }
+:where(.pr-page, .pr-pop) .tf-triage .tf-turn[aria-pressed="true"] { border-color: var(--o-warn-fg); background: color-mix(in srgb, var(--o-warn-fg) 14%, transparent); color: var(--o-fg); }
+/* The filters fold out in a card: the people side by side, the file, a
+   line each for outdated and bots with its label at the left, and two
+   toggles as chips. */
+:where(.pr-page, .pr-pop) .tf-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-lg); background: var(--o-bg); }
+:where(.pr-page, .pr-pop) .tf-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+:where(.pr-page, .pr-pop) .tf-field { display: grid; gap: 4px; min-width: 0; color: var(--o-muted); font-size: var(--fs-xs); font-weight: 500; }
+:where(.pr-page, .pr-pop) .tf-field select { width: 100%; min-width: 0; height: var(--ctl-sm); padding: 0 6px; border: 1px solid var(--o-border); border-radius: var(--o-radius-md); background: var(--o-bg); color: var(--o-fg); font: var(--fs-sm) var(--sans); text-overflow: ellipsis; }
+:where(.pr-page, .pr-pop) .tf-line { display: flex; align-items: center; gap: 8px; color: var(--o-muted); font-size: var(--fs-xs); font-weight: 500; }
+:where(.pr-page, .pr-pop) .tf-line > span { flex: none; width: 56px; }
+:where(.pr-page, .pr-pop) .tf-line .tf-seg { flex: 1; }
+:where(.pr-page, .pr-pop) .tf-seg { display: flex; padding: 2px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-md); background: var(--o-bg-subtle); }
+:where(.pr-page, .pr-pop) .tf-seg .ctl { display: inline-flex; flex: 1; align-items: center; justify-content: center; height: 22px; padding: 0 6px; border: 0; border-radius: var(--o-radius-sm); background: none; color: var(--o-muted); font-size: var(--fs-xs); }
 :where(.pr-page, .pr-pop) .tf-seg .ctl:hover { color: var(--o-fg); }
-:where(.pr-page, .pr-pop) .tf-seg .ctl[aria-pressed="true"] { background: var(--o-bg-subtle); color: var(--o-fg); font-weight: 600; box-shadow: 0 0 0 1px var(--o-border-muted); }
-:where(.pr-page, .pr-pop) .tf-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-lg); background: var(--o-bg); }
-:where(.pr-page, .pr-pop) .tf-field { display: grid; gap: 3px; min-width: 0; color: var(--o-muted); font-size: var(--fs-xs); font-weight: 500; }
-:where(.pr-page, .pr-pop) .tf-field select { width: 100%; min-width: 0; height: var(--ctl-sm); padding: 0 6px; border: 1px solid var(--o-border); border-radius: var(--o-radius-md); background: var(--o-bg); color: var(--o-fg); font: var(--fs-sm) var(--sans); }
-:where(.pr-page, .pr-pop) .tf-checks { display: grid; gap: 4px; padding-top: 2px; }
-:where(.pr-page, .pr-pop) .tf-check { display: flex; align-items: center; gap: 6px; color: var(--o-fg); font-size: var(--fs-sm); cursor: pointer; }
+:where(.pr-page, .pr-pop) .tf-seg .ctl[aria-pressed="true"] { background: var(--o-bg); color: var(--o-fg); font-weight: 600; box-shadow: 0 0 0 1px var(--o-border-muted); }
+:where(.pr-page, .pr-pop) .tf-toggles { display: flex; flex-wrap: wrap; gap: 4px; }
 :where(.pr-page, .pr-pop) .tf-clear { justify-self: start; font-size: var(--fs-sm); }
 :where(.pr-page, .pr-pop) .tf-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-:where(.pr-page, .pr-pop) .tf-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 22px; padding: 0 4px 0 8px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-pill); background: var(--o-bg); color: var(--o-fg); font-size: var(--fs-xs); cursor: pointer; }
+:where(.pr-page, .pr-pop) .tf-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 22px; padding: 0 4px 0 8px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-pill); background: var(--o-selected-bg); color: var(--o-fg); font-size: var(--fs-xs); cursor: pointer; }
 :where(.pr-page, .pr-pop) .tf-chip:hover { border-color: var(--o-border); }
 :where(.pr-page, .pr-pop) .tf-chip .x { color: var(--o-muted); font-size: var(--fs-md); line-height: 1; }
-:where(.pr-page, .pr-pop) .tf-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-:where(.pr-page, .pr-pop) .tf-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
-:where(.pr-page, .pr-pop) .tf-group h3 { display: flex; align-items: baseline; gap: 0; min-width: 0; margin: 0; padding: 0 2px; font: 400 var(--fs-xs)/1.4 var(--mono); }
-:where(.pr-page, .pr-pop) .tf-group h3 .dir { flex: 0 100 auto; min-width: 0; overflow: hidden; color: var(--o-muted); text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
-:where(.pr-page, .pr-pop) .tf-group h3 b { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--o-fg); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-:where(.pr-page, .pr-pop) .tf-group h3 .n { flex: none; margin-left: 6px; color: var(--o-muted); font-family: var(--sans); }
-:where(.pr-page, .pr-pop) .tf-item { display: grid; gap: 4px; width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-lg); background: var(--o-bg); color: var(--o-fg); font: var(--fs-sm)/var(--lh) var(--sans); text-align: left; cursor: pointer; }
-:where(.pr-page, .pr-pop) .tf-item:hover { border-color: var(--o-border); box-shadow: 0 1px 2px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.3)); }
+/* A file's row: its icon, its name, its folder cut from the start, how
+   many threads; it sticks under the tabs while its threads scroll. */
+:where(.pr-page, .pr-pop) .tf-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+:where(.pr-page, .pr-pop) .tf-group { min-width: 0; }
+:where(.pr-page, .pr-pop) .tf-group h3 { position: sticky; top: var(--bar-h); z-index: 1; display: flex; align-items: center; gap: 6px; min-width: 0; height: var(--tree-row-h); margin: 0 -10px 0 -12px; padding: 0 10px 0 18px; background: var(--o-bg-subtle); color: var(--o-fg); font: 600 var(--fs-md) var(--sans); }
+:where(.pr-page, .pr-pop) .tf-group h3 .ficon { display: inline-flex; flex: none; color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .tf-group h3 .ficon svg { width: 16px; height: 16px; }
+:where(.pr-page, .pr-pop) .tf-group h3 b { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .tf-group h3 .dir { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--o-muted); font-size: var(--fs-xs); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+:where(.pr-page, .pr-pop) .tf-group h3 .n { flex: none; min-width: 18px; padding: 0 5px; border-radius: var(--o-radius-pill); background: var(--o-selected-bg); color: var(--o-muted); font-size: var(--fs-xs); font-weight: 500; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+/* Its threads are cards, as the Activity column's comments are. */
+:where(.pr-page, .pr-pop) .tf-items { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding-top: 2px; }
+:where(.pr-page, .pr-pop) .tf-item { display: grid; gap: 6px; width: 100%; min-width: 0; padding: 9px 11px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-lg); background: var(--o-bg); color: var(--o-fg); font: var(--fs-sm)/var(--lh) var(--sans); text-align: left; cursor: pointer; }
+:where(.pr-page, .pr-pop) .tf-item:hover { border-color: var(--o-border); }
+:where(.pr-page, .pr-pop) .tf-item[aria-current] { border-color: var(--o-border); box-shadow: 0 0 0 1px var(--o-border); }
 :where(.pr-page, .pr-pop) .tf-item.resolved { background: transparent; }
+@media (forced-colors: active) { :where(.pr-page, .pr-pop) .tf-item[aria-current] { outline: 1px solid CanvasText; outline-offset: -1px; } }
+:where(.pr-page, .pr-pop) .tf-item:focus-visible { outline: none; border-color: var(--o-accent); box-shadow: 0 0 0 1px var(--o-accent); }
+@media (forced-colors: active) { :where(.pr-page, .pr-pop) .tf-item:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; } }
 :where(.pr-page, .pr-pop) .tf-item.resolved :is(.tf-excerpt, .tf-item-head b) { color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .tf-item.resolved .avatar { opacity: 0.6; }
 :where(.pr-page, .pr-pop) .tf-item-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
-:where(.pr-page, .pr-pop) .tf-item-head .avatar { flex: none; width: 18px; height: 18px; }
+:where(.pr-page, .pr-pop) .tf-item-head .avatar { flex: none; width: 20px; height: 20px; }
 :where(.pr-page, .pr-pop) .tf-item-head b { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-:where(.pr-page, .pr-pop) .tf-item .lref { flex: none; font: 600 var(--fs-xs) var(--mono); }
-:where(.pr-page, .pr-pop) .tf-item .lref.add { color: var(--o-add-fg); }
+:where(.pr-page, .pr-pop) .tf-item .lref { flex: none; padding: 0 4px; border-radius: var(--o-radius-xs); background: var(--o-selected-bg); font: 500 var(--fs-xs)/16px var(--mono); }
+:where(.pr-page, .pr-pop) .tf-item .lref.add { color: var(--o-fg); }
 :where(.pr-page, .pr-pop) .tf-item .lref.del { color: var(--o-del-fg); }
 :where(.pr-page, .pr-pop) .tf-item .lref.old { color: var(--o-muted); }
 :where(.pr-page, .pr-pop) .tf-when { flex: none; color: var(--o-muted); font-size: var(--fs-xs); white-space: nowrap; }
-:where(.pr-page, .pr-pop) .tf-excerpt { display: -webkit-box; overflow: hidden; color: var(--o-fg); -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
-:where(.pr-page, .pr-pop) .tf-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--o-muted); font-size: var(--fs-xs); }
-:where(.pr-page, .pr-pop) .tf-tag { padding: 0 6px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-pill); line-height: 16px; }
-:where(.pr-page, .pr-pop) .tf-tag.waiting { border-color: var(--o-accent); color: var(--o-accent); }
+:where(.pr-page, .pr-pop) .tf-excerpt { display: -webkit-box; overflow: hidden; color: var(--o-fg); font-size: var(--fs-md); line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow-wrap: anywhere; }
+:where(.pr-page, .pr-pop) .tf-item :is(.tf-excerpt, .tf-reply-text) code { padding: 0 3px; border-radius: var(--o-radius-xs); background: var(--o-selected-bg); font: 0.92em var(--mono); }
+/* The last word, under the first, on a rule: who answered, and how. */
+:where(.pr-page, .pr-pop) .tf-reply { display: flex; align-items: flex-start; gap: 6px; min-width: 0; padding-left: 8px; border-left: 2px solid var(--o-border-muted); color: var(--o-muted); font-size: var(--fs-sm); line-height: 1.45; }
+:where(.pr-page, .pr-pop) .tf-reply .avatar { flex: none; width: 16px; height: 16px; margin-top: 1px; }
+:where(.pr-page, .pr-pop) .tf-reply-text { display: -webkit-box; min-width: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+:where(.pr-page, .pr-pop) .tf-reply-text b { color: var(--o-fg); font-weight: 600; }
+:where(.pr-page, .pr-pop) .tf-item.waiting .tf-reply { border-left-color: color-mix(in srgb, var(--o-warn-fg) 60%, transparent); }
+:where(.pr-page, .pr-pop) .tf-meta { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--o-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+:where(.pr-page, .pr-pop) .tf-count { display: inline-flex; flex: none; align-items: center; gap: 3px; }
+:where(.pr-page, .pr-pop) .tf-count .ficon { display: inline-flex; }
+:where(.pr-page, .pr-pop) .tf-count svg { width: 12px; height: 12px; }
+:where(.pr-page, .pr-pop) .tf-people { display: inline-flex; flex: none; align-items: center; }
+:where(.pr-page, .pr-pop) .tf-people .avatar { width: 14px; height: 14px; box-shadow: 0 0 0 1.5px var(--o-bg); }
+:where(.pr-page, .pr-pop) .tf-people .avatar + .avatar { margin-left: -4px; }
+:where(.pr-page, .pr-pop) .tf-people .more { margin-left: 3px; }
+:where(.pr-page, .pr-pop) .tf-facts { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .tf-tag { flex: none; padding: 0 6px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-pill); line-height: 16px; }
+:where(.pr-page, .pr-pop) .tf-tag.waiting { border-color: color-mix(in srgb, var(--o-warn-fg) 45%, transparent); background: color-mix(in srgb, var(--o-warn-fg) 12%, transparent); color: var(--o-warn-fg); font-weight: 600; }
+:where(.pr-page, .pr-pop) .tf-tag.done { border-color: transparent; }
+/* No thread to list: a word on why, and the way out. */
+:where(.pr-page, .pr-pop) .tf-empty { display: grid; justify-items: center; gap: 4px; padding: 28px 12px; color: var(--o-muted); font-size: var(--fs-sm); text-align: center; }
+:where(.pr-page, .pr-pop) .tf-empty b { color: var(--o-fg); font-weight: 600; }
+:where(.pr-page, .pr-pop) .tf-empty-icon { display: inline-flex; margin-bottom: 4px; color: var(--o-fg-faint); }
+:where(.pr-page, .pr-pop) .tf-empty-icon svg { width: 24px; height: 24px; }
+:where(.pr-page, .pr-pop) .tf-empty .btn { margin-top: 8px; }
+
+/* Conversations. The header's switch goes between the code and the review
+   threads: a segmented control, the side shown raised, with the open
+   threads counted and the ones waiting on you in the warning's colour. */
+:where(.pr-page, .pr-pop) .mode-switch { display: inline-flex; flex: none; gap: 2px; padding: 2px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-md); background: var(--o-bg-subtle); }
+:where(.pr-page, .pr-pop) .mode-switch .mode { display: inline-flex; align-items: center; gap: 6px; height: calc(var(--ctl) - 6px); padding: 0 10px; border: 0; border-radius: var(--o-radius-sm); background: none; color: var(--o-muted); font: 500 var(--fs-sm) var(--sans); white-space: nowrap; cursor: pointer; }
+:where(.pr-page, .pr-pop) .mode-switch .mode:hover { color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .mode-switch .mode[aria-pressed="true"] { background: var(--o-bg); color: var(--o-fg); font-weight: 600; box-shadow: 0 0 0 1px var(--o-border-muted), 0 1px 2px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.3)); }
+:where(.pr-page, .pr-pop) .mode-switch .mode:focus-visible { outline: 2px solid var(--o-accent); outline-offset: 1px; }
+:where(.pr-page, .pr-pop) .mode-switch .ico { display: inline-flex; }
+:where(.pr-page, .pr-pop) .mode-switch .ico svg { width: 14px; height: 14px; }
+:where(.pr-page, .pr-pop) .mode-switch .n { min-width: 18px; padding: 0 5px; border-radius: var(--o-radius-pill); background: var(--o-selected-bg); color: var(--o-muted); font-size: var(--fs-xs); font-weight: 500; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+:where(.pr-page, .pr-pop) .mode-switch .n.turn { margin-left: -2px; background: color-mix(in srgb, var(--o-warn-fg) 16%, transparent); color: var(--o-warn-fg); font-weight: 600; }
+@media (max-width: 600px) { :where(.pr-page, .pr-pop) .mode-switch .mode .ico { display: none; } }
+
+/* The room: the threads down the left, in a column that stays as the page
+   scrolls, as the left column of the code does, and the thread picked at
+   the right, read at a measure the eye can follow. */
+:where(.pr-page, .pr-pop) .cv-room { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); align-items: start; border-top: 1px solid var(--o-hairline); }
+:where(.pr-page, .pr-pop) :is(.cv-room, .layout, .rev-strip-slot)[hidden] { display: none; }
+:where(.pr-page, .pr-pop) .cv-rail { position: sticky; top: var(--topbar-h); height: calc(100vh - var(--topbar-h) - var(--cmdline-h)); overflow-y: auto; overscroll-behavior: contain; border-right: 1px solid var(--o-hairline); background: var(--o-bg-subtle); scrollbar-width: thin; scrollbar-color: var(--o-border-muted) transparent; }
+:where(.pr-page, .pr-pop) .cv-rail .thread-panel { padding: 14px 12px 32px 14px; }
+:where(.pr-page, .pr-pop) .cv-rail .tf-group h3 { top: 0; margin: 0 -12px 0 -14px; padding: 0 12px 0 20px; }
+/* In the list a thread is a short card, to pick: its words are read whole
+   at the right. The one picked carries the accent down its edge. */
+:where(.pr-page, .pr-pop) .cv-rail .tf-excerpt { -webkit-line-clamp: 2; line-clamp: 2; }
+:where(.pr-page, .pr-pop) .cv-rail .tf-reply-text { -webkit-line-clamp: 1; line-clamp: 1; }
+:where(.pr-page, .pr-pop) .cv-rail .tf-item[aria-current] { border-color: var(--o-accent); box-shadow: inset 3px 0 0 var(--o-accent); background: var(--o-bg); }
+:where(.pr-page, .pr-pop) .cv-rail .tf-item[aria-current]:focus-visible { box-shadow: inset 3px 0 0 var(--o-accent), 0 0 0 1px var(--o-accent); }
+:where(.pr-page, .pr-pop) .cv-reader { min-width: 0; min-height: calc(100vh - var(--topbar-h) - var(--cmdline-h)); padding: 18px clamp(16px, 4vw, 56px) 72px; }
+:where(.pr-page, .pr-pop) .cv-reader > .loading { padding: 24px 0; }
+:where(.pr-page, .pr-pop) .cv-thread { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 860px; margin: 0 auto; }
+:where(.pr-page, .pr-pop) .cv-top { display: flex; align-items: center; gap: 6px; }
+:where(.pr-page, .pr-pop) .cv-pos { margin-right: 6px; color: var(--o-muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+:where(.pr-page, .pr-pop) .cv-back { display: none; }
+:where(.pr-page, .pr-pop) .cv-head { display: grid; gap: 10px; }
+:where(.pr-page, .pr-pop) .cv-file { display: flex; align-items: center; gap: 8px; min-width: 0; font: var(--fs-xl)/1.3 var(--sans); }
+:where(.pr-page, .pr-pop) .cv-file .ficon { display: inline-flex; flex: none; color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .cv-file .ficon svg { width: 18px; height: 18px; }
+:where(.pr-page, .pr-pop) .cv-file .dir { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--o-muted); text-overflow: ellipsis; white-space: nowrap; direction: rtl; margin-right: -8px; }
+:where(.pr-page, .pr-pop) .cv-file b { flex: none; max-width: 100%; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .cv-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--o-fg); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .cv-facts .tf-tag { font-size: var(--fs-xs); }
+/* Open is GitHub's green dot, resolved its purple check, in words. */
+:where(.pr-page, .pr-pop) .cv-state { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 8px; border-radius: var(--o-radius-pill); background: color-mix(in srgb, var(--o-add-fg) 14%, transparent); color: var(--o-add-fg); font-weight: 600; }
+:where(.pr-page, .pr-pop) .cv-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+:where(.pr-page, .pr-pop) .cv-state.done { background: var(--o-selected-bg); color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .cv-state.done::before { content: "✓"; width: auto; height: auto; background: none; font-size: var(--fs-xs); }
+/* The code it is on, as GitHub quotes it: a strip of the diff, numbered,
+   the lines commented on lit by the accent down their edge. */
+:where(.pr-page, .pr-pop) .cv-code { overflow: hidden; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-lg); background: var(--o-bg); font: var(--fs-sm)/1.6 var(--mono); }
+:where(.pr-page, .pr-pop) .cv-lines { overflow-x: auto; padding: 4px 0; }
+:where(.pr-page, .pr-pop) .cv-line { display: grid; grid-template-columns: 4.5ch 2ch auto; min-width: max-content; }
+:where(.pr-page, .pr-pop) .cv-line .no { padding-right: 1ch; color: var(--o-fg-faint); text-align: right; font-variant-numeric: tabular-nums; -webkit-user-select: none; user-select: none; }
+:where(.pr-page, .pr-pop) .cv-line .sign { color: var(--o-muted); text-align: center; -webkit-user-select: none; user-select: none; }
+:where(.pr-page, .pr-pop) .cv-line .text { padding-right: 16px; white-space: pre; tab-size: 4; }
+:where(.pr-page, .pr-pop) .cv-line.add { background: var(--o-add-bg); }
+:where(.pr-page, .pr-pop) .cv-line.del { background: var(--o-del-bg); }
+:where(.pr-page, .pr-pop) .cv-line.hit { box-shadow: inset 3px 0 0 var(--o-accent); }
+:where(.pr-page, .pr-pop) .cv-line.hit .no { color: var(--o-fg); font-weight: 600; }
+:where(.pr-page, .pr-pop) .cv-line:not(.add, .del).hit { background: color-mix(in srgb, var(--o-accent) 9%, transparent); }
+:where(.pr-page, .pr-pop) .cv-more { display: block; width: 100%; padding: 4px 12px; border: 0; border-bottom: 1px solid var(--o-border-muted); background: var(--o-bg-subtle); color: var(--o-muted); font: var(--fs-xs) var(--sans); text-align: left; cursor: pointer; }
+:where(.pr-page, .pr-pop) .cv-more:hover { color: var(--o-accent); }
+/* The conversation: no card around it, its head left to the reader's; each
+   comment a turn of it, its author's face beside its words, at reading
+   size; a resolved thread's words stay as readable as an open one's. */
+:where(.pr-page, .pr-pop) .cv-reader .thread { max-width: none; border: 0; background: none; box-shadow: none; font-size: var(--fs-base); }
+:where(.pr-page, .pr-pop) .cv-reader .thread > .thread-head { display: none; }
+:where(.pr-page, .pr-pop) .cv-reader .thread-comments { display: grid; gap: 18px; margin: 0; border: 0; background: none; }
+:where(.pr-page, .pr-pop) .cv-reader .thread.resolved .thread-comments { border: 0; }
+:where(.pr-page, .pr-pop) .cv-reader .tc { padding: 0; }
+:where(.pr-page, .pr-pop) .cv-reader .tc + .tc { border: 0; }
+:where(.pr-page, .pr-pop) .cv-reader .tc-head { font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .cv-reader .tc-head .avatar { width: 32px; height: 32px; }
+:where(.pr-page, .pr-pop) .cv-reader .tc-head b { font-size: var(--fs-base); }
+:where(.pr-page, .pr-pop) .cv-reader .tc > .tc-body { max-width: 72ch; margin: -6px 0 0 40px; font-size: var(--fs-base); line-height: 1.65; }
+:where(.pr-page, .pr-pop) .cv-reader .thread.resolved .tc-body { color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .cv-reader .tc.more { margin-left: 40px; }
+:where(.pr-page, .pr-pop) .cv-reader .thread .comment-draft { margin-left: 40px; padding: 10px 12px; border: 1px dashed var(--o-border); border-radius: var(--o-radius-lg); }
+/* The reply box reads as one: Write a reply… across the foot, Resolve
+   and GitHub beside it, over a hairline. */
+:where(.pr-page, .pr-pop) .cv-reader .thread-foot,
+:where(.pr-page, .pr-pop) .cv-reader .thread-reply { margin-top: 20px; padding: 16px 0 0 40px; border-top: 1px solid var(--o-hairline); }
+:where(.pr-page, .pr-pop) .cv-reader .thread-foot .btn { height: 36px; }
+:where(.pr-page, .pr-pop) .cv-reader .thread-foot .reply { justify-content: flex-start; padding: 0 12px; border: 1px solid var(--o-border-muted); background: var(--o-bg); color: var(--o-muted); font-weight: 400; cursor: text; }
+:where(.pr-page, .pr-pop) .cv-reader .thread-foot .reply:hover { border-color: var(--o-border); background: var(--o-bg); color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .cv-reader .thread-error { padding: 8px 0 0 40px; }
+:where(.pr-page, .pr-pop) .cv-blank { display: grid; justify-items: center; gap: 4px; padding: 18vh 16px 0; color: var(--o-muted); text-align: center; }
+:where(.pr-page, .pr-pop) .cv-blank b { color: var(--o-fg); font-size: var(--fs-lg); }
+:where(.pr-page, .pr-pop) .cv-blank .tf-empty-icon svg { width: 32px; height: 32px; }
+/* The Discussion heads the list, apart from the threads under it: a card
+   with a speech bubble in the accent's colour. */
+:where(.pr-page, .pr-pop) .cv-talk .cv-talk-icon { display: inline-flex; flex: none; color: var(--o-accent); }
+:where(.pr-page, .pr-pop) .cv-talk .cv-talk-icon svg { width: 16px; height: 16px; }
+:where(.pr-page, .pr-pop) .cv-talk .tf-item-head b { font-size: var(--fs-md); }
+:where(.pr-page, .pr-pop) .cv-talk .tf-reply { border-left: 0; padding-left: 0; color: var(--o-fg); font-size: var(--fs-md); }
+:where(.pr-page, .pr-pop) .cv-talk .tf-reply-text { -webkit-line-clamp: 2; line-clamp: 2; }
+:where(.pr-page, .pr-pop) .cv-quiet { color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .cv-rail-head { display: flex; align-items: center; gap: 8px; margin: 20px 0 10px; color: var(--o-muted); font: 600 var(--fs-xs)/1 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; }
+:where(.pr-page, .pr-pop) .cv-rail-head::after { content: ""; flex: 1; border-top: 1px solid var(--o-hairline); }
+/* The Discussion read: a feed, oldest first, under the day, the comments
+   and reviews at a thread's reading size, the pushes and the reviews with
+   no words as quiet lines between them, their marks in the column of the
+   faces. */
+:where(.pr-page, .pr-pop) .cv-feed { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin: 0; padding: 0; list-style: none; }
+:where(.pr-page, .pr-pop) .cv-day { display: flex; align-items: center; gap: 10px; margin-top: 6px; color: var(--o-muted); font-size: var(--fs-xs); font-weight: 600; }
+:where(.pr-page, .pr-pop) .cv-day::before,
+:where(.pr-page, .pr-pop) .cv-day::after { content: ""; flex: 1; border-top: 1px solid var(--o-hairline); }
+:where(.pr-page, .pr-pop) .cv-event { display: flex; align-items: center; gap: 8px; min-width: 0; margin: -8px 0; color: var(--o-muted); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .cv-event > :first-child { display: inline-flex; flex: none; justify-content: center; width: 32px; }
+:where(.pr-page, .pr-pop) .cv-event .face .avatar { width: 20px; height: 20px; }
+:where(.pr-page, .pr-pop) .cv-event-what { flex: 1; min-width: 0; }
+:where(.pr-page, .pr-pop) .cv-event-what b { color: var(--o-fg); font-weight: 600; }
+:where(.pr-page, .pr-pop) .cv-event .tag { margin-left: 6px; padding: 0 5px; font-size: var(--fs-xs); line-height: 16px; }
+:where(.pr-page, .pr-pop) .cv-when { flex: none; color: var(--o-muted); font-size: var(--fs-xs); white-space: nowrap; font-variant-numeric: tabular-nums; }
+:where(.pr-page, .pr-pop) .cv-thread .gh { flex: none; color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .cv-thread .gh:hover { color: var(--o-accent); text-decoration: none; }
+:where(.pr-page, .pr-pop) .cv-event > .push-dot { box-sizing: border-box; width: 10px; height: 10px; margin: 0 11px; border: 2px solid var(--o-push); border-radius: 50%; }
+:where(.pr-page, .pr-pop) .cv-event.kind-force-push .push-dot { border-color: var(--o-force); }
+:where(.pr-page, .pr-pop) .cv-verdict { padding: 0 8px; border-radius: var(--o-radius-pill); background: var(--o-selected-bg); color: var(--o-muted); font-size: var(--fs-xs); font-weight: 600; line-height: 18px; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .cv-verdict.checks-pass { background: color-mix(in srgb, var(--o-add-fg) 14%, transparent); color: var(--o-add-fg); }
+:where(.pr-page, .pr-pop) .cv-verdict.checks-fail { background: color-mix(in srgb, var(--o-del-fg) 14%, transparent); color: var(--o-del-fg); }
+:where(.pr-page, .pr-pop) .cv-event .cv-verdict { margin: 0 2px; }
+:where(.pr-page, .pr-pop) .cv-msg { min-width: 0; }
+:where(.pr-page, .pr-pop) .cv-msg .tc-head { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--o-muted); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .cv-msg .tc-head .face .avatar { width: 32px; height: 32px; }
+:where(.pr-page, .pr-pop) .cv-msg .tc-head b { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--o-fg); font-size: var(--fs-base); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .cv-msg .tc-head .bot { padding: 0 6px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-pill); font-size: var(--fs-xs); line-height: 16px; }
+:where(.pr-page, .pr-pop) .cv-md { max-width: 72ch; margin: -6px 0 0 40px; font-size: var(--fs-base); line-height: 1.65; }
+:where(.pr-page, .pr-pop) .cv-msg.bot summary { list-style: none; cursor: pointer; }
+:where(.pr-page, .pr-pop) .cv-msg.bot summary::-webkit-details-marker { display: none; }
+/* Folded, an app's comment is one quiet line, as a push is. */
+:where(.pr-page, .pr-pop) .cv-msg.bot { margin: -8px 0; }
+:where(.pr-page, .pr-pop) .cv-msg.bot details[open] { margin: 8px 0; }
+:where(.pr-page, .pr-pop) .cv-msg.bot details:not([open]) .face { justify-content: center; width: 32px; }
+:where(.pr-page, .pr-pop) .cv-msg.bot details:not([open]) .face .avatar { width: 20px; height: 20px; }
+:where(.pr-page, .pr-pop) .cv-msg.bot details:not([open]) .tc-head b { font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .cv-msg.bot summary:hover b { text-decoration: underline; text-underline-offset: 3px; }
+:where(.pr-page, .pr-pop) .cv-msg.bot details[open] .cv-md { margin-top: 4px; }
+:where(.pr-page, .pr-pop) .cv-older { justify-self: start; font-size: var(--fs-sm); }
+
+/* Below 900px the list and the thread take turns: a thread picked fills
+   the room, with the way back to the list over it. */
+@media (max-width: 900px) {
+  :where(.pr-page, .pr-pop) .cv-room { display: block; }
+  :where(.pr-page, .pr-pop) .cv-rail { position: static; height: auto; border-right: 0; }
+  :where(.pr-page, .pr-pop) .cv-room.reading .cv-rail,
+  :where(.pr-page, .pr-pop) .cv-room:not(.reading) .cv-reader { display: none; }
+  :where(.pr-page, .pr-pop) .cv-back { display: inline-flex; }
+  :where(.pr-page, .pr-pop) .cv-reader { min-height: 0; padding: 12px 16px 48px; }
+  :where(.pr-page, .pr-pop) .cv-reader .tc > .tc-body,
+  :where(.pr-page, .pr-pop) .cv-reader .tc.more,
+  :where(.pr-page, .pr-pop) .cv-reader .thread .comment-draft,
+  :where(.pr-page, .pr-pop) .cv-reader :is(.thread-foot, .thread-reply, .thread-error) { margin-left: 0; padding-left: 0; }
+  :where(.pr-page, .pr-pop) .cv-reader .tc > .tc-body { margin-top: 8px; }
+  :where(.pr-page, .pr-pop) .cv-md { margin: 8px 0 0; }
+  :where(.pr-page, .pr-pop) .cv-pos { display: none; }
+}
 /* A thread gone to from the Comments tab flashes, as a moved line does. */
 :where(.pr-page, .pr-pop) details.thread.flash { animation: thread-flash 1.6s ease-out; }
 @keyframes thread-flash { from { box-shadow: 0 0 0 3px var(--o-accent); } }
@@ -2015,8 +2161,7 @@ dialog.review-box::backdrop { background: var(--o-backdrop); }
 
 :where(.pr-page, .pr-pop) .avatar { flex: none; box-sizing: border-box; width: 24px; height: 24px; border: 1px solid var(--o-border-muted); border-radius: 50%; background: var(--o-bg-inset); object-fit: cover; display: inline-block; vertical-align: middle; }
 :where(.pr-page, .pr-pop) span.avatar { display: inline-flex; align-items: center; justify-content: center; text-indent: 0; color: var(--o-muted); font-size: var(--fs-xs); font-weight: 600; line-height: 1; text-transform: uppercase; }
-:where(.pr-page, .pr-pop) .reviewer .avatar,
-:where(.pr-page, .pr-pop) .act-reviewers .avatar { width: 22px; height: 22px; }
+:where(.pr-page, .pr-pop) .reviewer .avatar { width: 22px; height: 22px; }
 
 :where(.pr-page, .pr-pop) .pr-header { padding: 20px var(--gutter) 14px; border-bottom: 1px solid var(--o-hairline); background: var(--o-bg); }
 :where(.pr-page, .pr-pop) .pr-title { align-items: flex-start; gap: 14px; }
@@ -2072,6 +2217,10 @@ dialog.review-box::backdrop { background: var(--o-backdrop); }
   :where(.pr-page, .pr-pop) .pr-panel,
   :where(.pr-page, .pr-pop) .pr-header :is(.warn, section.checks) { margin-left: 0; }
   :where(.pr-page, .pr-pop) .pr-title-text h1 { order: 0; }
+  /* The switch takes a row of its own, its halves even. */
+  :where(.pr-page, .pr-pop) .pr-title > .pr-actions { flex: 1 1 100%; flex-wrap: wrap; min-width: 0; }
+  :where(.pr-page, .pr-pop) .mode-switch { order: 2; flex: 1 1 100%; }
+  :where(.pr-page, .pr-pop) .mode-switch .mode { flex: 1 1 auto; justify-content: center; }
   :where(.pr-page, .pr-pop) .meta-field { flex: 1 1 40%; border-right: 0; border-bottom: 1px solid var(--o-border); }
   :where(.pr-page, .pr-pop) .meta-field:last-child { flex-basis: 100%; }
   :where(.pr-page, .pr-pop) .pr-panel .pr-sub { border-top: 0; }
@@ -2101,11 +2250,6 @@ dialog.review-box::backdrop { background: var(--o-backdrop); }
 dialog.review-box { margin: auto; }
 dialog.review-box,
 dialog.composer { color: var(--o-fg); }
-/* The activity column is a sheet at the right, as the reference's panel:
-   a raised ground, its cards on the page's. */
-:where(.pr-page, .pr-pop) .pr-activity { background: var(--card); box-shadow: -12px 0 24px -20px rgb(0 0 0 / 0.5); }
-:where(.pr-page, .pr-pop) .pr-activity .act-item.card { background: var(--o-bg); }
-:where(.pr-page, .pr-pop) .act-head h2 { font-size: var(--fs-lg); font-weight: 600; }
 
 /* Rules the scoping dropped with the list's, which the page uses too. */
 :where(.pr-page, .pr-pop) .filter-text::placeholder { color: var(--o-muted); opacity: 1; }
@@ -2130,4 +2274,10 @@ html:has(.pr-page [data-head-gone]) .pr-crumb .crumb-title { display: inline; }
 .pr-crumb .crumb-status .checks-fail { color: var(--danger); }
 .pr-crumb .crumb-status .checks-wait { color: var(--warning); }
 html:has(.pr-page [data-head-gone]) .pr-crumb .crumb-status:not([hidden]) { display: inline-flex; }
+.pr-crumb .crumb-talk { display: none; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: none; color: var(--muted-foreground); font: 500 12px var(--font-sans); cursor: pointer; }
+.pr-crumb .crumb-talk:hover { background: var(--accent); color: var(--foreground); }
+.pr-crumb .crumb-talk .ico { display: inline-flex; }
+.pr-crumb .crumb-talk svg { width: 13px; height: 13px; }
+.pr-crumb .crumb-talk .turn { color: var(--warning); font-weight: 600; }
+html:has(.pr-page [data-head-gone]) .pr-crumb .crumb-talk { display: inline-flex; }
 @media (max-width: 720px) { .pr-crumb .crumb-title .pre { display: none; } }

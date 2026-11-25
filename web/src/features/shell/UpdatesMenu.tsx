@@ -14,9 +14,9 @@ import { LiveDot, PRTitle } from '@/components/pr-bits';
 import { plural } from '@/lib/format';
 import { prHash } from '@/lib/router';
 import { cn } from '@/lib/utils';
-import { type NotifyState, notifyState, setNotify, UPDATE_REASON, type UpdateReason, useUpdates } from './updates';
+import { type NotifyState, notifyState, setNotify, type UpdateReason, updateWhy, useUpdates } from './updates';
 
-const TONE: Record<UpdateReason, 'danger' | 'violet' | 'info'> = { review: 'danger', changed: 'violet', updated: 'info' };
+const TONE: Record<UpdateReason, 'danger' | 'warning' | 'violet' | 'info'> = { review: 'danger', waiting: 'warning', changed: 'violet', updated: 'info' };
 
 const NOTIFY_HINT: Record<NotifyState, string> = {
   on: 'While this page is open and you look elsewhere',
@@ -57,7 +57,7 @@ export function UpdatesMenu() {
         </DropdownMenuLabel>
         {n === 0 ? (
           <p className="px-2 pt-1 pb-3 text-sm text-muted-foreground">
-            Nothing new. Reviews asked of you and pushes since you last looked show here.
+            Nothing new. Reviews asked of you, replies waiting on you and pushes since you last looked show here.
           </p>
         ) : (
           <div className="max-h-[min(24rem,60vh)] overflow-y-auto">
@@ -68,7 +68,7 @@ export function UpdatesMenu() {
                   <span className="min-w-0 flex-1">
                     <PRTitle title={u.title} className="line-clamp-2 text-sm leading-snug" />
                     <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                      <span className={cn(u.reason === 'review' && 'font-medium text-danger')}>{UPDATE_REASON[u.reason]}</span>
+                      <span className={cn(u.reason === 'review' && 'font-medium text-danger', u.reason === 'waiting' && 'font-medium text-warning')}>{updateWhy(u)}</span>
                       {' · '}
                       <span className="font-mono">
                         {u.repo}#{u.number}

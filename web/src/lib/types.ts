@@ -122,6 +122,10 @@ export interface PRSummary {
   review?: string;
   requested?: string[];
   unresolved?: number;
+  // waiting counts the review threads waiting on your reply, among the
+  // last 20, and waitingAt is when the latest of their last comments came.
+  waiting?: number;
+  waitingAt?: string;
 }
 
 export interface RepoRef {

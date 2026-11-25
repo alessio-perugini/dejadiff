@@ -6,7 +6,7 @@ func TestPRQuery(t *testing.T) {
 	fix := PRSummary{Number: 12, Title: "Fix the login form", Author: "alice", HeadRef: "alice/login-fix",
 		Labels: []Label{{Name: "bug"}, {Name: "needs review"}}}
 	docs := PRSummary{Number: 34, Title: "Docs: or how to deploy", Author: "bob", HeadRef: "docs", Draft: true,
-		Labels: []Label{{Name: "docs"}}}
+		Labels: []Label{{Name: "docs"}}, Waiting: 1}
 	tests := []struct {
 		query string
 		want  []bool // fix, docs
@@ -45,6 +45,7 @@ func TestPRQuery(t *testing.T) {
 		{query: "is:draft", want: []bool{false, true}},
 		{query: "is:ready", want: []bool{true, false}},
 		{query: "is:draft OR label:bug", want: []bool{true, true}},
+		{query: "is:waiting", want: []bool{false, true}},
 		{query: "docs:", want: []bool{false, true}},
 		{query: "docs: or", want: []bool{false, true}},
 		{query: "unknown:x", want: []bool{false, false}},

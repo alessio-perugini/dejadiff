@@ -73,6 +73,7 @@ export interface Filters {
   forced: boolean;
   updated: boolean;
   unreviewed: boolean;
+  waiting: boolean;
   statuses: string[];
   sort: string;
 }
@@ -133,6 +134,7 @@ export function filtersFrom(q: URLSearchParams): Filters {
     forced: q.get('forced') === '1',
     updated: q.get('updated') === '1',
     unreviewed: q.get('unreviewed') === '1',
+    waiting: q.get('waiting') === '1',
     statuses: STATUS_KEYS.filter((s) => q.getAll('status').includes(s)),
     sort: SORT_KEYS.has(sort) ? sort : '',
   };
@@ -159,6 +161,7 @@ export function filterParams(f: Filters, pageNo: number) {
   if (f.forced) qs.set('forced', '1');
   if (f.updated) qs.set('updated', '1');
   if (f.unreviewed) qs.set('unreviewed', '1');
+  if (f.waiting) qs.set('waiting', '1');
   for (const s of STATUS_KEYS) if (f.statuses.includes(s)) qs.append('status', s);
   if (f.sort) qs.set('sort', f.sort);
   return qs;

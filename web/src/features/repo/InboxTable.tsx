@@ -1,4 +1,4 @@
-import { ChevronRight, Layers, MessageSquare } from 'lucide-react';
+import { ChevronRight, Layers, MessageSquare, MessageSquareReply } from 'lucide-react';
 import type { MouseEvent } from 'react';
 import { GitHubAvatar } from '@/components/avatar';
 import { CIIcon, EffortBadge, LabelChip, LiveDot, PRTitle } from '@/components/pr-bits';
@@ -192,6 +192,19 @@ function RowIcons({ owner, repo, sum }: { owner: string; repo: string; sum: Open
   );
 }
 
+// WaitingBadge counts the review threads waiting on your reply, as the
+// Your turn filter of Conversations tells them, in its amber.
+function WaitingBadge({ n }: { n: number }) {
+  if (!n) return null;
+  const why = `${plural(n, 'thread')} ${n === 1 ? 'waits' : 'wait'} on your reply`;
+  return (
+    <span role="img" aria-label={why} title={why} className="inline-flex items-center gap-1 font-medium text-warning tabular-nums">
+      <MessageSquareReply className="size-3.5" />
+      <span aria-hidden="true">{num(n)}</span>
+    </span>
+  );
+}
+
 // SyncNote is what the line under a row's title says of its sync, when
 // there is anything to say: that it is syncing or that its sync failed.
 function SyncNote({ tracked, sync }: { tracked: PR | null; sync: Row['sync'] }) {
@@ -301,6 +314,7 @@ function InboxRow({ row: { sum, tracked, sync, seenNow }, o }: { row: Row; o: Ro
                 {sum.asks === 'me' ? 'asks you' : `asks @${sum.asks.split('/').pop()}`}
               </span>
             )}
+            <WaitingBadge n={sum.waiting || 0} />
             {/* A draft says so after its number, where neither its section
                 nor its mark does. */}
             {sum.draft && glyph !== 'draft' && (o.flat || sum.status === 'mine') && <span>draft</span>}

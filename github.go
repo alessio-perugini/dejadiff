@@ -129,6 +129,11 @@ type PRSummary struct {
 	// Unresolved counts the review threads not resolved yet, among the first
 	// hundred a listing reads.
 	Unresolved int `json:"unresolved,omitempty"`
+	// Waiting counts the review threads that wait on the viewer's reply,
+	// among the last 20, as threadTurns.waiting tells them, and
+	// WaitingAt is when the latest of their last comments came.
+	Waiting   int       `json:"waiting,omitempty"`
+	WaitingAt time.Time `json:"waitingAt,omitzero"`
 }
 
 // reviewsField selects the latest reviews that approved or requested changes,
@@ -186,6 +191,8 @@ fragment Summary on PullRequest {
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { filteredCount }
   reviewThreads(first: 100) { nodes { isResolved } }
+  viewerDidAuthor
+  ` + recentThreadsField + `
   ` + reviewsField + `
   ` + reviewRequestsField + `
 }`
@@ -240,17 +247,21 @@ type gqlSummary struct {
 	Reviews                  gqlReviews
 	ReviewRequests           gqlReviewRequests
 	ReviewThreads            gqlThreadStates
+	ViewerDidAuthor          bool
+	RecentThreads            threadTurns
 }
 
 // summary is n in a repository whose default branch is trunk.
 func (n gqlSummary) summary(trunk string) PRSummary {
-	return PRSummary{
+	s := PRSummary{
 		Number: n.Number, Title: n.Title, URL: n.URL, State: n.State, Draft: n.IsDraft,
 		Author: login(n.Author), UpdatedAt: n.UpdatedAt, BaseRef: n.BaseRefName, HeadRef: n.HeadRefName, HeadOID: n.HeadRefOid,
 		Labels: n.Labels.Nodes, CI: n.Commits.checks(), ForcePushes: n.TimelineItems.FilteredCount,
 		CrossRepo: n.IsCrossRepository, DefaultHead: !n.IsCrossRepository && n.HeadRefName == trunk,
 		Review: n.Reviews.mine(), Requested: n.ReviewRequests.names(), Unresolved: n.ReviewThreads.unresolved(),
 	}
+	s.Waiting, s.WaitingAt = n.RecentThreads.waiting(n.ViewerDidAuthor)
+	return s
 }
 
 type gqlLogin struct{ Login string }
@@ -383,6 +394,49 @@ func (t gqlThreadStates) unresolved() int {
 		}
 	}
 	return n
+}
+
+// recentThreadsField selects the last 20 review threads, whether each is
+// resolved, and which of their comments the viewer wrote and when, to tell
+// which wait on the viewer's reply. GitHub prices a query by the comment
+// pages it could take: with them a listing of 25 pull requests costs 7
+// points where it cost 1, and with all of the first hundred threads it
+// would cost 26.
+const recentThreadsField = `recentThreads: reviewThreads(last: 20) { nodes { isResolved comments(last: 100) { nodes { viewerDidAuthor createdAt } } } }`
+
+// threadTurns are review threads as recentThreadsField selects them.
+type threadTurns struct {
+	Nodes []struct {
+		IsResolved bool
+		Comments   struct{ Nodes []turnComment }
+	}
+}
+
+// turnComment is a comment of a review thread: whether the viewer wrote it,
+// and when.
+type turnComment struct {
+	ViewerDidAuthor bool
+	CreatedAt       time.Time
+}
+
+// waiting counts the threads that wait on the viewer's reply, by the rule
+// of the Your turn filter of Conversations (threadFacts in engine.js): open,
+// and the last comment someone else's, on the viewer's own pull request
+// (mine) or in a thread they wrote in. at is when the latest of those last
+// comments came.
+func (t threadTurns) waiting(mine bool) (n int, at time.Time) {
+	byViewer := func(c turnComment) bool { return c.ViewerDidAuthor }
+	for _, th := range t.Nodes {
+		cs := th.Comments.Nodes
+		if th.IsResolved || len(cs) == 0 || byViewer(cs[len(cs)-1]) || (!mine && !slices.ContainsFunc(cs, byViewer)) {
+			continue
+		}
+		n++
+		if last := cs[len(cs)-1].CreatedAt; last.After(at) {
+			at = last
+		}
+	}
+	return n, at
 }
 
 type gqlPageInfo struct {

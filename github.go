@@ -923,7 +923,7 @@ const reviewThreadsQuery = `query($owner: String!, $repo: String!, $number: Int!
         nodes {
           id path line originalLine startLine originalStartLine diffSide isResolved isOutdated subjectType
           viewerCanReply viewerCanResolve viewerCanUnresolve
-          comments(first: 100) { totalCount nodes { id author { login __typename } body createdAt state url } }
+          comments(first: 100) { totalCount nodes { id author { login __typename } body createdAt state url diffHunk } }
         }
       }
     }
@@ -949,6 +949,9 @@ type Thread struct {
 	// resolve the thread, or unresolve it.
 	CanResolve   bool `json:"canResolve,omitempty"`
 	CanUnresolve bool `json:"canUnresolve,omitempty"`
+	// Hunk is the diff GitHub quotes over the thread, from its first
+	// comment: the hunk's lines up to the last one it is on.
+	Hunk string `json:"hunk,omitempty"`
 	// Comments are the thread's first comments and More counts the others.
 	Comments []ThreadComment `json:"comments"`
 	More     int             `json:"more,omitempty"`
@@ -987,8 +990,8 @@ func (g *GitHub) ReviewThreads(ctx context.Context, ref PRRef) ([]Thread, error)
 							Comments                               struct {
 								TotalCount int
 								Nodes      []struct {
-									ID, Body, State, URL string
-									Author               *struct {
+									ID, Body, State, URL, DiffHunk string
+									Author                         *struct {
 										Login    string
 										Typename string `json:"__typename"`
 									}
@@ -1016,6 +1019,9 @@ func (g *GitHub) ReviewThreads(ctx context.Context, ref PRRef) ([]Thread, error)
 			// A thread on the file reads line 1.
 			if t.File {
 				t.Line, t.OrigLine, t.StartLine, t.OrigStartLine = 0, 0, 0, 0
+			}
+			if len(n.Comments.Nodes) > 0 {
+				t.Hunk = n.Comments.Nodes[0].DiffHunk
 			}
 			for _, c := range n.Comments.Nodes {
 				tc := ThreadComment{ID: c.ID, Body: c.Body, At: c.CreatedAt, Pending: c.State == "PENDING", URL: c.URL}

@@ -31,7 +31,7 @@ func TestOpenPRsPage(t *testing.T) {
 		return `{"requestedReviewer":{"__typename":"Team","combinedSlug":"` + slug + `"}}`
 	}
 	requests := map[int][]string{13: {user("carol"), user("ALICE")}, 7: {user("alice")}, 11: {team("o/core")}, 1: {team("o/other"), `{"requestedReviewer":null}`}}
-	g := fakeGitHub(t, func(string, map[string]any) string {
+	g := fakeGitHub(t, func(query string, _ map[string]any) string {
 		var nodes []string
 		for n := 30; n >= 1; n-- {
 			var labels []string
@@ -52,7 +52,7 @@ func TestOpenPRsPage(t *testing.T) {
 				`"reviewRequests":{"nodes":[%s]},"recentThreads":{"nodes":[%s]}}`,
 				n, n, n%5 == 0, author, n, n, n, strings.Join(labels, ","), n%4, strings.Join(requests[n], ","), threads))
 		}
-		return `{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[` + strings.Join(nodes, ",") + `]}}}}`
+		return listingJSON(t, query, "", nodes...)
 	})
 	store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
 	if err != nil {

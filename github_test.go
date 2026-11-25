@@ -22,6 +22,36 @@ const githubTimelineCap = 310
 
 var aliasRe = regexp.MustCompile(`pr(\d+): pullRequest`)
 
+// listingJSON answers both queries of a whole listing from the summaries of
+// the open pull requests, JSON objects with their number: their numbers on
+// one page, then the summaries a batch names, on a default branch named
+// trunk unless it is empty.
+func listingJSON(t *testing.T, query, trunk string, nodes ...string) string {
+	t.Helper()
+	m := aliasRe.FindAllStringSubmatch(query, -1)
+	if m == nil {
+		return `{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[` + strings.Join(nodes, ",") + `]}}}}`
+	}
+	byNumber := map[string]string{}
+	for _, n := range nodes {
+		var v struct{ Number int }
+		if err := json.Unmarshal([]byte(n), &v); err != nil {
+			t.Fatalf("summary %s: %v", n, err)
+		}
+		byNumber[strconv.Itoa(v.Number)] = n
+	}
+	var fields []string
+	if trunk != "" {
+		fields = append(fields, fmt.Sprintf(`"defaultBranchRef":{"name":%q}`, trunk))
+	}
+	for _, a := range m {
+		if n, ok := byNumber[a[1]]; ok {
+			fields = append(fields, fmt.Sprintf(`"pr%s":%s`, a[1], n))
+		}
+	}
+	return `{"data":{"repository":{` + strings.Join(fields, ",") + `}}}`
+}
+
 // fakeGitHub serves GraphQL queries with answer, which gets the query text and
 // variables and returns the JSON response body.
 func fakeGitHub(t *testing.T, answer func(query string, vars map[string]any) string) *GitHub {
@@ -211,7 +241,7 @@ func TestOpenPullRequests(t *testing.T) {
 			wantUnresolved: map[int]int{1: 0, 2: 1, 3: 2},
 		},
 		{
-			name: "page over GitHub's timeline limit is read again in smaller pages",
+			name: "batch over GitHub's timeline limit is loaded again in halves",
 			prs: []pr{{1, 120, "2026-10-01", ""}, {2, 120, "2026-10-02", ""}, {3, 120, "2026-10-03", ""}, {4, 2, "2026-10-04", ""},
 				{5, 2, "2026-10-05", ""}},
 			wantOrder:      []int{5, 4, 3, 2, 1},
@@ -219,7 +249,7 @@ func TestOpenPullRequests(t *testing.T) {
 			wantUnresolved: map[int]int{1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
 		},
 		{
-			name:           "page over the timeline limit in review requests is read again in smaller pages",
+			name:           "batch over the timeline limit in review requests is loaded again in halves",
 			prs:            []pr{{1, 1, "2026-10-01", ""}, {2, 1, "2026-10-02", ""}, {3, 1, "2026-10-03", ""}},
 			requests:       map[int]int{1: 120, 2: 120, 3: 120},
 			wantOrder:      []int{3, 2, 1},
@@ -229,16 +259,21 @@ func TestOpenPullRequests(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			g := fakeGitHub(t, func(_ string, vars map[string]any) string {
-				start := 0
-				if c, ok := vars["cursor"].(string); ok {
-					start, _ = strconv.Atoi(c)
+			g := fakeGitHub(t, func(query string, _ map[string]any) string {
+				m := aliasRe.FindAllStringSubmatch(query, -1)
+				if m == nil {
+					var numbers []string
+					for _, p := range tt.prs {
+						numbers = append(numbers, fmt.Sprintf(`{"number":%d}`, p.number))
+					}
+					return listingJSON(t, query, "", numbers...)
 				}
-				end := min(start+int(vars["first"].(float64)), len(tt.prs))
 				// GitHub's cap holds for each timeline connection apart.
 				budget, requestBudget := githubTimelineCap, githubTimelineCap
-				var nodes []string
-				for _, p := range tt.prs[start:end] {
+				var aliases []string
+				for _, a := range m {
+					n, _ := strconv.Atoi(a[1])
+					p := tt.prs[slices.IndexFunc(tt.prs, func(p pr) bool { return p.number == n })]
 					count := min(p.forcePushes, budget)
 					budget -= count
 					requests := min(tt.requests[p.number], requestBudget)
@@ -255,12 +290,11 @@ func TestOpenPullRequests(t *testing.T) {
 					for _, c := range p.threads {
 						threads = append(threads, fmt.Sprintf(`{"isResolved":%t}`, c == 'r'))
 					}
-					nodes = append(nodes, fmt.Sprintf(`{"number":%d,"title":"t","updatedAt":"%sT00:00:00Z","headRefOid":"h","timelineItems":{"filteredCount":%d},`+
+					aliases = append(aliases, fmt.Sprintf(`"pr%d":{"number":%d,"title":"t","updatedAt":"%sT00:00:00Z","headRefOid":"h","timelineItems":{"filteredCount":%d},`+
 						`"reviewThreads":{"nodes":[%s]},"reviewRequests":{"nodes":[%s]},"requestEvents":{"filteredCount":%d,"nodes":[%s]}}`,
-						p.number, p.updated, count, strings.Join(threads, ","), requested, requests, events))
+						n, p.number, p.updated, count, strings.Join(threads, ","), requested, requests, events))
 				}
-				return fmt.Sprintf(`{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":%t,"endCursor":"%d"},"nodes":[%s]}}}}`,
-					end < len(tt.prs), end, strings.Join(nodes, ","))
+				return `{"data":{"repository":{` + strings.Join(aliases, ",") + `}}}`
 			})
 
 			prs, err := g.OpenPullRequests(context.Background(), "o", "r")
@@ -461,9 +495,9 @@ func TestChecks(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			commits := fmt.Sprintf(`{"nodes":[{"commit":{"statusCheckRollup":%s}}]}`, tt.rollup)
 			g := fakeGitHub(t, func(query string, _ map[string]any) string {
-				if strings.Contains(query, "pullRequests(") {
+				if strings.Contains(query, "pullRequests(") || aliasRe.MatchString(query) {
 					node := fmt.Sprintf(`{"number":1,"title":"t","updatedAt":"2026-10-01T00:00:00Z","headRefOid":"h","commits":%s,"timelineItems":{"filteredCount":0}}`, commits)
-					return fmt.Sprintf(`{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[%s]}}}}`, node)
+					return listingJSON(t, query, "", node)
 				}
 				return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"number":1,"title":"t","headRefOid":"h","commits":%s,"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}`, commits)
 			})
@@ -506,12 +540,15 @@ func TestReview(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			reviews := fmt.Sprintf(`{"nodes":%s}`, tt.reviews)
 			g := fakeGitHub(t, func(query string, _ map[string]any) string {
+				if strings.Contains(query, "pullRequests(") {
+					return listingJSON(t, query, "", `{"number":1}`)
+				}
 				if !strings.Contains(query, reviewsField) {
 					t.Errorf("query does not ask for the reviews: %s", query)
 				}
-				if strings.Contains(query, "pullRequests(") {
+				if aliasRe.MatchString(query) {
 					node := fmt.Sprintf(`{"number":1,"title":"t","updatedAt":"2026-10-01T00:00:00Z","headRefOid":"h","reviews":%s,"timelineItems":{"filteredCount":0}}`, reviews)
-					return fmt.Sprintf(`{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[%s]}}}}`, node)
+					return listingJSON(t, query, "", node)
 				}
 				return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"number":1,"title":"t","headRefOid":"h","reviews":%s,"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}`, reviews)
 			})

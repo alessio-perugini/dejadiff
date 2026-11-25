@@ -1241,7 +1241,7 @@ func TestTrackerOpenPullRequests(t *testing.T) {
 					return page(row(3, "OPEN", 5), row(2, "MERGED", 4), row(1, "OPEN", 1))
 				}
 				if m := aliasRe.FindAllStringSubmatch(query, -1); m != nil {
-					rows := map[string]string{"1": row(1, "OPEN", 1), "3": row(3, "OPEN", 5)}
+					rows := map[string]string{"1": row(1, "OPEN", 1), "2": row(2, "OPEN", 2), "3": row(3, "OPEN", 5)}
 					var aliases []string
 					for _, a := range m {
 						aliases = append(aliases, fmt.Sprintf(`"pr%s":%s`, a[1], rows[a[1]]))
@@ -1357,10 +1357,11 @@ func TestSavedListings(t *testing.T) {
 			}
 			var asked []string
 			gh := fakeGitHub(t, func(query string, _ map[string]any) string {
-				asked = append(asked, map[bool]string{true: "open", false: "updated"}[strings.Contains(query, "states: OPEN")])
-				return `{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[` +
-					`{"number":7,"title":"t","headRefName":"a","baseRefName":"main","headRefOid":"h","updatedAt":"2026-11-01T10:00:00Z",` +
-					`"reviewThreads":{"nodes":[{"isResolved":false}]}}]}}}}`
+				if !aliasRe.MatchString(query) {
+					asked = append(asked, map[bool]string{true: "open", false: "updated"}[strings.Contains(query, "states: OPEN")])
+				}
+				return listingJSON(t, query, "", `{"number":7,"title":"t","headRefName":"a","baseRefName":"main","headRefOid":"h","updatedAt":"2026-11-01T10:00:00Z",`+
+					`"reviewThreads":{"nodes":[{"isResolved":false}]}}`)
 			})
 			store, err := LoadStore(filepath.Join(dir, "state.json"))
 			if err != nil {

@@ -353,9 +353,8 @@ func TestStackMembers(t *testing.T) {
 	}
 	rows := []string{row(1, "main", "a", false), row(2, "a", "b", false), row(3, "b", "c", false), row(4, "c", "d", false),
 		row(5, "a", "e", false), row(6, "main", "b", true), row(7, "release", "main", false)}
-	g := fakeGitHub(t, func(string, map[string]any) string {
-		return `{"data":{"repository":{"defaultBranchRef":{"name":"main"},"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[` +
-			strings.Join(rows, ",") + `]}}}}`
+	g := fakeGitHub(t, func(query string, _ map[string]any) string {
+		return listingJSON(t, query, "main", rows...)
 	})
 	type member struct {
 		Number, StackedOn int

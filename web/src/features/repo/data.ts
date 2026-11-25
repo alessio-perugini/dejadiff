@@ -20,6 +20,8 @@ export interface OpenRow extends PRSummary {
   stack?: StackEntry[];
   status: string;
   asks?: string;
+  // when GitHub last asked that review, if a review request says.
+  askedAt?: string;
 }
 
 export interface LabelCount extends Label {

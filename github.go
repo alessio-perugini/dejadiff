@@ -29,6 +29,8 @@ const (
 	// filteredCount and hasNextPage describing the cut-short result. A query
 	// whose events add up to this many is taken as cut short and made again
 	// over fewer pull requests. Real results that big only cost one more query.
+	// The limit holds for each timeline connection of a query apart, and
+	// counts every event of the types asked, also those last: leaves out.
 	timelineLimit = 250
 	listPageSize  = 100
 	// summaryBatch is how many pull requests one query of summaries loads.
@@ -126,6 +128,10 @@ type PRSummary struct {
 	// Requested are who GitHub waits for a review from: people by login,
 	// teams as org/slug. A listing has them, a sync does not.
 	Requested []string `json:"requested,omitempty"`
+	// RequestedAt is when GitHub last asked each of Requested for a review,
+	// by the same names, as far as the latest review requests a listing
+	// reads tell: one asked before them has none.
+	RequestedAt map[string]time.Time `json:"requestedAt,omitempty"`
 	// Unresolved counts the review threads not resolved yet, among the first
 	// hundred a listing reads.
 	Unresolved int `json:"unresolved,omitempty"`
@@ -188,6 +194,7 @@ fragment Summary on PullRequest {
   reviewThreads(first: 100) { nodes { isResolved } }
   ` + reviewsField + `
   ` + reviewRequestsField + `
+  ` + requestEventsField + `
 }`
 
 const openPullRequestsQuery = `query($owner: String!, $repo: String!, $first: Int!, $cursor: String) {
@@ -239,18 +246,21 @@ type gqlSummary struct {
 	TimelineItems            struct{ FilteredCount int }
 	Reviews                  gqlReviews
 	ReviewRequests           gqlReviewRequests
+	RequestEvents            gqlRequestEvents
 	ReviewThreads            gqlThreadStates
 }
 
 // summary is n in a repository whose default branch is trunk.
 func (n gqlSummary) summary(trunk string) PRSummary {
-	return PRSummary{
+	sum := PRSummary{
 		Number: n.Number, Title: n.Title, URL: n.URL, State: n.State, Draft: n.IsDraft,
 		Author: login(n.Author), UpdatedAt: n.UpdatedAt, BaseRef: n.BaseRefName, HeadRef: n.HeadRefName, HeadOID: n.HeadRefOid,
 		Labels: n.Labels.Nodes, CI: n.Commits.checks(), ForcePushes: n.TimelineItems.FilteredCount,
 		CrossRepo: n.IsCrossRepository, DefaultHead: !n.IsCrossRepository && n.HeadRefName == trunk,
 		Review: n.Reviews.mine(), Requested: n.ReviewRequests.names(), Unresolved: n.ReviewThreads.unresolved(),
 	}
+	sum.RequestedAt = n.RequestEvents.requestedAt(sum.Requested)
+	return sum
 }
 
 type gqlLogin struct{ Login string }
@@ -264,16 +274,28 @@ const reviewRequestsField = `reviewRequests(first: 100) { nodes { requestedRevie
     ... on Team { combinedSlug }
   } } }`
 
-// gqlReviewRequests are who GitHub waits for a review from. A reviewer the
-// token cannot see, as a secret team, is null.
-type gqlReviewRequests struct {
-	Nodes []struct {
-		RequestedReviewer *struct {
-			Typename     string `json:"__typename"`
-			Login        string
-			CombinedSlug string
-		}
+// gqlReviewer is a reviewer asked for a review. One the token cannot see,
+// as a secret team, is null.
+type gqlReviewer struct {
+	Typename     string `json:"__typename"`
+	Login        string
+	CombinedSlug string
+}
+
+// name is a person's login or a team's org/slug, empty for one not seen.
+func (r *gqlReviewer) name() string {
+	switch {
+	case r == nil:
+		return ""
+	case r.Typename == "Team":
+		return r.CombinedSlug
 	}
+	return r.Login
+}
+
+// gqlReviewRequests are who GitHub waits for a review from.
+type gqlReviewRequests struct {
+	Nodes []struct{ RequestedReviewer *gqlReviewer }
 }
 
 // names are the reviewers asked, people by login and teams as org/slug, in
@@ -281,15 +303,62 @@ type gqlReviewRequests struct {
 func (r gqlReviewRequests) names() []string {
 	var names []string
 	for _, n := range r.Nodes {
-		switch rr := n.RequestedReviewer; {
-		case rr == nil:
-		case rr.Typename == "Team":
-			names = append(names, rr.CombinedSlug)
-		default:
-			names = append(names, rr.Login)
+		if name := n.RequestedReviewer.name(); name != "" {
+			names = append(names, name)
 		}
 	}
 	return names
+}
+
+// requestEventsField selects the latest review requests of a pull request
+// and how many it had, which count toward the timeline limit. A team asked
+// on opening may have dozens asked after it. Taking 100 costs no more than
+// 10: the limit counts every request, and keeps what comes back small.
+const requestEventsField = `requestEvents: timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 100) {
+    filteredCount
+    nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer {
+      __typename
+      ... on User { login }
+      ... on Team { combinedSlug }
+    } } }
+  }`
+
+// gqlRequestEvents are the latest review requests of a pull request, oldest
+// first.
+type gqlRequestEvents struct {
+	FilteredCount int
+	Nodes         []struct {
+		CreatedAt         time.Time
+		RequestedReviewer *gqlReviewer
+	}
+}
+
+// requestedAt is when each of requested, the reviewers GitHub waits for,
+// was last asked: a request removed and made again counts from the new one.
+// One asked before the events read has none.
+func (e gqlRequestEvents) requestedAt(requested []string) map[string]time.Time {
+	var at map[string]time.Time
+	for _, n := range e.Nodes {
+		if name := n.RequestedReviewer.name(); slices.Contains(requested, name) && n.CreatedAt.After(at[name]) {
+			if at == nil {
+				at = map[string]time.Time{}
+			}
+			at[name] = n.CreatedAt
+		}
+	}
+	return at
+}
+
+// timelineEvents counts the events of the timeline connections of nodes
+// toward the timeline limit: those of the fuller connection, since the limit
+// holds for each apart.
+func timelineEvents(nodes []gqlSummary) int {
+	pushes, requests := 0, 0
+	for _, n := range nodes {
+		pushes += n.TimelineItems.FilteredCount
+		requests += n.RequestEvents.FilteredCount
+	}
+	return max(pushes, requests)
 }
 
 // gqlError is one entry of the errors of a GraphQL response.
@@ -564,8 +633,8 @@ func dateTime(t time.Time) any {
 
 // OpenPullRequests lists the open pull requests of a repository, most recently
 // updated first. It pages in creation order, which stays put while pull
-// requests get updated, and sorts afterwards. A page whose force push counts
-// reach the timeline limit is read again in smaller pages.
+// requests get updated, and sorts afterwards. A page whose force pushes or
+// review requests reach the timeline limit is read again in smaller pages.
 func (g *GitHub) OpenPullRequests(ctx context.Context, owner, repo string) ([]PRSummary, error) {
 	var prs []PRSummary
 	seen := map[int]bool{}
@@ -587,12 +656,8 @@ func (g *GitHub) OpenPullRequests(ctx context.Context, owner, repo string) ([]PR
 			return nil, fmt.Errorf("repository %s/%s not found", owner, repo)
 		}
 		list := data.Repository.PullRequests
-		events := 0
-		for _, n := range list.Nodes {
-			events += n.TimelineItems.FilteredCount
-		}
 		first := vars["first"].(int)
-		if events >= timelineLimit && first > 1 {
+		if timelineEvents(list.Nodes) >= timelineLimit && first > 1 {
 			vars["first"] = first / 2
 			continue
 		}
@@ -703,7 +768,8 @@ func (g *GitHub) summaries(ctx context.Context, owner, repo string, numbers []in
 }
 
 // summaryBatch loads the summaries of numbers with one query into sums, and
-// in halves when their force push counts reach the timeline limit.
+// in halves when their force pushes or review requests reach the timeline
+// limit.
 func (g *GitHub) summaryBatch(ctx context.Context, owner, repo string, numbers []int, sums map[int]PRSummary) error {
 	var data struct {
 		Repository map[string]json.RawMessage
@@ -722,7 +788,6 @@ func (g *GitHub) summaryBatch(ctx context.Context, owner, repo string, numbers [
 		}
 	}
 	var nodes []gqlSummary
-	events := 0
 	for _, n := range numbers {
 		raw, ok := data.Repository[fmt.Sprintf("pr%d", n)]
 		if !ok {
@@ -734,10 +799,9 @@ func (g *GitHub) summaryBatch(ctx context.Context, owner, repo string, numbers [
 		}
 		if node != nil {
 			nodes = append(nodes, *node)
-			events += node.TimelineItems.FilteredCount
 		}
 	}
-	if events >= timelineLimit && len(numbers) > 1 {
+	if timelineEvents(nodes) >= timelineLimit && len(numbers) > 1 {
 		if err := g.summaryBatch(ctx, owner, repo, numbers[:len(numbers)/2], sums); err != nil {
 			return err
 		}

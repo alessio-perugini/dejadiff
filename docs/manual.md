@@ -90,8 +90,13 @@ builder that keeps multi-platform images.
   unless sorted otherwise; a sort orders the rows within each section. The
   rows of the reviews asked of a team say *asks @team* first after the
   title, as do the rows not grouped that ask your own review, *asks you*,
-  and the title's tooltip says it too. GitHub tells who it asks in its
-  listing, which a page drawn before GitHub answers does not have yet. The
+  and the title's tooltip says it too. After it, or alone in *Needs your
+  review*, comes how long ago GitHub asked that review, *asked 3d ago*, its
+  date in the tooltip: the latest request, so one removed and asked again
+  counts from the new one. GitHub tells it from the last 100 review
+  requests of the pull request, and a request older than those shows none.
+  GitHub tells who it asks in its listing, which a page drawn before GitHub
+  answers does not have yet. The
   head of the list counts the pull requests the folded sections hold apart,
   as the list leaves them out, and the head and the foot of the list say
   which rows of how many the page shows, when the list takes more than one. The poller syncs the 25 most recently updated pull requests right
@@ -175,7 +180,10 @@ builder that keeps multi-platform images.
   no estimate for yet, which the page syncs as it does for the effort
   filter, and puts in their place. A row pushed to since its last sync is
   placed by the estimate it had until the page syncs it, then takes its new
-  place.
+  place. *Waiting longest* puts first the reviews GitHub asked of you or
+  your team longest ago, *Waiting shortest* the latest; the pull requests
+  that ask neither, or whose request is older than those GitHub tells,
+  come last either way.
 - **Saved views**: *Save view…* opens a box next to the filters to name
   them, with the sort and the sections picked, and keeps them for that
   repository, on the server, so every browser, `localhost` and `127.0.0.1`

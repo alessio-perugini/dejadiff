@@ -121,6 +121,7 @@ export interface PRSummary {
   defaultHead?: boolean;
   review?: string;
   requested?: string[];
+  requestedAt?: Record<string, string>;
   unresolved?: number;
 }
 

@@ -384,7 +384,8 @@ func TestSortRows(t *testing.T) {
 	// and their numbers in another order. Review effort of the latest
 	// revision: #7 S in 30 minutes, #2 and #9 XS in 10, #5 L, reviewed at its
 	// head, #8 S in 10, #3 XL and XS in 5 since its review; #4 is not tracked
-	// and #6 was synced before dejadiff estimated effort.
+	// and #6 was synced before dejadiff estimated effort. GitHub asked my
+	// review of #2 five hours ago, of #7 two and of #5 one.
 	effort := func(level string, minutes int) Effort { return Effort{Level: level, Minutes: minutes} }
 	pr := func(n int, e Effort) *PR {
 		return &PR{Revisions: []Revision{{SHA: fmt.Sprintf("h%d", n), Effort: e}}}
@@ -399,12 +400,13 @@ func TestSortRows(t *testing.T) {
 	listed := []*PR{4: nil, 7: pr(7, effort("S", 30)), 2: pr(2, effort("XS", 10)), 9: pr(9, effort("XS", 10)),
 		5: reviewedHead, 8: pr(8, effort("S", 10)), 3: reviewedBefore, 6: pr(6, Effort{})}
 	order := []int{4, 7, 2, 9, 5, 8, 3, 6}
+	at := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
+	asked := map[int]time.Time{2: at.Add(-5 * time.Hour), 7: at.Add(-2 * time.Hour), 5: at.Add(-time.Hour)}
 	rows := func() []openRow {
-		at := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
 		var rows []openRow
 		for i, n := range order {
 			sum := PRSummary{Number: n, HeadOID: fmt.Sprintf("h%d", n), UpdatedAt: at.Add(-time.Duration(i) * time.Minute)}
-			rows = append(rows, openRow{PRSummary: sum, Tracked: listed[n]})
+			rows = append(rows, openRow{PRSummary: sum, Tracked: listed[n], AskedAt: asked[n]})
 		}
 		return rows
 	}
@@ -435,6 +437,8 @@ func TestSortRows(t *testing.T) {
 			want: []int{7, 8, 2, 9, 3, 4, 5, 6}, wantUnestimated: []int{4, 6},
 		},
 		{name: "since my review alone sorts nothing", by: "created-asc", sinceReview: true, want: []int{2, 3, 4, 5, 6, 7, 8, 9}},
+		{name: "waiting longest, none asked last", by: "asked-asc", want: []int{2, 7, 5, 4, 9, 8, 3, 6}},
+		{name: "recently asked, none asked still last", by: "asked-desc", want: []int{5, 7, 2, 4, 9, 8, 3, 6}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -446,6 +450,67 @@ func TestSortRows(t *testing.T) {
 			}
 			if !slices.Equal(got, tt.want) || !slices.Equal(unestimated, tt.wantUnestimated) {
 				t.Errorf("sorted %v, unestimated %v; want %v, unestimated %v", got, unestimated, tt.want, tt.wantUnestimated)
+			}
+		})
+	}
+}
+
+func TestAskedAt(t *testing.T) {
+	reviewer := func(name string) string {
+		if strings.Contains(name, "/") {
+			return fmt.Sprintf(`{"__typename":"Team","combinedSlug":%q}`, name)
+		}
+		return fmt.Sprintf(`{"__typename":"User","login":%q}`, name)
+	}
+	ev := func(day int, name string) string {
+		return fmt.Sprintf(`{"createdAt":"2026-11-%02dT10:00:00Z","requestedReviewer":%s}`, day, reviewer(name))
+	}
+	tests := []struct {
+		name      string
+		requested []string // whom GitHub waits for
+		events    []string // the latest review requests, oldest first
+		teams     []string // alice's
+		want      string   // the day asked, empty for none
+	}{
+		{name: "asked of me", requested: []string{"alice"}, events: []string{ev(3, "alice")}, want: "2026-11-03"},
+		{
+			name: "removed and asked again counts from the new request", requested: []string{"alice"},
+			events: []string{ev(1, "alice"), ev(2, "bob"), ev(5, "alice")}, want: "2026-11-05",
+		},
+		{name: "my login in another case", requested: []string{"Alice"}, events: []string{ev(3, "Alice")}, want: "2026-11-03"},
+		{
+			name: "a team of mine", requested: []string{"bob", "org/core"}, teams: []string{"org/core"},
+			events: []string{ev(4, "org/core"), ev(6, "bob")}, want: "2026-11-04",
+		},
+		{
+			name: "my own request before my team's", requested: []string{"org/core", "alice"}, teams: []string{"org/core"},
+			events: []string{ev(2, "alice"), ev(6, "org/core")}, want: "2026-11-02",
+		},
+		{
+			name: "a reviewer the token cannot see is skipped", requested: []string{"alice"},
+			events: []string{ev(3, "alice"), `{"createdAt":"2026-11-07T10:00:00Z","requestedReviewer":null}`}, want: "2026-11-03",
+		},
+		{name: "asked before the requests read", requested: []string{"alice"}, events: []string{ev(6, "bob")}},
+		{name: "not asked of me", requested: []string{"bob"}, events: []string{ev(3, "bob")}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var requests []string
+			for _, r := range tt.requested {
+				requests = append(requests, fmt.Sprintf(`{"requestedReviewer":%s}`, reviewer(r)))
+			}
+			var n gqlSummary
+			data := fmt.Sprintf(`{"reviewRequests":{"nodes":[%s]},"requestEvents":{"nodes":[%s]}}`, strings.Join(requests, ","), strings.Join(tt.events, ","))
+			if err := json.Unmarshal([]byte(data), &n); err != nil {
+				t.Fatal(err)
+			}
+			sum := n.summary("main")
+			got := ""
+			if at := askedAt(sum, asks(sum.Requested, "alice", tt.teams), "alice"); !at.IsZero() {
+				got = at.Format(time.DateOnly)
+			}
+			if got != tt.want {
+				t.Errorf("asked %q, want %q", got, tt.want)
 			}
 		})
 	}

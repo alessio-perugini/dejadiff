@@ -390,14 +390,15 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   }
   const noneYours = groups?.some((g) => g.yours && !g.files.length);
   const yours = owners ? d.files.filter(owners.yours) : [];
-  // The filter box hides the files whose path does not hold its text, in
-  // the tree only; Enter or the down arrow goes on to the first file left,
-  // and Escape back to the file the keys were on, keeping the text.
+  // The filter box hides the files its words leave out (pathFilter), in the
+  // tree and the diff; Enter or the down arrow goes on to the first file
+  // left, and Escape back to the file the keys were on, keeping the text.
   const filter = el('input', {
     type: 'search',
     class: 'filter-text tree-filter',
-    placeholder: 'Filter files',
+    placeholder: 'Filter files: text, *.go, !*_test.go',
     'aria-label': 'Filter files',
+    title: 'Keeps the files whose path holds a word or matches a glob (*, ** and ?); a word after ! leaves out the files it matches. A glob with no slash matches the file\'s name.',
     'data-key': 'tree:filter',
     value: page.treeQuery || null,
   });
@@ -543,6 +544,8 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
       sections.slice(written.length)];
   }
   const box = el('div', { class: 'diff-box' }, body);
+  // The search of the text (searchText) goes through the files in this order.
+  page.diffFind = { d, files, sections, sectionOf, box };
   map = diffMap(box, files, sections, viewed);
   box.append(map.strip);
   pinKeeper.disconnect();
@@ -752,11 +755,44 @@ const STATUS_ICON = {
 STATUS_ICON.C = STATUS_ICON.R;
 STATUS_ICON.T = STATUS_ICON.M;
 
-// filterTree shows the files of the tree whose path holds the text of its
-// filter box, in any case; the others hide, and so do the folder rows and
-// the groups they leave empty. It filters the tree, not the diff.
+// pathFilter reads the words of the file filter: a file stays when a path of
+// it, old or new, holds a word or matches it as a glob, and leaves when it
+// matches a word after a !. A glob has *, which stops at a slash, ** and ?,
+// and matches the file or a folder it is in, as in .gitignore: *_test.go
+// the tests, api/*.go the Go files right in a folder api, vendor/ or
+// *vendor* everything under one, /api/* under the top one. Case does not
+// count. It is null when the filter keeps every file.
+function pathFilter(query) {
+  const keep = [];
+  const drop = [];
+  for (const word of (query || '').trim().toLowerCase().split(/\s+/)) {
+    const not = word.startsWith('!');
+    const term = not ? word.slice(1) : word;
+    if (term) (not ? drop : keep).push(pathTest(term));
+  }
+  if (!keep.length && !drop.length) return null;
+  return (paths) => {
+    const lower = paths.map((p) => p.toLowerCase());
+    const any = (test) => lower.some(test);
+    return (!keep.length || keep.some(any)) && !drop.some(any);
+  };
+}
+
+// pathTest tests a path, in lower case, against one word of the filter.
+const GLOB = new Map([['**/', '(?:.*/)?'], ['**', '.*'], ['*', '[^/]*'], ['?', '[^/]']]);
+function pathTest(term) {
+  if (!/[*?]/.test(term)) return (p) => p.includes(term);
+  const source = term.replace(/^\//, '').split(/(\*\*\/?|\*|\?)/).map((part) => GLOB.get(part) ?? part.replace(/[.+^${}()|[\]\\]/g, '\\$&')).join('');
+  const re = new RegExp(`${term.startsWith('/') ? '^' : '(?:^|/)'}${source}(?:/|$)`);
+  return (p) => re.test(p);
+}
+
+// filterTree shows the files of the tree its filter box keeps (pathFilter);
+// the others hide, and so do the folder rows and the groups they leave
+// empty. The diff hides them too. The triage chips filter the tree alone.
 function filterTree(page) {
-  const q = (page.treeQuery || '').trim().toLowerCase();
+  const keep = pathFilter(page.treeQuery);
+  for (const section of page.diffFind?.sections || []) section.hidden = Boolean(keep) && !keep(section.paths);
   const status = page.treeStatus;
   const list = page.tree.querySelector('.tree-list');
   if (!list) return;
@@ -765,7 +801,7 @@ function filterTree(page) {
     const rows = [...ul.children];
     for (const li of rows) {
       if (!li.firstChild?.section) continue;
-      li.hidden = (Boolean(q) && !li.firstChild.section.path.toLowerCase().includes(q))
+      li.hidden = (Boolean(keep) && !keep(li.firstChild.section.paths))
         || (Boolean(status) && li.firstChild.section.triage?.() !== status);
       any ||= !li.hidden;
     }
@@ -786,11 +822,64 @@ function filterTree(page) {
   for (const g of list.querySelectorAll(':is(.owner-group, .gen-group)')) {
     const left = g.querySelectorAll('li:not(.dir, .gen-group, [hidden])').length;
     const n = g.querySelector('summary > .n');
-    n.textContent = ` ${q || status ? `${num(left)} of ` : ''}${num(Number(n.dataset.n))}`;
-    g.querySelector('summary > .fstat').hidden = Boolean(q || status);
+    n.textContent = ` ${keep || status ? `${num(left)} of ` : ''}${num(Number(n.dataset.n))}`;
+    g.querySelector('summary > .fstat').hidden = Boolean(keep || status);
     g.hidden = !left;
   }
-  page.tree.querySelector('.tree-none').hidden = any || !(q || status);
+  page.tree.querySelector('.tree-none').hidden = any || !(keep || status);
+}
+
+// ---------- the search of the text ----------
+
+// searchText asks the server for the lines of the diff shown that hold q, in
+// the patches of the files the filter keeps, drawn or not, open or closed:
+// the hits in their order, the generated files' last, each with its file's
+// section, and whether the server stopped short of them all.
+async function searchText(page, q) {
+  const { d, files, sectionOf } = page.diffFind;
+  const keep = pathFilter(page.treeQuery);
+  const kept = keep ? files.filter((f) => keep([f.old, f.new])) : files;
+  if (!kept.length) return { hits: [], capped: false };
+  const res = await api(`${prPath(page.pr)}/search`, {
+    method: 'POST',
+    body: { from: d.from, to: d.to, files: kept.map((f) => ({ old: f.old, new: f.new, gen: Boolean(f.generated) })), ws: prefs.ws, algo: prefs.algo, q },
+  });
+  return { hits: res.hits.map((h) => ({ ...h, section: sectionOf.get(kept[h.file]) })), capped: res.capped };
+}
+
+// showHit opens the file of a hit and goes to its line, drawing the chunk it
+// is in, and lights it: the line and, in the built-in view, the text found.
+// An external engine's view goes to the file. The focus stays where it is,
+// in the command line while it is open.
+function showHit(hit) {
+  for (const mark of document.querySelectorAll('mark.hit-mark')) {
+    const parent = mark.parentNode;
+    mark.replaceWith(...mark.childNodes);
+    parent.normalize();
+  }
+  document.querySelector('tr.search-hit')?.classList.remove('search-hit');
+  hit.section.reveal((body) => body.revealHit?.(hit), false);
+}
+
+// markText wraps the characters from to from+len of a line's code in marks,
+// across the spans syntax colours put in it.
+function markText(code, from, len) {
+  const walk = document.createTreeWalker(code, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement.closest('.trunc, .nonl') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
+  const parts = [];
+  let at = 0;
+  for (let n = walk.nextNode(); n && at < from + len; n = walk.nextNode()) {
+    const end = at + n.data.length;
+    if (end > from) parts.push([n, Math.max(0, from - at), Math.min(n.data.length, from + len - at)]);
+    at = end;
+  }
+  for (const [n, start, end] of parts) {
+    const range = document.createRange();
+    range.setStart(n, start);
+    range.setEnd(n, end);
+    range.surroundContents(el('mark', { class: 'hit-mark' }));
+  }
 }
 
 // BASE_TOUCHED says why a file wears the base's mark.
@@ -810,6 +899,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
   const section = el('section', { class: f.generated ? 'file collapsed generated' : 'file collapsed', tabindex: '-1' });
   section.fileKey = fileKey(f);
   section.path = name;
+  section.paths = [f.old, f.new];
   section.newPath = f.new;
   // Where the file and its lines are on GitHub: its anchor on the Files
   // changed page comes before the lines are drawn.
@@ -1126,14 +1216,15 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
       show();
     }
   };
-  // reveal opens the file, with the focus, and shows a place in it, by
-  // show, once its patch is drawn: a line of a side, a draft under its line.
-  // Not when the reader went elsewhere meanwhile: scrolled, jumped or closed
-  // it, which takes the file off the pin.
-  section.reveal = (show) => {
+  // reveal opens the file, with the focus unless focus is false, and shows a
+  // place in it, by show, once its patch is drawn: a line of a side, a draft
+  // under its line. Not when the reader went elsewhere meanwhile: scrolled,
+  // jumped or closed it, which takes the file off the pin.
+  section.reveal = (show, focus = true) => {
     section.prepare();
     setOpen(true);
-    jumpTo(section);
+    if (focus) jumpTo(section);
+    else scrollToFile(section);
     onShown = () => {
       if (pinned === section && section.isConnected && isOpen()) show(body);
     };
@@ -1365,6 +1456,20 @@ function renderBody(body, f, res, near, moves, fetchLines, comments, gitHubLine)
     scrollToLine(row);
     row.classList.add('flash');
     row.addEventListener('animationend', () => row.classList.remove('flash'), { once: true });
+  };
+  // revealHit draws the chunk that holds a hit of the search, by the line of
+  // the patch it is on, scrolls to it and lights it and the text found.
+  body.revealHit = (h) => {
+    const box = boxes[model.chunks.findIndex((c) => (c.slice ? c.slice.dels.includes(h.at) || c.slice.adds.includes(h.at) : h.at >= c.from && h.at < c.to))];
+    box?.onNear(true);
+    const number = box?.querySelector(`td.ln[data-${h.side === '-' ? 'o' : 'n'}="${h.line}"]`);
+    if (!number) return;
+    let code = number.nextElementSibling;
+    while (code && !code.matches('td.code')) code = code.nextElementSibling;
+    if (code) markText(code, h.col, h.len);
+    const row = number.closest('tr');
+    row.classList.add('search-hit');
+    scrollToLine(row);
   };
   // draftChunk is the index of the chunk that draws the line a draft is on,
   // -1 when the diff leaves it out. A line an expander showed is in its
@@ -2118,6 +2223,9 @@ export {
   byFolder,
   byteOrder,
   chunkOf,
+  pathFilter,
+  searchText,
+  showHit,
   chunkRows,
   chunkTable,
   codeCell,

@@ -50,6 +50,9 @@ export interface KeyActions {
   commitViewed(): void;
   push(n: number): void;
   stackView(): void;
+  // gc on a pull request: Conversations, the review threads in place of
+  // the code, or the code again.
+  talk(): void;
   up(): void;
   compare(): void;
   // Enter on the focused item, when the page wants more than a click.

@@ -27,6 +27,7 @@ import { domCrumb } from './crumb-host';
 import {
   RD_HOW,
   diffView,
+  ICON,
   fileKey,
   glyph,
   nonl,
@@ -72,6 +73,58 @@ const setPageTitle = (text) => setShellTitle(text);
 // narrowNav matches the windows where the left column of a pull request
 // stands above the diff, folded, rather than beside it.
 const narrowNav = matchMedia('(max-width: 900px)');
+
+// The left column of a pull request is as wide as the reader drags it,
+// between SIDE_MIN and SIDE_MAX, kept across visits; with none kept it is
+// --side-w's width (style.css). The width goes on the root, so the
+// composer, which keeps clear of the column, follows it.
+const SIDE_MIN = 240;
+const SIDE_MAX = 640;
+const SIDE_KEY = 'dejadiff:side-w';
+function setSideWidth(w, keep) {
+  const root = document.documentElement.style;
+  if (w == null) root.removeProperty('--side-w');
+  else root.setProperty('--side-w', `${Math.round(Math.min(SIDE_MAX, Math.max(SIDE_MIN, w)))}px`);
+  if (keep) local.set(SIDE_KEY, w == null ? null : parseInt(root.getPropertyValue('--side-w'), 10));
+}
+setSideWidth(local.get(SIDE_KEY, null), false);
+
+// sideResizer is the edge of the left column, which a drag widens or
+// narrows; the arrows do it from the keys, a double click puts back the
+// width it starts with.
+function sideResizer(side) {
+  const now = () => Math.round(side.getBoundingClientRect().width);
+  const handle = el('div', {
+    class: 'side-resize', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-label': 'Width of the left column',
+    'aria-valuemin': String(SIDE_MIN), 'aria-valuemax': String(SIDE_MAX), title: 'Drag to resize the column, double-click to reset',
+    ondblclick: () => setSideWidth(null, true),
+    onkeydown: (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setSideWidth(now() + (e.key === 'ArrowRight' ? 24 : -24), true);
+      handle.setAttribute('aria-valuenow', String(now()));
+    },
+    onpointerdown: (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      handle.setPointerCapture(e.pointerId);
+      const left = side.getBoundingClientRect().left;
+      document.documentElement.classList.add('side-resizing');
+      const move = (m) => setSideWidth(m.clientX - left, false);
+      const up = () => {
+        handle.removeEventListener('pointermove', move);
+        document.documentElement.classList.remove('side-resizing');
+        setSideWidth(now(), true);
+        handle.setAttribute('aria-valuenow', String(now()));
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', up, { once: true });
+      handle.addEventListener('pointercancel', up, { once: true });
+    },
+  });
+  return handle;
+}
 
 // prefs reads and writes the reader's choices in lib/prefs.ts, under the
 // names the old page used: bots is the opposite of botsHidden there.
@@ -398,7 +451,7 @@ function safeHTML(html) {
 
 // loadConversation asks GitHub for the description of the pull request and
 // the comments and reviews under it, for the description's card and the
-// activity column. A failed read keeps what was shown, with the error.
+// Discussion of Conversations. A failed read keeps what was shown, with the error.
 async function loadConversation(page) {
   const seq = (page.convSeq = (page.convSeq || 0) + 1);
   let conv;
@@ -416,7 +469,7 @@ async function loadConversation(page) {
     && Boolean(conv.error) === Boolean(page.conversation?.error);
   page.conversation = conv;
   if (!sameBody) renderDescription(page);
-  if (!same) renderActivity(page, 'timeline');
+  if (!same) renderRoom(page);
 }
 
 async function loadReviewers(page) {
@@ -430,7 +483,6 @@ async function loadReviewers(page) {
   if (current !== page || page.reviewersSeq !== seq) return;
   page.reviewers = reviewers;
   renderHeader(page);
-  renderActivity(page, 'reviewers');
 }
 
 // reviewersLine says under the header who reviewed the pull request, with
@@ -934,8 +986,8 @@ async function openPR(owner, repo, number) {
   // A diff drawn before GitHub said who you are is drawn again once it has.
   page.viewer = viewerOf(owner, repo).then((me) => {
     page.me = me;
-    // The Comments tab tells your threads once it knows you.
-    if (current === page && page.threadPanel) renderThreadPanel(page);
+    // Conversations tells your threads once it knows you.
+    if (current === page && page.threadPanel) renderRoom(page);
     if (current === page && page.blind) load(page, true);
   });
   const last = lastRepoStore.get() || '';
@@ -949,8 +1001,10 @@ async function openPR(owner, repo, number) {
     class: 'crumb-status',
     onclick: () => window.scrollTo({ top: 0 }),
   });
+  // With the header gone, the switch to Conversations stays in the top bar.
+  page.crumbTalk = el('button', { type: 'button', class: 'crumb-talk', onclick: () => setRoom(page, !page.roomOpen) });
   crumbsStore.set([{ label: `${owner}/${repo}`, href: listHash, mono: true },
-    { label: domCrumb([el('span', { class: 'crumb-num' }, `#${number}`), page.crumbTitle, page.crumbStatus]) }]);
+    { label: domCrumb([el('span', { class: 'crumb-num' }, `#${number}`), page.crumbTitle, page.crumbStatus, page.crumbTalk]) }]);
   setPageTitle(key);
   app.replaceChildren(el('div', { class: 'loading' }, 'Loading'));
   try {
@@ -1011,13 +1065,19 @@ function renderPage(page) {
   page.sideTabs = el('div', { class: 'side-tabs', role: 'tablist', 'aria-label': 'Left column' });
   page.tree = el('div', { class: 'tree', id: 'side-files', role: 'tabpanel', 'aria-labelledby': 'side-tab-files' });
   page.timeline = el('div', { class: 'timeline', id: 'side-revs', role: 'tabpanel', 'aria-labelledby': 'side-tab-revs' });
-  page.threadPanel = el('div', { class: 'thread-panel', id: 'side-threads', role: 'tabpanel', 'aria-labelledby': 'side-tab-threads', hidden: true });
+  // The review threads have a room of their own, Conversations, in place
+  // of the code: their list down its left, the one picked read whole at its
+  // right, over the lines it is on (setRoom).
+  page.threadPanel = el('div', { class: 'thread-panel', role: 'region', 'aria-label': 'Review threads' });
+  page.reader = el('div', { class: 'cv-reader', role: 'region', 'aria-label': 'The thread picked', onclick: (e) => readerClick(page, e) });
+  page.room = el('section', { class: 'cv-room', hidden: true },
+    el('div', { class: 'cv-rail' }, page.threadPanel), page.reader);
   // Where the column stands above the diff, below 900px, it starts folded
   // to its row of tabs, so the first screen shows a change: h or a tab
   // opens it, and a file, a revision or a commit picked from it with a
   // click, or l, folds it again (openPR). Beside the diff the fold changes
   // nothing (style.css).
-  page.side = el('aside', { class: 'sidebar pr-side folded' }, page.sideTabs, page.tree, page.timeline, page.threadPanel);
+  page.side = el('aside', { class: 'sidebar pr-side folded' }, page.sideTabs, page.tree, page.timeline);
   page.sideScroll = {};
   // The arrows, Home and End move the focus along the tabs, as tabs do;
   // Enter or Space shows the one with the focus.
@@ -1038,23 +1098,20 @@ function renderPage(page) {
   // and the conversation in a column at the right, which hides.
   page.desc = el('div', { class: 'pr-desc-slot' });
   page.content = el('div', { class: 'content' });
-  page.activity = el('aside', { class: 'pr-activity', 'aria-label': 'Activity', hidden: prefs.activityHidden });
-  page.actReviewers = null;
   page.shown = null;
-  app.replaceChildren(page.header, page.stackStrip, page.revStrip,
-    el('div', { class: 'layout' }, page.side, el('div', { class: 'main' }, page.bar, page.desc, page.content), page.activity));
+  page.layout = el('div', { class: 'layout' }, page.side, sideResizer(page.side), el('div', { class: 'main' }, page.bar, page.desc, page.content));
+  app.replaceChildren(page.header, page.stackStrip, page.revStrip, page.layout, page.room);
   barSize.disconnect();
   barSize.observe(page.bar);
   renderHeader(page);
   renderDescription(page);
-  renderActivity(page);
 }
 
 // clampBox cuts a long text to limit pixels under a fade, with a button
 // that shows it all; a text up to a few lines longer stays whole. It
 // measures the text drawn: one out of sight, in a folded card or a hidden
 // column, stays whole until it is measured again, when it shows.
-function clampBox(box, limit = box.closest('.pr-activity') ? 200 : 320) {
+function clampBox(box, limit = 320) {
   requestAnimationFrame(() => {
     if (!box.isConnected || box.matches('.clamped, .unclamped') || !box.offsetParent || box.scrollHeight <= limit + 48) return;
     box.style.setProperty('--clamp', `${limit}px`);
@@ -1155,108 +1212,13 @@ function renderDescription(page) {
   if (!viewed && text.matches('.clampable')) clampBox(text);
 }
 
-// REVIEW_WORDS are what a review did, in the activity column.
+// REVIEW_WORDS are what a review did, in the Discussion.
 const REVIEW_WORDS = { APPROVED: 'approved', CHANGES_REQUESTED: 'requested changes', COMMENTED: 'reviewed', DISMISSED: 'review dismissed' };
 
 // face is a picture with the glyph of a verdict on its corner, as the
 // reviewers have it, or the picture alone.
 function face(login, result, glyph) {
   return el('span', { class: `face checks-${result || 'none'}` }, avatar(login), glyph && el('span', { class: 'ci', 'aria-hidden': 'true' }, glyph));
-}
-
-// activityItem is an entry of the activity column: a line of who did what
-// and when, and under it what they wrote, cut short when long. An app's
-// entry folds to its line.
-function activityItem({ who, pic, what, at, url, body, bot, cls = '' }) {
-  const head = el('div', { class: 'act-line' }, pic,
-    el('span', { class: 'act-what' }, el('b', {}, who || 'ghost'), ' ', what,
-      bot && el('span', { class: 'tag bot', title: 'An app wrote it' }, 'bot')),
-    el('span', { class: 'act-when', title: when(at) }, shortAge(at)),
-    url && el('a', { class: 'gh', href: url, target: '_blank', rel: 'noopener', title: 'See it on GitHub', 'aria-label': 'See it on GitHub' }, '↗'));
-  const text = body && el('div', { class: 'md clampable' }, safeHTML(body));
-  if (bot && text) {
-    return el('li', { class: `act-item card bot ${cls}` }, el('details', { ontoggle: (e) => e.target.open && clampBox(text) },
-      el('summary', {}, head), el('div', { class: 'act-body' }, text)));
-  }
-  return el('li', { class: `act-item${text ? ' card' : ''} ${cls}` }, head, text && el('div', { class: 'act-body' }, text));
-}
-
-// renderActivity draws the activity column, whole or one part of it: who
-// reviewed it and who GitHub waits for, then what happened, latest first:
-// the comments and the reviews, the pushes, each a link to its diff, and
-// the opening. The apps' entries fold, and go when the view hides their
-// threads.
-function renderActivity(page, part) {
-  if (!page.activity) return;
-  if (!page.actReviewers) {
-    page.actReviewers = el('section', { class: 'act-section act-reviewers-section' });
-    page.actTimeline = el('section', { class: 'act-section' });
-    page.activity.replaceChildren(el('div', { class: 'act-head' }, el('h2', {}, 'Activity'),
-      el('button', {
-        class: 'icon-btn',
-        type: 'button',
-        'data-key': 'activity-close',
-        title: 'Hide the activity column',
-        'aria-label': 'Hide the activity column',
-        onclick: () => setActivity(page, false),
-      }, '×')), page.actReviewers, page.actTimeline);
-  }
-  if (part !== 'timeline') {
-    const list = page.reviewers?.list;
-    keepFocus(page.actReviewers, () => page.actReviewers.replaceChildren(el('h3', {}, 'Reviewers'),
-      !list ? el('p', { class: 'muted' }, page.reviewers?.error ? `Could not read them: ${page.reviewers.error}` : 'Loading…')
-        : list.length === 0 ? el('p', { class: 'muted' }, 'No reviewers yet')
-          : el('ul', { class: 'act-reviewers' }, list.map((r) => el('li', {}, reviewerChip(page, r),
-            el('span', { class: 'muted' }, r.requested ? 'waiting' : REVIEW_WORDS[r.state] || ''))))));
-  }
-  if (part === 'reviewers') return;
-  const { pr } = page;
-  const conv = page.conversation;
-  const revs = pr.revisions || [];
-  const items = [];
-  if (conv?.createdAt) {
-    items.push({ at: conv.createdAt, node: activityItem({ who: conv.author || pr.author, pic: face(conv.author || pr.author), what: 'opened it', at: conv.createdAt, cls: 'opened' }) });
-  }
-  revs.forEach((r, j) => {
-    if (!r.at) return;
-    const from = j > 0 ? revs[j - 1].n : 'base';
-    const mark = r.sha === pr.reviewed && reviewedTag();
-    items.push({ at: r.at, node: el('li', { class: `act-item push kind-${r.kind}`, 'data-sha': r.sha },
-      el('span', { class: 'push-dot', 'aria-hidden': 'true' }),
-      el('span', { class: 'act-what' }, el('b', {}, r.actor || pr.author || 'ghost'), r.kind === 'force-push' ? ' force-pushed ' : ' pushed ',
-        el('a', { href: prHash(pr, { from, to: r.n }), title: `Show what r${r.n} changed` }, `r${r.n}`), mark),
-      el('span', { class: 'act-when', title: when(r.at) }, shortAge(r.at))) });
-  });
-  for (const e of conv?.events || []) {
-    if (e.bot && !prefs.bots) continue;
-    const verdict = e.kind === 'review' ? VERDICTS[e.state] : null;
-    const rev = e.commit && revs.find((v) => v.sha === e.commit);
-    const what = e.kind === 'comment' ? 'commented'
-      : [el('span', { class: `act-verdict checks-${verdict?.[2] || 'skip'}` }, REVIEW_WORDS[e.state] || 'reviewed'), rev && ` r${rev.n}`];
-    items.push({ at: e.at, key: e.url, node: activityItem({ who: e.author, pic: face(e.author, verdict?.[2], verdict?.[1]), what, at: e.at, url: e.url, body: e.bodyHTML, bot: e.bot }) });
-  }
-  items.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  keepFocus(page.actTimeline, () => page.actTimeline.replaceChildren(...[el('h3', {}, 'Timeline'),
-    conv?.error && el('p', { class: 'error' }, `Could not read the conversation from GitHub: ${conv.error}`),
-    !conv && el('p', { class: 'muted' }, 'Loading…'),
-    el('ol', { class: 'act-list' }, items.map((i) => i.node)),
-    conv?.more > 0 && el('a', { class: 'act-more', href: pr.url, target: '_blank', rel: 'noopener' },
-      `${plural(conv.more, 'older comment or review', 'older comments and reviews')} on GitHub ↗`)].filter(Boolean)));
-  page.actTimeline.querySelectorAll('.act-item:not(.bot) .clampable').forEach((b) => clampBox(b));
-}
-
-// setActivity shows or hides the activity column, as the browser remembers.
-function setActivity(page, on) {
-  prefs.activityHidden = !on;
-  local.set('dejadiff:activity-hidden', prefs.activityHidden);
-  page.activity.hidden = !on;
-  const toggle = page.header.querySelector('.act-toggle');
-  toggle?.setAttribute('aria-pressed', String(on));
-  toggle?.classList.toggle('on', on);
-  // Texts drawn while it was hidden measure now.
-  if (on) page.activity.querySelectorAll('.act-item:not(.bot) .clampable').forEach((b) => clampBox(b));
-  if (on) page.activity.querySelector('button')?.focus();
-  else page.header.querySelector('.act-toggle')?.focus();
 }
 
 // renderHeader draws the header: the state, the title and the ⋯ menu, which
@@ -1285,6 +1247,7 @@ function renderHeader(page) {
   page.crumbTitle.replaceChildren(...titleParts(pr.title));
   page.crumbTitle.title = pr.title;
   drawHeadStatus(page);
+  drawCrumbTalk(page);
   // Sync with GitHub closes the menu before it syncs, so the header shows
   // the sync; the header redraws with the focus kept on the menu's button.
   // While it syncs, the button says so by a dot, and its names in words.
@@ -1340,14 +1303,7 @@ function renderHeader(page) {
             el('span', { class: 'muted' }, 'wants to merge '),
             el('code', { class: 'branch' }, pr.headRef), el('span', { class: 'into', 'aria-label': 'into' }, ' → '), el('code', { class: 'branch base' }, pr.baseRef)))),
       el('div', { class: 'pr-actions' },
-        el('button', {
-          class: `btn small ctl act-toggle${prefs.activityHidden ? '' : ' on'}`,
-          type: 'button',
-          'data-key': 'activity',
-          'aria-pressed': String(!prefs.activityHidden),
-          title: 'Show or hide the activity column: reviewers, comments and pushes',
-          onclick: () => setActivity(page, prefs.activityHidden),
-        }, el('span', { class: 'ico', 'aria-hidden': 'true', html: '<svg viewBox="0 0 16 16"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 3v10" stroke="currentColor" stroke-width="1.4"/></svg>' }), 'Activity'),
+        modeSwitch(page),
         el('a', { class: 'btn small', href: pr.url, target: '_blank', rel: 'noopener' }, 'Open on GitHub ↗'),
         actions)),
     el('div', { class: 'pr-panel' },
@@ -1475,10 +1431,9 @@ async function syncNow(page, force) {
     if (page.stack?.error) loadStack(page);
     return;
   }
-  // The timeline's pushes and reviewed tag come from the pull request, not
-  // the conversation, which may not change with them. Only new pushes draw
-  // it again, which folds the comments the reader unfolded in it.
-  if (JSON.stringify(page.pr.revisions) !== pushes) renderActivity(page, 'timeline');
+  // The Discussion's pushes and reviewed tag come from the pull request,
+  // not the conversation, which may not change with them.
+  if (JSON.stringify(page.pr.revisions) !== pushes) renderRoom(page);
   else showReviewedTag(page);
   const shown = page.shown;
   showSelection();
@@ -1518,13 +1473,13 @@ async function markReviewed(page, sha) {
   }
 }
 
-// showReviewedTag moves the Activity timeline's reviewed tag to the push of
-// the revision page.pr has marked reviewed, leaving the rest of the timeline,
-// and the comments the reader unfolded in it, as they are.
+// showReviewedTag moves the Discussion's reviewed tag to the push of the
+// revision page.pr has marked reviewed, leaving the rest of it, and the
+// comments the reader unfolded in it, as they are.
 function showReviewedTag(page) {
-  for (const li of page.actTimeline?.querySelectorAll('.act-item.push') || []) {
+  for (const li of page.reader?.querySelectorAll('.cv-event.push') || []) {
     li.querySelector('.tag.reviewed')?.remove();
-    if (li.dataset.sha === page.pr.reviewed) li.querySelector('.act-what').append(reviewedTag());
+    if (li.dataset.sha === page.pr.reviewed) li.querySelector('.cv-event-what').append(reviewedTag());
   }
 }
 
@@ -1533,7 +1488,7 @@ function reviewedTag() {
 }
 
 // showMark draws the page again for the revision page.pr has marked reviewed,
-// the Activity timeline's reviewed tag with it.
+// the Discussion's reviewed tag with it.
 function showMark(page) {
   const member = page.stack?.members.find((m) => m.number === page.pr.number);
   if (member) member.tracked = page.pr;
@@ -1684,8 +1639,9 @@ function defaultFrom(pr, revs, to) {
 function renderSideTabs(page) {
   const { pr, sel, stack } = page;
   const noFiles = sel.tab === 'commits';
-  // A stack has no review threads of its own: its column has no Comments.
-  let shown = sel.stack && prefs.sideTab === 'threads' ? 'files' : prefs.sideTab;
+  // The review threads moved to Conversations: a column left on them shows
+  // the files.
+  let shown = prefs.sideTab === 'threads' ? 'files' : prefs.sideTab;
   if (noFiles && shown === 'files') shown = 'revs';
   const tab = (id, label, n, title, disabled) => el('button', {
     class: 'ctl',
@@ -1714,9 +1670,7 @@ function renderSideTabs(page) {
   keepFocus(page.sideTabs, () => page.sideTabs.replaceChildren(...[
     tab('files', 'Files', page.fileCount, noFiles ? 'The Commits tab pairs commits: switch to Changes to list the files' : 'The files of the diff (gt)', noFiles),
     sel.stack ? tab('revs', 'Stack', stack?.members.length, 'The pull requests of the stack (gt)')
-      : tab('revs', 'Revisions', (pr.revisions || []).length, 'Every push of the pull request (gt)'),
-    !sel.stack && tab('threads', 'Comments', threadsOf(page).filter((t) => !t.resolved).length || null,
-      'The review threads of the pull request, the open ones first, to filter and go to (gt)')].filter(Boolean)));
+      : tab('revs', 'Revisions', (pr.revisions || []).length, 'Every push of the pull request (gt)')]));
   showSideTab(page, shown);
 }
 
@@ -1737,8 +1691,6 @@ function showSideTab(page, id) {
   page.sideShown = id;
   page.tree.hidden = id !== 'files';
   page.timeline.hidden = id !== 'revs';
-  page.threadPanel.hidden = id !== 'threads';
-  if (id === 'threads') renderThreadPanel(page);
   page.side.scrollTop = page.sideScroll[id] || 0;
   revealSelected(page);
   showPushes(page);
@@ -2741,8 +2693,6 @@ function setBots(page, on) {
   prefs.bots = on;
   local.set('dejadiff:bots-hidden', !on);
   showThreads(page);
-  if (!page?.sel) return;
-  renderActivity(page);
 }
 
 function showThreads(page) {
@@ -2891,7 +2841,7 @@ async function load(page, rerender = false) {
   showFileCount(page, data.files ? data.files.length : null);
   if (!rerender) window.scrollTo({ top: 0 });
   else if (readingKey) scrollToFile([...page.content.querySelectorAll('section.file')].find((sec) => sec.fileKey === readingKey));
-  // A thread picked in the Comments tab that brought this diff goes on to
+  // A thread sent to the diff from Conversations that brought this diff goes on to
   // it; the diff of any other address drops it.
   const go = page.goThread?.hash === location.hash && threadsOf(page).find((t) => t.id === page.goThread.id);
   page.goThread = null;
@@ -3708,20 +3658,20 @@ async function loadThreads(page) {
   page.threads = threads;
   renderHeader(page);
   drawReview(page);
-  renderSideTabs(page);
 }
 
-// ---------- the Comments tab ----------
+// ---------- the list of Conversations ----------
 //
-// The Comments tab of the left column lists the review threads of the pull
-// request, grouped by file, the open ones by default, to filter and go to:
+// The list down the left of Conversations holds the review threads of the
+// pull request, grouped by file, the open ones by default, to filter and read:
 // by words in them or their file, by state, by who started them or wrote in
 // them, by file, outdated or not, by bots or people, the ones waiting on
 // you (open, the last word someone else's, on your pull request or in a
 // thread you wrote in) and the ones with a draft of yours. A thread picked
-// opens in the diff, under its line or over its file; one the diff does
-// not show is in the diff from the base at the latest push, which the tab
-// goes to first. The filters last while the page does.
+// is read at the right (renderReader), and from there opens in the diff,
+// under its line or over its file; one the diff does not show is in the
+// diff from the base at the latest push, which goes there first. The
+// filters last while the page does.
 
 const THREAD_FILTER = { q: '', state: 'open', by: '', in: '', file: '', outdated: 'any', bots: 'any', waiting: false, mine: false, drafts: false };
 
@@ -4074,9 +4024,9 @@ function threadMatches(page, t, f, but) {
   return Object.entries(test).every(([k, ok]) => k === but || ok());
 }
 
-// filterCount counts the filters set apart from the words and the state,
-// which show on their own.
-const filterCount = (f) => Object.keys(THREAD_FILTER).filter((k) => !['q', 'state'].includes(k) && f[k] !== THREAD_FILTER[k]).length;
+// filterCount counts the filters set apart from the words, the state and
+// Your turn, which show on their own.
+const filterCount = (f) => Object.keys(THREAD_FILTER).filter((k) => !['q', 'state', 'waiting'].includes(k) && f[k] !== THREAD_FILTER[k]).length;
 
 // setThreadFilter changes the filters and draws the tab again.
 function setThreadFilter(page, change) {
@@ -4084,20 +4034,26 @@ function setThreadFilter(page, change) {
   renderThreadPanel(page);
 }
 
-// renderThreadPanel draws the Comments tab: the search box with the button
-// that shows the filters, the filters, the ones set as chips that clear
-// them, and the threads they leave.
+// renderThreadPanel draws the list of Conversations as the Files tab is drawn: how
+// far the review is resolved over a meter, the search box with the button
+// that shows the filters, a row of chips that pick the state and the
+// threads waiting on you, the filters when shown or the ones set as chips
+// that clear them, then the threads under a row for each file, as the
+// tree's.
 function renderThreadPanel(page) {
   const box = page.threadPanel;
-  if (!box || box.hidden) return;
+  if (!box || !page.roomOpen) return;
   const f = (page.threadFilter ||= { ...THREAD_FILTER });
   const all = threadsOf(page);
-  if (page.threads?.error) {
-    box.replaceChildren(el('div', { class: 'empty error' }, `Could not read the review threads from GitHub: ${page.threads.error}`));
-    return;
-  }
-  if (!Array.isArray(page.threads)) {
-    box.replaceChildren(el('div', { class: 'loading' }, 'Reading the review threads'));
+  // The Discussion heads the list whatever the threads are: it is the pull
+  // request's own conversation, and the first thing Conversations shows.
+  const lead = [talkItem(page), el('h2', { class: 'cv-rail-head' }, 'Review threads')];
+  if (page.threads?.error || !Array.isArray(page.threads)) {
+    page.threadOrder = [TALK_ITEM];
+    page.threadPicked = TALK;
+    keepFocus(box, () => box.replaceChildren(...lead, page.threads?.error
+      ? el('div', { class: 'empty error' }, `Could not read the review threads from GitHub: ${page.threads.error}`)
+      : el('div', { class: 'loading' }, 'Reading the review threads')));
     return;
   }
   const me = page.me?.login;
@@ -4108,7 +4064,7 @@ function renderThreadPanel(page) {
     options.map(([value, text]) => el('button', {
       class: 'ctl', type: 'button', 'aria-pressed': String(f[key] === value), 'data-key': `tf:${key}:${value}`,
       onclick: () => setThreadFilter(page, { [key]: value }),
-    }, text, el('span', { class: 'n' }, num(count(key, value))))));
+    }, text)));
   const people = (key) => {
     const counts = new Map();
     for (const t of all.filter((x) => threadMatches(page, x, f, key))) {
@@ -4122,8 +4078,13 @@ function renderThreadPanel(page) {
     el('select', { 'data-key': `tf:${key}`, onchange: (e) => setThreadFilter(page, { [key]: e.target.value }) },
       el('option', { value: '' }, any),
       options.map(([value, text, n]) => el('option', { value, selected: f[key] === value }, `${text} (${num(n)})`))));
-  const check = (key, label, title) => el('label', { class: 'tf-check', title },
-    el('input', { type: 'checkbox', checked: f[key], 'data-key': `tf:${key}`, onchange: (e) => setThreadFilter(page, { [key]: e.target.checked }) }), label);
+  // A chip of the triage row: pressed, it fills, as the Files tab's do, and
+  // pressed again lets go, to off: every thread for the state, false for a
+  // toggle.
+  const chip = (key, value, off, label, title, cls, n) => el('button', {
+    type: 'button', class: `triage ${cls}`, 'aria-pressed': String(f[key] === value), 'data-key': `tf:${key}:${value}`, title,
+    onclick: () => setThreadFilter(page, { [key]: f[key] === value ? off : value }),
+  }, label, n != null && el('span', { class: 'n' }, num(n)));
   const files = (() => {
     const counts = new Map();
     for (const t of all.filter((x) => threadMatches(page, x, f, 'file'))) counts.set(t.path, (counts.get(t.path) || 0) + 1);
@@ -4133,7 +4094,8 @@ function renderThreadPanel(page) {
   const set = filterCount(f);
   page.threadFiltersOpen ??= false;
   const searchBox = queryField('tf-query', {
-    class: 'filter-text query tf-search', placeholder: 'Search: words, author:, file:, is:, OR, NOT', 'aria-label': 'Search the review threads', value: f.q, 'data-key': 'tf:q',
+    class: 'filter-text query tf-search', placeholder: 'Filter comments', 'aria-label': 'Filter the review threads: words, author:, file:, is:, OR, NOT', value: f.q, 'data-key': 'tf:q',
+    title: 'Words in the comments or their file, or author:, file:, is:open, is:waiting… joined by OR and NOT',
     // The text is kept as typed, so a draw on its way keeps it too; the
     // list follows once the typing pauses, and a word being composed is
     // left alone until it is done.
@@ -4163,20 +4125,34 @@ function renderThreadPanel(page) {
     },
   }, el('span', { class: 'funnel', 'aria-hidden': 'true', html: '<svg viewBox="0 0 16 16"><path d="M2.25 3h11.5L9.25 8.6v4.15l-2.5 1.25V8.6z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>' }),
   set > 0 && el('span', { class: 'n', 'aria-hidden': 'true' }, num(set)));
+  // How far the review is resolved, as the Files tab says how far it is viewed.
+  const resolved = all.filter((t) => t.resolved).length;
+  const progress = all.length > 0 && el('div', { class: 'tree-progress tf-progress' },
+    el('span', {}, `${num(resolved)} of ${plural(all.length, 'thread')} resolved`),
+    el('span', { class: 'meter', 'aria-hidden': 'true' }, el('i', { style: `width: ${((100 * resolved) / all.length).toFixed(1)}%` })));
+  // The state, and the threads waiting on you, a tap away, as the Files
+  // tab's triage: Open or Resolved pressed shows those, neither every
+  // thread. The rest of the filters fold under the funnel.
+  const waiting = count('waiting', true);
+  const triage = el('div', { class: 'tree-triage tf-triage', role: 'group', 'aria-label': 'Show the threads by state' },
+    chip('state', 'open', 'all', 'Open', f.state === 'open' ? 'Threads not resolved yet. Press again for every thread' : 'Threads not resolved yet', 't-new', count('state', 'open')),
+    chip('state', 'resolved', 'all', 'Resolved', f.state === 'resolved' ? 'Threads resolved. Press again for every thread' : 'Threads resolved', 't-viewed', count('state', 'resolved')),
+    (waiting > 0 || f.waiting) && chip('waiting', true, false, 'Your turn',
+      'Waiting on you: open, and the last word is someone else’s, on your pull request or in a thread you wrote in', 't-again tf-turn', waiting));
   const filters = page.threadFiltersOpen && el('div', { class: 'tf-filters' },
-    select('by', 'Started by', people('by').map(([a, n]) => [a, name(a), n]), 'Anyone'),
-    select('in', 'Commented by', people('in').map(([a, n]) => [a, name(a), n]), 'Anyone'),
+    el('div', { class: 'tf-pair' },
+      select('by', 'Started by', people('by').map(([a, n]) => [a, name(a), n]), 'Anyone'),
+      select('in', 'Commented by', people('in').map(([a, n]) => [a, name(a), n]), 'Anyone')),
     select('file', 'File', files, 'Any file'),
-    el('div', { class: 'tf-field' }, el('span', {}, 'Outdated'), seg('outdated', [['any', 'Any'], ['hide', 'Hide'], ['only', 'Only']], 'Outdated threads')),
-    el('div', { class: 'tf-field' }, el('span', {}, 'Bots'), seg('bots', [['any', 'Any'], ['hide', 'Hide'], ['only', 'Only']], 'Threads only apps wrote')),
-    el('div', { class: 'tf-checks' },
-      check('waiting', 'Waiting on you', 'Open, and the last word is someone else’s, on your pull request or in a thread you wrote in'),
-      check('mine', 'You wrote in it', 'Threads with a comment of yours'),
-      check('drafts', 'Your drafts', 'Threads with a reply of yours not posted yet')),
-    set > 0 && el('button', { class: 'linkish tf-clear', type: 'button', 'data-key': 'tf:clear', onclick: () => setThreadFilter(page, { ...THREAD_FILTER, q: f.q, state: f.state }) }, 'Clear filters'));
+    el('div', { class: 'tf-line' }, el('span', {}, 'Outdated'), seg('outdated', [['any', 'Any'], ['hide', 'Hide'], ['only', 'Only']], 'Outdated threads')),
+    el('div', { class: 'tf-line' }, el('span', {}, 'Bots'), seg('bots', [['any', 'Any'], ['hide', 'Hide'], ['only', 'Only']], 'Threads only apps wrote')),
+    el('div', { class: 'tf-toggles' },
+      chip('mine', true, false, 'You wrote in it', 'Threads with a comment of yours', '', null),
+      chip('drafts', true, false, 'Your drafts', 'Threads with a reply of yours not posted yet', '', null)),
+    set > 0 && el('button', { class: 'linkish tf-clear', type: 'button', 'data-key': 'tf:clear', onclick: () => setThreadFilter(page, { ...THREAD_FILTER, q: f.q, state: f.state, waiting: f.waiting }) }, 'Clear filters'));
   // The filters set, as chips that clear them, while the filters are folded.
   const chipText = { by: () => `Started by ${f.by}`, in: () => `With ${f.in}`, file: () => f.file.split('/').pop(), outdated: () => (f.outdated === 'only' ? 'Outdated only' : 'No outdated'),
-    bots: () => (f.bots === 'only' ? 'Bots only' : 'No bots'), waiting: () => 'Waiting on you', mine: () => 'You wrote in it', drafts: () => 'Your drafts' };
+    bots: () => (f.bots === 'only' ? 'Bots only' : 'No bots'), mine: () => 'You wrote in it', drafts: () => 'Your drafts' };
   const chips = !page.threadFiltersOpen && set > 0 && el('div', { class: 'tf-chips' },
     Object.keys(chipText).filter((k) => f[k] !== THREAD_FILTER[k]).map((k) => el('button', {
       class: 'tf-chip', type: 'button', 'data-key': `tf:chip:${k}`, title: 'Clear this filter',
@@ -4186,43 +4162,81 @@ function renderThreadPanel(page) {
   const byFile = new Map();
   for (const t of shown) byFile.set(t.path, [...(byFile.get(t.path) || []), t]);
   const at = (t) => (t.file ? 0 : t.line || t.originalLine || 0);
-  const list = shown.length ? el('div', { class: 'tf-list' }, [...byFile].sort((a, b) => a[0].localeCompare(b[0])).map(([path, ts]) => el('section', { class: 'tf-group' },
-    el('h3', { title: path }, el('span', { class: 'dir' }, el('bdi', {}, path.slice(0, path.lastIndexOf('/') + 1))), el('b', {}, path.split('/').pop()),
+  const groups = [...byFile].sort((a, b) => a[0].localeCompare(b[0])).map(([path, ts]) => [path, ts.sort((a, b) => at(a) - at(b))]);
+  // The reader steps through the threads in the list's order, and reads
+  // the first one listed until one is picked; the one picked stays read
+  // when a filter takes it out of the list, as one just resolved.
+  page.threadOrder = [TALK_ITEM, ...groups.flatMap(([, ts]) => ts)];
+  if (page.threadPicked !== TALK && !all.some((t) => t.id === page.threadPicked)) page.threadPicked = TALK;
+  const list = shown.length ? el('div', { class: 'tf-list' }, groups.map(([path, ts]) => el('section', { class: 'tf-group' },
+    el('h3', { title: path }, el('span', { class: 'ficon', 'aria-hidden': 'true', html: ICON.file }),
+      el('b', {}, path.split('/').pop()), el('span', { class: 'dir' }, el('bdi', {}, path.slice(0, path.lastIndexOf('/')))),
       el('span', { class: 'n' }, num(ts.length))),
-    ts.sort((a, b) => at(a) - at(b)).map((t) => threadItem(page, t)))))
-    : el('div', { class: 'empty' }, all.length ? 'No review thread matches these filters.' : 'No review threads yet.');
+    el('div', { class: 'tf-items' }, ts.map((t) => threadItem(page, t))))))
+    : threadsEmpty(page, all, f);
   const had = box.contains(document.activeElement);
-  keepFocus(box, () => box.replaceChildren(
-    el('div', { class: 'tf-head' }, el('div', { class: 'tf-row' }, searchBox, toggle),
-      seg('state', [['open', 'Open'], ['resolved', 'Resolved'], ['all', 'All']], 'State of the threads'), filters, chips),
+  keepFocus(box, () => box.replaceChildren(...lead,
+    el('div', { class: 'tf-head' }, progress, el('div', { class: 'tf-row' }, searchBox, toggle), triage, filters, chips),
     list));
-  roveStop(box);
+  roveStop(box, box.querySelector('.tf-item[aria-current]'));
   // A chip or a thread a filter took away gives the focus to Filters.
   if (had && !box.contains(document.activeElement)) box.querySelector('[data-key="tf:toggle"]').focus({ preventScroll: true });
 }
 
-// threadItem is a thread in the Comments tab: who started it, where, how
-// long ago its last word was, its first words, and what else it holds.
+// threadsEmpty says why the list of Conversations shows no thread, with the way out
+// where a filter or the search is why.
+function threadsEmpty(page, all, f) {
+  const narrowed = f.q.trim() || filterCount(f) > 0 || f.waiting;
+  const [head, sub] = !all.length ? ['No review threads yet', 'Comment on a line from its number in the diff.']
+    : narrowed ? ['Nothing matches', 'No thread matches the search and the filters.']
+      : f.state === 'open' ? ['All resolved', `Every one of the ${plural(all.length, 'thread')} is resolved.`]
+        : ['No thread here', ''];
+  return el('div', { class: 'tf-empty' },
+    el('span', { class: 'tf-empty-icon', 'aria-hidden': 'true', html: COMMENT_ICON }),
+    el('b', {}, head), sub && el('span', {}, sub),
+    narrowed && el('button', { class: 'btn small ctl', type: 'button', 'data-key': 'tf:reset', onclick: () => setThreadFilter(page, { ...THREAD_FILTER, state: f.state }) }, 'Clear search and filters'));
+}
+
+// excerpt is the start of a comment as a row shows it: its inline code in
+// the code face, a fence's marks dropped, so its code reads as text.
+const excerpt = (body) => withCode(body.replace(/^```\w*\s*$/gm, '').replace(/\s*\n\s*/g, ' ').slice(0, 600));
+
+// COMMENT_ICON is a speech bubble, drawn in the colour of its text.
+const COMMENT_ICON = glyph('<path d="M1 2.75C1 1.78 1.78 1 2.75 1h10.5c.97 0 1.75.78 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.6 2.6A1.2 1.2 0 0 1 4.4 13.75V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .14.11.25.25.25h2.4a.75.75 0 0 1 .75.75v1.94l2.6-2.47a.75.75 0 0 1 .52-.22h4.28a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"/>');
+
+// threadItem is a thread in the list of Conversations, a card: who
+// started it, on what line, how long ago its last word was; its first
+// words, and the last comment's under them when there are more; how many
+// comments it holds and who else wrote in it, and what else it is, in words. One waiting on you says so in the warning's
+// colour; a resolved one steps back; the one read is lit.
 function threadItem(page, t) {
   const x = threadFacts(page, t);
   const first = t.comments[0];
+  const last = t.comments.length > 1 && t.comments.at(-1);
   const n = t.comments.length + (t.more || 0);
+  const others = x.authors.filter((a) => a !== x.starter);
+  const where = t.file ? 'file' : threadLines(t).replace(/^[+−]/, 'L');
+  const facts = [t.outdated && 'outdated', x.bot && 'bot', x.drafts > 0 && plural(x.drafts, 'draft')].filter(Boolean);
   return el('button', {
-    class: `tf-item${t.resolved ? ' resolved' : ''}`, type: 'button', 'data-key': `tf:item:${t.id}`,
-    title: `Go to the thread on ${t.path}, ${threadWhere(t)}`,
-    onclick: () => goThread(page, t, true),
+    class: `tf-item${t.resolved ? ' resolved' : ''}${x.waiting ? ' waiting' : ''}`, type: 'button', 'data-key': `tf:item:${t.id}`,
+    'aria-current': page.threadPicked === t.id ? 'true' : null,
+    title: `Read the thread on ${t.path}, ${threadWhere(t)}`,
+    onclick: () => pickThread(page, t),
   },
   el('span', { class: 'tf-item-head' }, avatar(x.starter), el('b', {}, x.starter),
-    el('span', { class: `lref ${t.file ? 'old' : t.outdated ? 'old' : t.side === 'LEFT' ? 'del' : 'add'}` }, t.file ? 'file' : threadLines(t)),
-    el('span', { class: 'spacer' }), el('span', { class: 'tf-when', title: when(x.last) }, ago(x.last))),
-  first && el('span', { class: 'tf-excerpt' }, noTicks(first.body.slice(0, 400))),
+    el('span', { class: `lref ${t.file || t.outdated ? 'old' : t.side === 'LEFT' ? 'del' : 'add'}`, title: t.side === 'LEFT' ? 'On the left side' : null }, where),
+    el('span', { class: 'spacer' }), el('span', { class: 'tf-when', title: `Last comment ${ago(x.last)}, ${when(x.last)}` }, shortAge(x.last))),
+  first && el('span', { class: 'tf-excerpt' }, excerpt(first.body)),
+  last && el('span', { class: 'tf-reply', title: `Last comment, by ${last.author || 'ghost'}` }, avatar(last.author || 'ghost'),
+    el('span', { class: 'tf-reply-text' }, el('b', {}, last.author || 'ghost'), ' ', excerpt(last.body))),
   el('span', { class: 'tf-meta' },
-    el('span', {}, plural(n, 'comment')),
-    t.resolved && el('span', { class: 'tf-tag' }, 'resolved'),
-    t.outdated && el('span', { class: 'tf-tag' }, 'outdated'),
-    x.bot && el('span', { class: 'tf-tag' }, 'bot'),
-    x.waiting && el('span', { class: 'tf-tag waiting' }, 'waiting on you'),
-    x.drafts > 0 && el('span', { class: 'tf-tag' }, plural(x.drafts, 'draft'))));
+    el('span', { class: 'tf-count', title: plural(n, 'comment') }, el('span', { class: 'ficon', 'aria-hidden': 'true', html: COMMENT_ICON }), num(n)),
+    others.length > 0 && el('span', { class: 'tf-people', title: `Also ${others.join(', ')}` }, others.slice(0, 3).map((a) => avatar(a)),
+      others.length > 3 && el('span', { class: 'more' }, `+${others.length - 3}`)),
+    facts.length > 0 && el('span', { class: 'tf-facts' }, facts.join(' · ')),
+    el('span', { class: 'spacer' }),
+    x.waiting && el('span', { class: 'tf-tag waiting' }, 'Your turn'),
+    t.resolved && el('span', { class: 'tf-tag done' }, 'Resolved')));
 }
 
 // goThread opens a thread in the diff and puts the eye on it: its file,
@@ -4231,6 +4245,9 @@ function threadItem(page, t) {
 // tab goes there first, unless it is there already. From a click on a
 // narrow screen the column folds, as a file picked from it does.
 function goThread(page, t, picked) {
+  // From Conversations it goes back to the code, the thread kept picked.
+  page.threadPicked = t.id;
+  if (page.roomOpen) setRoom(page, false);
   const section = [...page.content.querySelectorAll('section.file')].find((s) => s.newPath === t.path);
   const head = reviewHead(page.pr);
   const atBase = page.sel?.from === 'base' && page.sel?.to === head?.n && !page.sel?.commit && page.sel?.tab !== 'commits';
@@ -4261,6 +4278,335 @@ function goThread(page, t, picked) {
   });
 }
 
+// ---------- Conversations ----------
+//
+// The review threads have a room of their own, in place of the code: a
+// switch in the header, or gc, goes from one to the other. Down its left the
+// threads are listed to triage: by state, Your
+// turn, words and filters, under their files. At its right the one picked
+// is read whole, at a reading width: its file and lines, the code it is on
+// as GitHub quotes it, every comment, your drafts, Reply and Resolve, and
+// a way to it in the diff. j and k step through the threads listed. Below
+// 900px the list and the thread take turns, the thread with a way back.
+
+// CODE_ICON is a pair of brackets, the code's side of the switch.
+const CODE_ICON = glyph('<path d="m11.28 3.22 4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L13.94 8l-3.72-3.72a.75.75 0 0 1 1.06-1.06Zm-6.56 0a.75.75 0 0 1 0 1.06L2.06 8l3.72 3.72a.75.75 0 0 1-1.06 1.06L.47 8.53a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z"/>');
+
+// modeSwitch is the header's switch between the code and Conversations,
+// which counts the open threads and, in the warning's colour, the ones
+// waiting on you.
+function modeSwitch(page) {
+  const all = threadsOf(page);
+  const open = all.filter((t) => !t.resolved).length;
+  const turn = all.filter((t) => threadFacts(page, t).waiting).length;
+  const room = Boolean(page.roomOpen);
+  const side = (on, label, icon, title, extra) => el('button', {
+    type: 'button', class: 'mode', 'aria-pressed': String(on === room), 'data-key': on ? 'room' : 'code', title,
+    onclick: () => setRoom(page, on),
+  }, el('span', { class: 'ico', 'aria-hidden': 'true', html: icon }), label, extra);
+  return el('div', { class: 'mode-switch', role: 'group', 'aria-label': 'What the page shows' },
+    side(false, 'Code', CODE_ICON, 'The diff (gc)'),
+    side(true, 'Conversations', COMMENT_ICON,
+      `The review threads, to read and answer: ${plural(open, 'open thread')}${turn ? `, ${num(turn)} waiting on you` : ''} (gc)`,
+      [open > 0 && el('span', { class: 'n' }, num(open)), turn > 0 && el('span', { class: 'n turn', title: `${num(turn)} waiting on you` }, num(turn))]));
+}
+
+// drawCrumbTalk draws the top bar's way to Conversations, or back to the
+// code from it, as the header's switch counts.
+function drawCrumbTalk(page) {
+  const all = threadsOf(page);
+  const open = all.filter((t) => !t.resolved).length;
+  const turn = all.filter((t) => threadFacts(page, t).waiting).length;
+  const b = page.crumbTalk;
+  b.title = page.roomOpen ? 'Back to the code (gc)' : `Conversations: ${plural(open, 'open thread')}${turn ? `, ${num(turn)} waiting on you` : ''} (gc)`;
+  b.setAttribute('aria-label', b.title);
+  b.replaceChildren(...[
+    el('span', { class: 'ico', 'aria-hidden': 'true', html: page.roomOpen ? CODE_ICON : COMMENT_ICON }),
+    page.roomOpen ? 'Code' : num(open),
+    !page.roomOpen && turn > 0 && el('span', { class: 'turn', 'aria-hidden': 'true' }, `${num(turn)} yours`),
+  ].filter(Boolean));
+}
+
+// setRoom shows Conversations, or the code again where it was read: the
+// window comes back to where it was in the diff.
+function setRoom(page, on) {
+  if (Boolean(page.roomOpen) === on) return;
+  if (on) page.codeScroll = window.scrollY;
+  page.roomOpen = on;
+  page.layout.hidden = on;
+  page.revStrip.hidden = on;
+  page.stackStrip.hidden = on;
+  page.room.hidden = !on;
+  page.room.classList.remove('reading');
+  renderHeader(page);
+  if (on) {
+    renderRoom(page);
+    window.scrollTo({ top: 0 });
+  } else {
+    window.scrollTo({ top: page.codeScroll || 0 });
+  }
+}
+
+// renderRoom draws Conversations, while it shows: the list and the thread.
+function renderRoom(page) {
+  if (!page.roomOpen) return;
+  renderThreadPanel(page);
+  renderReader(page);
+}
+
+// pickThread reads a thread at the right, lit in the list, its top in sight.
+function pickThread(page, t, focus = false) {
+  page.threadPicked = t.id;
+  page.room.classList.add('reading');
+  for (const x of page.threadPanel.querySelectorAll('.tf-item[aria-current]')) x.removeAttribute('aria-current');
+  const item = page.threadPanel.querySelector(`[data-key="tf:item:${CSS.escape(t.id)}"]`);
+  item?.setAttribute('aria-current', 'true');
+  renderReader(page);
+  const top = page.room.getBoundingClientRect().top;
+  const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-h')) || 0;
+  if (top < bar) window.scrollBy({ top: top - bar });
+  if (focus && item) {
+    roveStop(page.threadPanel, item);
+    item.focus({ preventScroll: true });
+    item.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+// roomStep picks the thread n on in the list, back when n is negative.
+function roomStep(page, n) {
+  const order = page.threadOrder || [];
+  if (!order.length) return;
+  const i = order.findIndex((t) => t.id === page.threadPicked);
+  const to = i < 0 ? (n > 0 ? 0 : order.length - 1) : Math.max(0, Math.min(order.length - 1, i + n));
+  pickThread(page, order[to], true);
+}
+
+// hunkView shows the code a thread is on, as GitHub quotes it: the lines of
+// its hunk up to the last one commented on, numbered on the thread's side,
+// the ones it is on lit, three lines over them, and a button that shows the
+// rest of the hunk.
+function hunkView(page, t) {
+  const rows = (t.hunk || '').split('\n');
+  const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(rows[0]);
+  if (!m) return null;
+  let [o, n] = [Number(m[1]), Number(m[2])];
+  const lines = rows.slice(1).filter((x, i, a) => x || i < a.length - 1).map((x) => {
+    const kind = x[0] === '+' ? 'add' : x[0] === '-' ? 'del' : 'ctx';
+    const line = { kind, sign: kind === 'ctx' ? ' ' : x[0], text: x.slice(1), o: kind === 'add' ? '' : o, n: kind === 'del' ? '' : n };
+    if (kind !== 'add') o++;
+    if (kind !== 'del') n++;
+    return line;
+  });
+  // GitHub quotes the hunk the thread was started on: its lines are the
+  // ones it was on then.
+  const end = t.originalLine || t.line;
+  const start = (t.originalLine ? t.originalStartLine : t.startLine) || end;
+  const left = t.side === 'LEFT';
+  const hit = (l) => (left ? l.kind !== 'add' && l.o >= start && l.o <= end : l.kind !== 'del' && l.n >= start && l.n <= end);
+  let first = lines.findIndex(hit);
+  if (first < 0) first = Math.max(0, lines.length - 1);
+  // A thread that is not outdated is on the same code still, moved by the
+  // pushes since: it is numbered where that code is now, as its line is.
+  const shift = !t.outdated && t.line && t.originalLine ? t.line - t.originalLine : 0;
+  const no = (l) => { const x = left ? l.o : l.n; return x === '' ? '' : String(x + shift); };
+  const whole = page.hunkWhole?.has(t.id);
+  const from = whole ? 0 : Math.max(0, first - 3);
+  return el('div', { class: 'cv-code', role: 'figure', 'aria-label': `The code ${threadWhere(t)}, as GitHub quotes it` },
+    from > 0 && el('button', {
+      type: 'button', class: 'cv-more', 'data-key': 'cv:hunk',
+      onclick: () => {
+        (page.hunkWhole ||= new Set()).add(t.id);
+        renderReader(page);
+      },
+    }, `Show ${plural(from, 'line')} above`),
+    el('div', { class: 'cv-lines' }, lines.slice(from).map((l) => el('div', { class: `cv-line ${l.kind}${hit(l) ? ' hit' : ''}` },
+      el('span', { class: 'no', 'aria-hidden': 'true' }, no(l)),
+      el('span', { class: 'sign', 'aria-hidden': 'true' }, l.sign),
+      el('span', { class: 'text' }, l.text || ' ')))));
+}
+
+// renderReader draws the thread picked, whole: where it is, what it is on,
+// the conversation and what to do with it.
+function renderReader(page) {
+  const box = page.reader;
+  if (!box || !page.roomOpen) return;
+  if (page.threadPicked === TALK) {
+    renderDiscussion(page);
+    return;
+  }
+  if (!Array.isArray(page.threads)) {
+    box.replaceChildren(el('div', { class: 'loading' }, page.threads?.error ? '' : 'Reading the review threads'));
+    return;
+  }
+  const t = threadsOf(page).find((x) => x.id === page.threadPicked);
+  if (!t) {
+    box.replaceChildren(el('div', { class: 'cv-blank' },
+      el('span', { class: 'tf-empty-icon', 'aria-hidden': 'true', html: COMMENT_ICON }),
+      el('b', {}, threadsOf(page).length ? 'Pick a conversation' : 'No conversations yet'),
+      el('span', {}, threadsOf(page).length ? 'Its whole thread shows here.' : 'Comment on a line from its number in the diff, and it shows here.')));
+    return;
+  }
+  const x = threadFacts(page, t);
+  const replies = draftsOf(page.pr).filter((d) => d.thread === t.id);
+  const cut = t.path.lastIndexOf('/') + 1;
+  keepFocus(box, () => box.replaceChildren(el('article', { class: 'cv-thread' },
+    readerTop(page, t.id),
+    el('header', { class: 'cv-head' },
+      el('div', { class: 'cv-file', title: t.path },
+        el('span', { class: 'ficon', 'aria-hidden': 'true', html: ICON.file }),
+        el('span', { class: 'dir' }, el('bdi', {}, t.path.slice(0, cut))), el('b', {}, t.path.slice(cut))),
+      el('div', { class: 'cv-facts' },
+        el('span', { class: `cv-state${t.resolved ? ' done' : ''}` }, t.resolved ? 'Resolved' : 'Open'),
+        x.waiting && el('span', { class: 'tf-tag waiting' }, 'Your turn'),
+        el('span', {}, upFirst(threadWhere(t))),
+        t.outdated && el('span', { class: 'muted', title: 'The code it is on changed since: it shows the lines it was on' }, 'outdated'),
+        el('span', { class: 'muted' }, plural(t.comments.length + (t.more || 0), 'comment')),
+        el('span', { class: 'spacer' }),
+        el('button', { type: 'button', class: 'btn small ctl', 'data-key': 'cv:diff', title: 'Back to the code, at this thread', onclick: () => goThread(page, t, true) }, 'Show in diff'))),
+    hunkView(page, t),
+    threadBox(page, t, replies, true))));
+}
+
+// readerTop is the bar over what the reader shows: the way back to the
+// list on a narrow screen, where it stands in the list, and the ones
+// before and after it.
+function readerTop(page, id) {
+  const order = page.threadOrder || [];
+  const i = order.findIndex((o) => o.id === id);
+  const step = (n, label, key, title) => {
+    const to = i < 0 ? null : order[i + n];
+    return el('button', { type: 'button', class: 'btn small ctl', 'data-key': key, title, disabled: !to, onclick: () => to && pickThread(page, to) }, label);
+  };
+  return el('div', { class: 'cv-top' },
+    el('button', { type: 'button', class: 'btn small ctl cv-back', 'data-key': 'cv:back', onclick: () => page.room.classList.remove('reading') }, '← All conversations'),
+    el('span', { class: 'spacer' }),
+    i >= 0 && el('span', { class: 'cv-pos' }, `${num(i + 1)} of ${num(order.length)}`),
+    step(-1, '‹ Previous', 'cv:prev', 'The one before it in the list (k)'),
+    step(1, 'Next ›', 'cv:next', 'The next one in the list (j)'));
+}
+
+// ---------- the Discussion ----------
+//
+// The Discussion is the pull request's own conversation, what GitHub's
+// Conversation tab shows outside the code: the comments and the reviews,
+// with the opening and the pushes between them, oldest first under the
+// day they came, as a conversation reads. It heads the list of
+// Conversations, and is what it shows first. Comments and reviews read at
+// the size of a thread's; an app's folds to its line.
+
+const TALK = 'discussion';
+const TALK_ITEM = { id: TALK };
+
+// plainText is the text of GitHub's HTML, read without loading its images.
+const plainText = (html) => new DOMParser().parseFromString(html || '', 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
+
+// talkItem is the Discussion in the list: its last words, who said them
+// and when, how many comments and reviews it holds and who took part.
+function talkItem(page) {
+  const conv = page.conversation;
+  const events = [...(conv?.events || [])].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const last = events.findLast((e) => e.bodyHTML && !e.bot) || events.at(-1);
+  const people = [...new Set(events.filter((e) => !e.bot).map((e) => e.author || 'ghost'))];
+  const comments = events.filter((e) => e.kind === 'comment').length;
+  const reviews = events.length - comments;
+  const latest = [conv?.createdAt, ...events.map((e) => e.at), ...(page.pr.revisions || []).map((r) => r.at)].filter(Boolean)
+    .reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a), '');
+  const said = last && (plainText(last.bodyHTML) || (last.kind === 'review' ? REVIEW_WORDS[last.state] || 'reviewed' : ''));
+  return el('button', {
+    class: 'tf-item cv-talk', type: 'button', 'data-key': `tf:item:${TALK}`, 'aria-current': page.threadPicked === TALK ? 'true' : null,
+    title: 'Read the pull request’s conversation: its comments, reviews and pushes',
+    onclick: () => pickThread(page, TALK_ITEM),
+  },
+  el('span', { class: 'tf-item-head' }, el('span', { class: 'cv-talk-icon', 'aria-hidden': 'true', html: COMMENT_ICON }), el('b', {}, 'Discussion'),
+    el('span', { class: 'spacer' }), latest && el('span', { class: 'tf-when', title: `Last activity ${ago(latest)}, ${when(latest)}` }, shortAge(latest))),
+  last ? el('span', { class: 'tf-reply' }, avatar(last.author || 'ghost'), el('span', { class: 'tf-reply-text' }, el('b', {}, last.author || 'ghost'), ' ', said.slice(0, 300)))
+    : el('span', { class: 'tf-excerpt cv-quiet' }, conv?.error ? 'Could not read it from GitHub' : conv ? 'No comments or reviews yet' : 'Reading it from GitHub'),
+  (comments > 0 || reviews > 0) && el('span', { class: 'tf-meta' },
+    comments > 0 && el('span', { class: 'tf-count', title: plural(comments, 'comment') }, el('span', { class: 'ficon', 'aria-hidden': 'true', html: COMMENT_ICON }), num(comments)),
+    reviews > 0 && el('span', {}, plural(reviews, 'review')),
+    people.length > 0 && el('span', { class: 'tf-people', title: people.join(', ') }, people.slice(0, 4).map((a) => avatar(a)),
+      people.length > 4 && el('span', { class: 'more' }, `+${people.length - 4}`))));
+}
+
+// renderDiscussion draws the Discussion in the reader.
+function renderDiscussion(page) {
+  const box = page.reader;
+  const { pr } = page;
+  const conv = page.conversation;
+  const revs = pr.revisions || [];
+  const entries = [];
+  // An event is a line of the feed, as a push: a mark, who did what, when.
+  const event = (cls, mark, what, at, attrs = {}) => el('li', { class: `cv-event ${cls}`, ...attrs }, mark,
+    el('span', { class: 'cv-event-what' }, ...what), el('span', { class: 'cv-when', title: when(at) }, ago(at)));
+  if (conv?.createdAt) {
+    const who = conv.author || pr.author || 'ghost';
+    // GitHub may date the first push a moment before the opening.
+    const at = [conv.createdAt, ...revs.map((r) => r.at)].filter(Boolean).reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a));
+    entries.push({ at, first: true, node: event('opened', face(who), [el('b', {}, who), ' opened the pull request'], conv.createdAt) });
+  }
+  revs.forEach((r, j) => {
+    if (!r.at) return;
+    const from = j > 0 ? revs[j - 1].n : 'base';
+    entries.push({ at: r.at, node: event(`push kind-${r.kind}`, el('span', { class: 'push-dot', 'aria-hidden': 'true' }),
+      [el('b', {}, r.actor || pr.author || 'ghost'), r.kind === 'force-push' ? ' force-pushed ' : ' pushed ',
+        el('a', { href: prHash(pr, { from, to: r.n }), title: `Show what r${r.n} changed` }, `r${r.n}`), r.sha === pr.reviewed && reviewedTag()],
+      r.at, { 'data-sha': r.sha }) });
+  });
+  for (const e of conv?.events || []) {
+    const who = e.author || 'ghost';
+    const verdict = e.kind === 'review' ? VERDICTS[e.state] : null;
+    const rev = e.commit && revs.find((v) => v.sha === e.commit);
+    const said = verdict && el('span', { class: `cv-verdict checks-${verdict[2]}` }, REVIEW_WORDS[e.state] || 'reviewed', rev && ` r${rev.n}`);
+    const gh = e.url && el('a', { class: 'gh', href: e.url, target: '_blank', rel: 'noopener', title: 'See it on GitHub', 'aria-label': 'See it on GitHub' }, '↗');
+    if (!e.bodyHTML) {
+      entries.push({ at: e.at, node: event('review', face(who, verdict?.[2], verdict?.[1]), [el('b', {}, who), ' ', said || 'commented', gh && ' ', gh], e.at) });
+      continue;
+    }
+    const head = el('div', { class: 'tc-head' }, face(who, verdict?.[2], verdict?.[1]), el('b', {}, who), said,
+      e.bot && el('span', { class: 'bot', title: 'An app wrote it' }, 'bot'),
+      el('span', { class: 'spacer' }), el('span', { class: 'cv-when', title: when(e.at) }, ago(e.at)), gh);
+    const body = el('div', { class: 'cv-md md' }, safeHTML(e.bodyHTML));
+    entries.push({ at: e.at, node: e.bot
+      ? el('li', { class: 'cv-msg bot' }, el('details', {}, el('summary', { title: 'Show what the app wrote' }, head), body))
+      : el('li', { class: 'cv-msg' }, head, body) });
+  }
+  // The opening comes first, before the push it came with.
+  entries.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || Boolean(b.first) - Boolean(a.first));
+  const feed = [];
+  let lastDay = '';
+  for (const x of entries) {
+    const d = day(x.at);
+    if (d !== lastDay) feed.push(el('li', { class: 'cv-day', 'aria-hidden': 'true' }, el('span', {}, d)));
+    lastDay = d;
+    feed.push(x.node);
+  }
+  const events = conv?.events || [];
+  const comments = events.filter((e) => e.kind === 'comment').length;
+  keepFocus(box, () => box.replaceChildren(el('article', { class: 'cv-thread cv-discussion' },
+    readerTop(page, TALK),
+    el('header', { class: 'cv-head' },
+      el('div', { class: 'cv-file' }, el('span', { class: 'ficon', 'aria-hidden': 'true', html: COMMENT_ICON }), el('b', {}, 'Discussion')),
+      el('div', { class: 'cv-facts' },
+        el('span', {}, plural(comments + (conv?.more || 0), 'comment')),
+        el('span', { class: 'muted' }, plural(events.length - comments, 'review')),
+        el('span', { class: 'muted' }, plural(revs.filter((r) => r.at).length, 'push', 'pushes')),
+        el('span', { class: 'spacer' }),
+        el('a', { class: 'btn small ctl', href: pr.url, target: '_blank', rel: 'noopener', title: 'Comment on the pull request on GitHub' }, 'Comment on GitHub ↗'))),
+    conv?.error && el('p', { class: 'error' }, `Could not read the conversation from GitHub: ${conv.error}`),
+    !conv && el('div', { class: 'loading' }, 'Reading the conversation'),
+    conv?.more > 0 && el('a', { class: 'cv-older', href: pr.url, target: '_blank', rel: 'noopener' },
+      `${plural(conv.more, 'older comment or review', 'older comments and reviews')} on GitHub ↗`),
+    el('ol', { class: 'cv-feed' }, feed))));
+}
+
+// readerClick runs the buttons of the thread read, as its card's in the
+// diff run: Reply, Resolve, and Edit and Delete of a draft.
+function readerClick(page, e) {
+  const button = e.target.closest('button[data-act]');
+  if (!button) return;
+  if (!threadAct(page, button)) draftAct(page, button.closest('[data-draft]')?.dataset.draft, button.dataset.act);
+}
+
 // drawReview shows the review as it is now in the diff shown: in the
 // sentence over it, in each file's comment area, under its lines and on its
 // row of the tree. A file draws its lines again only where what goes under
@@ -4268,7 +4614,7 @@ function goThread(page, t, picked) {
 function drawReview(page) {
   page.reviewNote?.draw();
   for (const section of page.content.querySelectorAll('section.file')) section.drawReview?.();
-  if (page.sideShown === 'threads') renderThreadPanel(page);
+  renderRoom(page);
 }
 
 // showReview shows a change of the review's drafts: their count in the bar,
@@ -4583,12 +4929,14 @@ document.addEventListener('toggle', (e) => {
 // the warning colour, as it stops the post. The summary holds no control:
 // the buttons are at the foot. It is drawn as HTML under its line, so its
 // buttons act by their data-act, wherever it is.
-function threadBox(page, t, replies) {
+function threadBox(page, t, replies, reader = false) {
   const pending = t.comments.some((c) => c.pending);
   const first = t.comments[0];
   const authors = [...new Set(t.comments.map((c) => c.author || 'ghost'))];
   const writing = page.replying?.get(t.id);
-  const open = Boolean(writing) || threadOpen(page, t, replies);
+  // In Conversations the thread is read whole: always open, its head left
+  // to the reader's (renderReader).
+  const open = reader || Boolean(writing) || threadOpen(page, t, replies);
   const lines = !t.file && threadLines(t);
   const head = el('summary', { class: 'thread-head', title: 'Open or fold the thread', 'data-key': `thread:${t.id}` },
     el('span', { class: 'chevron', 'aria-hidden': 'true' }),
@@ -4609,7 +4957,7 @@ function threadBox(page, t, replies) {
       el('span', { class: 'tc-when', title: when(c.at) }, ago(c.at))),
     el('div', { class: 'tc-body' }, withCode(c.body))));
   const reply = t.canReply && !pending && el('button', { class: 'btn small reply', type: 'button', 'data-act': 'reply', 'data-thread': t.id, 'data-key': `reply:${t.id}` },
-    el('span', { class: 'reply-icon', 'aria-hidden': 'true' }), 'Reply');
+    el('span', { class: 'reply-icon', 'aria-hidden': 'true' }), reader ? 'Write a reply…' : 'Reply');
   const change = page.resolving?.get(t.id);
   const resolve = (t.resolved ? t.canUnresolve : t.canResolve) && el('button', {
     class: 'btn small resolve', type: 'button', 'data-act': t.resolved ? 'unresolve' : 'resolve', 'data-thread': t.id, 'data-key': `resolve:${t.id}`,
@@ -4659,10 +5007,11 @@ function replyForm(t, r) {
 // over its file, and puts the focus on what has the key focus, if given.
 function drawThread(page, t, focus) {
   const replies = draftsOf(page.pr).filter((d) => d.thread === t.id);
-  const boxes = page.content?.querySelectorAll(`details.thread[data-thread="${CSS.escape(t.id)}"]`) || [];
-  for (const box of boxes) box.replaceWith(threadBox(page, t, replies));
+  const at = `details.thread[data-thread="${CSS.escape(t.id)}"]`;
+  const boxes = [...(page.content?.querySelectorAll(at) || []), ...(page.reader?.querySelectorAll(at) || [])];
+  for (const box of boxes) box.replaceWith(threadBox(page, t, replies, Boolean(box.closest('.cv-reader'))));
   if (!focus) return boxes.length > 0;
-  const to = page.content.querySelector(`[data-key="${CSS.escape(`${focus}:${t.id}`)}"]`);
+  const to = (page.roomOpen ? page.reader : page.content).querySelector(`[data-key="${CSS.escape(`${focus}:${t.id}`)}"]`);
   to?.focus({ preventScroll: !to.matches('textarea') });
   if (to?.matches('textarea')) to.setSelectionRange(to.value.length, to.value.length);
   return boxes.length > 0;
@@ -4756,9 +5105,10 @@ async function setResolved(page, t, on) {
   if (current !== page) return;
   if (page.threadsReading) loadThreads(page);
   const was = held();
-  const focus = was === 'resolve' && now.resolved ? 'thread' : was;
+  // The reader has no head to fold into: the button keeps the focus there.
+  const focus = was === 'resolve' && now.resolved && !page.roomOpen ? 'thread' : was;
   drawReview(page);
-  renderSideTabs(page);
+  renderHeader(page);
   drawThread(page, now, focus);
   const head = focus === 'thread' && page.content.querySelector(`[data-key="${CSS.escape(`thread:${t.id}`)}"]`);
   if (head && !onScreen(head)) scrollToLine(head);
@@ -5268,7 +5618,7 @@ function pane() {
 // folded group of the tree stands in for its files with its head, which
 // Enter opens.
 function sideItems(side) {
-  const items = [...side.querySelectorAll('.tree li a, .tree li > details:not([open]) > summary, a.rev-main, .commits a, .commits-more, .saved-list a, .tf-item')].filter(shown);
+  const items = [...side.querySelectorAll('.tree li a, .tree li > details:not([open]) > summary, a.rev-main, .commits a, .commits-more, .saved-list a')].filter(shown);
   return items.length ? items : [...side.querySelectorAll('.side-toggle')];
 }
 
@@ -5357,6 +5707,10 @@ function jumpTo(item) {
 // the Commits tab, going back from part way through an item goes to its top
 // first.
 function step(n) {
+  if (current?.roomOpen) {
+    roomStep(current, n);
+    return;
+  }
   const p = pane();
   if (p) {
     moveFocus(p, n);
@@ -5371,6 +5725,11 @@ function step(n) {
 // goTo goes to item n, the last one past the end; top goes to the top of a
 // pull request page instead.
 function goTo(n, top) {
+  if (current?.roomOpen) {
+    const order = current.threadOrder || [];
+    if (order.length) pickThread(current, order[Math.max(1, Math.min(n, order.length)) - 1], true);
+    return;
+  }
   const p = pane();
   const items = p ? p.items : mainItems();
   const item = items[Math.max(1, Math.min(n, items.length)) - 1];
@@ -5408,13 +5767,18 @@ function sideLit(side) {
   let lit = file ? [...current.tree.querySelectorAll('li a')].find((a) => a.section === file)
     : side.querySelector('.commits a.current, .is-to a.rev-main, nav:not(.nav-repos) .saved-item.on > a');
   if (lit && !shown(lit)) lit = lit.closest('details:not([open])')?.querySelector(':scope > summary') || lit;
-  // The Comments tab with no thread listed has its search box.
-  return lit && shown(lit) ? lit : sideItems(side)[0] || (side.matches('.pr-side') && !current.threadPanel.hidden && current.threadPanel.querySelector('.tf-search'));
+  return lit && shown(lit) ? lit : sideItems(side)[0];
 }
 
 // toSide puts the focus in the left column, on what the page shows, and
 // opens the column of a pull request where it is folded above the diff.
 function toSide() {
+  if (current?.roomOpen) {
+    const item = current.threadPanel.querySelector('.tf-item[aria-current]') || current.threadPanel.querySelector('.tf-item, .tf-search');
+    current.room.classList.remove('reading');
+    item?.focus();
+    return;
+  }
   const side = app.querySelector('.layout > .sidebar');
   if (side?.matches('.pr-side')) side.classList.remove('folded');
   if (!side || side.contains(document.activeElement)) return;
@@ -5432,6 +5796,11 @@ function toMain() {
     document.activeElement?.blur();
     if (row) focusItem(row);
     else moveFocus(pane(), 0);
+    return;
+  }
+  if (current.roomOpen) {
+    current.room.classList.add('reading');
+    current.reader.querySelector('.thread-foot button, [data-key="cv:diff"], .cv-feed a, [data-key="cv:next"]')?.focus();
     return;
   }
   current.side?.classList.add('folded');
@@ -5721,6 +6090,11 @@ function up() {
 // a commit of the Commits tab by its subject, as the pattern is typed: in
 // lower case it matches either case. Escape goes back.
 function search() {
+  if (current?.roomOpen) {
+    current.room.classList.remove('reading');
+    current.threadPanel.querySelector('.tf-search')?.focus();
+    return;
+  }
   const box = !onPR() ? app.querySelector('.list-search') : keyFocus()?.closest('.tree')?.querySelector('.tree-filter');
   if (box || !onPR()) {
     box?.focus();
@@ -5898,6 +6272,7 @@ function hintMode() {
   if (composer?.open && composer.contains(document.activeElement)) return composer.target?.text ? 'compose' : 'why';
   if (onPR()) {
     const sel = current?.sel;
+    if (current?.roomOpen) return 'room';
     return !sel ? 'home' : sel.stack ? 'stack' : sel.range ? 'bycommit' : sel.commit ? 'commit' : sel.tab === 'commits' ? 'commits' : 'pr';
   }
   return location.hash.startsWith('#/r/') ? 'list' : 'home';
@@ -5957,9 +6332,19 @@ document.addEventListener('focusin', (e) => {
 });
 
 // keyActions are the vim keys' actions on a pull request (features/keys).
+// codeOnly keeps a key that acts on the diff from acting on it unseen, while
+// Conversations shows.
+const codeOnly = (run) => (...args) => {
+  if (current?.roomOpen) say('That works on the code: gc goes back to it', true);
+  else run(...args);
+};
+
 export const keyActions = {
-  step, goTo, half, toSide, toMain, fold, foldAll, tab, search, again, hunk, viewed, push, stackView, up, compare,
-  commitViewed: toggleCommitViewed,
+  step, goTo, half, toSide, toMain, search,
+  ...Object.fromEntries(Object.entries({ fold, foldAll, tab, again, hunk, viewed, push, stackView, compare }).map(([k, run]) => [k, codeOnly(run)])),
+  up,
+  commitViewed: codeOnly(toggleCommitViewed),
+  talk: () => current?.room && setRoom(current, !current.roomOpen),
   enter: (item) => {
     if (!item.matches?.('section.file, .rd-entry')) return false;
     enter(item);

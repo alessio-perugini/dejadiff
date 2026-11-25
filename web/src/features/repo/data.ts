@@ -1,6 +1,7 @@
 import { ago } from '@/lib/format';
 import { headOf } from '@/lib/pr';
-import { estimated } from '@/lib/effort';
+import { estimated, totalTime } from '@/lib/effort';
+import { plural } from '@/lib/format';
 import type { Label, PR, PRSummary } from '@/lib/types';
 import { parseHash } from '@/lib/router';
 
@@ -33,6 +34,10 @@ export interface OpenPage {
   open: number;
   prs: OpenRow[];
   counts: Record<string, number>;
+  // the review time of the pull requests counts counts, by status, and how
+  // many of them it leaves out, which have no estimate yet.
+  minutes: Record<string, number>;
+  noEstimate: Record<string, number>;
   savedCounts: Record<string, number>;
   closed: PR[];
   labels: LabelCount[];
@@ -41,6 +46,21 @@ export interface OpenPage {
   // the sync errors of the unestimated pull requests, by number, which the
   // page adds.
   failed: Record<string, string>;
+}
+
+// reviewTime is the summed review time of the pull requests of statuses, as
+// a page of the list counts them, and its title, which says how many it left
+// out; null when none of them has any.
+export function reviewTime(data: Pick<OpenPage, 'minutes' | 'noEstimate'> | null | undefined, statuses: readonly string[]) {
+  const sum = (m?: Record<string, number>) => statuses.reduce((n, s) => n + (m?.[s] || 0), 0);
+  const minutes = sum(data?.minutes);
+  if (!minutes) return null;
+  const left = sum(data?.noEstimate);
+  return {
+    text: totalTime(minutes),
+    title: [`${totalTime(minutes)} to review: the review effort of the rows, summed`,
+      left > 0 && `Left out ${plural(left, 'pull request')} with no estimate yet`].filter(Boolean).join('\n'),
+  };
 }
 
 export type Sync = null | 'syncing' | { error: string };

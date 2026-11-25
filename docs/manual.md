@@ -201,7 +201,11 @@ builder that keeps multi-platform images.
 - **Revisions**: every head the branch pointed to, from GitHub's
   force-push events, every head a sync of dejadiff found, and the current
   head. GitHub keeps no record of a normal push, so pushes between two
-  syncs come as one revision. The header of a pull request counts its
+  syncs come as one revision. A pull request left open syncs by itself
+  when GitHub has something new for it, a push, a comment or a review: the
+  page asks every 30 seconds while its tab is shown, and when it is shown
+  again, with a conditional request that costs no rate limit while nothing
+  changed. The header of a pull request counts its
   force pushes, and once it has scrolled away the top bar names the pull
   request after its number. The left column of a pull
   request has three tabs, *Files*, *Revisions* and *Comments* (see

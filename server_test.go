@@ -655,6 +655,80 @@ func TestMarkSeen(t *testing.T) {
 	}
 }
 
+func TestPRChanged(t *testing.T) {
+	synced := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name        string
+		path        string
+		etag        string
+		head        string
+		updated     time.Time
+		down        bool
+		wantCode    int
+		wantChanged bool
+	}{
+		{name: "first ask, nothing since the sync", path: "o/r/1", head: "b", updated: synced.Add(-time.Hour), wantCode: http.StatusOK},
+		{name: "first ask, pushed since the sync", path: "o/r/1", head: "c", updated: synced.Add(-time.Hour), wantCode: http.StatusOK, wantChanged: true},
+		{name: "first ask, commented since the sync", path: "o/r/1", head: "b", updated: synced.Add(time.Hour), wantCode: http.StatusOK, wantChanged: true},
+		{name: "nothing since the last answer", path: "o/r/1", etag: `"v2"`, head: "c", updated: synced.Add(time.Hour), wantCode: http.StatusOK},
+		{name: "changed since the last answer", path: "o/r/1", etag: `"v1"`, head: "b", updated: synced.Add(-time.Hour), wantCode: http.StatusOK, wantChanged: true},
+		{name: "GitHub down", path: "o/r/1", etag: `"v1"`, down: true, wantCode: http.StatusBadGateway},
+		{name: "untracked pull request", path: "o/r/2", wantCode: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case tt.down:
+					http.Error(w, "boom", http.StatusInternalServerError)
+				case r.URL.Path != "/repos/o/r/pulls/1":
+					http.NotFound(w, r)
+				case r.Header.Get("If-None-Match") == `"v2"`:
+					w.WriteHeader(http.StatusNotModified)
+				default:
+					w.Header().Set("ETag", `"v2"`)
+					_, _ = fmt.Fprintf(w, `{"head":{"sha":%q},"updated_at":%q}`, tt.head, tt.updated.Format(time.RFC3339))
+				}
+			}))
+			t.Cleanup(gh.Close)
+			g := NewGitHub("token")
+			g.restEndpoint = gh.URL
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref := PRRef{Owner: "o", Repo: "r", Number: 1}
+			if _, err := store.Upsert(ref.Key(), func(p *PR) {
+				*p = PR{PRRef: ref, Revisions: []Revision{{N: 1, SHA: "a"}, {N: 2, SHA: "b"}}, SyncedAt: synced}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			handler := NewServer(&Tracker{gh: g, store: store}, store).Handler()
+
+			req := httptest.NewRequest(http.MethodGet, "http://localhost/api/prs/"+tt.path+"/changed?etag="+url.QueryEscape(tt.etag), nil)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tt.wantCode, rec.Body)
+			}
+			if rec.Code != http.StatusOK {
+				return
+			}
+			var got struct {
+				ETag    string
+				Changed bool
+			}
+			if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got.ETag != `"v2"` || got.Changed != tt.wantChanged {
+				t.Errorf("got %+v, want etag \"v2\", changed %t", got, tt.wantChanged)
+			}
+		})
+	}
+}
+
 func TestMarkReviewed(t *testing.T) {
 	g := newTestRepo(t)
 	base := g.commit(map[string]string{"f": "a\n"})

@@ -52,6 +52,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/viewer", s.viewer)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/filters", s.savedFilters)
 	mux.HandleFunc("PUT /api/repos/{owner}/{repo}/filters", s.saveFilters)
+	mux.HandleFunc("GET /api/repos/{owner}/{repo}/clone", s.clone)
+	mux.HandleFunc("PUT /api/repos/{owner}/{repo}/clone", s.setClone)
 	mux.HandleFunc("POST /api/repos/{owner}/{repo}/sync", s.syncNumbers)
 	mux.HandleFunc("DELETE /api/repos/{owner}/{repo}", s.unwatchRepo)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/stack/diff", s.stackDiff)
@@ -847,6 +849,52 @@ func (s *Server) saveFilters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.store.SavedFilters(repo))
+}
+
+// cloneInfo is the user's clone of a repository, "" when unset, for the page
+// to open a file of it in an editor, and dejadiff's mirror of it, for the
+// checkout command the page copies.
+type cloneInfo struct {
+	Path   string `json:"path"`
+	Mirror string `json:"mirror"`
+}
+
+func (s *Server) clone(w http.ResponseWriter, r *http.Request) {
+	repo, ok := repoFromPath(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, cloneInfo{Path: s.store.Clone(repo), Mirror: s.tracker.MirrorDir(repo)})
+}
+
+// setClone sets the user's clone of a repository to the path in the body,
+// once checkClone finds it is one, or forgets it when the path is empty.
+func (s *Server) setClone(w http.ResponseWriter, r *http.Request) {
+	repo, ok := repoFromPath(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Path string `json:"path"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	path := strings.TrimSpace(body.Path)
+	if path != "" {
+		top, err := checkClone(r.Context(), repo, path)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		path = top
+	}
+	if err := s.store.SetClone(repo, path); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, cloneInfo{Path: path, Mirror: s.tracker.MirrorDir(repo)})
 }
 
 func repoFromPath(w http.ResponseWriter, r *http.Request) (RepoRef, bool) {

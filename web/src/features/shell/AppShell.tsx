@@ -6,6 +6,7 @@ import { setPref, usePref } from '@/lib/prefs';
 import { CommandLine } from '../keys/CommandLine';
 import { HelpDialog } from '../keys/HelpDialog';
 import { AppSidebar } from './AppSidebar';
+import { CloneDialog } from './CloneDialog';
 import { CommandPalette } from './CommandPalette';
 import { Topbar } from './Topbar';
 
@@ -26,6 +27,7 @@ export function AppShell({ pr, children }: { pr: boolean; children: ReactNode })
         </SidebarInset>
         <CommandPalette />
         <HelpDialog />
+        <CloneDialog />
         <Toaster position="bottom-right" />
       </SidebarProvider>
     </TooltipProvider>

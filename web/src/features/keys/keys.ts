@@ -56,6 +56,7 @@ export const KEYS: [string, 'all' | 'list' | 'pr', string, Run][] = [
   ['N', 'pr', 'Previous match', (n) => act('again', -n)],
   ['gs', 'pr', 'This pull request or the whole stack', () => act('stackView')],
   ['gc', 'pr', 'Conversations: the review threads, to read and answer, j and k through them; again, back to the code', () => act('talk')],
+  ['go', 'pr', 'Open the file in your editor, in your local clone, at the line at the top of the screen', () => act('openInEditor')],
   ['-', 'pr', 'Up: from a commit to its revisions, from a pull request to the list', () => act('up')],
   ['c', 'pr', 'Compare: pick the two revisions, or a preset', () => act('compare')],
 ];

@@ -130,6 +130,7 @@ Everything lives in the data directory:
   under `refs/dejadiff/pull/<n>/`
 - `state.json`: tracked pull requests and draft reviews
 - `filters.json`: saved views
+- `clones.json`: the local clone of each repository, for *Open in editor*
 
 A sync only fetches what is new, so nothing is downloaded twice.
 

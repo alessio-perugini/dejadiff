@@ -1,4 +1,4 @@
-import { Ellipsis, EyeOff } from 'lucide-react';
+import { Ellipsis, EyeOff, FolderGit2 } from 'lucide-react';
 import { type FormEvent, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { LabelChip } from '@/components/pr-bits';
@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api } from '@/lib/api';
+import { cloneDialog } from '@/lib/editor';
 import { num } from '@/lib/format';
 import { headOf } from '@/lib/pr';
 import { prefs, setPref } from '@/lib/prefs';
@@ -729,6 +730,14 @@ export function RepoPage({ route }: { route: Extract<Route, { name: 'repo' }> })
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-64">
+            <DropdownMenuItem
+              data-key="clone"
+              title="The folder of your own clone of this repository, for Open in editor on the lines of its pull requests"
+              onSelect={() => cloneDialog.set({ owner, repo })}
+            >
+              <FolderGit2 />
+              Local clone…
+            </DropdownMenuItem>
             <DropdownMenuItem
               variant="destructive"
               data-key="unwatch"

@@ -867,6 +867,13 @@
 @media (hover: hover) and (forced-colors: none) {
   :where(.pr-page, .pr-pop) .rev-line:not(:hover, :has(:focus-visible)) .rev-toggle[aria-expanded="false"] .chevron { border-top-color: var(--o-fg-faint); }
 }
+/* A revision's ⋯, which copies how to check it out, shows on its line's
+   hover, as its chevron does, or while open. */
+:where(.pr-page, .pr-pop) .rev-line > .rev-more > summary { width: 20px; height: 20px; padding: 0; justify-content: center; border-color: transparent; background: none; color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .rev-line > .rev-more > summary::after { content: none; }
+@media (hover: hover) and (forced-colors: none) {
+  :where(.pr-page, .pr-pop) .rev-line:not(:hover, :has(:focus-visible)) > .rev-more:not([open]) > summary { opacity: 0; }
+}
 :where(.pr-page, .pr-pop) .rev-detail { margin: 4px 0 8px 30px; color: var(--o-muted); font-size: var(--fs-sm); }
 :where(.pr-page, .pr-pop) .rev-detail > div { margin-bottom: 2px; }
 :where(.pr-page, .pr-pop) .rev-detail code { color: var(--o-fg); }
@@ -1673,6 +1680,16 @@ html:has(.pr-page) { scroll-padding-top: calc(var(--topbar-h) + var(--bar-stick)
 :where(.pr-page, .pr-pop) .file-body.takes-left td.ln[data-o]:hover::before { content: "+"; float: left; color: inherit; font-weight: 700; }
 /* The lines the composer is open on, one or a Shift-clicked range, keep an
    accent bar on their numbers while it is. */
+/* Open in editor: at the end of the line of the right side the pointer is
+   on, over its code, and in a file's header, an icon. */
+:where(.pr-page, .pr-pop) .file-body td.code > .open-editor { position: absolute; top: 1px; right: 4px; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: calc(var(--code-lh) - 2px); padding: 0; border: 1px solid var(--o-border); border-radius: var(--o-radius-sm); background: var(--o-surface-raised); color: var(--o-muted); cursor: pointer; user-select: none; }
+:where(.pr-page, .pr-pop) .file-body td.code > .open-editor:hover { color: var(--o-accent); }
+:where(.pr-page, .pr-pop) .file-body tr:not(:hover) > td.code > .open-editor { display: none; }
+:where(.pr-page, .pr-pop) .file-body .open-editor svg { width: 12px; height: 12px; }
+:where(.pr-page, .pr-pop) .file-head .open-file { padding: 0 6px; }
+:where(.pr-page, .pr-pop) .file-head .open-file svg { width: 14px; height: 14px; }
+:where(.pr-page, .pr-pop) .view-row .editor-template { width: 100%; min-width: 0; padding: 2px 6px; border: 1px solid var(--o-border); border-radius: var(--o-radius-sm); background: var(--o-bg); color: var(--o-fg); font: var(--fs-sm) var(--mono); }
+:where(.pr-page, .pr-pop) .view-row:has(> .editor-template) > .view-label { flex: none; }
 :where(.pr-page, .pr-pop) .file-body td.ln.picked { box-shadow: inset 3px 0 0 var(--o-accent); color: var(--o-fg); font-weight: 600; }
 
 /* What the view takes of comments is short facts: in the diff note they

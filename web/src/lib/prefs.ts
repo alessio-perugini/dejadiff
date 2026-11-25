@@ -26,7 +26,6 @@ export interface Prefs {
   // those only apps wrote.
   threads: 'open' | 'all' | 'none';
   botsHidden: boolean;
-  activityHidden: boolean;
 }
 
 const KEYS: Record<keyof Prefs, [string, unknown]> = {
@@ -47,7 +46,6 @@ const KEYS: Record<keyof Prefs, [string, unknown]> = {
   sideTab: ['dejadiff:side-tab', 'files'],
   threads: ['dejadiff:threads', 'open'],
   botsHidden: ['dejadiff:bots-hidden', false],
-  activityHidden: ['dejadiff:activity-hidden', false],
 };
 
 function load(): Prefs {

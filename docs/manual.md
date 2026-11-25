@@ -208,8 +208,12 @@ builder that keeps multi-platform images.
   changed. The header of a pull request counts its
   force pushes, and once it has scrolled away the top bar names the pull
   request after its number. The left column of a pull
-  request has three tabs, *Files*, *Revisions* and *Comments* (see
-  **Comments** below), and the browser remembers the one picked. *Revisions* lists them oldest first under the day of
+  request has two tabs, *Files* and *Revisions*, and the browser
+  remembers the one picked; the review threads have a view of their own
+  (see **Conversations** below). Drag
+  the column's right edge to widen or narrow it (or focus the edge and
+  use the arrow keys); the browser remembers the width, and a double
+  click on the edge puts it back. *Revisions* lists them oldest first under the day of
   their push, one line each: the revision, *first push*, *pushed*
   (fast-forward) or *force-pushed*, *rebased* when its merge base moved,
   a tick on the one you marked reviewed, and the time. The node on the
@@ -389,16 +393,20 @@ builder that keeps multi-platform images.
   header folds or unfolds it; a long one shows its first lines, the rest
   under *Show more*. Read from GitHub when you open the pull request, at
   each sync and after you post a review.
-- **Activity**: a column at the right of the diff, on windows 1360px wide
-  or more: the reviewers, then a timeline, latest first, of the comments,
-  the reviews with their verdict and revision, the pushes, each a link to
-  what it changed, the one you marked reviewed tagged, and the opening.
-  An app's entry, such as Copilot's, folds to its line, and goes when the
-  *View* menu hides the apps' threads. *Activity* in the header, or its ×,
-  shows or hides it, as the browser remembers. Long comments show their
-  first lines, the rest under *Show more*.
-- **Reviewers**: a line under the header of the pull request (in the
-  *Activity* column while that shows) says who
+- **Discussion**: the pull request's own conversation, outside the code,
+  is the first entry of *Conversations* (see below) and what it shows
+  first. Its card in the list gives the last words said, who said them
+  and when, and how many comments and reviews there are. Read, it is a
+  feed, oldest first under the day: the comments and the reviews at full
+  length, a review's verdict and revision beside its author, and between
+  them, as quiet lines, the opening, the pushes, each a link to what it
+  changed with the one you marked reviewed tagged, and the reviews with
+  no words. An app's comment, such as Copilot's, folds to its line and
+  opens on a click. *Comment on GitHub ↗* opens the pull request there,
+  and older comments GitHub did not send have a link there too. The code
+  takes the whole width beside the left column: there is no column at
+  its right.
+- **Reviewers**: a line under the header of the pull request says who
   reviewed it, with the verdict of their latest review, approved (✓),
   changes requested (✗), commented (○) or dismissed (–), and who GitHub
   still waits for (●), people and teams. An approval or a request for
@@ -424,7 +432,7 @@ builder that keeps multi-platform images.
   again, when GitHub lets you, and *GitHub ↗* opens it there. A thread
   you resolve or unresolve stays where it is while the page is open,
   whatever the *View* menu shows, folded once resolved and open once not,
-  so the other button undoes it; the *Comments* tab and the counts follow
+  so the other button undoes it; *Conversations* and the counts follow
   at once, the count of threads not resolved on the list of open pull
   requests at its next listing. When GitHub refuses, the card's foot says
   why in GitHub's words, and for a token without the right what it takes:
@@ -443,27 +451,44 @@ builder that keeps multi-platform images.
   in that file. The note over the diff counts the open threads on files
   it does not show, with a link to the diff from the base, which shows
   them all, and in the *Files* tab a file's row counts its open threads.
-- **Comments**: the *Comments* tab of the left column lists the review
-  threads of the pull request, grouped by file, each with who started it,
-  its lines, when its last comment came, its first words and how many
-  comments it holds, tagged *resolved*, *outdated*, *bot*, *waiting on
-  you* and with your drafts; its count is of the open ones. *Open*,
-  *Resolved* and *All* pick the threads by state, with their counts, and
-  the search box finds words in the comments, their authors and the
-  files, with `AND`, `OR`, `NOT`, `-`, quotes and parentheses as in the
-  list's text box, and `author:` someone who wrote in it, `file:` part of
-  its path and `is:resolved`, `is:open`, `is:outdated`, `is:bot`,
-  `is:waiting` or `is:mine`, suggested as you type as in the list, with
-  the people and files of the threads; a long search wraps there too. The funnel beside it, *Filters*, adds the rest: *Started by* and *Commented by* someone,
-  a *File*, *Outdated* and *Bots* (any, hide, or only), *Waiting on you*
-  (open, the last word someone else's, on your pull request or in a
-  thread you wrote in), *You wrote in it* and *Your drafts*; the states,
-  the people, the files and the *Outdated* and *Bots* choices count what
-  they would show, the filters set show as chips that clear
-  them, and they last while the page does. A thread picked opens in the
-  diff, under its line or over its file, a hidden one shown; one on a
-  file the diff does not show takes you to the diff from the base at the
-  latest push first. A stack's diff has no *Comments* tab.
+- **Conversations**: the switch at the top right of the header, *Code* or
+  *Conversations*, or `gc`, puts the Discussion and the review threads in
+  place of the code;
+  `gc` again, or *Code*, goes back to where you were in the diff. The
+  switch counts the open threads, and in amber the ones waiting on you;
+  once the header has scrolled away the same way in and out sits in the
+  top bar. The view has two parts. Down the left the Discussion comes
+  first, then, under *Review threads*, the threads to pick, under a row
+  for each file that stays at the top while its
+  threads scroll: who started each one, its line, when its last comment
+  came, its first words and the start of the last reply, how many
+  comments it holds and who else wrote in it, marked *outdated*, *bot*,
+  *Your turn* or *Resolved*. A meter over them says how many are
+  resolved. The chips *Open* and *Resolved* pick the threads by state,
+  with their counts; pressed again, every thread shows. *Your turn* shows
+  only the threads waiting on you: open, and the last word someone
+  else's, on your pull request or in a thread you wrote in. The search
+  box, *Filter comments*, finds words in the comments, their authors and
+  the files, with `AND`, `OR`, `NOT`, `-`, quotes and parentheses as in
+  the list's text box, and `author:`, `file:` and `is:resolved`,
+  `is:open`, `is:outdated`, `is:bot`, `is:waiting` or `is:mine`,
+  suggested as you type. The funnel beside it, *Filters*, adds *Started
+  by* and *Commented by* someone, a *File*, *Outdated* and *Bots* (any,
+  hide, or only), *You wrote in it* and *Your drafts*; folded, the
+  filters set show as chips that clear them. They last while the page
+  does. At the right the thread picked is read whole: its file, whether
+  it is open, its lines, the code it is on as GitHub quotes it with the
+  lines commented on lit (*Show lines above* shows the rest of the
+  hunk), then every comment at reading size, your drafts, *Write a
+  reply…*, *Resolve* and *GitHub ↗*. *Previous* and *Next*, or `j` and
+  `k`, step through the Discussion and the threads in the list's order; a thread you
+  resolve stays read until you move on, even when the list hides
+  resolved ones. *Show in diff* goes back to the code at the thread,
+  under its line or over its file; one on a file the diff does not show
+  takes you to the diff from the base at the latest push first. In a
+  window 900 pixels wide or narrower the list and the thread take turns,
+  with *← All conversations* to go back. A stack's diff has no threads of its
+  own: open one of its pull requests.
 - **Writing a review**: comment on a line, on a file, or answer a thread,
   and post it all to GitHub as one review. Clicking a line number opens a
   box at the foot of the diff (`Shift`-click a second number on the same
@@ -668,19 +693,19 @@ box, and after `:` it names the usual commands until you type.
   *Files* tab the file under the bars, or the head of the folded group
   that holds it; in the *Revisions* tab the commit
   shown or the revision on the right; in the *Stack* tab the top of the
-  stack shown; in the *Comments* tab the first thread listed, or the
-  search box when none is; on the list the view lit in the nav, else *All open*. `l`
-  goes back to the list or the diff. `Enter` opens the link with the focus,
+  stack shown; in *Conversations* the thread picked in the list; on the
+  list the view lit in the nav, else *All open*. `l` goes back to the
+  list or the diff, or in *Conversations* to the thread read. `Enter` opens the link with the focus,
   and the focus stays on it, so `j Enter j Enter` steps through the files
   or the revisions. In the file tree a folded group is one stop of `j` and
   `k`, its head, which `Enter` opens. The files of the left column take one stop of `Tab`,
-  and so do its revisions, its threads and the pull requests of its stack: the one the
+  and so do its revisions, the threads of *Conversations* and the pull requests of its stack: the one the
   focus was on last. Its tabs take one stop too, the one shown: the arrow
   keys go to the other, and `Enter` shows it. In a window 900 pixels wide
   or narrower the left column stands above the diff, folded to its tabs,
   with a line under them for the share of files viewed: `h` or a tab
   opens it, the tab shown folds it again, and so do a file, a revision, a
-  commit or a thread clicked in it and `l`.
+  commit clicked in it and `l`.
 - **Folds**: `za` opens or closes the file, from the diff or from its row
   in the file tree, the description when it has the focus, the patch of a changed commit in the Commits tab, the
   commits of a revision in the *Revisions* tab, the
@@ -696,8 +721,11 @@ box, and after `:` it names the usual commands until you type.
   of the radio with the focus, `f` and `t` tick *From* and *To* on its
   row, `Space` ticks the radio with the focus, `Enter` compares, and `Esc`
   or `c` closes it. `gt`/`gT` switch Changes and Commits; with the cursor in
-  the left column, its *Files*, *Revisions* and *Comments* tabs; on a list the
-  repository, in the order of the nav. `gs`
+  the left column, its *Files* and *Revisions* tabs; on a list the
+  repository, in the order of the nav. `gc` switches the code and
+  *Conversations*, where `j`/`k` step through the threads, `/` goes to
+  their search box and keys that act on the diff, as `v`, say to go back
+  to the code first. `gs`
   switches this pull request and the whole stack. `-` goes up, as in
   vim-vinegar: from a commit to its revisions, from a pull request to the
   list, where the focus is on its row; when opening it moved it into a

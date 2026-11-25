@@ -87,6 +87,7 @@ export interface Filters {
   decision: string;
   failing: boolean;
   conflicts: boolean;
+  waiting: boolean;
   statuses: string[];
   sort: string;
 }
@@ -151,6 +152,7 @@ export function filtersFrom(q: URLSearchParams): Filters {
     decision: DECISION_KEYS.has(decision) ? decision : '',
     failing: q.get('failing') === '1',
     conflicts: q.get('conflicts') === '1',
+    waiting: q.get('waiting') === '1',
     statuses: STATUS_KEYS.filter((s) => q.getAll('status').includes(s)),
     sort: SORT_KEYS.has(sort) ? sort : '',
   };
@@ -180,6 +182,7 @@ export function filterParams(f: Filters, pageNo: number) {
   if (f.decision) qs.set('decision', f.decision);
   if (f.failing) qs.set('failing', '1');
   if (f.conflicts) qs.set('conflicts', '1');
+  if (f.waiting) qs.set('waiting', '1');
   for (const s of STATUS_KEYS) if (f.statuses.includes(s)) qs.append('status', s);
   if (f.sort) qs.set('sort', f.sort);
   return qs;

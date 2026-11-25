@@ -144,11 +144,18 @@ builder that keeps multi-platform images.
   sync on hover. Under the title, small chips say *approved* or *changes
   requested*, GitHub's review decision, and *conflicts* when it conflicts
   with its base; nothing while a required review is still awaited, or
-  before GitHub has computed the merge, which the next poll picks up. A
-  click anywhere on a row opens it. Filter by text, by authors and labels,
-  by review effort (*Effort*), by drafts, force pushes and pushes since you
-  looked or since your review (*Pushes*), and by review decision, failing
-  checks and conflicts (*Review*).
+  before GitHub has computed the merge, which the next poll picks up. An
+  amber speech bubble counts the review threads waiting on your reply, by
+  the rule of *Your turn* in *Conversations*: open, and the last word
+  someone else's, on your pull request or in a thread you wrote in. It
+  reads the last 20 threads of each pull request, so a reply in an older
+  one shows only in *Your turn* once you open it; *Waiting on your reply*,
+  in *Pushes*, or `is:waiting` keeps the pull requests it counts, in any
+  section. A click anywhere on a row opens it. Filter by text, by authors
+  and labels, by review effort (*Effort*), by drafts, force pushes, pushes
+  since you looked or since your review and replies waiting on you
+  (*Pushes*), and by review decision, failing checks and conflicts
+  (*Review*).
   The text box searches as GitHub does: each word must show in the
   number, title, author or branch, in either case, and a `"quoted
   phrase"` as it is; `OR` keeps either side, `NOT` or a `-` before a word
@@ -157,8 +164,8 @@ builder that keeps multi-platform images.
   `OR`; the operators count only in upper case. `label:`, `author:`,
   `branch:` and `title:` look at that field alone (a label or author by
   its whole name), `is:draft` and `is:ready` at the draft state,
-  `is:snoozed` at a snooze not woken yet, `is:conflicting` at a conflict
-  with the base, `review:approved`,
+  `is:snoozed` at a snooze not woken yet, `is:waiting` at the threads
+  waiting on your reply, `is:conflicting` at a conflict with the base, `review:approved`,
   `review:changes_requested`, `review:required` and `review:none` at the
   review decision, as on GitHub, and `checks:failing`, `checks:pending`,
   `checks:passing` and `checks:none` at the checks of the head. A search
@@ -353,12 +360,15 @@ builder that keeps multi-platform images.
   own pull requests too.
 - **Updates**: the bell in the top bar counts the open pull requests with
   something new for you, and so do the tab's title and icon: a review
-  GitHub asks of you by name, or a push since you last opened one, after
-  the revision you marked reviewed or not. Opening one clears it until
-  the next push; drafts, your own pull requests, the snoozed ones and
-  reviews asked of a team stay out. The bell lists them, reviews asked first, each opening
-  its pull request. *Desktop notifications*, at its foot, off until you
-  turn it on, says which pull request got new, while a dejadiff page is
+  GitHub asks of you by name, review threads waiting on your reply (*2
+  replies wait on you*), as the list's bubble counts them, or a push since
+  you last opened one, after the revision you marked reviewed or not.
+  Opening one clears it until the next push, or the next comment waiting
+  on you; for drafts and your own pull requests only the replies count,
+  and the snoozed ones and reviews asked of a team stay out. The bell
+  lists them, reviews asked first, then the replies, each opening its pull
+  request. *Desktop notifications*, at its foot, off until you turn it on,
+  says which pull request got new, while a dejadiff page is
   open and you look elsewhere; a click opens it. Three or more at once
   come as one.
 - **Mark reviewed**: next time, the pull request opens on the changes since

@@ -14,11 +14,12 @@ import (
 // then AND, then OR, and the operators count only in upper case, so "or"
 // in a title is still a word. label:, author:, branch: and title: look at
 // that field alone, is:draft and is:ready at the draft state, is:snoozed
-// at a snooze not woken yet, review: at the review decision and checks: at
-// the checks of the head, as reviewDecisions and checkResults name them,
-// and is:conflicting at whether it conflicts with its base; any other word
-// with a colon is a word. A search that does not parse whole is read as far
-// as it makes sense: a missing ) closes at the end, a stray ) or an
+// at a snooze not woken yet, is:waiting at the review threads waiting on
+// the viewer's reply, review: at the review decision and checks: at the
+// checks of the head, as reviewDecisions and checkResults name them, and
+// is:conflicting at whether it conflicts with its base; any other word with
+// a colon is a word. A search that does not parse whole is read as far as
+// it makes sense: a missing ) closes at the end, a stray ) or an
 // operator with nothing to join is skipped.
 
 // prText is a pull request as a search reads it, lower case.
@@ -230,6 +231,8 @@ func prTerm(t token) prQuery {
 			return func(p prText) bool { return p.sum.Mergeable == "CONFLICTING" }
 		case "snoozed":
 			return func(p prText) bool { return p.snoozed }
+		case "waiting":
+			return func(p prText) bool { return p.sum.Waiting > 0 }
 		}
 	case "review":
 		if _, ok := reviewDecisions[v]; ok {

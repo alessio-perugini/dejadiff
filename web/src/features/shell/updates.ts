@@ -8,13 +8,14 @@ import { anyLogin, viewerOf } from '@/lib/viewer';
 import { setTitleCount } from './slots';
 
 // The open pull requests with something new for you, polled every minute:
-// a review GitHub asks of you, or a push since you last opened one. Opening
-// one clears it until the next push. The tab's title and icon carry the
+// a review GitHub asks of you, review threads waiting on your reply, or a
+// push since you last opened one. Opening one clears it until the next push
+// or the next comment waiting on you. The tab's title and icon carry the
 // count, the bell in the top bar lists them, and a desktop notification, if
 // turned on, says which ones are new while you look elsewhere.
 const UPDATES_EVERY = 60_000;
 
-export type UpdateReason = 'review' | 'changed' | 'updated';
+export type UpdateReason = 'review' | 'waiting' | 'changed' | 'updated';
 export interface Update {
   owner: string;
   repo: string;
@@ -24,10 +25,15 @@ export interface Update {
   head: string;
   updatedAt: string;
   reason: UpdateReason;
+  // waiting counts the review threads waiting on your reply, and waitingAt
+  // is when the latest of their last comments came.
+  waiting?: number;
+  waitingAt?: string;
 }
 
 export const UPDATE_REASON: Record<UpdateReason, string> = {
   review: 'Review requested',
+  waiting: 'Replies wait on you',
   changed: 'Pushed since your review',
   updated: 'Pushed since you looked',
 };
@@ -37,7 +43,8 @@ export const useUpdates = () => useStore(updatesStore);
 
 const keyOf = (u: Update) => `${u.owner}/${u.repo}#${u.number}`;
 // known are the updates of the last poll, by pull request, as reason and
-// head: one that is not there, or is there for another reason or head, is new.
+// head, or the last reply for one waiting on you: one that is not there, or
+// is there for another reason, head or reply, is new.
 let known: Map<string, string> | null = null;
 
 let faviconBase = '';
@@ -87,7 +94,7 @@ export async function pollUpdates() {
   } catch {
     return; // the server is down or busy: the title keeps its count
   }
-  const sig = (u: Update) => `${u.reason}:${u.head}`;
+  const sig = (u: Update) => `${u.reason}:${u.reason === 'waiting' ? u.waitingAt : u.head}`;
   const fresh = known ? items.filter((u) => known!.get(keyOf(u)) !== sig(u)) : [];
   known = new Map(items.map((u) => [keyOf(u), sig(u)]));
   updatesStore.set(items);
@@ -121,8 +128,13 @@ function notify(fresh: Update[]) {
     show('dejadiff', `${plural(fresh.length, 'pull request')} with something new${asked ? `, ${asked} asking your review` : ''}`, 'dejadiff-updates', '#/');
     return;
   }
-  for (const u of fresh) show(`${UPDATE_REASON[u.reason]} · ${u.repo}#${u.number}`, `${u.title}\nby ${u.author}`, `dejadiff:${keyOf(u)}`, prHash(u));
+  for (const u of fresh) show(`${updateWhy(u)} · ${u.repo}#${u.number}`, `${u.title}\nby ${u.author}`, `dejadiff:${keyOf(u)}`, prHash(u));
 }
+
+// updateWhy says why an update is there, how many replies wait on you for
+// those.
+export const updateWhy = (u: Update) =>
+  u.reason === 'waiting' && u.waiting ? `${u.waiting} ${u.waiting === 1 ? 'reply waits' : 'replies wait'} on you` : UPDATE_REASON[u.reason];
 
 // notifyState is what the desktop notifications do: on, off, blocked by
 // the browser or unsupported by it.

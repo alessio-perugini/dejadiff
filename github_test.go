@@ -285,6 +285,55 @@ func TestOpenPullRequests(t *testing.T) {
 	}
 }
 
+func TestThreadsWaiting(t *testing.T) {
+	// A thread is "r" or "o", resolved or open, then who wrote each comment,
+	// oldest first: "m" the viewer, "x" someone else, at the minute of its place.
+	turns := func(threads ...string) threadTurns {
+		var tt threadTurns
+		for _, th := range threads {
+			n := struct {
+				IsResolved bool
+				Comments   struct{ Nodes []turnComment }
+			}{IsResolved: th[0] == 'r'}
+			for i, c := range th[1:] {
+				n.Comments.Nodes = append(n.Comments.Nodes, turnComment{ViewerDidAuthor: c == 'm', CreatedAt: time.Unix(int64(60*(i+1)), 0)})
+			}
+			tt.Nodes = append(tt.Nodes, n)
+		}
+		return tt
+	}
+	tests := []struct {
+		name    string
+		threads threadTurns
+		mine    bool
+		want    int
+		wantAt  int64 // seconds
+	}{
+		{name: "no threads", threads: turns()},
+		{name: "someone answered you", threads: turns("omx"), want: 1, wantAt: 120},
+		{name: "you had the last word", threads: turns("oxm"), want: 0},
+		{name: "you replied in the middle", threads: turns("oxmxx"), want: 1, wantAt: 240},
+		{name: "resolved", threads: turns("rmx"), want: 0},
+		{name: "a thread you are not in", threads: turns("oxx")},
+		{name: "a thread you are not in, on your pull request", threads: turns("oxx"), mine: true, want: 1, wantAt: 120},
+		{name: "your own last word on your pull request", threads: turns("oxm"), mine: true},
+		{name: "a thread with no comments", threads: turns("o"), mine: true},
+		{name: "counts each and keeps the latest", threads: turns("omx", "oxmxx", "oxm", "rmxxxxx"), want: 2, wantAt: 240},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			n, at := tt.threads.waiting(tt.mine)
+			var wantAt time.Time
+			if tt.wantAt > 0 {
+				wantAt = time.Unix(tt.wantAt, 0)
+			}
+			if n != tt.want || !at.Equal(wantAt) {
+				t.Errorf("got %d at %v, want %d at %v", n, at, tt.want, wantAt)
+			}
+		})
+	}
+}
+
 func TestUpdatedPullRequests(t *testing.T) {
 	// 30 pull requests, #n last updated at 10:n, listed in pages of 10.
 	at := func(minute int) time.Time { return time.Date(2026, 10, 24, 10, minute, 0, 0, time.UTC) }

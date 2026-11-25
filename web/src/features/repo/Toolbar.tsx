@@ -60,7 +60,7 @@ export function Toolbar({ f, q, setQ, onEnter, data, apply, pickLabel, pickAutho
   // Without a level or an effort sort there is nothing to size, and the
   // address drops it.
   const sizing = f.effort.length > 0 || effortSort(f);
-  const pushes = (f.draft ? 1 : 0) + (['forced', 'updated', 'unreviewed'] as const).filter((k) => f[k]).length;
+  const pushes = (f.draft ? 1 : 0) + (['forced', 'updated', 'unreviewed', 'waiting'] as const).filter((k) => f[k]).length;
   const states = (f.decision ? 1 : 0) + (['failing', 'conflicts'] as const).filter((k) => f[k]).length;
   const sortText = SORTS.find(([value]) => value === f.sort)![1];
   return (
@@ -79,8 +79,9 @@ export function Toolbar({ f, q, setQ, onEnter, data, apply, pickLabel, pickAutho
           { key: 'author', hint: 'opened it', values: () => authors.map((a) => ({ value: a })) },
           { key: 'branch', hint: 'its branch holds' },
           { key: 'title', hint: 'its title holds' },
-          { key: 'is', hint: 'draft, ready, conflicting or snoozed', values: () => [{ value: 'draft', hint: 'drafts' }, { value: 'ready', hint: 'ready for review' },
-            { value: 'conflicting', hint: 'conflicts with its base' }, { value: 'snoozed', hint: 'snoozed' }] },
+          { key: 'is', hint: 'draft, ready, conflicting, snoozed or waiting', values: () => [{ value: 'draft', hint: 'drafts' }, { value: 'ready', hint: 'ready for review' },
+            { value: 'conflicting', hint: 'conflicts with its base' }, { value: 'snoozed', hint: 'snoozed' },
+            { value: 'waiting', hint: 'replies wait on you' }] },
           { key: 'review', hint: 'its review decision', values: () => [{ value: 'approved', hint: 'approved' },
             { value: 'changes_requested', hint: 'changes requested' }, { value: 'required', hint: 'waits for a required review' }, { value: 'none', hint: 'no review required' }] },
           { key: 'checks', hint: 'its checks', values: () => [{ value: 'failing', hint: 'a check failed' }, { value: 'pending', hint: 'still running' },
@@ -148,7 +149,7 @@ export function Toolbar({ f, q, setQ, onEnter, data, apply, pickLabel, pickAutho
           </DropdownMenuContent>
         </DropdownMenu>
         <DropdownMenu>
-          <MenuButton n={pushes} title="Filter by draft and by pushes" dataKey="more">Pushes</MenuButton>
+          <MenuButton n={pushes} title="Filter by draft, by pushes and by replies waiting on you" dataKey="more">Pushes</MenuButton>
           <DropdownMenuContent align="start" className="w-64">
             <DropdownMenuLabel className="text-xs text-muted-foreground">Drafts</DropdownMenuLabel>
             <DropdownMenuRadioGroup value={f.draft} onValueChange={(draft) => apply({ ...f, draft })}>
@@ -167,6 +168,17 @@ export function Toolbar({ f, q, setQ, onEnter, data, apply, pickLabel, pickAutho
                 {text}
               </DropdownMenuCheckboxItem>
             ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-xs text-muted-foreground">Replied</DropdownMenuLabel>
+            <DropdownMenuCheckboxItem
+              data-key="more:waiting"
+              title="Keeps the pull requests with review threads waiting on your reply: open, and the last word someone else's, on your pull request or in a thread you wrote in, among the last 20 threads (is:waiting)"
+              checked={f.waiting}
+              onSelect={keepOpen}
+              onCheckedChange={(waiting) => apply({ ...f, waiting })}
+            >
+              Waiting on your reply
+            </DropdownMenuCheckboxItem>
             <p className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">In any section, drafts and yours too</p>
           </DropdownMenuContent>
         </DropdownMenu>

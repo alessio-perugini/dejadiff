@@ -2537,6 +2537,7 @@ function viewMenu(page) {
   const bots = el('input', { type: 'checkbox', 'data-key': 'bots', onchange: (e) => setBots(page, e.target.checked) });
   const owners = el('input', { type: 'checkbox', 'data-key': 'tree:owners', onchange: (e) => setOwnersInPlace(page, !e.target.checked) });
   const generated = el('input', { type: 'checkbox', 'data-key': 'tree:generated', onchange: (e) => setGenInPlace(page, !e.target.checked) });
+  const autonext = el('input', { type: 'checkbox', 'data-key': 'autonext', onchange: (e) => setAutonext(page, e.target.checked) });
   const editor = seg(EDITORS.map(([name, text]) => [`editor:${name}`, text, () => {
     prefs.editor = name;
     updateView(page);
@@ -2573,6 +2574,8 @@ function viewMenu(page) {
       row('label', 'Show threads by bots', 'nobots', bots, 'Off, the files leave out the threads only apps wrote, as Copilot’s reviewer'),
       ownersRow,
       generatedRow,
+      row('label', 'Go to the next file not viewed after Viewed', 'autonext', autonext,
+        'Ticking Viewed, with v or its box, goes on to the next file not ticked, as ]u does'),
       row('div', 'Diff engine', 'engine=difftastic', engine, 'difftastic and delta render each file on the server'),
       row('div', 'Diff algorithm', 'algo=histogram', algo, 'How git pairs the lines of a file. Histogram anchors on lines that are rare in it, such as a signature, rather than on braces and blank lines, so a block that moved or grew reads as one. difftastic pairs lines its own way'),
       row('div', 'Editor', null, editor, 'Where Open in editor and go open a line, in the local clone set from the ⋯ menu'),
@@ -2595,6 +2598,7 @@ function viewMenu(page) {
     bots.disabled = prefs.threads === 'none';
     owners.checked = !prefs.ownersInPlace;
     generated.checked = !prefs.genInPlace;
+    autonext.checked = prefs.autonext;
     const { codeowners, generated: gen } = page.groupable || {};
     owners.disabled = !codeowners;
     ownersRow.title = codeowners ? `Grouped, the files come by code owner, as ${codeowners} says, yours first, in the tree and in the diff`
@@ -2622,7 +2626,7 @@ function viewMenu(page) {
     }
     templateRow.hidden = prefs.editor !== 'custom';
     dot.hidden = !prefs.split && !prefs.ws && prefs.algo === 'myers' && prefs.engine === 'builtin' && prefs.threads === 'open' && prefs.bots
-      && !prefs.ownersInPlace && !prefs.genInPlace;
+      && !prefs.ownersInPlace && !prefs.genInPlace && !prefs.autonext;
   };
   box.update();
   page.viewMenu = box;
@@ -2925,6 +2929,12 @@ function setGenInPlace(page, inPlace) {
   if (!page?.sel) return;
   updateView(page);
   load(page, true);
+}
+
+// setAutonext has Viewed go on to the next file not viewed, or stay.
+function setAutonext(page, on) {
+  prefs.autonext = on;
+  updateView(page);
 }
 
 function setOwnersInPlace(page, inPlace) {
@@ -6140,8 +6150,47 @@ function viewed() {
   if (!file?.prepare) return;
   const fromList = Boolean(keyFocus()?.section);
   file.prepare();
-  file.querySelector('label.viewed input').click();
+  // The focus goes on the file first: ticking it may go on to the next
+  // file not viewed (prefs.autonext), which takes the focus there.
   if (!fromList) file.focus({ preventScroll: true });
+  file.querySelector('label.viewed input').click();
+}
+
+// unviewed goes n files on not ticked Viewed, back when n is negative, in
+// the order the diff shows them, and round past either end, as vim's
+// search does: it opens the file and puts its header under the bars. With
+// the cursor in the Files tab it moves the cursor to the row of such a
+// file, or to the head of a folded group that holds one.
+function unviewed(n) {
+  const side = keyFocus()?.closest('.pr-side');
+  const inTree = Boolean(side) && !current.tree.hidden;
+  const items = inTree ? sideItems(side) : mainItems().filter((x) => x.isViewed);
+  const files = (x) => (x.section ? [x.section] : [...x.parentElement.querySelectorAll('li a')].map((a) => a.section).filter(Boolean));
+  const left = inTree ? (x) => files(x).some((f) => !f.isViewed()) : (x) => !x.isViewed();
+  if (!items.length) {
+    say('No files here', true);
+    return;
+  }
+  const cur = inTree ? items.indexOf(document.activeElement) : currentItem(items)[0];
+  // hits are the items left; from cur, n of them on, going round.
+  const hits = items.flatMap((x, i) => (left(x) ? [i] : []));
+  if (!hits.length) {
+    const all = current?.diffFind?.sections || items;
+    say(all.every((f) => !f.isViewed || f.isViewed()) ? 'Every file is viewed' : 'Every file shown is viewed');
+    return;
+  }
+  const before = hits.filter((i) => (n > 0 ? i <= cur : i < cur)).length;
+  const k = n > 0 ? before + n - 1 : before + n;
+  const item = items[hits[((k % hits.length) + hits.length) % hits.length]];
+  if (inTree) {
+    focusItem(item);
+  } else {
+    item.prepare();
+    item.setOpen(true);
+    jumpTo(item);
+  }
+  if (k < 0) say('search hit TOP, continuing at BOTTOM');
+  else if (k >= hits.length) say('search hit BOTTOM, continuing at TOP');
 }
 
 // gitHub opens the current file on GitHub, at the line at the top of the
@@ -6507,6 +6556,7 @@ const OPTIONS = {
   bots: { get: () => prefs.bots, set: (on) => setBots(current, on) },
   groupowners: { get: () => !prefs.ownersInPlace, set: (on) => setOwnersInPlace(current, !on) },
   groupgen: { get: () => !prefs.genInPlace, set: (on) => setGenInPlace(current, !on) },
+  autonext: { get: () => prefs.autonext, set: (on) => setAutonext(current, on) },
   engine: {
     list: ENGINES,
     get: () => prefs.engine,
@@ -6670,7 +6720,7 @@ function openInEditor() {
 export const keyActions = {
   step, goTo, half, toSide, toMain, search,
   openInEditor: codeOnly(openInEditor),
-  ...Object.fromEntries(Object.entries({ fold, foldAll, tab, again, hunk, viewed, gitHub, push, stackView, compare }).map(([k, run]) => [k, codeOnly(run)])),
+  ...Object.fromEntries(Object.entries({ fold, foldAll, tab, again, hunk, viewed, unviewed, gitHub, push, stackView, compare }).map(([k, run]) => [k, codeOnly(run)])),
   up,
   commitViewed: codeOnly(toggleCommitViewed),
   talk: () => current?.room && setRoom(current, !current.roomOpen),
@@ -6790,6 +6840,7 @@ export {
   threadKept,
   threadShown,
   threadsOf,
+  unviewed,
   up,
   updateView,
   view,

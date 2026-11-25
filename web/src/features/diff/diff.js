@@ -123,6 +123,64 @@ const EXPAND_MAX = 2000; // lines one request for a gap asks for, most the serve
 
 const fileKey = (f) => `${f.old}\0${f.new}`;
 
+// ---------- the lines on GitHub ----------
+
+const REPLAYED = 'No link: the left side is the old revision replayed onto the new base, a tree dejadiff wrote that GitHub does not have';
+const STACKED = 'No link: the diff of a stack folds its pull requests into one, which GitHub does not show';
+
+// gitHubOf is where the files and lines of diff d are on GitHub, or null for
+// the diff of a stack, whose sides GitHub has not got. The right side of the
+// pull request's head opens on its Files changed page, where a comment goes,
+// and so does its base on the left; any other commit opens the file as it
+// has it, at the line, in the numbers the diff shows. A file's anchor on
+// that page comes from pathAnchor, '' while there is none.
+function gitHubOf(pr, d) {
+  if (d.members) return null;
+  const repo = pr.url.replace(/\/pull\/\d+\/?$/, '');
+  const head = pr.revisions?.at(-1);
+  const onPR = Boolean(head) && d.to === head.sha;
+  const baseOnPR = onPR && d.from === head.base;
+  const files = (anchor, n = '') => `${pr.url}/files#diff-${anchor}${n}`;
+  // plain=1 keeps a Markdown file as text, where #L12 is a line.
+  const blob = (sha, path, n) => `${repo}/blob/${sha}/${path.split('/').map(encodeURIComponent).join('/')}${n ? `?plain=1#L${n}` : ''}`;
+  return {
+    line: (f, side, n, anchor) => {
+      if (side === '+') return { href: onPR && anchor ? files(anchor, `R${n}`) : blob(d.to, f.new, n) };
+      if (d.rebased) return { why: REPLAYED };
+      return { href: baseOnPR && anchor ? files(anchor, `L${n}`) : blob(d.from, f.old, n) };
+    },
+    file: (f, anchor) => {
+      if (onPR && anchor) return files(anchor);
+      if (f.status !== 'D') return blob(d.to, f.new);
+      return d.rebased ? null : blob(d.from, f.old);
+    },
+  };
+}
+
+// pathAnchor is the hex SHA-256 of a path, which names the file on the Files
+// changed page of a pull request. Browsers compute it only on a secure page,
+// as localhost is; elsewhere it is '', and links go to the file instead.
+async function pathAnchor(path) {
+  if (!globalThis.crypto?.subtle) return '';
+  const sum = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(path));
+  return [...new Uint8Array(sum)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// lineAt is the side and number of the line of a code cell, the number
+// shown before it: in split view the cell's own, in unified view the new
+// one, or the old one on a removed line. A hunk's band has none.
+function lineAt(code) {
+  const ln = code.previousElementSibling;
+  if (!ln?.matches('td.ln')) return null;
+  const split = code.closest('table').classList.contains('split');
+  const before = ln.previousElementSibling?.matches('td.ln') ? ln.previousElementSibling : null;
+  const left = split ? !ln.previousElementSibling : false;
+  const n = parseInt(ln.textContent, 10);
+  if (n > 0) return { side: left ? '-' : '+', n };
+  const o = !split && before && parseInt(before.textContent, 10);
+  return o > 0 ? { side: '-', n: o } : null;
+}
+
 // nearObserver tells elements, through their onNear, when they come within
 // a few screens of the viewport and when they leave it.
 function nearObserver(page) {
@@ -223,6 +281,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     return el('div', { class: 'empty' }, empty);
   }
   const loader = bodyLoader(page, d);
+  const gitHub = gitHubOf(page.pr, d);
   const conflicted = new Set(conflicts);
   const replayed = new Set(replays);
   // The files come folder by folder, each folder's own files before its
@@ -280,7 +339,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     if (autoOpen) budget -= lines;
     const conflict = (conflicted.has(f.new) && 'Did not replay cleanly onto the new base: the left side holds conflict markers')
       || (replayed.has(f.new) && 'Did not replay cleanly onto the pull request below: the right side holds conflict markers, or the side git kept');
-    const section = fileSection(f, { viewed, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves, owners, inGroup: Boolean(groups), lines: lineSource(page, d), onViewed: countViewed, comments, most,
+    const section = fileSection(f, { viewed, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves, owners, inGroup: Boolean(groups), lines: lineSource(page, d), onViewed: countViewed, comments, most, gitHub,
       again: !viewed.has(f) && Boolean(viewed.before?.(f)), baseTouched: touched.has(f.new) });
     section.triage = () => triage(f);
     sectionOf.set(f, section);
@@ -740,7 +799,7 @@ const BASE_TOUCHED = 'The base branch changed this file too between the two revi
 // fileSection is one file of a diff. Its header and body are built when it
 // first comes near the screen or is jumped to: until then a file costs one
 // empty element, however many files the diff has.
-function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previous, prTag, moves, owners, inGroup, lines, onViewed, comments, most = 1, again = false, baseTouched = false }) {
+function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previous, prTag, moves, owners, inGroup, lines, onViewed, comments, most = 1, again = false, baseTouched = false, gitHub }) {
   const wasViewed = marks.has(f);
   // What the file stands for before it is drawn: its height when this diff
   // was last drawn, else a guess from its line counts.
@@ -752,6 +811,28 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
   section.fileKey = fileKey(f);
   section.path = name;
   section.newPath = f.new;
+  // Where the file and its lines are on GitHub: its anchor on the Files
+  // changed page comes before the lines are drawn.
+  let anchor = '';
+  let gitHubLink = null;
+  if (gitHub) {
+    pathAnchor(f.new).then((a) => {
+      anchor = a;
+      if (gitHubLink) gitHubLink.href = gitHub.file(f, anchor);
+    });
+  }
+  const gitHubLine = (side, n) => (gitHub ? gitHub.line(f, side, n, anchor) : { why: STACKED });
+  // section.gitHub is where gx goes: the line at the top of the file in view,
+  // or the file when it is closed, not drawn or asked from the file tree.
+  section.gitHub = (whole) => {
+    if (!gitHub) return { why: STACKED };
+    const top = stickyOffset();
+    const code = !whole && isOpen() && [...(body?.querySelectorAll('td.code') || [])].find((c) => c.getBoundingClientRect().bottom > top && lineAt(c));
+    const at = code && lineAt(code);
+    if (at) return gitHubLine(at.side, at.n);
+    const href = gitHub.file(f, anchor);
+    return href ? { href } : { why: REPLAYED };
+  };
   let body = null;
   let notes = null; // the review threads on the file and your drafts for it
   let li = null;
@@ -789,7 +870,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
       return;
     }
     state = 'shown';
-    renderBody(body, f, res, near, moves, (start, count) => lines(f, start, count), comments);
+    renderBody(body, f, res, near, moves, (start, count) => lines(f, start, count), comments, gitHubLine);
     onShown?.();
     onShown = null;
   };
@@ -932,6 +1013,11 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
         openLine(pr, f.new, 1);
       },
     });
+    const href = gitHub?.file(f, anchor);
+    gitHubLink = href && el('a', {
+      class: 'btn small ctl', href, target: '_blank', rel: 'noopener', 'data-key': `github:${f.new}`,
+      title: 'The file on GitHub: in the pull request’s Files changed when the right side is its latest push, else at the commit (gx)',
+    }, 'GitHub ↗');
     const head = el('header', {
       class: 'file-head',
       onclick: (e) => {
@@ -940,7 +1026,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     }, fold, badge() || el('span', { class: 'fstatus-slot' }), pathLabel(f, name),
     prTags(true), ownerTags(), conflictTag(), baseTag(), genTag(), big, loadHint,
     movedLines > 0 && el('span', { class: 'moved', title: `${plural(movedLines, 'line')} moved within the diff are dimmed` }, `${num(movedLines)} moved`),
-    stat(), open, comment,
+    stat(), gitHubLink, open, comment,
     el('label', {
       class: 'viewed',
       title: marks.whole ? 'Marks the file viewed in every diff with this version of it, and on GitHub when it is the version of the latest push (v)'
@@ -1187,7 +1273,7 @@ function bodyLoader(page, d) {
 
 // renderBody draws a file's patch. In the built-in view a line's number takes
 // a review comment, by what the diff takes of them, comments.
-function renderBody(body, f, res, near, moves, fetchLines, comments) {
+function renderBody(body, f, res, near, moves, fetchLines, comments, gitHubLine) {
   body.drawsLine = () => false;
   if (res.html != null) {
     const lines = (res.html.match(/\n/g) || []).length + 1;
@@ -1353,6 +1439,24 @@ function renderBody(body, f, res, near, moves, fetchLines, comments) {
   // A Shift-click on a line's number picks lines, not text.
   body.onmousedown = (e) => {
     if (e.shiftKey && e.target.closest('td.ln[data-n], td.ln[data-o]')) e.preventDefault();
+  };
+  // The line under the pointer shows its actions at the right of its code:
+  // one set for the file, moved from line to line, so the rows carry none.
+  // Its link opens the line on GitHub, or says in its title why there is none.
+  const gitHubLink = el('a', { class: 'gh-line', target: '_blank', rel: 'noopener' });
+  const acts = el('span', { class: 'line-acts' }, gitHubLink);
+  body.onpointerover = (e) => {
+    const cell = e.target.closest?.('td.code, td.ln');
+    const code = cell?.matches('td.ln') ? (cell.closest('table.split') ? cell.nextElementSibling : cell.parentElement.lastElementChild) : cell;
+    if (!code?.matches('td.code') || acts.parentElement === code) return;
+    const at = lineAt(code);
+    if (!at) return;
+    const to = gitHubLine(at.side, at.n);
+    if (to.href) gitHubLink.href = to.href;
+    else gitHubLink.removeAttribute('href');
+    gitHubLink.title = to.why || `Line ${at.n} on GitHub (gx)`;
+    gitHubLink.setAttribute('aria-label', gitHubLink.title);
+    code.append(acts);
   };
   body.onclick = (e) => {
     if (e.target.closest('.open-editor')) {

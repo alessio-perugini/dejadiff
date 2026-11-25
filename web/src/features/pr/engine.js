@@ -6137,6 +6137,16 @@ function viewed() {
   if (!fromList) file.focus({ preventScroll: true });
 }
 
+// gitHub opens the current file on GitHub, at the line at the top of the
+// screen, or the whole file from the file tree.
+function gitHub() {
+  const file = currentFile();
+  const to = file?.gitHub?.(Boolean(keyFocus()?.section));
+  if (!to) say('No file here', true);
+  else if (to.why) say(to.why, true);
+  else window.open(to.href, '_blank', 'noopener');
+}
+
 // hunkStops are where ]c and [c stop in a file: the header rows of its hunks,
 // drawn, or in a chunk not drawn yet, which stands for its own; or the file
 // itself while it has none, not drawn yet or drawn by an external engine.
@@ -6560,7 +6570,7 @@ function openInEditor() {
 export const keyActions = {
   step, goTo, half, toSide, toMain, search,
   openInEditor: codeOnly(openInEditor),
-  ...Object.fromEntries(Object.entries({ fold, foldAll, tab, again, hunk, viewed, push, stackView, compare }).map(([k, run]) => [k, codeOnly(run)])),
+  ...Object.fromEntries(Object.entries({ fold, foldAll, tab, again, hunk, viewed, gitHub, push, stackView, compare }).map(([k, run]) => [k, codeOnly(run)])),
   up,
   commitViewed: codeOnly(toggleCommitViewed),
   talk: () => current?.room && setRoom(current, !current.roomOpen),

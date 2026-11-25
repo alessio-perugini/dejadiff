@@ -24,7 +24,7 @@ Sizes: S a few hours, M a day or two, L about a week.
 |---|---|---|---|---|
 | [#1](https://github.com/alessio-perugini/dejadiff/issues/1) | [Take the reviewed mark from my latest GitHub review](#1-take-the-reviewed-mark-from-my-latest-github-review) | now | S | done |
 | [#2](https://github.com/alessio-perugini/dejadiff/issues/2) | [Add review requests, review decision, checks and conflicts to the inbox](#2-add-review-requests-review-decision-checks-and-conflicts-to-the-inbox) | now | M | done |
-| [#3](https://github.com/alessio-perugini/dejadiff/issues/3) | [Add keyboard shortcuts and a link to the line on GitHub](#3-add-keyboard-shortcuts-and-a-link-to-the-line-on-github) | now | S | open |
+| [#3](https://github.com/alessio-perugini/dejadiff/issues/3) | [Add keyboard shortcuts and a link to the line on GitHub](#3-add-keyboard-shortcuts-and-a-link-to-the-line-on-github) | now | S | done |
 | [#4](https://github.com/alessio-perugini/dejadiff/issues/4) | [Show GitHub review threads on the diff (read only)](#4-show-github-review-threads-on-the-diff-read-only) | next | M | open |
 | [#5](https://github.com/alessio-perugini/dejadiff/issues/5) | [Keep per-file Viewed across pushes and browsers](#5-keep-per-file-viewed-across-pushes-and-browsers) | next | M | done |
 | [#6](https://github.com/alessio-perugini/dejadiff/issues/6) | [Search the diff and filter its files by path](#6-search-the-diff-and-filter-its-files-by-path) | next | M | open |
@@ -128,13 +128,13 @@ Shortcuts, ignored while typing in a text box: done, as vim's keys, which the *K
 - `:w`: mark the *to* revision reviewed
 - `?`: a dialog that lists them
 
-On each line of the right side, a link that opens it on GitHub: `https://github.com/<owner>/<repo>/pull/<n>/files#diff-<sha256(path)>R<line>` when the right side is the pull request's head, else the file at that commit (`/blob/<sha>/<path>#L<line>`), whose line numbers are the ones shown.
+On each line of the right side, a link that opens it on GitHub: `https://github.com/<owner>/<repo>/pull/<n>/files#diff-<sha256(path)>R<line>` when the right side is the pull request's head, else the file at that commit (`/blob/<sha>/<path>#L<line>`), whose line numbers are the ones shown. The left side's lines get the same at the left commit, or `L<line>` on the *Files changed* page when it is the base, but none when it was replayed onto a new base, a tree GitHub does not have. A file's header links the file, and `gx` opens the line in view.
 
 #### Done when
 
 - [x] Every shortcut above works and is listed by `?`.
 - [x] No shortcut fires inside an input, select or textarea.
-- [ ] The line link opens the same line on GitHub, for the head and for older revisions.
+- [x] The line link opens the same line on GitHub, for the head and for older revisions.
 
 ## Next: the core of a review tool
 

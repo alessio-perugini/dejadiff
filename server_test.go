@@ -843,6 +843,59 @@ func TestMarkViewed(t *testing.T) {
 	}
 }
 
+func TestMarkCommitViewed(t *testing.T) {
+	const a, b, gone = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccccccccccccccccccccccc"
+	tests := []struct {
+		name     string
+		path     string
+		body     string
+		wantCode int
+		want     []string
+	}{
+		{name: "mark", path: "o/r/1/commits/" + b, body: `{"viewed":true}`, wantCode: http.StatusOK, want: []string{a, b}},
+		{name: "mark again", path: "o/r/1/commits/" + a, body: `{"viewed":true}`, wantCode: http.StatusOK, want: []string{a}},
+		{name: "clear", path: "o/r/1/commits/" + a, body: `{"viewed":false}`, wantCode: http.StatusOK},
+		{name: "clear one not marked", path: "o/r/1/commits/" + b, body: `{}`, wantCode: http.StatusOK, want: []string{a}},
+		{name: "not a commit of the pull request", path: "o/r/1/commits/" + gone, body: `{"viewed":true}`, wantCode: http.StatusNotFound, want: []string{a}},
+		{name: "not a sha", path: "o/r/1/commits/main", body: `{"viewed":true}`, wantCode: http.StatusNotFound, want: []string{a}},
+		{name: "bad body", path: "o/r/1/commits/" + b, body: `{`, wantCode: http.StatusBadRequest, want: []string{a}},
+		{name: "not tracked", path: "o/r/2/commits/" + b, body: `{"viewed":true}`, wantCode: http.StatusNotFound, want: []string{a}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "state.json")
+			store, err := LoadStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref := PRRef{Owner: "o", Repo: "r", Number: 1}
+			revs := []Revision{{N: 1, SHA: b, Commits: []Commit{{SHA: a}, {SHA: b}}}}
+			if _, err := store.Upsert(ref.Key(), func(p *PR) { *p = PR{PRRef: ref, Revisions: revs, ViewedCommits: []string{a}} }); err != nil {
+				t.Fatal(err)
+			}
+			before, _ := store.Get(ref.Key())
+			req := httptest.NewRequest(http.MethodPost, "http://localhost/api/prs/"+tt.path+"/viewed", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			NewServer(&Tracker{store: store}, store).Handler().ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tt.wantCode, rec.Body)
+			}
+			reloaded, err := LoadStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := reloaded.Get(ref.Key()); !slices.Equal(got.ViewedCommits, tt.want) {
+				t.Errorf("viewed commits %v, want %v", got.ViewedCommits, tt.want)
+			}
+			if !slices.Equal(before.ViewedCommits, []string{a}) {
+				t.Errorf("the copy read before changed to %v", before.ViewedCommits)
+			}
+		})
+	}
+}
+
 // TestViewedOnGitHub checks what GitHub hears of the Viewed marks, and what
 // dejadiff takes of GitHub's: the marks of the whole file at the blob it has
 // in the pull request's diff there, and those only.

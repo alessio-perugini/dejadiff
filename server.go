@@ -84,6 +84,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/lines", s.fileLines)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/rangediff", s.rangeDiff)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/commits/{sha}", s.commit)
+	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/commits/{sha}/viewed", s.markCommitViewed)
 	mux.Handle("GET /", s.static())
 	return localOnly(mux)
 }
@@ -857,6 +858,33 @@ func (s *Server) markViewed(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	updated, err := s.store.Update(pr.Key(), func(p *PR) { p.markViewed(body.Path, body.OldBlob, body.Blob, body.From, body.Viewed) })
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+// markCommitViewed marks a commit of the pull request viewed, or clears its
+// mark. It stays in dejadiff: GitHub has no Viewed for a commit.
+func (s *Server) markCommitViewed(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	sha := r.PathValue("sha")
+	if !shaRe.MatchString(sha) || !pr.hasCommit(sha) {
+		writeError(w, http.StatusNotFound, fmt.Errorf("%s is not a commit of %s", sha, pr.Key()))
+		return
+	}
+	var body struct {
+		Viewed bool `json:"viewed"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	updated, err := s.store.Update(pr.Key(), func(p *PR) { p.markCommitViewed(sha, body.Viewed) })
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

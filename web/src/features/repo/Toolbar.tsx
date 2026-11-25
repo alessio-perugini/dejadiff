@@ -78,7 +78,7 @@ export function Toolbar({ f, q, setQ, onEnter, data, apply, pickLabel, pickAutho
           { key: 'author', hint: 'opened it', values: () => authors.map((a) => ({ value: a })) },
           { key: 'branch', hint: 'its branch holds' },
           { key: 'title', hint: 'its title holds' },
-          { key: 'is', hint: 'draft or ready', values: () => [{ value: 'draft', hint: 'drafts' }, { value: 'ready', hint: 'ready for review' }] },
+          { key: 'is', hint: 'draft, ready or snoozed', values: () => [{ value: 'draft', hint: 'drafts' }, { value: 'ready', hint: 'ready for review' }, { value: 'snoozed', hint: 'snoozed' }] },
         ]}
       />
       <>

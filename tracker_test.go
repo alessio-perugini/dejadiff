@@ -666,6 +666,31 @@ func TestPRUpdatedSinceSeen(t *testing.T) {
 	}
 }
 
+func TestPRAsleep(t *testing.T) {
+	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name   string
+		snooze Snooze
+		head   string
+		want   bool
+	}{
+		{name: "never snoozed", head: "b"},
+		{name: "until the next push, none yet", snooze: Snooze{Head: "b"}, head: "b", want: true},
+		{name: "until the next push, pushed since", snooze: Snooze{Head: "a"}, head: "b"},
+		{name: "until a date to come", snooze: Snooze{Head: "b", Until: now.Add(time.Hour)}, head: "b", want: true},
+		{name: "until a date passed", snooze: Snooze{Head: "b", Until: now.Add(-time.Hour)}, head: "b"},
+		{name: "until the date, now", snooze: Snooze{Head: "b", Until: now}, head: "b"},
+		{name: "until a date to come, pushed since", snooze: Snooze{Head: "a", Until: now.Add(time.Hour)}, head: "b"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := (PR{Snooze: tt.snooze}).asleep(tt.head, now); got != tt.want {
+				t.Errorf("asleep = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestBuildKeepsMarks(t *testing.T) {
 	g := newTestRepo(t)
 	base := g.commit(map[string]string{"f": "a\n"})

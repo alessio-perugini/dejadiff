@@ -1182,7 +1182,7 @@ func (s *Server) checks(w http.ResponseWriter, r *http.Request) {
 }
 
 // reviewers lists who reviewed the pull request and who GitHub waits for, as
-// GitHub has them now.
+// GitHub has them now, and which sets of code owners of its files approved.
 func (s *Server) reviewers(w http.ResponseWriter, r *http.Request) {
 	pr, ok := s.lookup(w, r)
 	if !ok {
@@ -1193,7 +1193,19 @@ func (s *Server) reviewers(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string][]Reviewer{"reviewers": reviewers})
+	resp := struct {
+		Reviewers []Reviewer      `json:"reviewers"`
+		Owners    *OwnerApprovals `json:"owners,omitempty"`
+	}{Reviewers: reviewers}
+	if latestBuilt(pr.Revisions) >= 0 {
+		repo, err := s.tracker.Repo(r.Context(), pr.PRRef)
+		if err != nil {
+			resp.Owners = &OwnerApprovals{Error: err.Error()}
+		} else {
+			resp.Owners = ownerApprovals(r.Context(), s.tracker.gh, repo, pr, reviewers)
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // requestReview asks GitHub for the review of a reviewer again, by login, a

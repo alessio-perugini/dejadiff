@@ -247,6 +247,8 @@ type openRow struct {
 	// Asks is "me" when GitHub waits for the viewer's own review, else the
 	// org/slug of a team of theirs it waits for, else empty, as asks tells it.
 	Asks string `json:"asks,omitempty"`
+	// AskedAt is when GitHub last asked that review, as askedAt tells it.
+	AskedAt time.Time `json:"askedAt,omitzero"`
 }
 
 // listed is a tracked pull request as the list sends it: its revisions
@@ -420,6 +422,20 @@ func asks(requested []string, me string, teams []string) string {
 	return ""
 }
 
+// askedAt is when GitHub last asked the review asked tells of, as asks
+// tells it, of me or of a team; zero when no review request says.
+func askedAt(sum PRSummary, asked, me string) time.Time {
+	if asked == "me" {
+		asked = me
+	}
+	for name, at := range sum.RequestedAt {
+		if asked != "" && strings.EqualFold(name, asked) {
+			return at
+		}
+	}
+	return time.Time{}
+}
+
 // keeps tells whether the filter keeps the pull requests of a status: any
 // when it names none. A status it does not know keeps nothing.
 func (f prFilter) keeps(status string) bool {
@@ -486,8 +502,10 @@ func reviewEffort(sum PRSummary, tracked *PR, sinceReview bool) (e Effort, known
 // creation, and effort-asc and effort-desc by the review effort the effort
 // filter goes by, its level first, then its minutes. Rows without a level go
 // last either way: those with nothing left to review, and those dejadiff has
-// no estimate for yet, which unestimated lists for the page to sync. Any other
-// by, and every tie, keeps the listing order.
+// no estimate for yet, which unestimated lists for the page to sync.
+// asked-asc puts the reviews asked of you or your team longest ago first,
+// asked-desc the latest, and the rows without one last. Any other by, and
+// every tie, keeps the listing order.
 func sortRows(rows []openRow, by string, sinceReview bool) (unestimated []int) {
 	switch by {
 	case "updated-asc":
@@ -496,6 +514,20 @@ func sortRows(rows []openRow, by string, sinceReview bool) (unestimated []int) {
 		slices.SortStableFunc(rows, func(a, b openRow) int { return cmp.Compare(b.Number, a.Number) })
 	case "created-asc":
 		slices.SortStableFunc(rows, func(a, b openRow) int { return cmp.Compare(a.Number, b.Number) })
+	case "asked-asc", "asked-desc":
+		slices.SortStableFunc(rows, func(a, b openRow) int {
+			switch za, zb := a.AskedAt.IsZero(), b.AskedAt.IsZero(); {
+			case za && zb:
+				return 0
+			case za:
+				return 1
+			case zb:
+				return -1
+			case by == "asked-desc":
+				return b.AskedAt.Compare(a.AskedAt)
+			}
+			return a.AskedAt.Compare(b.AskedAt)
+		})
 	case "effort-asc", "effort-desc":
 		var sized, rest []openRow
 		effort := map[int]Effort{}
@@ -612,6 +644,7 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 			row.Tracked = &pr
 		}
 		row.Asks = asks(sum.Requested, filter.me, filter.teams)
+		row.AskedAt = askedAt(sum, row.Asks, filter.me)
 		row.Status = prStatus(sum, row.Tracked, filter.me, row.Asks)
 		// The counts leave out the pull requests waiting for an effort
 		// estimate, as the rows do, until a sync sizes them.

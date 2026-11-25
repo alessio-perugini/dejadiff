@@ -9,7 +9,7 @@ import { num, plural, shortAge, when } from '@/lib/format';
 import { usePref } from '@/lib/prefs';
 import { prHash } from '@/lib/router';
 import { labelName, useEmoji } from '@/lib/server-info';
-import { snooze, SNOOZES, wakes } from '@/lib/snooze';
+import { snooze, snoozes, type Wake, wakes } from '@/lib/snooze';
 import type { Label, PR, Revision } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -233,8 +233,8 @@ function AskedAge({ asks, at, shortText }: { asks: string; at: string; shortText
 // the focus on it. Either changes the list, which onSnoozed reloads.
 function RowSnooze({ sum, tracked, o }: { sum: OpenRow; tracked: PR | null; o: RowOptions }) {
   if (!tracked) return null;
-  const set = (head: string, until?: Date) =>
-    snooze({ owner: o.owner, repo: o.repo, number: sum.number }, head, until).then(o.onSnoozed, (err: Error) => toast.error(err.message));
+  const set = (head: string, wake?: Wake) =>
+    snooze({ owner: o.owner, repo: o.repo, number: sum.number }, head, wake).then(o.onSnoozed, (err: Error) => toast.error(err.message));
   if (sum.status === 'snoozed') {
     return (
       <button
@@ -252,7 +252,7 @@ function RowSnooze({ sum, tracked, o }: { sum: OpenRow; tracked: PR | null; o: R
     <DropdownMenu>
       <DropdownMenuTrigger
         data-key={`snooze:#${sum.number}`}
-        title="Snooze: out of the inbox until its next push or a date"
+        title="Snooze: out of the inbox until its next push, a date, its checks passing or its approval"
         aria-label={`Snooze #${sum.number}`}
         className="shrink-0 rounded-md p-1 text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:hidden"
       >
@@ -260,8 +260,8 @@ function RowSnooze({ sum, tracked, o }: { sum: OpenRow; tracked: PR | null; o: R
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Snooze: a push wakes it anyway</DropdownMenuLabel>
-        {SNOOZES.map(([key, text, until]) => (
-          <DropdownMenuItem key={key} data-key={`snooze-${key}`} onSelect={() => set(sum.headOid, until())}>{text}</DropdownMenuItem>
+        {snoozes(sum.ci, sum.reviewDecision).map(([key, text, wake]) => (
+          <DropdownMenuItem key={key} data-key={`snooze-${key}`} onSelect={() => set(sum.headOid, wake())}>{text}</DropdownMenuItem>
         ))}
       </DropdownMenuContent>
     </DropdownMenu>

@@ -645,7 +645,26 @@ builder that keeps multi-platform images.
   drawn 400 lines at a time as you scroll, dropping what is far away. Files over 2000 changed
   lines start closed, lines over 1000 characters are cut until clicked. A
   diff of 2000 files and 280k changed lines opens in under half a second and
-  scrolls through a 120k-line file without stalling.
+  scrolls through a 120k-line file without stalling. The browser's own find
+  sees only the lines drawn, so `/` (or `Ctrl-F`, `Cmd-F` on a Mac) searches
+  the text of the whole diff on the server instead, in the patches the diff
+  shows, with its whitespace and algorithm options, whatever the engine:
+  open files and closed ones, lines drawn or not. The search is plain text,
+  in either case unless it holds an upper-case letter. `Enter` goes to the
+  first hit at the file on screen or after it, opening the file, drawing
+  the lines it is in and marking it, and says which it is, *3 of 17*; the
+  search stays open, `Enter` going to the next hit and `Shift-Enter` to the
+  one before, and after `Esc` `n`/`N` do. The hits of generated files come
+  after the others, and a search stops at 1,000 hits, which it says
+  (*1,000+*). With an external engine a hit goes to its file. The filter
+  box of the file tree keeps the files whose path holds a word or matches
+  a glob (`*`, `**`, `?`), and leaves out the ones that match a word after
+  a `!`: `*_test.go`, `api/*.go`, `!*_test.go`, `vendor/ !*.pb.go`. A
+  glob matches the file or a folder it is in, from any folder on, or from
+  the top with a leading `/`, and case does not count. It hides the files
+  it leaves out in the tree and the diff, and the search keeps to the
+  files it leaves. A second `Ctrl-F`, in the search, is the browser's own
+  find.
 - **Moved code**: lines removed in one place and added in another, within a
   file or across files, are dimmed in the built-in view. They are found
   much as `git diff --color-moved` finds them: runs with 20 letters or
@@ -816,11 +835,18 @@ box, and after `:` it names the usual commands until you type.
   `Ctrl-o`/`Ctrl-i` go back and forward. `go` opens the file in your
   editor at the line at the top of the screen, or its first line.
 - **Searching**: `/` focuses the filter box of the list, and `Enter` there
-  goes to the first pull request. On a pull request it finds a file by its
-  path, or a commit by its subject, as you type (lower case matches either
-  case), and `n`/`N` find the next and the previous. With the cursor in the
-  file tree, `/` focuses its filter box, which hides the files whose path
-  does not hold the text, in the tree and not in the diff, each group of
+  goes to the first pull request. On a diff it searches the text of the
+  whole diff (see *Massive diffs*), as `Ctrl-F` does: `Enter` goes to the
+  next hit and `Shift-Enter` to the one before, the search staying open
+  until `Esc`, and `n`/`N` go on after it; a second `Ctrl-F` there is the
+  browser's own find. `/path:` and a path finds a file by its path, and in
+  the Commits tab `/` a commit by its subject, as you type (lower case
+  matches either case), `n`/`N` the next and the previous. `/` keeps vim's
+  meaning, the text, and the path takes a prefix since the file tree's
+  filter finds a file by its path too. With the cursor in the
+  file tree, `/` focuses its filter box, which hides the files it leaves
+  out, with globs and `!` (see *Massive diffs*), in the tree and the diff,
+  each group of
   the tree saying how many of its files are left, *3 of 16*, without its
   lines, which count all 16; `Enter` or `↓`
   there goes to the first file left, or to the head of the folded group

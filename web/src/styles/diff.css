@@ -691,6 +691,10 @@
 :where(.pr-page, .pr-pop, .diff-scope) .mv-link::after { content: "↪ " attr(data-label); }
 @keyframes mv-flash { from { background: var(--o-accent-bg); } }
 :where(.pr-page, .pr-pop, .diff-scope) table.diff tr.flash td { animation: mv-flash 1.6s ease-out; }
+/* The hit of the search shown (showHit): a bar at its line's numbers, and the
+   text found marked as the browser's find marks it, over the diff's colours. */
+:where(.pr-page, .pr-pop, .diff-scope) table.diff tr.search-hit td.ln { box-shadow: inset 3px 0 0 var(--o-accent); }
+:where(.pr-page, .pr-pop, .diff-scope) mark.hit-mark { background: Mark; color: MarkText; border-radius: 2px; }
 /* The syntax colours of the built-in view (syntax.js), from the diff theme.
    Moved code keeps its muted text. The high contrast themes and Dracula
    keep changed words, on their strong highlights, in the text colour. */

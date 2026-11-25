@@ -533,8 +533,18 @@ func (t *Tracker) saveLists() {
 }
 
 func (t *Tracker) Repo(ctx context.Context, ref PRRef) (*Repo, error) {
-	dir := filepath.Join(t.reposDir, pathSegment(ref.Owner), pathSegment(ref.Repo+".git"))
+	dir := t.MirrorDir(RepoRef{Owner: ref.Owner, Repo: ref.Repo})
 	return OpenRepo(ctx, dir, fmt.Sprintf("https://github.com/%s/%s.git", ref.Owner, ref.Repo), t.gitEnv)
+}
+
+// MirrorDir is the directory of the bare mirror of a repository, absolute
+// when it can be made so: the checkout command the page copies fetches from it.
+func (t *Tracker) MirrorDir(r RepoRef) string {
+	dir := filepath.Join(t.reposDir, pathSegment(r.Owner), pathSegment(r.Repo+".git"))
+	if abs, err := filepath.Abs(dir); err == nil {
+		return abs
+	}
+	return dir
 }
 
 // pathSegment is a name as a directory of the mirrors: a name Windows keeps

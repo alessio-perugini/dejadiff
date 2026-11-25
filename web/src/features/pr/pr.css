@@ -307,6 +307,15 @@
 :where(.pr-page, .pr-pop) .reviewer-item { display: inline-flex; align-items: center; gap: 6px; }
 :where(.pr-page, .pr-pop) .reviewer-rev { color: var(--o-muted); font-size: var(--fs-sm); }
 :where(.pr-page, .pr-pop) a.reviewer-rev:hover { color: var(--o-fg); text-decoration: underline; }
+/* A set of code owners: the glyph of whether one of them approved, green
+   for an approval, the colour of a wait for none yet; can't tell is muted.
+   Its group in the tree and the diff wears the same glyph after its name. */
+:where(.pr-page, .pr-pop) .owner-set { display: inline-flex; align-items: center; gap: 4px; color: var(--o-fg); }
+:where(.pr-page, .pr-pop) button.owner-set { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+:where(.pr-page, .pr-pop) button.owner-set:hover { text-decoration: underline; }
+:where(.pr-page, .pr-pop) :is(.owner-set.checks-pass .ci, .owner-mark.checks-pass) { color: var(--o-add-fg); font-weight: 700; }
+:where(.pr-page, .pr-pop) :is(.owner-set.checks-skip .ci, .owner-mark.checks-skip) { color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .owner-mark:empty { display: none; }
 :where(.pr-page, .pr-pop) .pr-header .warn { margin-bottom: 0; }
 :where(.pr-page, .pr-pop) .pr-sub .branches .into { color: var(--o-fg-faint); }
 
@@ -2239,6 +2248,7 @@ dialog.review-box::backdrop { background: var(--o-backdrop); }
 :where(.pr-page, .pr-pop) .pr-header .pr-sub { margin: 0; padding: 10px 18px; border-top: 1px solid var(--o-border); }
 :where(.pr-page, .pr-pop) .pr-header .pr-sub:empty { display: none; }
 :where(.pr-page, .pr-pop) .pr-sub .reviewers { margin: 0; }
+:where(.pr-page, .pr-pop) .pr-sub .reviewers + .reviewers { margin-top: 8px; }
 :where(.pr-page, .pr-pop) .pr-header .reviewers-head { margin-right: 2px; color: var(--o-muted); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
 :where(.pr-page, .pr-pop) .pr-header :is(.warn, section.checks) { margin-left: 58px; }
 @media (max-width: 720px) {

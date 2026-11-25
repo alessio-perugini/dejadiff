@@ -503,13 +503,15 @@ async function loadReviewers(page) {
   const seq = (page.reviewersSeq = (page.reviewersSeq || 0) + 1);
   let reviewers;
   try {
-    reviewers = { list: (await api(prPath(page.pr) + '/reviewers')).reviewers || [] };
+    const got = await api(prPath(page.pr) + '/reviewers');
+    reviewers = { list: got.reviewers || [], owners: got.owners };
   } catch (err) {
-    reviewers = { list: page.reviewers?.list, error: err.message };
+    reviewers = { list: page.reviewers?.list, owners: page.reviewers?.owners, error: err.message };
   }
   if (current !== page || page.reviewersSeq !== seq) return;
   page.reviewers = reviewers;
   renderHeader(page);
+  paintOwnerMarks(page);
 }
 
 // reviewersLine says under the header who reviewed the pull request, with
@@ -606,20 +608,21 @@ function knownSize(page, from, to) {
 async function reRequest(page, login) {
   page.asking = { login };
   renderHeader(page);
-  let list;
+  let got;
   let error;
   try {
-    list = (await api(prPath(page.pr) + '/reviewers', { method: 'POST', body: { login } })).reviewers || [];
+    got = await api(prPath(page.pr) + '/reviewers', { method: 'POST', body: { login } });
   } catch (err) {
     error = err.message;
   }
   if (current !== page) return;
   page.asking = error ? { login, error } : null;
-  if (list) {
+  if (got) {
     page.reviewersSeq = (page.reviewersSeq || 0) + 1; // a read on its way is older
-    page.reviewers = { list };
+    page.reviewers = { list: got.reviewers || [], owners: got.owners };
   }
   renderHeader(page);
+  paintOwnerMarks(page);
 }
 
 // checksSummary counts the checks by result: 2 failing · 9 passing.
@@ -1439,7 +1442,7 @@ function renderHeader(page) {
         // its link, rather than a box over the diff.
         page.posted && field('Your review', el('a', { href: page.posted, target: '_blank', rel: 'noopener' }, 'Posted, see it on GitHub ↗')),
         pr.labels?.length > 0 && field('Labels', el('span', { class: 'labels' }, pr.labels.map((l) => labelChip(l))))),
-      el('div', { class: 'pr-sub' }, reviewersLine(page))),
+      el('div', { class: 'pr-sub' }, reviewersLine(page), ownersLine(page))),
     page.checksOpen && checksPanel(page),
     pr.syncError && el('div', { class: 'warn' }, `Last sync failed: ${pr.syncError}`),
     page.viewedErrors?.size > 0 && el('div', { class: 'warn' }, `Could not read Viewed from GitHub: ${
@@ -3776,6 +3779,106 @@ function groupNote(owners, g) {
     : `Files ${owners.file} gives you as code owner, yourself or through a team: GitHub asks your review of them`,
   `You are @${login}${teams.length ? `, in ${teams.map((t) => `@${t}`).join(', ')}` : ''}`,
   owners.error && `Your teams are not known: ${owners.error}`].filter(Boolean).join('\n');
+}
+
+// ---------- code owners' approvals ----------
+//
+// With the reviewers, the server says for each set of code owners of the
+// pull request's whole diff whether one of them approved: approved, waiting,
+// or unknown when it can't tell, as for a team whose members the token can't
+// read. The header has a chip for each set, and each owner group of the tree
+// and the diff the mark of its sets.
+
+const OWNER_STATES = {
+  approved: ['✓', 'pass', 'Approved'],
+  waiting: [GLYPHS.wait, 'wait', 'Waiting'],
+  unknown: ['?', 'skip', 'Can’t tell'],
+};
+
+// ownerSetTitle says who a set of owners is, how many files they own, and
+// who approved, who GitHub asks, or why dejadiff can't tell.
+function ownerSetTitle(path, s) {
+  const head = `${s.names.join(', ')}: code owner${s.names.length > 1 ? 's' : ''} of ${plural(s.files, 'file')}, as ${path} says`;
+  if (s.state === 'approved') return `${head}\nApproved by ${s.approvedBy.join(', ')}`;
+  if (s.state === 'unknown') return `${head}\nSomeone approved, but dejadiff can’t tell whether one of them did:\n${s.why}`;
+  return `${head}\nWaiting for one of them to approve; GitHub asks ${s.asked?.length ? s.asked.join(', ') : 'none of them'}`;
+}
+
+// ownerChip is a set of code owners in the header: the glyph of its state,
+// its owners, and who approved.
+function ownerChip(path, s) {
+  const [glyph, result] = OWNER_STATES[s.state];
+  const title = ownerSetTitle(path, s);
+  return el('span', { class: `owner-set checks-${result}`, title, 'aria-label': title },
+    el('span', { class: 'ci', 'aria-hidden': 'true' }, glyph), s.names.map(ownerName).join(', '),
+    s.state === 'approved' && el('span', { class: 'muted' }, ` by ${s.approvedBy.join(', ')}`));
+}
+
+// ownersLine says under the reviewers which sets of code owners approved
+// and which still block the merge. Past 3, the approved ones fold behind
+// their count until it is clicked. Nothing when the base has no CODEOWNERS.
+function ownersLine(page) {
+  const o = page.reviewers?.owners;
+  if (!o || (!o.error && !o.sets?.length)) return null;
+  const head = el('span', { class: 'reviewers-head' }, 'Code owners');
+  if (o.error) {
+    return el('p', { class: 'reviewers owners' }, head, el('span', { class: 'muted', title: o.error }, 'Can’t tell who approved'));
+  }
+  const approved = o.sets.filter((s) => s.state === 'approved');
+  const fold = approved.length > 3 && !page.ownersOpen;
+  const foldTitle = `Approved:\n${approved.map((s) => `${s.names.join(', ')} by ${s.approvedBy.join(', ')}`).join('\n')}`;
+  return el('p', { class: 'reviewers owners' }, el('span', { class: 'reviewers-group' }, head,
+    o.sets.filter((s) => s.state !== 'approved').map((s) => ownerChip(o.path, s)),
+    fold ? el('button', {
+      type: 'button',
+      class: 'owner-set checks-pass more',
+      title: foldTitle,
+      onclick: () => {
+        page.ownersOpen = true;
+        renderHeader(page);
+      },
+    }, el('span', { class: 'ci', 'aria-hidden': 'true' }, '✓'), `${num(approved.length)} approved`)
+      : approved.map((s) => ownerChip(o.path, s))));
+}
+
+// ownerSetKey names a set of owners as the server's sets and the groups do.
+const ownerSetKey = (names) => [...names].sort().join(' ');
+
+// ownerMark is the mark of a group of files by owner, filled by
+// paintOwnerMarks: it holds the sets of owners of its files.
+function ownerMark(page, files) {
+  if (page.sel?.stack) return null;
+  const keys = [...new Set(files.filter((f) => f.owners?.names.length).map((f) => ownerSetKey(f.owners.names)))];
+  if (!keys.length) return null;
+  const mark = el('span', { class: 'owner-mark', 'data-sets': keys.join('\n') });
+  paintMark(page, mark);
+  return mark;
+}
+
+// paintOwnerMarks fills the marks of the groups once the approvals are read.
+function paintOwnerMarks(page) {
+  if (current !== page) return;
+  for (const mark of app.querySelectorAll('.owner-mark')) paintMark(page, mark);
+}
+
+// paintMark shows on a group the state of its sets of owners: waiting if
+// one waits, else can't tell if one can't, else approved.
+function paintMark(page, mark) {
+  const o = page.reviewers?.owners;
+  const byKey = new Map((o?.sets || []).map((s) => [ownerSetKey(s.names), s]));
+  const sets = mark.dataset.sets.split('\n').map((k) => byKey.get(k)).filter(Boolean);
+  const state = ['waiting', 'unknown', 'approved'].find((st) => sets.some((s) => s.state === st));
+  if (!state) {
+    mark.replaceChildren();
+    mark.className = 'owner-mark';
+    mark.removeAttribute('title');
+    return;
+  }
+  const [glyph, result, word] = OWNER_STATES[state];
+  mark.className = `owner-mark ci checks-${result}`;
+  mark.title = `${word}\n${sets.map((s) => ownerSetTitle(o.path, s)).join('\n\n')}`;
+  mark.setAttribute('aria-label', mark.title);
+  mark.textContent = glyph;
 }
 
 // ---------- review ----------
@@ -6765,6 +6868,7 @@ export {
   num,
   openComposer,
   ownerGroups,
+  ownerMark,
   ownerName,
   ownership,
   pinKeeper,

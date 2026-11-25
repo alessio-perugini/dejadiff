@@ -99,7 +99,7 @@ Add them to the inbox: a *Needs your review* section, before *Changed since your
 #### Settled
 
 - *Needs your review* and *Needs your teams' review* are sections, and the CI glyph of a row is its checks chip.
-- A page of 25 still costs 1 point with `reviewDecision` and `mergeable`. Asking for `mergeable` makes GitHub check the merge, though, and a listing page of 100 then took it close to its 10 second limit, so the listing asks for 50 at a time.
+- A page of 25 still costs 1 point with `reviewDecision` and `mergeable`. `reviewDecision` is the slow one, as GitHub weighs the branch protection of each pull request: pages one after another took long enough for GitHub to give up on one, so a whole listing now asks for the numbers of the open pull requests first, then their details in batches of 25 asked all at once.
 - The *Review* menu filters by decision (approved or changes requested), failing checks and conflicts. The search takes GitHub's `review:` and adds `checks:` and `is:conflicting`.
 
 #### Done when

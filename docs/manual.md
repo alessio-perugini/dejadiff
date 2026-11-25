@@ -118,8 +118,10 @@ builder that keeps multi-platform images.
   requests moved or no longer open, and later GitHub is asked only for the
   pull requests updated since: first which ones, then the details of the
   open ones, in batches asked all at once, so the list after a day away
-  comes in a few seconds. Every poll lists them all again, which also
-  picks up labels renamed, recoloured or deleted. The tracked pull requests
+  comes in a few seconds. Every poll lists them all again, the same way:
+  first the numbers of the open ones, then their details in batches asked
+  all at once, about ten seconds for 200; this also picks up labels
+  renamed, recoloured or deleted. The tracked pull requests
   it shows unmoved count as synced, so opening one from the list does not
   ask GitHub again. Asking GitHub takes up to a few seconds, so meanwhile a
   page shows the list, and a pull request its stack, as dejadiff last

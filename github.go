@@ -32,13 +32,11 @@ const (
 	// The limit holds for each timeline connection of a query apart, and
 	// counts every event of the types asked, also those last: leaves out.
 	timelineLimit = 250
-	// listPageSize is how many open pull requests a page of the listing
-	// asks for. Asking whether each is mergeable makes GitHub check the
-	// merge, and pages of 100 then took it close to its 10 second limit.
-	listPageSize = 50
 	// summaryBatch is how many pull requests one query of summaries loads.
-	// Their queries run at once: a summary takes GitHub tens of milliseconds,
-	// so the updates of a day away come in about the time of one batch.
+	// Their queries run at once: a summary takes GitHub up to a tenth of a
+	// second, its review decision most of it, so a whole listing comes in
+	// about the time of one batch, where pages one after another took long
+	// enough for GitHub to give up on one.
 	summaryBatch = 25
 )
 
@@ -216,15 +214,16 @@ fragment Summary on PullRequest {
   ` + requestEventsField + `
 }`
 
-const openPullRequestsQuery = `query($owner: String!, $repo: String!, $first: Int!, $cursor: String) {
+// openPullRequestsQuery lists the numbers of the open pull requests, which
+// GitHub answers fast; their summaries come after, from summariesQuery.
+const openPullRequestsQuery = `query($owner: String!, $repo: String!, $cursor: String) {
   repository(owner: $owner, name: $repo) {
-    defaultBranchRef { name }
-    pullRequests(states: OPEN, first: $first, after: $cursor, orderBy: {field: CREATED_AT, direction: ASC}) {
+    pullRequests(states: OPEN, first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: ASC}) {
       pageInfo { hasNextPage endCursor }
-      nodes { ...Summary }
+      nodes { number }
     }
   }
-}` + summaryFragment
+}`
 
 // updatedPullRequestsQuery lists pull requests by last update, in any state,
 // with only what tells which got updated: GitHub answers it fast, and the
@@ -703,20 +702,18 @@ func dateTime(t time.Time) any {
 }
 
 // OpenPullRequests lists the open pull requests of a repository, most recently
-// updated first. It pages in creation order, which stays put while pull
-// requests get updated, and sorts afterwards. A page whose force pushes or
-// review requests reach the timeline limit is read again in smaller pages.
+// updated first: their numbers, paged in creation order, which stays put while
+// pull requests get updated, then their summaries, all the batches at once.
 func (g *GitHub) OpenPullRequests(ctx context.Context, owner, repo string) ([]PRSummary, error) {
-	var prs []PRSummary
+	var numbers []int
 	seen := map[int]bool{}
-	vars := map[string]any{"owner": owner, "repo": repo, "first": listPageSize}
+	vars := map[string]any{"owner": owner, "repo": repo}
 	for {
 		var data struct {
 			Repository *struct {
-				DefaultBranchRef *struct{ Name string }
-				PullRequests     struct {
+				PullRequests struct {
 					PageInfo gqlPageInfo
-					Nodes    []gqlSummary
+					Nodes    []struct{ Number int }
 				}
 			}
 		}
@@ -727,27 +724,27 @@ func (g *GitHub) OpenPullRequests(ctx context.Context, owner, repo string) ([]PR
 			return nil, fmt.Errorf("repository %s/%s not found", owner, repo)
 		}
 		list := data.Repository.PullRequests
-		first := vars["first"].(int)
-		if timelineEvents(list.Nodes) >= timelineLimit && first > 1 {
-			vars["first"] = first / 2
-			continue
-		}
-		vars["first"] = min(first*2, listPageSize)
-		trunk := ""
-		if data.Repository.DefaultBranchRef != nil {
-			trunk = data.Repository.DefaultBranchRef.Name
-		}
 		for _, n := range list.Nodes {
 			// A pull request opened while paging can shift a page and show up twice.
 			if !seen[n.Number] {
 				seen[n.Number] = true
-				prs = append(prs, n.summary(trunk))
+				numbers = append(numbers, n.Number)
 			}
 		}
 		if !list.PageInfo.HasNextPage {
 			break
 		}
 		vars["cursor"] = list.PageInfo.EndCursor
+	}
+	sums, err := g.summaries(ctx, owner, repo, numbers)
+	if err != nil {
+		return nil, err
+	}
+	var prs []PRSummary
+	for _, n := range numbers {
+		if s, ok := sums[n]; ok {
+			prs = append(prs, s)
+		}
 	}
 	slices.SortStableFunc(prs, func(a, b PRSummary) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
 	return prs, nil

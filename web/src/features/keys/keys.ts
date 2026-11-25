@@ -39,7 +39,8 @@ export const KEYS: [string, 'all' | 'list' | 'pr', string, Run][] = [
   ['gt', 'all', 'Next tab: Changes and Commits; in the left column Files and Revisions; on the list the next repository; n gt the nth',
     (n, counted) => act('tab', counted ? n : 0, 1)],
   ['gT', 'all', 'Previous tab', (n) => act('tab', 0, -n)],
-  ['/', 'all', 'Search: filter the list, find a file of the diff by its path, or filter the file tree', () => act('search')],
+  ['/', 'all', 'Search: the text of the diff, Enter for the next hit, Shift-Enter the one before; path: and a path finds a file; filter the list or the file tree', () => act('search')],
+  ['C-f', 'pr', 'Search the text of the diff, as /; again in the search, the browser\'s own find (Cmd-F on a Mac)', () => act('search')],
   [':', 'all', 'Command line', () => ask(':', { done: command, placeholder: 'w, q, e owner/repo#123, set; h lists them' })],
   ['C-o', 'all', 'Back', () => history.back()],
   ['C-i', 'all', 'Forward', () => history.forward()],
@@ -52,7 +53,7 @@ export const KEYS: [string, 'all' | 'list' | 'pr', string, Run][] = [
   ['V', 'pr', 'By commit: mark the commit viewed and go to the next one not viewed, or clear its mark', () => act('commitViewed')],
   [']r J', 'pr', 'Next push: what it changed; in a commit, the next commit', (n) => act('push', n)],
   ['[r K', 'pr', 'Previous push, or commit', (n) => act('push', -n)],
-  ['n', 'pr', 'Next match of the search', (n) => act('again', n)],
+  ['n', 'pr', 'Next match of the search, or hit of the text', (n) => act('again', n)],
   ['N', 'pr', 'Previous match', (n) => act('again', -n)],
   ['gs', 'pr', 'This pull request or the whole stack', () => act('stackView')],
   ['gc', 'pr', 'Conversations: the review threads, to read and answer, j and k through them; again, back to the code', () => act('talk')],
@@ -127,6 +128,12 @@ export function onKey(e: KeyboardEvent) {
     return;
   }
   const target = e.target as HTMLElement;
+  // Ctrl-F searches the diff shown; in a text box, the command line's
+  // search among them, it is the browser's find.
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+    if (!isTextBox(target) && !inOverlay(target) && !paletteOpen.get() && !helpOpen.get() && pageActions().findText?.()) e.preventDefault();
+    return;
+  }
   if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey && target?.matches?.('[data-nav-item], section[data-file], [data-enter]')) {
     if (pageActions().enter?.(target)) e.preventDefault();
     return;

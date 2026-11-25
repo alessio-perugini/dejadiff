@@ -35,6 +35,8 @@ import {
   rangeDiffCounts,
   rangeDiffEntries,
   rangeDiffView,
+  searchText,
+  showHit,
   sizes,
   readSizes,
 } from '@/features/diff/diff.js';
@@ -59,7 +61,12 @@ const cmdline = {
 };
 const showHints = () => {};
 const resetKeys = () => {};
-let lastSearch = '';
+// lastSearch is the last search, of a file by its path or of the text of
+// the diff (text), for n and N; textSearch the hits of the last search of the
+// text, of the diff and the filter they were found in.
+let lastSearch = { q: '', text: false };
+let textSearch = null;
+let textSeq = 0;
 
 const labelName = (name) => name.replace(/\s*:([\w+-]+):/g, (_, code) => (emojiStore.get()[code] ? ` ${emojiStore.get()[code]}` : '')).trim() || name;
 const labelText = (name) => el('span', { class: 'label-name', 'data-name': name }, labelName(name));
@@ -5672,7 +5679,7 @@ function moveFocus({ box, items }, n) {
 }
 
 // mainItems are the files of the diff, or the commits of the Commits tab.
-const mainItems = () => (current?.content ? [...current.content.querySelectorAll('section.file, .rd-entry')] : []);
+const mainItems = () => (current?.content ? [...current.content.querySelectorAll('section.file:not([hidden]), .rd-entry')] : []);
 
 // itemAt finds the last of items that starts under the bars or above them,
 // -1 when none does, and whether it starts right there.
@@ -6086,9 +6093,9 @@ function up() {
 }
 
 // search filters the list, in its box, or the file tree, in its box, with
-// the cursor in the tree. On a pull request it finds a file by its path, or
-// a commit of the Commits tab by its subject, as the pattern is typed: in
-// lower case it matches either case. Escape goes back.
+// the cursor in the tree. On a pull request it searches the command line's
+// pattern (searchDiff): the text of the diff's lines, or a commit of the
+// Commits tab by its subject.
 function search() {
   if (current?.roomOpen) {
     current.room.classList.remove('reading');
@@ -6101,24 +6108,52 @@ function search() {
     box?.select();
     return;
   }
+  searchDiff();
+}
+
+const PATH_PREFIX = 'path:';
+
+// textShown tells whether the page shows a diff whose text / searches.
+const textShown = (page) => Boolean(page?.diffFind?.box.isConnected) && !page.roomOpen;
+
+// searchDiff asks for a pattern in the command line. On a diff it is a text
+// its lines hold, as vim's / is, which Enter finds and goes to, the next hit
+// at each Enter and the one before at Shift-Enter, the line staying open
+// until Escape. After path: it finds a file by its path instead, as the
+// pattern is typed, and so does it a commit by its subject in the Commits
+// tab: in lower case it matches either case. Escape goes back.
+function searchDiff() {
   const items = mainItems();
   if (!items.length) return;
+  const text = textShown(current);
+  const pathOf = (q) => (!text ? q : q.startsWith(PATH_PREFIX) ? q.slice(PATH_PREFIX.length) : null);
   const start = Math.max(currentItem(items)[0], 0);
   const from = window.scrollY;
   let found = null;
+  let jumped = false;
   ask('/', {
+    placeholder: text ? `a text of the diff, or ${PATH_PREFIX} and a file's path` : undefined,
+    keep: (q) => Boolean(q) && pathOf(q) === null,
     input: (q) => {
-      found = q ? find(items, q, start, 1, false) : null;
+      const p = pathOf(q);
+      found = p ? find(items, p, start, 1, false) : null;
       if (found) scrollToFile(items[found.i]);
-      else window.scrollTo({ top: from });
-      cmdline.classList.toggle('error', Boolean(q) && !found);
+      else if (!jumped) window.scrollTo({ top: from });
+      cmdline.classList.toggle('error', Boolean(p) && !found);
     },
-    done: (q) => {
-      if (!q) {
+    done: (q, back) => {
+      const p = pathOf(q);
+      if (p === null) {
+        jumped = true;
+        if (textSearch && textSearch.q === q && fresh(textSearch)) stepText(back ? -1 : 1);
+        else runText(current, q, back ? -1 : 1);
+        return;
+      }
+      if (!p) {
         again(1);
         return;
       }
-      lastSearch = q;
+      lastSearch = { q: p, text: false };
       if (!found) {
         window.scrollTo({ top: from });
         say(`Pattern not found: ${q}`, true);
@@ -6127,8 +6162,69 @@ function search() {
       jumpTo(items[found.i]);
       if (found.wrapped) say('search hit BOTTOM, continuing at TOP');
     },
-    cancel: () => window.scrollTo({ top: from }),
+    cancel: () => {
+      if (!jumped) window.scrollTo({ top: from });
+      else if (textSearch?.hits.length) sayHit();
+    },
   });
+}
+
+// fresh tells whether the hits of a search are still those of the diff
+// shown: the same diff, drawn the same way, through the same filter.
+const fresh = (s) => s.box === current?.diffFind?.box && s.filter === (current.treeQuery || '');
+
+// runText searches the text of the diff for q, and goes to the first hit at
+// the file on screen or after it, the last one before it when dir is -1.
+async function runText(page, q, dir) {
+  lastSearch = { q, text: true };
+  const seq = ++textSeq;
+  say(`Searching for ${q}…`);
+  let res;
+  try {
+    res = await searchText(page, q);
+  } catch (err) {
+    if (seq === textSeq) say(`Could not search: ${err.message}`, true);
+    return;
+  }
+  if (seq !== textSeq || current !== page || !textShown(page)) return;
+  textSearch = { q, ...res, at: -1, box: page.diffFind.box, filter: page.treeQuery || '' };
+  if (!res.hits.length) {
+    say(`Pattern not found: ${q}`, true);
+    return;
+  }
+  const items = mainItems();
+  const at = new Map(items.map((x, i) => [x, i]));
+  const cur = Math.max(currentItem(items)[0], 0);
+  const k = dir > 0 ? res.hits.findIndex((h) => at.get(h.section) >= cur) : res.hits.findLastIndex((h) => at.get(h.section) < cur);
+  textSearch.at = k >= 0 ? k : dir > 0 ? 0 : res.hits.length - 1;
+  showHit(res.hits[textSearch.at]);
+  sayHit();
+}
+
+// stepText goes n hits on from the one shown, back when n is negative, going
+// around the end; a search of hits no longer fresh runs again.
+function stepText(n) {
+  const s = textSearch;
+  if (!s || !fresh(s)) {
+    runText(current, lastSearch.q, Math.sign(n));
+    return;
+  }
+  if (!s.hits.length) {
+    say(`Pattern not found: ${s.q}`, true);
+    return;
+  }
+  const len = s.hits.length;
+  const to = s.at + n;
+  s.at = ((to % len) + len) % len;
+  showHit(s.hits[s.at]);
+  sayHit(to >= len ? 'search hit BOTTOM, continuing at TOP' : to < 0 ? 'search hit TOP, continuing at BOTTOM' : '');
+}
+
+// sayHit tells which hit is shown, of how many: 3 of 17.
+function sayHit(note = '') {
+  const s = textSearch;
+  const of = s.capped ? `${num(s.hits.length)}+, the search stops there` : num(s.hits.length);
+  say(`/${s.q}  ${num(s.at + 1)} of ${of}${note ? ` · ${note}` : ''}`);
 }
 
 // find looks for q in the names of items, from item from on in steps of dir,
@@ -6150,8 +6246,12 @@ function find(items, q, from, dir, skip) {
 // negative, as n and N do.
 function again(n) {
   if (!onPR()) return;
-  if (!lastSearch) {
+  if (!lastSearch.q) {
     say('No previous search', true);
+    return;
+  }
+  if (lastSearch.text && textShown(current)) {
+    stepText(n);
     return;
   }
   const items = mainItems();
@@ -6160,9 +6260,9 @@ function again(n) {
   let i = cur < 0 && n > 0 ? -1 : Math.max(cur, 0);
   let wrapped = false;
   for (let k = 0; k < Math.abs(n); k++) {
-    const found = find(items, lastSearch, i, Math.sign(n), true);
+    const found = find(items, lastSearch.q, i, Math.sign(n), true);
     if (!found) {
-      say(`Pattern not found: ${lastSearch}`, true);
+      say(`Pattern not found: ${lastSearch.q}`, true);
       return;
     }
     i = found.i;
@@ -6170,7 +6270,7 @@ function again(n) {
   }
   jumpTo(items[i]);
   if (wrapped) say(n > 0 ? 'search hit BOTTOM, continuing at TOP' : 'search hit TOP, continuing at BOTTOM');
-  else say(`/${lastSearch}`);
+  else say(`/${lastSearch.q}`);
 }
 
 // write marks what the page shows reviewed, as its button does: the revision
@@ -6345,6 +6445,13 @@ export const keyActions = {
   up,
   commitViewed: codeOnly(toggleCommitViewed),
   talk: () => current?.room && setRoom(current, !current.roomOpen),
+  // Ctrl-F searches the text of a diff shown, and leaves the rest to the
+  // browser's find, as a second Ctrl-F in the search does.
+  findText: () => {
+    if (!textShown(current)) return false;
+    searchDiff();
+    return true;
+  },
   enter: (item) => {
     if (!item.matches?.('section.file, .rd-entry')) return false;
     enter(item);

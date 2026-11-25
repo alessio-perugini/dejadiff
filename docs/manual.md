@@ -402,6 +402,18 @@ builder that keeps multi-platform images.
   has it marked at the blob it has on top of the stack, and ticking it
   marks it on the members whose own changes touch it. A mark made in one
   diff does not undo one made at another blob in another.
+- **Next file not viewed**: `]u` and `[u` go to the next or previous file
+  not ticked *Viewed*, in the order the diff shows them, the groups of code
+  owners and generated files too, opening it and putting its header under
+  the bars; `3]u` goes three on. Past the last file they go round to the
+  first, saying so at the bottom of the window as vim's search does
+  (*search hit BOTTOM, continuing at TOP*), and with every file viewed they
+  say *Every file is viewed* and stay. With the cursor in the *Files* tab
+  they move it to the row of such a file, or the head of a folded group
+  holding one. *Go to the next file not viewed after Viewed* in the *View*
+  menu, or `:set autonext`, has ticking *Viewed*, with `v` or its box, go on
+  to the next file not viewed; it is off until you turn it on, and the
+  browser remembers it.
 - **Viewed on GitHub**: the marks of the whole file at the blob it has in
   the pull request's diff on GitHub, from the merge base to the latest push,
   are GitHub's own *Viewed*. Opening a pull request, and syncing it, read
@@ -817,6 +829,8 @@ box, and after `:` it names the usual commands until you type.
 - **Reviewing**: `]c`/`[c` go to the next or previous hunk, through the open
   files; with difftastic or delta, which draw no hunks, from file to file.
   `v` ticks Viewed, of the file or, with the focus on it, the description.
+  `]u`/`[u` go to the next or previous file not viewed, going round past
+  either end (see *Next file not viewed*); in the *Files* tab, to its row.
   `gx` opens the current file on GitHub at the line at the top of the
   screen, or the whole file from the file tree. `]r`/`[r`, or `J`/`K`, step through the pushes, showing
   what each one changed; in a commit, through the commits of its revision.
@@ -862,7 +876,7 @@ box, and after `:` it names the usual commands until you type.
   pull request or a repository, `:e` alone syncs this one, `:e!` rebuilds
   every revision. `:12` goes to item 12. `:set split`, `nosplit`, `ws`
   (`iwhite`), `nows`, `threads=all` (or `open`, `none`), `nobots`,
-  `nogroupowners`, `nogroupgen`, `engine=delta`, `algo=histogram`, `theme=dark`, `difftheme=dracula`
+  `nogroupowners`, `nogroupgen`, `autonext`, `engine=delta`, `algo=histogram`, `theme=dark`, `difftheme=dracula`
   change the options, `:set` alone lists them, and
   `:colo dracula` sets the diff theme.
 - **Everything else**: `Tab` reaches every control, `Space` and `Enter` use

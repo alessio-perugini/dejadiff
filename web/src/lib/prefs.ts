@@ -12,6 +12,8 @@ export interface Prefs {
   diffTheme: string;
   genInPlace: boolean;
   ownersInPlace: boolean;
+  // Viewed goes on to the next file not viewed, as ]u does.
+  autonext: boolean;
   // The sidebar folded on the list and on a pull request, apart.
   sidebarHidden: boolean;
   prSidebarHidden: boolean;
@@ -42,6 +44,7 @@ const KEYS: Record<keyof Prefs, [string, unknown]> = {
   diffTheme: ['dejadiff:diff-theme', 'auto'],
   genInPlace: ['dejadiff:generated-in-place', false],
   ownersInPlace: ['dejadiff:owners-in-place', false],
+  autonext: ['dejadiff:autonext', false],
   sidebarHidden: ['dejadiff:sidebar-hidden', false],
   prSidebarHidden: ['dejadiff:pr-sidebar-hidden', true],
   flat: ['dejadiff:flat', false],

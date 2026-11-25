@@ -45,6 +45,9 @@ export interface KeyActions {
   // ]c / [c, v, ]r J / [r K, gs, -, c on a pull request.
   hunk(n: number): void;
   viewed(): void;
+  // V: in a commit stepped through as one of a range's, mark it viewed and
+  // go on to the next one not viewed, or clear its mark.
+  commitViewed(): void;
   push(n: number): void;
   stackView(): void;
   up(): void;
@@ -59,7 +62,8 @@ export interface KeyActions {
   item(n: number): void;
   set(option: string, value: string | boolean): boolean;
   // hintMode picks the keys the idle command line shows: 'pr', 'commits'
-  // (the Commits tab), 'commit' (one commit), 'stack', 'compose' (a comment
+  // (the Commits tab), 'commit' (one commit), 'bycommit' (a commit stepped
+  // through as one of a range's), 'stack', 'compose' (a comment
   // box has the focus), 'why' (the box says why a line takes no comment).
   hintMode(): string;
 }

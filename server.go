@@ -62,6 +62,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}", s.getPR)
 	mux.HandleFunc("DELETE /api/prs/{owner}/{repo}/{number}", s.deletePR)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/sync", s.syncPR)
+	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/changed", s.changed)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/reviewed", s.markReviewed)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/seen", s.markSeen)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/viewed", s.markViewed)
@@ -757,6 +758,28 @@ func (s *Server) sync(w http.ResponseWriter, r *http.Request, ref PRRef, force b
 		return
 	}
 	writeJSON(w, http.StatusOK, pr)
+}
+
+// changed tells the open page of a pull request whether GitHub has anything
+// new for it, for the page to sync then. The page passes back the ETag of
+// the last answer, so asking costs no rate limit while nothing changes; with
+// none, the first time, what GitHub has is compared with the last sync.
+func (s *Server) changed(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	etag := r.URL.Query().Get("etag")
+	c, err := s.tracker.gh.PullRequestChange(r.Context(), pr.PRRef, etag)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	changed := c.Changed
+	if etag == "" {
+		changed = c.Head != pr.head() || c.UpdatedAt.After(pr.SyncedAt)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"etag": c.ETag, "changed": changed})
 }
 
 // markSeen records the head the pull request page shows, so the list can

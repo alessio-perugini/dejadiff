@@ -1488,6 +1488,27 @@ async function syncNow(page, force) {
   loadStack(page);
 }
 
+// The pull request open syncs when GitHub has anything new for it: a push,
+// a comment, a review. checkChanged asks every CHANGES_EVERY while the tab
+// is shown, and when it is shown again, passing back the ETag of GitHub's
+// last answer, so asking costs no rate limit while nothing changes.
+const CHANGES_EVERY = 30_000;
+async function checkChanged() {
+  const page = current;
+  if (!page?.pr || page.syncing || document.visibilityState !== 'visible') return;
+  let res;
+  try {
+    res = await api(prPath(page.pr) + '/changed' + (page.etag ? '?etag=' + encodeURIComponent(page.etag) : ''));
+  } catch {
+    return; // the server or GitHub is down: the next tick asks again
+  }
+  if (current !== page) return;
+  page.etag = res.etag;
+  if (res.changed) syncNow(page, false);
+}
+setInterval(checkChanged, CHANGES_EVERY);
+document.addEventListener('visibilitychange', checkChanged);
+
 async function markReviewed(page, sha) {
   try {
     page.pr = await api(prPath(page.pr) + '/reviewed', { method: 'POST', body: { sha } });

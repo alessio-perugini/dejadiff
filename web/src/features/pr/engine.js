@@ -520,17 +520,23 @@ function reviewersLine(page) {
 
 // reviewerChip is a reviewer: the glyph of their verdict, or of the wait,
 // their name, and the revision they reviewed when it is not the head. It
-// links to their review.
+// links to their review, and the revision to what they have not seen. On
+// your own pull request, one who reviewed an older commit and is not asked
+// again has Re-request beside them.
 function reviewerChip(page, r) {
   const verdict = VERDICTS[r.state] || [r.state ? r.state.toLowerCase() : '', '', 'skip'];
-  const rev = r.commit && r.commit !== headOf(page.pr) && (page.pr.revisions || []).find((v) => v.sha === r.commit);
-  const of = !r.commit || r.commit === headOf(page.pr) ? '' : rev ? ` on r${rev.n}` : ' on an older commit';
+  const older = Boolean(r.commit) && r.commit !== headOf(page.pr);
+  // A commit pushed again is the latest revision of it: what came after.
+  const rev = older && (page.pr.revisions || []).findLast((v) => v.sha === r.commit);
+  const of = !older ? '' : rev ? ` on r${rev.n}` : ' on an older commit';
   const did = r.state ? `${verdict[0]}${of}${r.at ? ', ' + ago(r.at) : ''}` : '';
-  const title = r.requested
+  const unknown = older && !rev ? `\nThat commit is not a revision dejadiff has: it can’t show what ${r.login} has not seen` : '';
+  const title = (r.requested
     ? `${r.team ? 'Team ' : ''}${r.login}: review requested${did ? `; last ${did}` : ''}`
-    : `${r.login}: ${did}`;
+    : `${r.login}: ${did}`) + unknown;
   const result = r.requested ? 'wait' : verdict[2];
-  return el(r.url ? 'a' : 'span', {
+  const asking = page.asking?.login === r.login && !page.asking.error;
+  return el('span', { class: 'reviewer-item' }, el(r.url ? 'a' : 'span', {
     class: `reviewer checks-${result}`,
     href: r.url || null,
     target: r.url ? '_blank' : null,
@@ -542,8 +548,70 @@ function reviewerChip(page, r) {
   // on its corner.
   el('span', { class: 'face' }, r.team ? el('span', { class: 'avatar team hue-avatar', style: `--hue: ${hueOf(r.login)}`, 'aria-hidden': 'true' }, r.login.split('/').pop().charAt(0)) : avatar(r.login),
     el('span', { class: 'ci', 'aria-hidden': 'true' }, r.requested ? GLYPHS.wait : verdict[1])),
-  r.team ? el('span', {}, r.login) : el('b', {}, r.login),
-  rev && el('span', { class: 'reviewer-rev' }, `r${rev.n}`));
+  r.team ? el('span', {}, r.login) : el('b', {}, r.login)),
+  rev && unseenLink(page, r, rev),
+  older && !r.requested && mine(page) && el('button', {
+    type: 'button',
+    class: 'btn small ctl',
+    'data-key': `rerequest-${r.login}`,
+    disabled: Boolean(page.asking && !page.asking.error),
+    title: `Ask ${r.login} for a review again: GitHub notifies them and waits for them`,
+    onclick: () => reRequest(page, r.login),
+  }, asking ? 'Asking…' : 'Re-request'));
+}
+
+// mine tells whether you opened the pull request, once GitHub said who you are.
+const mine = (page) => Boolean(page.me?.login) && page.pr.author?.toLowerCase() === page.me.login.toLowerCase();
+
+// unseenLink is the revision a reviewer reviewed, older than the head, as a
+// link to what they have not seen: the compare from it to the latest
+// revision, its size in the title when the page knows it already.
+function unseenLink(page, r, rev) {
+  const latest = available(page.pr).at(-1);
+  if (rev.missing || !latest || latest.n <= rev.n) {
+    return el('span', { class: 'reviewer-rev', title: `r${rev.n} is no longer on GitHub: dejadiff can’t show what ${r.login} has not seen` }, `r${rev.n}`);
+  }
+  const size = knownSize(page, rev, latest);
+  const title = `What ${r.login} has not seen: r${rev.n} → r${latest.n}${size ? ` · ${size}` : ''}`;
+  return el('a', { class: 'reviewer-rev', href: prHash(page.pr, { from: rev.n, to: latest.n }), title, 'aria-label': title }, `r${rev.n}`);
+}
+
+// knownSize is how big the compare from one revision to another is, when the
+// page has it without asking: the diff of it it keeps, the estimate since
+// your review, or the size of a push it compares. Otherwise nothing.
+function knownSize(page, from, to) {
+  const params = diffParams();
+  const query = params.toString();
+  params.set('from', from.n);
+  params.set('to', to.n);
+  const d = page.cache?.get(`${prPath(page.pr)}/diff?${params}`);
+  if (d && !d.then) return [plural(d.files?.length || 0, 'file'), effortBrief(d.effort)].filter(Boolean).join(' · ');
+  const since = page.pr.sinceReview;
+  if (since?.from === from.sha && since.to === to.sha && since.level) return effortBrief(since);
+  const pushes = page.cache?.get(`${prPath(page.pr)}/pushes${query ? `?${query}` : ''}`);
+  const push = Array.isArray(pushes) && pushes.find((p) => p.n === to.n && p.from === from.n && !p.missing && !p.error);
+  return push ? pushSize(push) : '';
+}
+
+// reRequest asks GitHub for a reviewer's review again, and shows them waited
+// for, or why GitHub would not.
+async function reRequest(page, login) {
+  page.asking = { login };
+  renderHeader(page);
+  let list;
+  let error;
+  try {
+    list = (await api(prPath(page.pr) + '/reviewers', { method: 'POST', body: { login } })).reviewers || [];
+  } catch (err) {
+    error = err.message;
+  }
+  if (current !== page) return;
+  page.asking = error ? { login, error } : null;
+  if (list) {
+    page.reviewersSeq = (page.reviewersSeq || 0) + 1; // a read on its way is older
+    page.reviewers = { list };
+  }
+  renderHeader(page);
 }
 
 // checksSummary counts the checks by result: 2 failing · 9 passing.
@@ -1007,6 +1075,8 @@ async function openPR(owner, repo, number) {
     page.me = me;
     // Conversations tells your threads once it knows you.
     if (current === page && page.threadPanel) renderRoom(page);
+    // Re-request shows on your own pull request once it knows you.
+    if (current === page && page.reviewers) renderHeader(page);
     if (current === page && page.blind) load(page, true);
   });
   const last = lastRepoStore.get() || '';
@@ -1346,6 +1416,7 @@ function renderHeader(page) {
       [...page.viewedErrors].map(([n, msg]) => (n === pr.number ? msg : `#${n}: ${msg}`)).join('; ')}`),
     page.threads?.error && el('div', { class: 'warn' }, `Could not read the review threads from GitHub: ${page.threads.error}`),
     page.reviewers?.error && el('div', { class: 'warn' }, `Could not read the reviewers from GitHub: ${page.reviewers.error}`),
+    page.asking?.error && el('div', { class: 'warn' }, `Could not ask ${page.asking.login} for a review again: ${page.asking.error}`),
     pendingOnGitHub(page) && el('div', { class: 'warn' },
       'You have a review pending on GitHub: dejadiff can’t post yours until you submit or discard that one there.'))));
   watchTitle(page);

@@ -73,6 +73,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/threads/{id}/unresolve", s.resolveThread(false))
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/checks", s.checks)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/reviewers", s.reviewers)
+	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/reviewers", s.requestReview)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/conversation", s.conversation)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/checks/{id}/steps", s.checkSteps)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/drafts", s.saveDraft)
@@ -1144,6 +1145,33 @@ func (s *Server) reviewers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string][]Reviewer{"reviewers": reviewers})
+}
+
+// requestReview asks GitHub for the review of a reviewer again, by login, a
+// team's as org/slug, and answers with the reviewers after. A refusal for
+// want of permission says what the token lacks, after GitHub's own message.
+func (s *Server) requestReview(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Login string `json:"login"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&body); err != nil || body.Login == "" {
+		writeError(w, http.StatusBadRequest, errors.New("whose review to ask for is missing"))
+		return
+	}
+	err := s.tracker.gh.RequestReview(r.Context(), pr.PRRef, body.Login)
+	switch {
+	case cannotWrite(err):
+		writeError(w, http.StatusForbidden, fmt.Errorf("%s; asking for a review %s", strings.TrimPrefix(err.Error(), "github: "), writeScopes))
+		return
+	case err != nil:
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	s.reviewers(w, r)
 }
 
 // conversation reads the description of a pull request and the comments and

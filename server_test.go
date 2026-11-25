@@ -42,10 +42,15 @@ func TestOpenPRsPage(t *testing.T) {
 				labels = append(labels, `{"name":"sign-it","color":"0e8a16"}`)
 			}
 			author := map[bool]string{true: "alice", false: "bob"}[n%2 == 0]
+			// #7 has a thread where someone answered the viewer.
+			threads := ""
+			if n == 7 {
+				threads = `{"isResolved":false,"comments":{"nodes":[{"viewerDidAuthor":true},{"viewerDidAuthor":false}]}}`
+			}
 			nodes = append(nodes, fmt.Sprintf(`{"number":%d,"title":"PR %d","isDraft":%t,"author":{"login":%q},"headRefName":"branch-%d",`+
 				`"headRefOid":"h%d","updatedAt":"2026-10-24T10:%02d:00Z","labels":{"nodes":[%s]},"timelineItems":{"filteredCount":%d},`+
-				`"reviewRequests":{"nodes":[%s]}}`,
-				n, n, n%5 == 0, author, n, n, n, strings.Join(labels, ","), n%4, strings.Join(requests[n], ",")))
+				`"reviewRequests":{"nodes":[%s]},"recentThreads":{"nodes":[%s]}}`,
+				n, n, n%5 == 0, author, n, n, n, strings.Join(labels, ","), n%4, strings.Join(requests[n], ","), threads))
 		}
 		return `{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[` + strings.Join(nodes, ",") + `]}}}}`
 	})
@@ -188,6 +193,8 @@ func TestOpenPRsPage(t *testing.T) {
 		{name: "ready for review", path: "o/r/open?draft=ready", wantPage: 1, wantPages: 1, wantTotal: 24, wantFirst: 29, wantRows: 24},
 		{name: "force-pushed", path: "o/r/open?forced=1", wantPage: 1, wantPages: 1, wantTotal: 23, wantFirst: 30, wantRows: 23},
 		{name: "updated since I looked", path: "o/r/open?updated=1", wantPage: 1, wantPages: 1, wantTotal: 2, wantFirst: 12, wantRows: 2},
+		{name: "waiting on my reply", path: "o/r/open?waiting=1", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 7, wantRows: 1},
+		{name: "waiting on my reply, searched", path: "o/r/open?q=is:waiting", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 7, wantRows: 1},
 		{name: "new since my review", path: "o/r/open?unreviewed=1", wantPage: 1, wantPages: 1, wantTotal: 1, wantFirst: 3, wantRows: 1},
 		{name: "phrase in the title", path: "o/r/open?q=%22pr+1%22", wantPage: 1, wantPages: 1, wantTotal: 11, wantFirst: 19, wantRows: 11},
 		{name: "words in the title", path: "o/r/open?q=pr+1", wantPage: 1, wantPages: 1, wantTotal: 12, wantFirst: 21, wantRows: 12},
@@ -1146,7 +1153,11 @@ func TestPendingUpdates(t *testing.T) {
 		return PRSummary{Number: n, Title: fmt.Sprintf("PR %d", n), State: "OPEN", Author: author, HeadOID: "b", ForcePushes: 1, Requested: requested}
 	}
 	later := func(s PRSummary) PRSummary { s.UpdatedAt = time.Unix(10, 0); return s }
+	replied := func(s PRSummary) PRSummary { s.Waiting, s.WaitingAt = 2, time.Unix(20, 0); return s }
 	pushed := func(p *PR) { p.Seen = Seen{Head: "a", ForcePushes: 1} }
+	seenAt := func(sec int64) func(*PR) {
+		return func(p *PR) { p.Seen = Seen{Head: "b", ForcePushes: 1, At: time.Unix(sec, 0)} }
+	}
 	tests := []struct {
 		name    string
 		listed  []PRSummary
@@ -1169,6 +1180,12 @@ func TestPendingUpdates(t *testing.T) {
 		{name: "review asked, pushed since opened", listed: []PRSummary{sum(1, "bob", "alice")}, tracked: []PR{pr(1, "bob", pushed)}, me: "alice", want: []string{"o/r#1:review"}},
 		{name: "review asked of a team only", listed: []PRSummary{sum(1, "bob", "o/core")}, me: "alice"},
 		{name: "review asked with no login", listed: []PRSummary{sum(1, "bob", "alice")}},
+		{name: "replies wait, never opened", listed: []PRSummary{replied(sum(1, "bob"))}, me: "alice", want: []string{"o/r#1:waiting"}},
+		{name: "replies wait on your own", listed: []PRSummary{replied(sum(1, "alice"))}, tracked: []PR{pr(1, "alice", seenAt(10))}, me: "alice", want: []string{"o/r#1:waiting"}},
+		{name: "replies wait on a draft", listed: []PRSummary{func() PRSummary { s := replied(sum(1, "bob")); s.Draft = true; return s }()}, me: "alice", want: []string{"o/r#1:waiting"}},
+		{name: "replies wait, opened since", listed: []PRSummary{replied(sum(1, "alice"))}, tracked: []PR{pr(1, "alice", seenAt(30))}, me: "alice"},
+		{name: "replies wait and pushed since opened", listed: []PRSummary{replied(sum(1, "bob"))}, tracked: []PR{pr(1, "bob", pushed)}, me: "alice", want: []string{"o/r#1:waiting"}},
+		{name: "review asked and replies wait", listed: []PRSummary{replied(sum(1, "bob", "alice"))}, me: "alice", want: []string{"o/r#1:review"}},
 		{
 			name:    "a tracked one the listing has no longer falls back to what was stored",
 			listed:  []PRSummary{sum(1, "bob")},
@@ -1181,6 +1198,13 @@ func TestPendingUpdates(t *testing.T) {
 			tracked: []PR{pr(1, "bob", pushed), pr(2, "carol", pushed), pr(4, "erin", func(p *PR) { pushed(p); p.Reviewed = "a" })},
 			me:      "alice",
 			want:    []string{"o/r#3:review", "o/r#4:changed", "o/r#2:updated", "o/r#1:updated"},
+		},
+		{
+			name:    "replies come after the reviews asked and before the pushes",
+			listed:  []PRSummary{sum(1, "bob"), sum(2, "carol", "alice"), replied(sum(3, "alice"))},
+			tracked: []PR{pr(1, "bob", pushed)},
+			me:      "alice",
+			want:    []string{"o/r#2:review", "o/r#3:waiting", "o/r#1:updated"},
 		},
 	}
 	for _, tt := range tests {

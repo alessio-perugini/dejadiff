@@ -13,8 +13,9 @@ import (
 // word) leaves out what holds, and parentheses group. NOT binds tightest,
 // then AND, then OR, and the operators count only in upper case, so "or"
 // in a title is still a word. label:, author:, branch: and title: look at
-// that field alone, is:draft and is:ready at the draft state; any other
-// word with a colon is a word. A search that does not parse whole is read
+// that field alone, is:draft and is:ready at the draft state, is:waiting at
+// the review threads waiting on the viewer's reply; any other word with a
+// colon is a word. A search that does not parse whole is read
 // as far as it makes sense: a missing ) closes at the end, a stray ) or an
 // operator with nothing to join is skipped.
 
@@ -222,6 +223,8 @@ func prTerm(t token) prQuery {
 			return func(p prText) bool { return p.sum.Draft }
 		case "ready":
 			return func(p prText) bool { return !p.sum.Draft }
+		case "waiting":
+			return func(p prText) bool { return p.sum.Waiting > 0 }
 		}
 	case "":
 		return func(p prText) bool { return strings.Contains(p.all, v) }

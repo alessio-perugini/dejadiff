@@ -166,9 +166,11 @@ func (s *Server) updates(w http.ResponseWriter, r *http.Request) {
 }
 
 // update is an open pull request with something new for the user, and why:
-// "review" when GitHub asks their review by name, "changed" when pushed to
-// since the revision they marked reviewed, "updated" when pushed to since
-// they last opened it.
+// "review" when GitHub asks their review by name, "waiting" when review
+// threads wait on their reply, "changed" when pushed to since the revision
+// they marked reviewed, "updated" when pushed to since they last opened it.
+// Waiting counts those threads and WaitingAt is when the latest of their
+// last comments came.
 type update struct {
 	PRRef
 	Title     string    `json:"title"`
@@ -176,12 +178,20 @@ type update struct {
 	Head      string    `json:"head"`
 	UpdatedAt time.Time `json:"updatedAt"`
 	Reason    string    `json:"reason"`
+	Waiting   int       `json:"waiting,omitempty"`
+	WaitingAt time.Time `json:"waitingAt,omitzero"`
 }
+
+// updateOrder lists the reasons of the updates in the order the bell lists
+// them.
+var updateOrder = []string{"review", "waiting", "changed", "updated"}
 
 // pendingUpdates are the open pull requests, of the repositories listed and
 // the tracked ones, that have something new for me, the login ("" when
-// unknown): asked of me first, then by the last update. Opening one clears
-// it until the next push. Drafts and those of me are left out.
+// unknown): asked of me first, then those with replies waiting on me, then
+// by the last update. Opening one clears it until the next push, or the
+// next comment waiting on me. Drafts and those of me count only for their
+// replies.
 func pendingUpdates(listed map[RepoRef][]PRSummary, tracked []PR, me string) []update {
 	byKey := make(map[string]*PR, len(tracked))
 	for i := range tracked {
@@ -190,7 +200,8 @@ func pendingUpdates(listed map[RepoRef][]PRSummary, tracked []PR, me string) []u
 	items := []update{}
 	add := func(ref PRRef, sum PRSummary, t *PR) {
 		if reason := updateReason(sum, t, me); reason != "" {
-			items = append(items, update{PRRef: ref, Title: sum.Title, Author: sum.Author, Head: sum.HeadOID, UpdatedAt: sum.UpdatedAt, Reason: reason})
+			items = append(items, update{PRRef: ref, Title: sum.Title, Author: sum.Author, Head: sum.HeadOID, UpdatedAt: sum.UpdatedAt, Reason: reason,
+				Waiting: sum.Waiting, WaitingAt: sum.WaitingAt})
 		}
 	}
 	done := map[string]bool{}
@@ -207,7 +218,7 @@ func pendingUpdates(listed map[RepoRef][]PRSummary, tracked []PR, me string) []u
 		}
 	}
 	slices.SortFunc(items, func(a, b update) int {
-		return cmp.Or(cmp.Compare(slices.Index(statusOrder, a.Reason), slices.Index(statusOrder, b.Reason)),
+		return cmp.Or(cmp.Compare(slices.Index(updateOrder, a.Reason), slices.Index(updateOrder, b.Reason)),
 			b.UpdatedAt.Compare(a.UpdatedAt), strings.Compare(a.Key(), b.Key()))
 	})
 	return items
@@ -215,16 +226,24 @@ func pendingUpdates(listed map[RepoRef][]PRSummary, tracked []PR, me string) []u
 
 // updateReason tells why an open pull request, with what dejadiff tracked of
 // it, has something new for me, or "" when it has nothing: a review asked of
-// me by name that I have not opened since the last push, or a push since I
-// last opened it, after the revision I marked reviewed or not.
+// me by name that I have not opened since the last push, review threads
+// waiting on my reply since I last opened it, or a push since I last opened
+// it, after the revision I marked reviewed or not. Of drafts and my own
+// only the replies count.
 func updateReason(sum PRSummary, t *PR, me string) string {
+	replies := sum.Waiting > 0 && (t == nil || t.Seen.At.Before(sum.WaitingAt))
 	if sum.Draft || (me != "" && strings.EqualFold(sum.Author, me)) {
+		if replies {
+			return "waiting"
+		}
 		return ""
 	}
 	pushed := t != nil && t.updatedSinceSeen(sum.HeadOID, sum.ForcePushes)
 	switch {
 	case asks(sum.Requested, me, nil) == "me" && (t == nil || t.Seen.Head == "" || pushed):
 		return "review"
+	case replies:
+		return "waiting"
 	case pushed && t.Reviewed != "" && t.Reviewed != sum.HeadOID:
 		return "changed"
 	case pushed:
@@ -333,6 +352,7 @@ type prFilter struct {
 	labels, notLabels, authors, notAuthors   []string
 	efforts, statuses                        []string
 	sinceReview, forced, updated, unreviewed bool
+	waiting                                  bool
 	me                                       string
 	teams                                    []string
 	grouped                                  bool
@@ -352,6 +372,7 @@ func filterFrom(q url.Values) prFilter {
 		forced:      q.Get("forced") == "1",
 		updated:     q.Get("updated") == "1",
 		unreviewed:  q.Get("unreviewed") == "1",
+		waiting:     q.Get("waiting") == "1",
 		me:          q.Get("me"),
 		teams:       q["team"],
 		grouped:     q.Get("group") == "status",
@@ -440,7 +461,9 @@ func (f prFilter) match(sum PRSummary, tracked *PR) (ok, waiting bool) {
 		// Updated since I looked: pushed since the user last opened it.
 		f.updated && (tracked == nil || !tracked.updatedSinceSeen(sum.HeadOID, sum.ForcePushes)),
 		// New since my review: pushed after the revision marked as reviewed.
-		f.unreviewed && (tracked == nil || tracked.Reviewed == "" || tracked.Reviewed == sum.HeadOID):
+		f.unreviewed && (tracked == nil || tracked.Reviewed == "" || tracked.Reviewed == sum.HeadOID),
+		// Waiting on you: review threads wait on your reply.
+		f.waiting && sum.Waiting == 0:
 		return false, false
 	}
 	if len(f.efforts) == 0 {

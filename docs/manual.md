@@ -77,10 +77,14 @@ builder that keeps multi-platform images.
   token: without GitHub it cannot, and they fall where the others would. *Snooze*, the clock at the end of a
   row's title while the pointer is over it, or in the ⋯ menu of a pull
   request's header, takes one out of its section until its next push,
-  until tomorrow at 9:00 or for a week: a new revision wakes it whichever
-  you pick, and so does the date passing, and then it goes back to the
-  section it would be in. Its row in *Snoozed* says when it wakes and has
-  *Unsnooze*. The snooze is kept with the pull request, so every browser
+  until its checks pass, until it is approved, until tomorrow at 9:00 or
+  for a week. *Until its checks pass* shows only while the head has checks
+  that have not passed, *Until it is approved* only while GitHub requires
+  a review it has not got. A new revision wakes it whichever you pick, and
+  so does the date passing, or the checks or the approval as the latest
+  listing or sync sees them, and then it goes back to the section it would
+  be in. Its row in *Snoozed* says what it waits for, *until checks pass*,
+  *until approved* or a date, and has *Unsnooze*. The snooze is kept with the pull request, so every browser
   sees it.
   The nav on the left lists the sections, and a click on one shows it
   alone. Its counts keep to every other filter, so they add up to the pull
@@ -367,7 +371,9 @@ builder that keeps multi-platform images.
   you last opened one, after the revision you marked reviewed or not.
   Opening one clears it until the next push, or the next comment waiting
   on you; for drafts and your own pull requests only the replies count,
-  and the snoozed ones and reviews asked of a team stay out. The bell
+  and the snoozed ones and reviews asked of a team stay out. A snoozed one
+  comes back when it wakes, by a push, a date, its checks passing or its
+  approval, for whatever it has new then. The bell
   lists them, reviews asked first, then the replies, each opening its pull
   request. *Desktop notifications*, at its foot, off until you turn it on,
   says which pull request got new, while a dejadiff page is

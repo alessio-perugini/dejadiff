@@ -1323,29 +1323,73 @@ func (g *GitHub) graphql(ctx context.Context, query string, vars map[string]any,
 // githubToken takes the token from GH_TOKEN or GITHUB_TOKEN, else from the gh CLI.
 // rest answers a GET of the REST API at the path made of elems into out.
 func (g *GitHub) rest(ctx context.Context, out any, elems ...string) error {
+	_, err := g.restIfChanged(ctx, "", out, elems...)
+	return err
+}
+
+// restIfChanged is rest with a conditional request: given the ETag of an
+// earlier answer, it reads nothing into out when GitHub answers 304 Not
+// Modified, which costs no rate limit. It returns the ETag of the answer,
+// the one given on a 304.
+func (g *GitHub) restIfChanged(ctx context.Context, etag string, out any, elems ...string) (string, error) {
 	u, err := url.JoinPath(g.restEndpoint, elems...)
 	if err != nil {
-		return err
+		return "", err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil) //nolint:gosec // G704: the host is GitHub's API; the path is built from validated names and numbers
 	if err != nil {
-		return err
+		return "", err
 	}
 	req.Header.Set("Authorization", "bearer "+g.token)
 	req.Header.Set("Accept", "application/vnd.github+json")
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
 	resp, err := g.client.Do(req) //nolint:gosec // G704: see the request above
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if etag != "" && resp.StatusCode == http.StatusNotModified {
+		return etag, nil
+	}
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return &statusError{code: resp.StatusCode, msg: fmt.Sprintf("github: %s: %s", resp.Status, bytes.TrimSpace(msg))}
+		return "", &statusError{code: resp.StatusCode, msg: fmt.Sprintf("github: %s: %s", resp.Status, bytes.TrimSpace(msg))}
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-		return fmt.Errorf("github: decode response: %w", err)
+		return "", fmt.Errorf("github: decode response: %w", err)
 	}
-	return nil
+	return resp.Header.Get("ETag"), nil
+}
+
+// PRChange is what GitHub has of a pull request now, by the ETag of an
+// earlier answer: Changed is false when GitHub answered that nothing changed
+// since, and then Head and UpdatedAt are not read.
+type PRChange struct {
+	ETag      string
+	Changed   bool
+	Head      string
+	UpdatedAt time.Time
+}
+
+// PullRequestChange asks GitHub whether a pull request changed since the
+// answer whose ETag is given, any when none is. A push, a comment, a review
+// or an edit of it changes it; an unchanged one costs no rate limit, so an
+// open page can ask often.
+func (g *GitHub) PullRequestChange(ctx context.Context, ref PRRef, etag string) (PRChange, error) {
+	var pr struct {
+		Head      struct{ SHA string }
+		UpdatedAt time.Time `json:"updated_at"`
+	}
+	tag, err := g.restIfChanged(ctx, etag, &pr, "repos", ref.Owner, ref.Repo, "pulls", strconv.Itoa(ref.Number))
+	if err != nil {
+		return PRChange{}, err
+	}
+	if etag != "" && tag == etag {
+		return PRChange{ETag: tag}, nil
+	}
+	return PRChange{ETag: tag, Changed: true, Head: pr.Head.SHA, UpdatedAt: pr.UpdatedAt}, nil
 }
 
 func githubToken(ctx context.Context) (string, error) {

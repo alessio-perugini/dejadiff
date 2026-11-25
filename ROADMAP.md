@@ -312,7 +312,7 @@ The poller knows when a tracked pull request got pushed to, but I find out only 
 
 The open page asks the local server every minute or so, which costs nothing, and:
 
-- puts a count in the tab title and favicon: pull requests pushed to since I looked, new since my review, and my review requests once #2 lands;
+- puts a count in the tab title, favicon and a bell that lists them: pull requests pushed to since I looked, new since my review, and my review requests;
 - optionally shows a desktop notification (browser `Notification` API), opt-in.
 
 No background service beyond the page.
@@ -321,6 +321,7 @@ No background service beyond the page.
 
 - [x] The tab title and favicon show the count and clear it as I open the pull requests.
 - [x] Desktop notifications are off until I turn them on.
+- [x] The bell lists them with why, and a notification names the pull request and opens it.
 
 ### 12 Dim moved code
 

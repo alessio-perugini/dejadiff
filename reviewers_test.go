@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -91,6 +92,93 @@ func TestReviewers(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got.Reviewers, tt.want) {
 				t.Errorf("got %+v\nwant %+v", got.Reviewers, tt.want)
+			}
+		})
+	}
+}
+
+// TestRequestReview checks that a reviewer, or a team by its org/slug, is
+// asked again on top of who GitHub waits for, that the page gets the
+// reviewers after, and what a refusal or a failure answers.
+func TestRequestReview(t *testing.T) {
+	const target = `{"data":{"repository":{"pullRequest":{"id":"PR_1","headRefOid":"h","baseRefOid":"b","viewerDidAuthor":true,"reviews":{"nodes":[]}}}}}`
+	const after = `{"data":{"repository":{"pullRequest":{"author":{"login":"author"},
+		"reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"User","login":"alice"}}]},
+		"latestReviews":{"nodes":[]},"latestOpinionatedReviews":{"nodes":[]}}}}}`
+	tests := []struct {
+		name                 string
+		body                 string
+		answer               string // GitHub's, to the mutation
+		wantUsers, wantTeams []any  // asked for, nil for no mutation
+		wantCode             int
+		want                 []Reviewer
+		wantErr              string
+	}{
+		{
+			name: "a reviewer", body: `{"login":"alice"}`, answer: `{"data":{"requestReviewsByLogin":{"clientMutationId":null}}}`,
+			wantUsers: []any{"alice"}, wantTeams: []any{}, wantCode: http.StatusOK, want: []Reviewer{{Login: "alice", Requested: true}},
+		},
+		{
+			name: "a team by its org/slug", body: `{"login":"org/core"}`, answer: `{"data":{"requestReviewsByLogin":{"clientMutationId":null}}}`,
+			wantUsers: []any{}, wantTeams: []any{"org/core"}, wantCode: http.StatusOK, want: []Reviewer{{Login: "alice", Requested: true}},
+		},
+		{
+			name: "a refusal for want of permission says what the token takes", body: `{"login":"alice"}`,
+			answer:    `{"data":{"requestReviewsByLogin":null},"errors":[{"type":"FORBIDDEN","path":["requestReviewsByLogin"],"message":"Resource not accessible by personal access token"}]}`,
+			wantUsers: []any{"alice"}, wantTeams: []any{}, wantCode: http.StatusForbidden,
+			wantErr: "Resource not accessible by personal access token; asking for a review takes the repo scope",
+		},
+		{
+			name: "GitHub's own reason", body: `{"login":"ghost"}`,
+			answer:    `{"data":{"requestReviewsByLogin":null},"errors":[{"type":"UNPROCESSABLE","path":["requestReviewsByLogin"],"message":"Could not resolve user with login 'ghost'."}]}`,
+			wantUsers: []any{"ghost"}, wantTeams: []any{}, wantCode: http.StatusBadGateway, wantErr: "Could not resolve user with login 'ghost'.",
+		},
+		{name: "no one named asks GitHub nothing", body: `{}`, wantCode: http.StatusBadRequest, wantErr: "whose review to ask for is missing"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var asked bool
+			gh := fakeGitHub(t, func(query string, vars map[string]any) string {
+				switch {
+				case strings.Contains(query, "requestReviewsByLogin"):
+					asked = true
+					if !strings.Contains(query, "union: true") || vars["id"] != "PR_1" ||
+						!reflect.DeepEqual(vars["users"], tt.wantUsers) || !reflect.DeepEqual(vars["teams"], tt.wantTeams) {
+						t.Errorf("sent %s with %v, want users %v and teams %v on PR_1 with union", query, vars, tt.wantUsers, tt.wantTeams)
+					}
+					return tt.answer
+				case strings.Contains(query, "headRefOid"):
+					return target
+				}
+				return after
+			})
+			store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref := PRRef{Owner: "o", Repo: "r", Number: 1}
+			if _, err := store.Upsert(ref.Key(), func(p *PR) { p.PRRef = ref }); err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "http://localhost/api/prs/o/r/1/reviewers", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			NewServer(&Tracker{gh: gh, store: store}, store).Handler().ServeHTTP(rec, req)
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tt.wantCode, rec.Body)
+			}
+			if asked != (tt.wantUsers != nil) {
+				t.Errorf("asked GitHub %t, want %t", asked, tt.wantUsers != nil)
+			}
+			var got struct {
+				Reviewers []Reviewer
+				Error     string
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.Reviewers, tt.want) || !strings.Contains(got.Error, tt.wantErr) || (tt.wantErr == "") != (got.Error == "") {
+				t.Errorf("got %+v and error %q, want %+v and an error with %q", got.Reviewers, got.Error, tt.want, tt.wantErr)
 			}
 		})
 	}

@@ -324,6 +324,37 @@ func TestPRStatus(t *testing.T) {
 	}
 }
 
+func TestStateFilter(t *testing.T) {
+	approved := PRSummary{ReviewDecision: "APPROVED", CI: "SUCCESS", Mergeable: "MERGEABLE"}
+	blocked := PRSummary{ReviewDecision: "CHANGES_REQUESTED", CI: "FAILURE", Mergeable: "CONFLICTING"}
+	computing := PRSummary{ReviewDecision: "REVIEW_REQUIRED", CI: "PENDING", Mergeable: "UNKNOWN"}
+	tests := []struct {
+		query string
+		want  []bool // approved, blocked, computing
+	}{
+		{query: "", want: []bool{true, true, true}},
+		{query: "decision=approved", want: []bool{true, false, false}},
+		{query: "decision=changes_requested", want: []bool{false, true, false}},
+		{query: "decision=required", want: []bool{false, false, true}},
+		{query: "failing=1", want: []bool{false, true, false}},
+		{query: "conflicts=1", want: []bool{false, true, false}},
+		{query: "failing=1&decision=approved", want: []bool{false, false, false}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.query, func(t *testing.T) {
+			q, err := url.ParseQuery(tt.query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, sum := range []PRSummary{approved, blocked, computing} {
+				if ok, _ := filterFrom(q).match(sum, nil); ok != tt.want[i] {
+					t.Errorf("%s: got %t, want %t", sum.ReviewDecision, ok, tt.want[i])
+				}
+			}
+		})
+	}
+}
+
 func TestEffortFilter(t *testing.T) {
 	// pr has revisions a, b, … at these levels, "gone" for one GitHub dropped.
 	pr := func(reviewed string, since SinceReview, levels ...string) *PR {

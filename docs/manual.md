@@ -127,9 +127,14 @@ builder that keeps multi-platform images.
   revisions and force pushes; the size of the latest revision without its
   generated files, which its title counts apart; its review effort; its
   author; and when it was last updated, with the last push and the last
-  sync on hover. A click anywhere on a row opens it. Filter by text, by
-  authors and labels, by review effort (*Effort*), and by drafts, force
-  pushes and pushes since you looked or since your review (*Pushes*).
+  sync on hover. Under the title, small chips say *approved* or *changes
+  requested*, GitHub's review decision, and *conflicts* when it conflicts
+  with its base; nothing while a required review is still awaited, or
+  before GitHub has computed the merge, which the next poll picks up. A
+  click anywhere on a row opens it. Filter by text, by authors and labels,
+  by review effort (*Effort*), by drafts, force pushes and pushes since you
+  looked or since your review (*Pushes*), and by review decision, failing
+  checks and conflicts (*Review*).
   The text box searches as GitHub does: each word must show in the
   number, title, author or branch, in either case, and a `"quoted
   phrase"` as it is; `OR` keeps either side, `NOT` or a `-` before a word
@@ -137,7 +142,11 @@ builder that keeps multi-platform images.
   `(login OR auth) -label:wip`. `NOT` binds tightest, then `AND`, then
   `OR`; the operators count only in upper case. `label:`, `author:`,
   `branch:` and `title:` look at that field alone (a label or author by
-  its whole name), `is:draft` and `is:ready` at the draft state. A search
+  its whole name), `is:draft` and `is:ready` at the draft state,
+  `is:conflicting` at a conflict with the base, `review:approved`,
+  `review:changes_requested`, `review:required` and `review:none` at the
+  review decision, as on GitHub, and `checks:failing`, `checks:pending`,
+  `checks:passing` and `checks:none` at the checks of the head. A search
   cut short reads as far as it makes sense: a missing `)` closes at the
   end. A long search wraps over as many lines as it takes, so it always
   reads whole, and its `×` clears it. While you type, a list under the box suggests for the word at the
@@ -379,7 +388,9 @@ builder that keeps multi-platform images.
   to the state in the header of the pull request says whether the checks
   of its head pass (✓), fail (✗) or still run (●); its tooltip says it in
   words. No glyph means the head has no checks. The state comes with the
-  list and each sync, so it is as fresh as the row it sits on. Click the
+  list and each sync, so it is as fresh as the row it sits on. Beside the
+  state of an open pull request, *Approved* or *Changes requested* and
+  *Conflicts* say the same as the chips of its row. Click the
   glyph in the header to list the checks under it: the failing and pending
   ones, each linked on GitHub, then the passing and skipped ones folded
   under their count, open when nothing failed. From then on its tooltip
@@ -757,7 +768,7 @@ box, and after `:` it names the usual commands until you type.
 - **Everything else**: `Tab` reaches every control, `Space` and `Enter` use
   it. In an author or label picker, `↓` or `Enter` goes from its box to the
   entries, `j`/`k` move among them and `/` goes back to the box; a picker
-  closes when the focus leaves it. In the *Effort*, *Pushes*, *Sort*, *View*,
+  closes when the focus leaves it. In the *Effort*, *Pushes*, *Review*, *Sort*, *View*,
   ⋯ and theme menus `j`/`k` move and `Enter` or `Space` ticks; `Esc` closes them.
   In the box of a review comment, `Ctrl-Enter` (`Cmd-Enter` on a Mac) saves
   the draft.

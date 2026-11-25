@@ -56,7 +56,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/repos/{owner}/{repo}", s.unwatchRepo)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/stack/diff", s.stackDiff)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/stack/rangediff", s.stackRangeDiff)
-	mux.HandleFunc("GET /api/updates", s.pushCount)
+	mux.HandleFunc("GET /api/updates", s.updates)
 	mux.HandleFunc("GET /api/prs", s.listPRs)
 	mux.HandleFunc("POST /api/prs", s.addPR)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}", s.getPR)
@@ -151,27 +151,86 @@ func (s *Server) listRepos(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.store.Repos())
 }
 
-// pushCount is how many tracked pull requests got pushed to since the user
-// last opened them, for the open page to show in its tab. It reads what the
-// poller stored, so it costs GitHub nothing.
-func (s *Server) pushCount(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]int{"count": countPushed(s.store.List(), r.URL.Query().Get("me"))})
-}
-
-// countPushed counts the open pull requests that got pushed to since they were
-// last opened, leaving out drafts and those of me, the login ("" when unknown).
-func countPushed(prs []PR, me string) int {
-	n := 0
-	for _, pr := range prs {
-		sum := pr.summary()
-		if pr.State != "OPEN" || sum.Draft || (me != "" && strings.EqualFold(sum.Author, me)) {
-			continue
-		}
-		if pr.updatedSinceSeen(sum.HeadOID, sum.ForcePushes) {
-			n++
+// updates lists the open pull requests with something new for the user, for
+// the open page to count in its tab and to notify of. It reads what the
+// poller stored and listed, so it costs GitHub nothing.
+func (s *Server) updates(w http.ResponseWriter, r *http.Request) {
+	listed := map[RepoRef][]PRSummary{}
+	for _, repo := range s.store.Repos() {
+		if open, ok, _ := s.tracker.KnownOpen(repo.Owner, repo.Repo); ok {
+			listed[repo] = open
 		}
 	}
-	return n
+	items := pendingUpdates(listed, s.store.List(), r.URL.Query().Get("me"))
+	writeJSON(w, http.StatusOK, map[string]any{"count": len(items), "items": items})
+}
+
+// update is an open pull request with something new for the user, and why:
+// "review" when GitHub asks their review by name, "changed" when pushed to
+// since the revision they marked reviewed, "updated" when pushed to since
+// they last opened it.
+type update struct {
+	PRRef
+	Title     string    `json:"title"`
+	Author    string    `json:"author"`
+	Head      string    `json:"head"`
+	UpdatedAt time.Time `json:"updatedAt"`
+	Reason    string    `json:"reason"`
+}
+
+// pendingUpdates are the open pull requests, of the repositories listed and
+// the tracked ones, that have something new for me, the login ("" when
+// unknown): asked of me first, then by the last update. Opening one clears
+// it until the next push. Drafts and those of me are left out.
+func pendingUpdates(listed map[RepoRef][]PRSummary, tracked []PR, me string) []update {
+	byKey := make(map[string]*PR, len(tracked))
+	for i := range tracked {
+		byKey[tracked[i].Key()] = &tracked[i]
+	}
+	items := []update{}
+	add := func(ref PRRef, sum PRSummary, t *PR) {
+		if reason := updateReason(sum, t, me); reason != "" {
+			items = append(items, update{PRRef: ref, Title: sum.Title, Author: sum.Author, Head: sum.HeadOID, UpdatedAt: sum.UpdatedAt, Reason: reason})
+		}
+	}
+	done := map[string]bool{}
+	for repo, open := range listed {
+		for _, sum := range open {
+			ref := PRRef{Owner: repo.Owner, Repo: repo.Repo, Number: sum.Number}
+			done[ref.Key()] = true
+			add(ref, sum, byKey[ref.Key()])
+		}
+	}
+	for _, pr := range byKey {
+		if pr.State == "OPEN" && !done[pr.Key()] {
+			add(pr.PRRef, pr.summary(), pr)
+		}
+	}
+	slices.SortFunc(items, func(a, b update) int {
+		return cmp.Or(cmp.Compare(slices.Index(statusOrder, a.Reason), slices.Index(statusOrder, b.Reason)),
+			b.UpdatedAt.Compare(a.UpdatedAt), strings.Compare(a.Key(), b.Key()))
+	})
+	return items
+}
+
+// updateReason tells why an open pull request, with what dejadiff tracked of
+// it, has something new for me, or "" when it has nothing: a review asked of
+// me by name that I have not opened since the last push, or a push since I
+// last opened it, after the revision I marked reviewed or not.
+func updateReason(sum PRSummary, t *PR, me string) string {
+	if sum.Draft || (me != "" && strings.EqualFold(sum.Author, me)) {
+		return ""
+	}
+	pushed := t != nil && t.updatedSinceSeen(sum.HeadOID, sum.ForcePushes)
+	switch {
+	case asks(sum.Requested, me, nil) == "me" && (t == nil || t.Seen.Head == "" || pushed):
+		return "review"
+	case pushed && t.Reviewed != "" && t.Reviewed != sum.HeadOID:
+		return "changed"
+	case pushed:
+		return "updated"
+	}
+	return ""
 }
 
 type openRow struct {

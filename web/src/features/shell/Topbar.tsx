@@ -6,20 +6,18 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Kbd } from '@/components/ui/kbd';
 import { Separator } from '@/components/ui/separator';
 import { SidebarTrigger } from '@/components/ui/sidebar';
-import { plural } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { openPalette } from './CommandPalette';
 import { openHelp } from './help';
 import { type Crumb, useCrumbsValue, useHeaderActionsValue } from './slots';
 import { ThemeMenu } from './ThemeMenu';
-import { useUpdates } from './updates';
+import { UpdatesMenu } from './UpdatesMenu';
 
 // Topbar is the bar on top of every page: the sidebar's toggle, where you
-// are, what the page adds, the updates, the palette, the keys and the theme.
+// are, what the page adds, the palette, the keys, the updates and the theme.
 export function Topbar() {
   const crumbs = useCrumbsValue();
   const actions = useHeaderActionsValue();
-  const updates = useUpdates();
   return (
     <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/70">
       <SidebarTrigger className="text-muted-foreground" />
@@ -38,16 +36,6 @@ export function Topbar() {
       </Breadcrumb>
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {actions}
-        {updates > 0 && (
-          <a
-            href="#/"
-            title={`${plural(updates, 'pull request')} pushed to since you last opened ${updates === 1 ? 'it' : 'them'}`}
-            className="hidden h-8 items-center gap-1.5 rounded-md border border-warning/30 bg-warning/10 px-2.5 text-xs font-medium text-warning sm:inline-flex"
-          >
-            <span className="size-1.5 rounded-full bg-warning" />
-            {updates} updated
-          </a>
-        )}
         <button
           type="button"
           onClick={openPalette}
@@ -66,6 +54,7 @@ export function Topbar() {
         <Button variant="ghost" size="icon-sm" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onClick={openHelp}>
           <Keyboard />
         </Button>
+        <UpdatesMenu />
         <ThemeMenu />
       </div>
     </header>

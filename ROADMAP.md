@@ -23,7 +23,7 @@ Sizes: S a few hours, M a day or two, L about a week.
 | Issue | Feature | Priority | Size | Status |
 |---|---|---|---|---|
 | [#1](https://github.com/alessio-perugini/dejadiff/issues/1) | [Take the reviewed mark from my latest GitHub review](#1-take-the-reviewed-mark-from-my-latest-github-review) | now | S | done |
-| [#2](https://github.com/alessio-perugini/dejadiff/issues/2) | [Add review requests, review decision, checks and conflicts to the inbox](#2-add-review-requests-review-decision-checks-and-conflicts-to-the-inbox) | now | M | open |
+| [#2](https://github.com/alessio-perugini/dejadiff/issues/2) | [Add review requests, review decision, checks and conflicts to the inbox](#2-add-review-requests-review-decision-checks-and-conflicts-to-the-inbox) | now | M | done |
 | [#3](https://github.com/alessio-perugini/dejadiff/issues/3) | [Add keyboard shortcuts and a link to the line on GitHub](#3-add-keyboard-shortcuts-and-a-link-to-the-line-on-github) | now | S | open |
 | [#4](https://github.com/alessio-perugini/dejadiff/issues/4) | [Show GitHub review threads on the diff (read only)](#4-show-github-review-threads-on-the-diff-read-only) | next | M | open |
 | [#5](https://github.com/alessio-perugini/dejadiff/issues/5) | [Keep per-file Viewed across pushes and browsers](#5-keep-per-file-viewed-across-pushes-and-browsers) | next | M | done |
@@ -96,12 +96,18 @@ Add them to the inbox: a *Needs your review* section, before *Changed since your
 - `mergeable` is `UNKNOWN` until GitHub computes it: show nothing then.
 - Watch the GraphQL cost of a page of 25 with the extra fields.
 
+#### Settled
+
+- *Needs your review* and *Needs your teams' review* are sections, and the CI glyph of a row is its checks chip.
+- A page of 25 still costs 1 point with `reviewDecision` and `mergeable`. Asking for `mergeable` makes GitHub check the merge, though, and a listing page of 100 then took it close to its 10 second limit, so the listing asks for 50 at a time.
+- The *Review* menu filters by decision (approved or changes requested), failing checks and conflicts. The search takes GitHub's `review:` and adds `checks:` and `is:conflicting`.
+
 #### Done when
 
-- [ ] Rows show review decision, checks and conflicts.
-- [ ] *Needs my review* keeps the pull requests whose review is requested from me.
-- [ ] Saved views and the address carry the new filters.
-- [ ] README describes them.
+- [x] Rows show review decision, checks and conflicts.
+- [x] *Needs my review* keeps the pull requests whose review is requested from me.
+- [x] Saved views and the address carry the new filters.
+- [x] README describes them.
 
 ### 3 Add keyboard shortcuts and a link to the line on GitHub
 

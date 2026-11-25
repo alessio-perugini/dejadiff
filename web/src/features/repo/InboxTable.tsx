@@ -1,7 +1,7 @@
 import { ChevronRight, Layers, MessageSquare } from 'lucide-react';
 import type { MouseEvent } from 'react';
 import { GitHubAvatar } from '@/components/avatar';
-import { CIIcon, EffortBadge, LabelChip, LiveDot, PRTitle } from '@/components/pr-bits';
+import { CIIcon, EffortBadge, LabelChip, LiveDot, MergeChips, PRTitle } from '@/components/pr-bits';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { NO_ESTIMATE, sinceHolds } from '@/lib/effort';
 import { num, plural, shortAge, when } from '@/lib/format';
@@ -301,6 +301,7 @@ function InboxRow({ row: { sum, tracked, sync, seenNow }, o }: { row: Row; o: Ro
                 {sum.asks === 'me' ? 'asks you' : `asks @${sum.asks.split('/').pop()}`}
               </span>
             )}
+            <MergeChips decision={sum.reviewDecision} mergeable={sum.mergeable} />
             {/* A draft says so after its number, where neither its section
                 nor its mark does. */}
             {sum.draft && glyph !== 'draft' && (o.flat || sum.status === 'mine') && <span>draft</span>}

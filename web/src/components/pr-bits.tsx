@@ -63,6 +63,32 @@ export function CIIcon({ ci, className }: { ci?: string; className?: string }) {
   );
 }
 
+// MERGE_CHIPS are the chips of what stands before a merge, by GitHub's
+// review decision and mergeable: [words, why, tint].
+const MERGE_CHIPS: Record<string, [string, string, string]> = {
+  APPROVED: ['approved', 'The reviews it requires approve it', 'border-success/30 bg-success/10 text-success'],
+  CHANGES_REQUESTED: ['changes requested', 'A reviewer asks for changes', 'border-danger/30 bg-danger/10 text-danger'],
+  CONFLICTING: ['conflicts', 'It conflicts with its base', 'border-warning/40 bg-warning/10 text-warning'],
+};
+
+// MergeChips tell, on a row, whether its reviews approve it or ask for
+// changes and whether it conflicts with its base. They say nothing while
+// a review is still required, or before GitHub has computed the merge.
+export function MergeChips({ decision, mergeable }: { decision?: string; mergeable?: string }) {
+  return (
+    <>
+      {[decision, mergeable].map((k) => {
+        const chip = k ? MERGE_CHIPS[k] : undefined;
+        return chip && (
+          <span key={k} title={chip[1]} className={cn('inline-flex h-[18px] shrink-0 items-center rounded border px-1.5 text-[11px] font-medium', chip[2])}>
+            {chip[0]}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
 // StateBadge is a pull request's state: open, draft, merged or closed.
 export function StateBadge({ state, className }: { state: string; className?: string }) {
   const s = {

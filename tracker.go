@@ -82,6 +82,9 @@ type PR struct {
 	HeadRef   string     `json:"headRef"`
 	BaseOID   string     `json:"baseOid,omitempty"` // the base branch at the latest push, as the last rebuild pinned it
 	Revisions []Revision `json:"revisions"`
+	// ReviewDecision and Mergeable are as PRSummary has them.
+	ReviewDecision string `json:"reviewDecision,omitempty"`
+	Mergeable      string `json:"mergeable,omitempty"`
 	// ForcePushes is how many head force pushes GitHub listed at the last rebuild.
 	ForcePushes int       `json:"forcePushes"`
 	Reviewed    string    `json:"reviewed,omitempty"` // head SHA the user last marked as reviewed
@@ -324,6 +327,7 @@ func toggle(m map[string][]string, key, v string, on bool) {
 func (p *PR) setInfo(info PRInfo) {
 	p.Title, p.URL, p.State, p.Draft, p.Author = info.Title, info.URL, info.State, info.Draft, info.Author
 	p.Labels, p.CI = info.Labels, info.CI
+	p.ReviewDecision, p.Mergeable = info.ReviewDecision, info.Mergeable
 	p.BaseRef, p.HeadRef = info.BaseRef, info.HeadRef
 	p.Pushes, p.BasePushes = info.ForcePushes, info.BasePushes
 }
@@ -332,6 +336,7 @@ func (p *PR) setInfo(info PRInfo) {
 func (p *PR) setSummary(s PRSummary) {
 	p.Title, p.URL, p.State, p.Draft, p.Author = s.Title, s.URL, s.State, s.Draft, s.Author
 	p.Labels, p.CI = s.Labels, s.CI
+	p.ReviewDecision, p.Mergeable = s.ReviewDecision, s.Mergeable
 	p.BaseRef, p.HeadRef = s.BaseRef, s.HeadRef
 }
 
@@ -341,7 +346,7 @@ func (p *PR) setSummary(s PRSummary) {
 func (p PR) summary() PRSummary {
 	s := PRSummary{
 		Number: p.Number, Title: p.Title, URL: p.URL, State: p.State, Draft: p.Draft, Author: p.Author,
-		Labels: p.Labels, CI: p.CI, BaseRef: p.BaseRef, HeadRef: p.HeadRef, HeadOID: p.head(), ForcePushes: p.ForcePushes,
+		Labels: p.Labels, CI: p.CI, ReviewDecision: p.ReviewDecision, Mergeable: p.Mergeable, BaseRef: p.BaseRef, HeadRef: p.HeadRef, HeadOID: p.head(), ForcePushes: p.ForcePushes,
 	}
 	// A revision GitHub had dropped has no time unless a force push left it.
 	for _, r := range slices.Backward(p.Revisions) {

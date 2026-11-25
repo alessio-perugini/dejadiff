@@ -44,6 +44,11 @@ export const STATUS_TONE: Record<string, 'success' | 'warning' | 'danger' | 'inf
 };
 export const PAGE_SIZE = 25; // rows of a page of the list, the server's PageSize
 
+// DECISIONS are the review decisions the list filters by, as the address and
+// the review: qualifier name them (reviewDecisions in query.go).
+export const DECISIONS = [['', 'Any decision'], ['approved', 'Approved'], ['changes_requested', 'Changes requested']] as const;
+const DECISION_KEYS = new Set<string>(DECISIONS.map(([key]) => key));
+
 export const statusWhy = (s: string, me: string) => (s === 'mine' && me ? `opened by you, @${me}` : STATUS_WHY[s]);
 
 // statusEmpty is what the list says when the section of status s, shown
@@ -59,8 +64,9 @@ export const statusEmpty = (s: string) => ({
 // notLabels, by one of authors, when any, and none of notAuthors, with
 // effort, at one of those review effort levels: of the latest revision, or
 // with sinceReview of what changed since the one marked reviewed, which the
-// effort sorts go by too, and with statuses, of one of those. sort is one of
-// SORTS.
+// effort sorts go by too, with statuses, of one of those, with decision,
+// of that review decision, and with failing and conflicts, whose checks fail
+// and that conflict with their base. sort is one of SORTS.
 export interface Filters {
   q: string;
   labels: string[];
@@ -73,6 +79,9 @@ export interface Filters {
   forced: boolean;
   updated: boolean;
   unreviewed: boolean;
+  decision: string;
+  failing: boolean;
+  conflicts: boolean;
   statuses: string[];
   sort: string;
 }
@@ -121,6 +130,7 @@ export function apiQuery(f: Filters, pageNo: number, me: string, teams: string[]
 
 export function filtersFrom(q: URLSearchParams): Filters {
   const sort = q.get('sort') || '';
+  const decision = q.get('decision') || '';
   return {
     q: q.get('q') || '',
     labels: q.getAll('label'),
@@ -133,6 +143,9 @@ export function filtersFrom(q: URLSearchParams): Filters {
     forced: q.get('forced') === '1',
     updated: q.get('updated') === '1',
     unreviewed: q.get('unreviewed') === '1',
+    decision: DECISION_KEYS.has(decision) ? decision : '',
+    failing: q.get('failing') === '1',
+    conflicts: q.get('conflicts') === '1',
     statuses: STATUS_KEYS.filter((s) => q.getAll('status').includes(s)),
     sort: SORT_KEYS.has(sort) ? sort : '',
   };
@@ -159,6 +172,9 @@ export function filterParams(f: Filters, pageNo: number) {
   if (f.forced) qs.set('forced', '1');
   if (f.updated) qs.set('updated', '1');
   if (f.unreviewed) qs.set('unreviewed', '1');
+  if (f.decision) qs.set('decision', f.decision);
+  if (f.failing) qs.set('failing', '1');
+  if (f.conflicts) qs.set('conflicts', '1');
   for (const s of STATUS_KEYS) if (f.statuses.includes(s)) qs.append('status', s);
   if (f.sort) qs.set('sort', f.sort);
   return qs;

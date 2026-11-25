@@ -17,6 +17,7 @@ export function CommandLine() {
   const [asking, setAsking] = useState<{ mark: string; how: Ask } | null>(null);
   const [message, setMessage] = useState<{ text: string; error: boolean }>({ text: '', error: false });
   const [error, setError] = useState(false);
+  const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
   const [value, setValue] = useState('');
   const [, setTick] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -28,14 +29,15 @@ export function CommandLine() {
 
   useEffect(() => {
     setSay((text, err = false) => {
-      if (askingRef.current) return;
-      setMessage({ text, error: err });
+      if (askingRef.current) setNote(text ? { text, error: err } : null);
+      else setMessage({ text, error: err });
     });
     setAsk((mark, how) => {
       from.current = document.activeElement as HTMLElement;
       setValue('');
       setError(false);
       setMessage({ text: '', error: false });
+      setNote(null);
       setAsking({ mark, how });
     });
     setMarkError(setError);
@@ -66,8 +68,10 @@ export function CommandLine() {
   }, [asking]);
 
   const close = () => {
+    askingRef.current = null; // what the page says next goes to the line
     setAsking(null);
     setError(false);
+    setNote(null);
     if (document.activeElement === input.current) {
       if (from.current?.isConnected && from.current !== document.body) from.current.focus({ preventScroll: true });
       else input.current?.blur();
@@ -77,6 +81,15 @@ export function CommandLine() {
     const was = asking;
     close();
     was?.how.cancel?.();
+  };
+
+  // submit runs what was typed, closing the line unless the page keeps it
+  // open for the next Enter.
+  const submit = (back: boolean) => {
+    const was = asking;
+    if (!was) return;
+    if (!was.how.keep?.(value)) close();
+    was.how.done(value, back);
   };
 
   const hints = HINTS[hintMode()] || HINTS.home;
@@ -90,9 +103,7 @@ export function CommandLine() {
       )}
       onSubmit={(e) => {
         e.preventDefault();
-        const was = asking;
-        close();
-        was?.how.done(value);
+        submit(false);
       }}
     >
       {asking ? (
@@ -111,12 +122,22 @@ export function CommandLine() {
               asking.how.input?.(e.target.value);
             }}
             onKeyDown={(e) => {
+              if (e.key === 'Enter' && e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                submit(true);
+                return;
+              }
               if (!escaped(e) && !(e.key === 'Backspace' && !value && !e.nativeEvent.isComposing)) return;
               e.preventDefault();
               cancel();
             }}
             onBlur={() => askingRef.current && document.hasFocus() && cancel()}
           />
+          {note && (
+            <span role="status" className={cn('shrink-0 truncate', note.error ? 'text-danger' : 'text-muted-foreground')}>
+              {note.text}
+            </span>
+          )}
         </>
       ) : message.text ? (
         <span role="status" className="min-w-0 flex-1 truncate">

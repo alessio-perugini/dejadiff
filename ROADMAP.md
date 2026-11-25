@@ -27,7 +27,7 @@ Sizes: S a few hours, M a day or two, L about a week.
 | [#3](https://github.com/alessio-perugini/dejadiff/issues/3) | [Add keyboard shortcuts and a link to the line on GitHub](#3-add-keyboard-shortcuts-and-a-link-to-the-line-on-github) | now | S | open |
 | [#4](https://github.com/alessio-perugini/dejadiff/issues/4) | [Show GitHub review threads on the diff (read only)](#4-show-github-review-threads-on-the-diff-read-only) | next | M | open |
 | [#5](https://github.com/alessio-perugini/dejadiff/issues/5) | [Keep per-file Viewed across pushes and browsers](#5-keep-per-file-viewed-across-pushes-and-browsers) | next | M | done |
-| [#6](https://github.com/alessio-perugini/dejadiff/issues/6) | [Search the diff and filter its files by path](#6-search-the-diff-and-filter-its-files-by-path) | next | M | open |
+| [#6](https://github.com/alessio-perugini/dejadiff/issues/6) | [Search the diff and filter its files by path](#6-search-the-diff-and-filter-its-files-by-path) | next | M | done |
 | [#7](https://github.com/alessio-perugini/dejadiff/issues/7) | [Expand the context around hunks](#7-expand-the-context-around-hunks) | next | M | open |
 | [#8](https://github.com/alessio-perugini/dejadiff/issues/8) | [Write review comments and submit a review from dejadiff](#8-write-review-comments-and-submit-a-review-from-dejadiff) | later | L | done |
 | [#9](https://github.com/alessio-perugini/dejadiff/issues/9) | [One review inbox across all watched repositories](#9-one-review-inbox-across-all-watched-repositories) | later | M | open |
@@ -199,13 +199,18 @@ A big diff is drawn 400 lines at a time and the lines far from the screen are dr
 - A search box (`/`, and `Ctrl+F` while a diff is shown) that searches on the server across the patches of the diff on screen, returns the hits as file and line, and jumps from one to the next (`Enter` / `Shift+Enter`), opening and drawing the file. Shows "3 of 17".
 - A path filter. The *Files* tab of the left column already has one that keeps the files whose path holds a text, in the tree and not in the diff; this one adds globs and `!` to leave out (`!*_test.go`), and applies to the diff too.
 
-The search across the patches is still to do.
+#### Settled
+
+- `/` searches the text, as vim's does, and `/path:` finds a file by its path as `/` did before; the Commits tab keeps `/` for a commit's subject.
+- Plain text, smart case. The hits of generated files come last; a search stops at 1,000 hits and says so.
+- The server runs git for each search rather than keeping the patches: the diff keeps none on the server.
+- With an external engine a hit goes to its file, not its line.
 
 #### Done when
 
-- [ ] Searching finds text in closed files and in lines not drawn yet, and jumps to it.
-- [ ] The path filter hides the files it leaves out, from the tree and the diff.
-- [ ] The browser's own find is still reachable (e.g. a second `Ctrl+F`).
+- [x] Searching finds text in closed files and in lines not drawn yet, and jumps to it.
+- [x] The path filter hides the files it leaves out, from the tree and the diff.
+- [x] The browser's own find is still reachable (e.g. a second `Ctrl+F`).
 
 ### 7 Expand the context around hunks
 

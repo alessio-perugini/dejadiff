@@ -40,6 +40,9 @@ export interface KeyActions {
   search(): void;
   // n / N: the next match of the search.
   again(n: number): void;
+  // Ctrl-F: search the text of the diff shown; false when the page shows
+  // none, to leave the key to the browser's find.
+  findText(): boolean;
   // ]] / [[ on the list.
   pageTo(rel: 'next' | 'prev'): void;
   // ]c / [c, v, ]r J / [r K, gs, -, c on a pull request.
@@ -104,11 +107,14 @@ export const setSay = (f: Say) => {
 };
 
 // ask opens the command line with a mark (':' or '/') as vim does: input
-// runs as it is typed, done on Enter, cancel on Escape. The keys module
+// runs as it is typed, done on Enter (back on Shift-Enter), cancel on
+// Escape. When keep says so for the text, Enter leaves the line open, for
+// the next Enter, and what say says shows beside the text. The keys module
 // draws it; a page's search can use it to find as you type.
 export interface Ask {
   input?: (text: string) => void;
-  done: (text: string) => void;
+  done: (text: string, back?: boolean) => void;
+  keep?: (text: string) => boolean;
   cancel?: () => void;
   placeholder?: string;
 }

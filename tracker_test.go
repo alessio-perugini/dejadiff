@@ -668,23 +668,34 @@ func TestPRUpdatedSinceSeen(t *testing.T) {
 
 func TestPRAsleep(t *testing.T) {
 	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	at := func(head, ci, decision string) PRSummary {
+		return PRSummary{HeadOID: head, CI: ci, ReviewDecision: decision}
+	}
 	tests := []struct {
 		name   string
 		snooze Snooze
-		head   string
+		sum    PRSummary
 		want   bool
 	}{
-		{name: "never snoozed", head: "b"},
-		{name: "until the next push, none yet", snooze: Snooze{Head: "b"}, head: "b", want: true},
-		{name: "until the next push, pushed since", snooze: Snooze{Head: "a"}, head: "b"},
-		{name: "until a date to come", snooze: Snooze{Head: "b", Until: now.Add(time.Hour)}, head: "b", want: true},
-		{name: "until a date passed", snooze: Snooze{Head: "b", Until: now.Add(-time.Hour)}, head: "b"},
-		{name: "until the date, now", snooze: Snooze{Head: "b", Until: now}, head: "b"},
-		{name: "until a date to come, pushed since", snooze: Snooze{Head: "a", Until: now.Add(time.Hour)}, head: "b"},
+		{name: "never snoozed", sum: at("b", "", "")},
+		{name: "until the next push, none yet", snooze: Snooze{Head: "b"}, sum: at("b", "", ""), want: true},
+		{name: "until the next push, pushed since", snooze: Snooze{Head: "a"}, sum: at("b", "", "")},
+		{name: "until a date to come", snooze: Snooze{Head: "b", Until: now.Add(time.Hour)}, sum: at("b", "", ""), want: true},
+		{name: "until a date passed", snooze: Snooze{Head: "b", Until: now.Add(-time.Hour)}, sum: at("b", "", "")},
+		{name: "until the date, now", snooze: Snooze{Head: "b", Until: now}, sum: at("b", "", "")},
+		{name: "until a date to come, pushed since", snooze: Snooze{Head: "a", Until: now.Add(time.Hour)}, sum: at("b", "", "")},
+		{name: "until checks pass, pending", snooze: Snooze{Head: "b", On: "checks"}, sum: at("b", "PENDING", ""), want: true},
+		{name: "until checks pass, failing", snooze: Snooze{Head: "b", On: "checks"}, sum: at("b", "FAILURE", ""), want: true},
+		{name: "until checks pass, passed", snooze: Snooze{Head: "b", On: "checks"}, sum: at("b", "SUCCESS", "")},
+		{name: "until checks pass, pushed since", snooze: Snooze{Head: "a", On: "checks"}, sum: at("b", "PENDING", "")},
+		{name: "until approved, review required", snooze: Snooze{Head: "b", On: "approved"}, sum: at("b", "SUCCESS", "REVIEW_REQUIRED"), want: true},
+		{name: "until approved, changes requested", snooze: Snooze{Head: "b", On: "approved"}, sum: at("b", "", "CHANGES_REQUESTED"), want: true},
+		{name: "until approved, approved", snooze: Snooze{Head: "b", On: "approved"}, sum: at("b", "PENDING", "APPROVED")},
+		{name: "until approved, pushed since", snooze: Snooze{Head: "a", On: "approved"}, sum: at("b", "", "REVIEW_REQUIRED")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := (PR{Snooze: tt.snooze}).asleep(tt.head, now); got != tt.want {
+			if got := (PR{Snooze: tt.snooze}).asleep(tt.sum, now); got != tt.want {
 				t.Errorf("asleep = %v, want %v", got, tt.want)
 			}
 		})

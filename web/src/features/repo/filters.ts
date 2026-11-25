@@ -26,7 +26,7 @@ export const STATUSES = [
   ['seen', 'Up to date', 'nothing pushed since you last reviewed them'],
   ['mine', 'Your pull requests', 'opened by you'],
   ['draft', 'Drafts', 'drafts by others, whatever their state'],
-  ['snoozed', 'Snoozed', 'out of the way until their next push or a date'],
+  ['snoozed', 'Snoozed', 'out of the way until their next push, a date, passing checks or an approval'],
 ] as const;
 export type Status = (typeof STATUSES)[number][0];
 export const STATUS_KEYS: Status[] = STATUSES.map(([key]) => key);

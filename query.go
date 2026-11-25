@@ -13,16 +13,18 @@ import (
 // word) leaves out what holds, and parentheses group. NOT binds tightest,
 // then AND, then OR, and the operators count only in upper case, so "or"
 // in a title is still a word. label:, author:, branch: and title: look at
-// that field alone, is:draft and is:ready at the draft state; any other
-// word with a colon is a word. A search that does not parse whole is read
-// as far as it makes sense: a missing ) closes at the end, a stray ) or an
-// operator with nothing to join is skipped.
+// that field alone, is:draft and is:ready at the draft state, is:snoozed
+// at a snooze not woken yet; any other word with a colon is a word. A search
+// that does not parse whole is read as far as it makes sense: a missing )
+// closes at the end, a stray ) or an operator with nothing to join is
+// skipped.
 
 // prText is a pull request as a search reads it, lower case.
 type prText struct {
 	sum                        PRSummary
 	all, title, author, branch string
 	labels                     []string
+	snoozed                    bool
 }
 
 func newPRText(sum PRSummary) prText {
@@ -222,6 +224,8 @@ func prTerm(t token) prQuery {
 			return func(p prText) bool { return p.sum.Draft }
 		case "ready":
 			return func(p prText) bool { return !p.sum.Draft }
+		case "snoozed":
+			return func(p prText) bool { return p.snoozed }
 		}
 	case "":
 		return func(p prText) bool { return strings.Contains(p.all, v) }

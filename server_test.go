@@ -98,7 +98,7 @@ func TestOpenPRsPage(t *testing.T) {
 
 	// By status, the fixture has #3 changed since the review, #9 and #12
 	// updated since seen, #6 seen, the drafts and the 20 others not opened.
-	base := map[string]int{"review": 0, "team": 0, "changed": 1, "updated": 2, "unopened": 20, "unreviewed": 0, "seen": 1, "mine": 0, "draft": 6}
+	base := map[string]int{"review": 0, "team": 0, "changed": 1, "updated": 2, "unopened": 20, "unreviewed": 0, "seen": 1, "mine": 0, "draft": 6, "snoozed": 0}
 	savedBase := map[string]int{"alice's drafts": 3, "changed": 1, "drafts": 6, "broken": 0}
 	aliceSaved := map[string]int{"alice's drafts": 3, "changed": 1, "drafts": 3, "broken": 0}
 	tests := []struct {
@@ -135,7 +135,7 @@ func TestOpenPRsPage(t *testing.T) {
 			name: "grouped, the reviews asked of me come first, then my teams'", path: "o/r/open?group=status&me=alice&team=O/Core",
 			wantPage: 1, wantPages: 1, wantTotal: 30, wantFirst: 13, wantRows: 25,
 			wantHead:   []string{"#13:review@me", "#7:review@me", "#11:team@o/core", "#3:changed", "#9:updated", "#29:unopened"},
-			wantCounts: map[string]int{"review": 2, "team": 1, "changed": 1, "updated": 1, "unopened": 7, "unreviewed": 0, "seen": 0, "mine": 15, "draft": 3},
+			wantCounts: map[string]int{"review": 2, "team": 1, "changed": 1, "updated": 1, "unopened": 7, "unreviewed": 0, "seen": 0, "mine": 15, "draft": 3, "snoozed": 0},
 			wantSaved:  aliceSaved,
 		},
 		{
@@ -163,18 +163,18 @@ func TestOpenPRsPage(t *testing.T) {
 		},
 		{
 			name: "your own, drafts included", path: "o/r/open?me=alice&status=mine", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 30, wantRows: 15,
-			wantCounts: map[string]int{"review": 2, "team": 0, "changed": 1, "updated": 1, "unopened": 8, "unreviewed": 0, "seen": 0, "mine": 15, "draft": 3},
+			wantCounts: map[string]int{"review": 2, "team": 0, "changed": 1, "updated": 1, "unopened": 8, "unreviewed": 0, "seen": 0, "mine": 15, "draft": 3, "snoozed": 0},
 			wantSaved:  aliceSaved,
 		},
 		{name: "an unknown status keeps nothing", path: "o/r/open?status=bogus", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantCounts: base},
 		{name: "none keeps nothing and counts all", path: "o/r/open?status=none", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantCounts: base},
 		{
 			name: "counts honour the other filters", path: "o/r/open?author=alice", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 30, wantRows: 15,
-			wantCounts: map[string]int{"review": 0, "team": 0, "changed": 0, "updated": 1, "unopened": 10, "unreviewed": 0, "seen": 1, "mine": 0, "draft": 3},
+			wantCounts: map[string]int{"review": 0, "team": 0, "changed": 0, "updated": 1, "unopened": 10, "unreviewed": 0, "seen": 1, "mine": 0, "draft": 3, "snoozed": 0},
 		},
 		{
 			name: "counts leave out the unestimated", path: "o/r/open?effort=XS", wantPage: 1, wantPages: 1, wantTotal: 2, wantFirst: 12, wantRows: 2, wantUnestimated: 26,
-			wantCounts: map[string]int{"review": 0, "team": 0, "changed": 0, "updated": 2, "unopened": 0, "unreviewed": 0, "seen": 0, "mine": 0, "draft": 0},
+			wantCounts: map[string]int{"review": 0, "team": 0, "changed": 0, "updated": 2, "unopened": 0, "unreviewed": 0, "seen": 0, "mine": 0, "draft": 0, "snoozed": 0},
 		},
 		{name: "only the statuses asked for wait", path: "o/r/open?effort=XS&status=changed", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantUnestimated: 0},
 		{name: "first page", path: "o/r/open?page=1", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25},
@@ -314,6 +314,8 @@ func TestPRStatus(t *testing.T) {
 		{name: "asks my team's review", sum: sum("bob", false), me: "alice", asked: "o/core", want: "team"},
 		{name: "a draft asking my review stays a draft", sum: sum("bob", true), me: "alice", asked: "me", want: "draft"},
 		{name: "my own asking my team's review is mine", sum: sum("alice", false), me: "alice", asked: "o/core", want: "mine"},
+		{name: "snoozed at the head beats asking my review", sum: sum("bob", false), tracked: &PR{Snooze: Snooze{Head: "h2"}}, me: "alice", asked: "me", want: "snoozed"},
+		{name: "snoozed, pushed since", sum: sum("bob", false), tracked: &PR{Snooze: Snooze{Head: "h1"}}, me: "alice", asked: "me", want: "review"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1163,6 +1165,8 @@ func TestPendingUpdates(t *testing.T) {
 		{name: "closed", tracked: []PR{pr(1, "bob", func(p *PR) { pushed(p); p.State = "MERGED" })}, me: "alice"},
 		{name: "draft", tracked: []PR{pr(1, "bob", func(p *PR) { pushed(p); p.Draft = true })}, me: "alice"},
 		{name: "your own", tracked: []PR{pr(1, "Alice", pushed)}, me: "alice"},
+		{name: "snoozed", tracked: []PR{pr(1, "bob", func(p *PR) { pushed(p); p.Snooze = Snooze{Head: "b"} })}, me: "alice"},
+		{name: "snoozed, pushed since", tracked: []PR{pr(1, "bob", func(p *PR) { pushed(p); p.Snooze = Snooze{Head: "a"} })}, me: "alice", want: []string{"o/r#1:updated"}},
 		{name: "no login leaves your own in", tracked: []PR{pr(1, "alice", pushed)}, want: []string{"o/r#1:updated"}},
 		{name: "review asked, never tracked", listed: []PRSummary{sum(1, "bob", "Alice")}, me: "alice", want: []string{"o/r#1:review"}},
 		{name: "review asked, opened at the head", listed: []PRSummary{sum(1, "bob", "alice")}, tracked: []PR{pr(1, "bob", func(p *PR) { p.Seen = Seen{Head: "b", ForcePushes: 1} })}, me: "alice"},

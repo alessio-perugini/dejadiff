@@ -90,6 +90,7 @@ export interface PR {
   forcePushes: number;
   reviewed?: string;
   seen?: Seen;
+  snooze?: { head: string; until?: string };
   syncedAt: string;
   syncError?: string;
   pushes?: ForcePush[];

@@ -68,16 +68,24 @@ builder that keeps multi-platform images.
   revision of, by marking it or by approving or requesting changes on
   GitHub, and *Up to date* the rest, nothing pushed since you last
   reviewed them. *Your pull requests*, the ones you opened, and
-  *Drafts*, the drafts of others, come last whatever their state. Each pull
-  request is in one section, the first of that order that holds, your own
-  and the drafts first; a sync never moves one to another, opening it or
-  marking it reviewed can, and so can GitHub asking a review or no longer
-  asking it. dejadiff tells your own by the login of its
-  token: without GitHub it cannot, and they fall where the others would.
+  *Drafts*, the drafts of others, come last whatever their state, then
+  *Snoozed*. Each pull
+  request is in one section, the first of that order that holds, the
+  snoozed ones, your own and the drafts first; a sync never moves one to
+  another, opening it or marking it reviewed can, and so can GitHub asking
+  a review or no longer asking it. dejadiff tells your own by the login of its
+  token: without GitHub it cannot, and they fall where the others would. *Snooze*, the clock at the end of a
+  row's title while the pointer is over it, or in the ⋯ menu of a pull
+  request's header, takes one out of its section until its next push,
+  until tomorrow at 9:00 or for a week: a new revision wakes it whichever
+  you pick, and so does the date passing, and then it goes back to the
+  section it would be in. Its row in *Snoozed* says when it wakes and has
+  *Unsnooze*. The snooze is kept with the pull request, so every browser
+  sees it.
   The nav on the left lists the sections, and a click on one shows it
   alone. Its counts keep to every other filter, so they add up to the pull
   requests the list shows; a section with none is dimmed. *Up to date*,
-  your pull requests and the drafts start folded, a header alone where
+  your pull requests, the drafts and *Snoozed* start folded, a header alone where
   their rows would be. A click on a folded header opens it, a click on the
   arrow of an open one folds it, `za` does either, and the browser
   remembers. Resting the pointer on a section's name says what it holds. A section is its name and its count, with no mark
@@ -137,7 +145,8 @@ builder that keeps multi-platform images.
   `(login OR auth) -label:wip`. `NOT` binds tightest, then `AND`, then
   `OR`; the operators count only in upper case. `label:`, `author:`,
   `branch:` and `title:` look at that field alone (a label or author by
-  its whole name), `is:draft` and `is:ready` at the draft state. A search
+  its whole name), `is:draft` and `is:ready` at the draft state,
+  `is:snoozed` at a snooze not woken yet. A search
   cut short reads as far as it makes sense: a missing `)` closes at the
   end. A long search wraps over as many lines as it takes, so it always
   reads whole, and its `×` clears it. While you type, a list under the box suggests for the word at the
@@ -328,8 +337,8 @@ builder that keeps multi-platform images.
   something new for you, and so do the tab's title and icon: a review
   GitHub asks of you by name, or a push since you last opened one, after
   the revision you marked reviewed or not. Opening one clears it until
-  the next push; drafts, your own pull requests and reviews asked of a
-  team stay out. The bell lists them, reviews asked first, each opening
+  the next push; drafts, your own pull requests, the snoozed ones and
+  reviews asked of a team stay out. The bell lists them, reviews asked first, each opening
   its pull request. *Desktop notifications*, at its foot, off until you
   turn it on, says which pull request got new, while a dejadiff page is
   open and you look elsewhere; a click opens it. Three or more at once

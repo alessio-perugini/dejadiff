@@ -86,6 +86,7 @@ type PR struct {
 	ForcePushes int       `json:"forcePushes"`
 	Reviewed    string    `json:"reviewed,omitempty"` // head SHA the user last marked as reviewed
 	Seen        Seen      `json:"seen,omitzero"`      // the branch when the user last opened the pull request
+	Snooze      Snooze    `json:"snooze,omitzero"`    // keeps it out of the inbox until its next push or a date
 	SyncedAt    time.Time `json:"syncedAt"`
 	SyncError   string    `json:"syncError,omitempty"`
 	// Pushes are the force pushes of the head and BasePushes those of the base
@@ -237,6 +238,21 @@ func latestBuilt(revs []Revision) int {
 // commit, so the number of force pushes counts too.
 func (p PR) moved(head string, forcePushes int) bool {
 	return p.head() != head || p.ForcePushes != forcePushes
+}
+
+// Snooze keeps a pull request out of the inbox, the bell and the
+// notifications while its branch is still at Head, the head it was snoozed
+// at, and, when set, until Until.
+type Snooze struct {
+	Head  string    `json:"head"`
+	Until time.Time `json:"until,omitzero"`
+}
+
+// asleep tells whether the pull request, its branch at head, is snoozed at
+// now: it wakes on a new revision, whatever the snooze, or once Until passes.
+func (p PR) asleep(head string, now time.Time) bool {
+	z := p.Snooze
+	return z.Head != "" && z.Head == head && (z.Until.IsZero() || now.Before(z.Until))
 }
 
 // updatedSinceSeen tells whether the branch got pushed to since the user last

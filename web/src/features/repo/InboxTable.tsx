@@ -20,7 +20,7 @@ const SECTION_TINT: Record<string, [string, string]> = {
   violet: ['bg-violet/[0.06]', 'bg-violet/15 text-violet'],
   muted: ['bg-muted/30', 'bg-muted text-muted-foreground'],
 };
-import { listFocus, type ListPage, type OpenRow, opensTo, type Row, seenState, seenTitle } from './data';
+import { listFocus, type ListPage, type OpenRow, opensTo, reviewTime, type Row, seenState, seenTitle } from './data';
 import {
   effortSort,
   type Filters,
@@ -400,6 +400,7 @@ export function InboxTable({ owner, repo, page, f, me, meError, onLabel, onFold 
         const open = !folded.has(s);
         const mine = open ? rows.filter((row) => row.sum.status === s) : [];
         const why = statusWhy(s, me);
+        const time = reviewTime(data, [s]);
         return (
           <section
             key={s}
@@ -417,7 +418,7 @@ export function InboxTable({ owner, repo, page, f, me, meError, onLabel, onFold 
                 data-key={`sec:${s}`}
                 data-fold-toggle
                 aria-expanded={open}
-                aria-label={`${open ? 'Fold' : 'Unfold'} ${STATUS_NAME[s]}, ${num(counts[s] || 0)}`}
+                aria-label={`${open ? 'Fold' : 'Unfold'} ${STATUS_NAME[s]}, ${num(counts[s] || 0)}${time ? `, ${time.text}` : ''}`}
                 title="Fold or unfold this section (za)"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -430,6 +431,7 @@ export function InboxTable({ owner, repo, page, f, me, meError, onLabel, onFold 
               <LiveDot tone={STATUS_TONE[s]} className="size-2" />
               <h2 className="text-sm font-semibold" title={why[0].toUpperCase() + why.slice(1)}>{STATUS_NAME[s]}</h2>
               <span className={cn('rounded-full px-1.5 text-xs font-medium tabular-nums', counts[s] ? SECTION_TINT[STATUS_TONE[s]]?.[1] : 'bg-muted text-muted-foreground')}>{num(counts[s] || 0)}</span>
+              {time && <span data-time className="shrink-0 text-xs font-medium tabular-nums text-muted-foreground" title={time.title}>{time.text}</span>}
               <span aria-hidden="true" className="truncate text-xs text-muted-foreground max-sm:hidden">{why}</span>
             </div>
             {open && mine.map((row) => <InboxRow key={row.sum.number} row={row} o={o} />)}

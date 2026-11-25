@@ -13,6 +13,7 @@ import {
 import { escaped, num } from '@/lib/format';
 import { Store, useStore } from '@/lib/store';
 import type { SavedFilter } from '@/lib/types';
+import { type OpenPage, reviewTime } from './data';
 import { cn } from '@/lib/utils';
 import { type Filters, filtersFrom, listHash, STATUS_KEYS, STATUS_NAME, STATUS_TONE, statusWhy, UNREAD } from './filters';
 
@@ -33,6 +34,8 @@ export interface NavState {
   repo: string;
   f: Filters;
   counts: Record<string, number> | null;
+  // times are the review times of the sections, as the page has them.
+  times: Pick<OpenPage, 'minutes' | 'noEstimate'> | null;
   open: number | null;
   me: string;
   meError: string;
@@ -77,6 +80,7 @@ export function RepoNav() {
     const unknown = st === 'mine' && !s.me;
     const n = s.counts && !unknown ? (st ? s.counts[st] ?? 0 : STATUS_KEYS.reduce((sum, x) => sum + (s.counts![x] || 0), 0)) : null;
     const next = { ...f, statuses };
+    const time = unknown ? null : reviewTime(s.times, st ? [st] : STATUS_KEYS);
     return (
       <SidebarMenuItem key={st || 'all'}>
         <SidebarMenuButton asChild isActive={on} size="sm" className={cn(n === 0 && 'text-muted-foreground')}>
@@ -85,7 +89,8 @@ export function RepoNav() {
             onClick={onLink(next)}
             data-key={`inbox:${st || 'all'}`}
             aria-current={on ? 'page' : undefined}
-            title={st ? `${STATUS_NAME[st]}: ${statusWhy(st, s.me)}` : `Every open pull request of ${key} the other filters keep`}
+            title={[st ? `${STATUS_NAME[st]}: ${statusWhy(st, s.me)}` : `Every open pull request of ${key} the other filters keep`, time?.title]
+              .filter(Boolean).join('\n')}
           >
             {st ? <LiveDot tone={n ? STATUS_TONE[st] : 'muted'} className="mx-[5px] size-1.5" /> : <Inbox className="text-muted-foreground" />}
             <span className="truncate">{st ? STATUS_NAME[st] : 'All open'}</span>

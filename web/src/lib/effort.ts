@@ -45,6 +45,14 @@ export function effortTime(minutes: number) {
   return `~${Math.round(minutes / 30) / 2} h`;
 }
 
+// totalTime is the review time of several pull requests, summed: "~45 min",
+// "~2h10", "~3h".
+export function totalTime(minutes: number) {
+  if (minutes < 60) return `~${minutes} min`;
+  const m = minutes % 60;
+  return `~${Math.floor(minutes / 60)}h${m ? String(m).padStart(2, '0') : ''}`;
+}
+
 // effortTitle says what a review effort of what, like "r5 against its
 // base", means, and what it counted.
 export function effortTitle(e: Effort, what: string) {

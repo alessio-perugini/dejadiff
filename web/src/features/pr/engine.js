@@ -19,7 +19,7 @@ import { effectiveDiffTheme } from '@/lib/theme';
 import { DELTA_SYNTAX_OF, THEMES as PAGE_THEMES, DIFF_THEMES as DIFF_THEME_LIST } from './theme-bridge';
 import { lastRepoPage as lastRepoStore } from '@/features/home/last';
 import { pollUpdates } from '@/features/shell/updates';
-import { snooze, SNOOZES, wakes } from '@/lib/snooze';
+import { snooze, snoozes, wakes } from '@/lib/snooze';
 import { setPageTitle as setShellTitle, crumbsStore } from '@/features/shell/slots';
 import { say as saySlot, ask as askSlot, markError } from '@/features/keys/registry';
 import { avatarHTML } from '@/components/avatar';
@@ -1454,17 +1454,20 @@ function renderHeader(page) {
 
 // snoozeItems end the ⋯ menu of an open pull request: the Snooze choices,
 // which keep it out of the inbox, the bell and the notifications until its
-// next push or a date, or, while it is snoozed, when it wakes and Unsnooze.
+// next push, a date, its checks passing or its approval, or, while it is
+// snoozed, when it wakes and Unsnooze. As asleep in tracker.go, a snooze on
+// a state wakes on the state the last sync saw.
 // Each closes the menu and redraws the header.
 function snoozeItems(page, close) {
   const { pr } = page;
   if (pr.state !== 'OPEN') return [];
   const z = pr.snooze;
-  const asleep = z?.head && z.head === headOf(pr) && !(Date.parse(z.until) <= Date.now());
-  const set = async (head, until) => {
+  const asleep = z?.head && z.head === headOf(pr) && (z.on === 'checks' ? pr.ci !== 'SUCCESS'
+    : z.on === 'approved' ? pr.reviewDecision !== 'APPROVED' : !(Date.parse(z.until) <= Date.now()));
+  const set = async (head, wake) => {
     close();
     try {
-      page.pr.snooze = (await snooze(pr, head, until)).snooze;
+      page.pr.snooze = (await snooze(pr, head, wake)).snooze;
     } catch (err) {
       say(`Could not ${head ? 'snooze' : 'unsnooze'} it: ${err.message}`, true);
       return;
@@ -1479,7 +1482,7 @@ function snoozeItems(page, close) {
       item('unsnooze', 'Unsnooze', 'Put it back in its section of the list', () => set(''))];
   }
   return [el('p', { class: 'menu-note' }, 'Snooze: a push wakes it anyway'),
-    ...SNOOZES.map(([key, text, until]) => item(`snooze-${key}`, text, 'Keep it out of the list, the bell and the notifications', () => set(headOf(pr), until())))];
+    ...snoozes(pr.ci, pr.reviewDecision).map(([key, text, wake]) => item(`snooze-${key}`, text, 'Keep it out of the list, the bell and the notifications', () => set(headOf(pr), wake())))];
 }
 
 // drawHeadStatus puts what decides a review in the breadcrumb, which shows

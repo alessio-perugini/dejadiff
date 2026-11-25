@@ -89,7 +89,7 @@ type PR struct {
 	ForcePushes int       `json:"forcePushes"`
 	Reviewed    string    `json:"reviewed,omitempty"` // head SHA the user last marked as reviewed
 	Seen        Seen      `json:"seen,omitzero"`      // the branch when the user last opened the pull request
-	Snooze      Snooze    `json:"snooze,omitzero"`    // keeps it out of the inbox until its next push or a date
+	Snooze      Snooze    `json:"snooze,omitzero"`    // keeps it out of the inbox until its next push, a date or a state
 	SyncedAt    time.Time `json:"syncedAt"`
 	SyncError   string    `json:"syncError,omitempty"`
 	// Pushes are the force pushes of the head and BasePushes those of the base
@@ -245,17 +245,28 @@ func (p PR) moved(head string, forcePushes int) bool {
 
 // Snooze keeps a pull request out of the inbox, the bell and the
 // notifications while its branch is still at Head, the head it was snoozed
-// at, and, when set, until Until.
+// at, and, when set, until Until, or until On holds: "checks" once the
+// checks of the head pass, "approved" once the reviews approve it.
 type Snooze struct {
 	Head  string    `json:"head"`
 	Until time.Time `json:"until,omitzero"`
+	On    string    `json:"on,omitempty"`
 }
 
-// asleep tells whether the pull request, its branch at head, is snoozed at
-// now: it wakes on a new revision, whatever the snooze, or once Until passes.
-func (p PR) asleep(head string, now time.Time) bool {
+// asleep tells whether the pull request, as sum lists it last, is snoozed at
+// now: it wakes on a new revision, whatever the snooze, or once Until passes
+// or the state On waits for holds.
+func (p PR) asleep(sum PRSummary, now time.Time) bool {
 	z := p.Snooze
-	return z.Head != "" && z.Head == head && (z.Until.IsZero() || now.Before(z.Until))
+	switch {
+	case z.Head == "" || z.Head != sum.HeadOID:
+		return false
+	case z.On == "checks":
+		return sum.CI != "SUCCESS"
+	case z.On == "approved":
+		return sum.ReviewDecision != "APPROVED"
+	}
+	return z.Until.IsZero() || now.Before(z.Until)
 }
 
 // updatedSinceSeen tells whether the branch got pushed to since the user last

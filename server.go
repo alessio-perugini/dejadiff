@@ -236,7 +236,7 @@ func pendingUpdates(listed map[RepoRef][]PRSummary, tracked []PR, me string) []u
 // it, after the revision I marked reviewed or not. Of drafts and my own
 // only the replies count. A snoozed one has nothing until it wakes.
 func updateReason(sum PRSummary, t *PR, me string) string {
-	if t != nil && t.asleep(sum.HeadOID, time.Now()) {
+	if t != nil && t.asleep(sum, time.Now()) {
 		return ""
 	}
 	replies := sum.Waiting > 0 && (t == nil || t.Seen.At.Before(sum.WaitingAt))
@@ -422,7 +422,7 @@ const SectionRows = 10
 // "snoozed" until it wakes, whatever else holds.
 func prStatus(sum PRSummary, t *PR, me, asked string) string {
 	switch {
-	case t != nil && t.asleep(sum.HeadOID, time.Now()):
+	case t != nil && t.asleep(sum, time.Now()):
 		return "snoozed"
 	case me != "" && strings.EqualFold(sum.Author, me):
 		return "mine"
@@ -491,7 +491,7 @@ func (f prFilter) match(sum PRSummary, tracked *PR) (ok, waiting bool) {
 		return slices.ContainsFunc(sum.Labels, func(l Label) bool { return strings.EqualFold(l.Name, name) })
 	}
 	text := newPRText(sum)
-	text.snoozed = tracked != nil && tracked.asleep(sum.HeadOID, time.Now())
+	text.snoozed = tracked != nil && tracked.asleep(sum, time.Now())
 	switch {
 	case f.text != nil && !f.text(text),
 		len(f.authors) > 0 && !slices.ContainsFunc(f.authors, is(sum.Author)),
@@ -1011,7 +1011,7 @@ func (s *Server) markSeen(w http.ResponseWriter, r *http.Request) {
 }
 
 // snooze snoozes the pull request at the head the body names, until its next
-// push or, with until, until then too; a body with no head wakes it.
+// push or, with until or on, until then too; a body with no head wakes it.
 func (s *Server) snooze(w http.ResponseWriter, r *http.Request) {
 	pr, ok := s.lookup(w, r)
 	if !ok {

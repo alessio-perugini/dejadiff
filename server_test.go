@@ -1311,6 +1311,7 @@ func TestPendingUpdates(t *testing.T) {
 		{name: "replies wait, never opened", listed: []PRSummary{replied(sum(1, "bob"))}, me: "alice", want: []string{"o/r#1:waiting"}},
 		{name: "replies wait on your own", listed: []PRSummary{replied(sum(1, "alice"))}, tracked: []PR{pr(1, "alice", seenAt(10))}, me: "alice", want: []string{"o/r#1:waiting"}},
 		{name: "replies wait on a draft", listed: []PRSummary{func() PRSummary { s := replied(sum(1, "bob")); s.Draft = true; return s }()}, me: "alice", want: []string{"o/r#1:waiting"}},
+		{name: "replies wait on a snoozed one", listed: []PRSummary{replied(sum(1, "alice"))}, tracked: []PR{pr(1, "alice", func(p *PR) { seenAt(10)(p); p.Snooze = Snooze{Head: "b"} })}, me: "alice"},
 		{name: "replies wait, opened since", listed: []PRSummary{replied(sum(1, "alice"))}, tracked: []PR{pr(1, "alice", seenAt(30))}, me: "alice"},
 		{name: "replies wait and pushed since opened", listed: []PRSummary{replied(sum(1, "bob"))}, tracked: []PR{pr(1, "bob", pushed)}, me: "alice", want: []string{"o/r#1:waiting"}},
 		{name: "review asked and replies wait", listed: []PRSummary{replied(sum(1, "bob", "alice"))}, me: "alice", want: []string{"o/r#1:review"}},

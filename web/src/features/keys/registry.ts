@@ -45,6 +45,8 @@ export interface KeyActions {
   // ]c / [c, v, ]r J / [r K, gs, -, c on a pull request.
   hunk(n: number): void;
   viewed(): void;
+  // gx: the current file on GitHub, at the line in view.
+  gitHub(): void;
   // V: in a commit stepped through as one of a range's, mark it viewed and
   // go on to the next one not viewed, or clear its mark.
   commitViewed(): void;

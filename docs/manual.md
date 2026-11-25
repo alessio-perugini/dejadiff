@@ -659,6 +659,16 @@ builder that keeps multi-platform images.
   hunk above or below, or all at once, with how many it hides; lines shown
   up from a hunk go between the band and the header, which stays on its
   hunk. The band at the end of a file shows the rest of the file.
+- **On GitHub**: a line under the pointer shows ↗ at the right of its
+  code, which opens the same line on GitHub. When the right side is the
+  latest push it is the pull request's *Files changed*, where a comment
+  goes, and so is the left side when it is the base; any other revision
+  or commit opens the file as it has it, at the line, in the numbers the
+  diff shows. A left side replayed onto a new base is a tree dejadiff
+  wrote, which GitHub does not have, so its lines have no link and the ↗
+  says why. *GitHub ↗* in a file's header opens the file the same way,
+  and `gx` the current file at the line at the top of the screen. The
+  diff of a stack has no links: GitHub has no diff of it.
 - **Keys, as in vim**: every page works from the keyboard. `?` lists the
   keys, or the button in the top bar does.
 
@@ -715,7 +725,9 @@ box, and after `:` it names the usual commands until you type.
   list that shows one section, or is not grouped by status, says so.
 - **Reviewing**: `]c`/`[c` go to the next or previous hunk, through the open
   files; with difftastic or delta, which draw no hunks, from file to file.
-  `v` ticks Viewed, of the file or, with the focus on it, the description. `]r`/`[r`, or `J`/`K`, step through the pushes, showing
+  `v` ticks Viewed, of the file or, with the focus on it, the description.
+  `gx` opens the current file on GitHub at the line at the top of the
+  screen, or the whole file from the file tree. `]r`/`[r`, or `J`/`K`, step through the pushes, showing
   what each one changed; in a commit, through the commits of its revision.
   `c` opens the *Compare* menu: there `j`/`k` go down and up the column
   of the radio with the focus, `f` and `t` tick *From* and *To* on its

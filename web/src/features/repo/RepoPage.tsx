@@ -20,6 +20,7 @@ import type { Route } from '@/lib/router';
 import { lastRepoPage } from '../home/last';
 import { useKeyActions, say } from '../keys/registry';
 import { paletteItems } from '../shell/CommandPalette';
+import { pollUpdates } from '../shell/updates';
 import { setPageTitle, useCrumbs, useSidebarContent } from '../shell/slots';
 import { ClosedTable, Pager, PagerCompact } from './Closed';
 import { dropRepoPages, type ListPage, listFocus, needsSync, type OpenPage, repoPages, reviewTime, type Row } from './data';
@@ -858,6 +859,10 @@ export function RepoPage({ route }: { route: Extract<Route, { name: 'repo' }> })
               meError={s.meError}
               onLabel={toggleLabel}
               onFold={(x) => foldStatus(x, 'a')}
+              onSnoozed={() => {
+                load(false);
+                pollUpdates();
+              }}
             />
             <Pager owner={owner} repo={repo} data={s.page.data} f={f} />
             <ClosedTable closed={s.page.data.closed} title="Closed, still tracked" folds onRemoved={() => load(false)} />

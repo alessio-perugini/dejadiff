@@ -19,6 +19,7 @@ import { effectiveDiffTheme } from '@/lib/theme';
 import { DELTA_SYNTAX_OF, THEMES as PAGE_THEMES, DIFF_THEMES as DIFF_THEME_LIST } from './theme-bridge';
 import { lastRepoPage as lastRepoStore } from '@/features/home/last';
 import { pollUpdates } from '@/features/shell/updates';
+import { snooze, SNOOZES, wakes } from '@/lib/snooze';
 import { setPageTitle as setShellTitle, crumbsStore } from '@/features/shell/slots';
 import { say as saySlot, ask as askSlot, markError } from '@/features/keys/registry';
 import { avatarHTML } from '@/components/avatar';
@@ -1286,7 +1287,8 @@ function renderHeader(page) {
         syncNow(page, true);
       },
     }, 'Sync with GitHub'),
-    el('p', { class: 'menu-note', title: when(pr.syncedAt) }, syncing ? 'syncing…' : `synced ${ago(pr.syncedAt)}`)],
+    el('p', { class: 'menu-note', title: when(pr.syncedAt) }, syncing ? 'syncing…' : `synced ${ago(pr.syncedAt)}`),
+    ...snoozeItems(page, () => actions.close())],
   });
   // The note says how long ago the sync was when the menu opens, not when
   // the header was drawn.
@@ -1347,6 +1349,36 @@ function renderHeader(page) {
     pendingOnGitHub(page) && el('div', { class: 'warn' },
       'You have a review pending on GitHub: dejadiff can’t post yours until you submit or discard that one there.'))));
   watchTitle(page);
+}
+
+// snoozeItems end the ⋯ menu of an open pull request: the Snooze choices,
+// which keep it out of the inbox, the bell and the notifications until its
+// next push or a date, or, while it is snoozed, when it wakes and Unsnooze.
+// Each closes the menu and redraws the header.
+function snoozeItems(page, close) {
+  const { pr } = page;
+  if (pr.state !== 'OPEN') return [];
+  const z = pr.snooze;
+  const asleep = z?.head && z.head === headOf(pr) && !(Date.parse(z.until) <= Date.now());
+  const set = async (head, until) => {
+    close();
+    try {
+      page.pr.snooze = (await snooze(pr, head, until)).snooze;
+    } catch (err) {
+      say(`Could not ${head ? 'snooze' : 'unsnooze'} it: ${err.message}`, true);
+      return;
+    }
+    renderHeader(page);
+    pollUpdates();
+    say(head ? `Snoozed ${wakes(page.pr.snooze)}` : 'Unsnoozed: back in its section of the list');
+  };
+  const item = (key, text, title, onclick) => el('button', { class: 'menu-item', type: 'button', 'data-key': key, title, onclick }, text);
+  if (asleep) {
+    return [el('p', { class: 'menu-note' }, `Snoozed ${wakes(z)}`),
+      item('unsnooze', 'Unsnooze', 'Put it back in its section of the list', () => set(''))];
+  }
+  return [el('p', { class: 'menu-note' }, 'Snooze: a push wakes it anyway'),
+    ...SNOOZES.map(([key, text, until]) => item(`snooze-${key}`, text, 'Keep it out of the list, the bell and the notifications', () => set(headOf(pr), until())))];
 }
 
 // drawHeadStatus puts what decides a review in the breadcrumb, which shows

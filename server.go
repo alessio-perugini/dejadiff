@@ -65,6 +65,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/changed", s.changed)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/reviewed", s.markReviewed)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/seen", s.markSeen)
+	mux.HandleFunc("PUT /api/prs/{owner}/{repo}/{number}/snooze", s.snooze)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/viewed", s.markViewed)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/viewed/sync", s.syncViewed)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/threads", s.reviewThreads)
@@ -181,7 +182,7 @@ type update struct {
 // pendingUpdates are the open pull requests, of the repositories listed and
 // the tracked ones, that have something new for me, the login ("" when
 // unknown): asked of me first, then by the last update. Opening one clears
-// it until the next push. Drafts and those of me are left out.
+// it until the next push. Drafts, those of me and those snoozed are left out.
 func pendingUpdates(listed map[RepoRef][]PRSummary, tracked []PR, me string) []update {
 	byKey := make(map[string]*PR, len(tracked))
 	for i := range tracked {
@@ -216,9 +217,10 @@ func pendingUpdates(listed map[RepoRef][]PRSummary, tracked []PR, me string) []u
 // updateReason tells why an open pull request, with what dejadiff tracked of
 // it, has something new for me, or "" when it has nothing: a review asked of
 // me by name that I have not opened since the last push, or a push since I
-// last opened it, after the revision I marked reviewed or not.
+// last opened it, after the revision I marked reviewed or not. A snoozed one
+// has nothing until it wakes.
 func updateReason(sum PRSummary, t *PR, me string) string {
-	if sum.Draft || (me != "" && strings.EqualFold(sum.Author, me)) {
+	if sum.Draft || (me != "" && strings.EqualFold(sum.Author, me)) || (t != nil && t.asleep(sum.HeadOID, time.Now())) {
 		return ""
 	}
 	pushed := t != nil && t.updatedSinceSeen(sum.HeadOID, sum.ForcePushes)
@@ -376,8 +378,8 @@ func filterFrom(q url.Values) prFilter {
 
 // statusOrder lists the review statuses of the inbox in the order its
 // sections come: what needs you first, the reviews GitHub asks of you, then
-// of your teams.
-var statusOrder = []string{"review", "team", "changed", "updated", "unopened", "unreviewed", "seen", "mine", "draft"}
+// of your teams, and last the snoozed ones.
+var statusOrder = []string{"review", "team", "changed", "updated", "unopened", "unreviewed", "seen", "mine", "draft", "snoozed"}
 
 // SectionRows is how many rows of each section the inbox shows grouped by
 // status, all on one page: every section shows, however long the ones before
@@ -389,9 +391,12 @@ const SectionRows = 10
 // whose review of theirs it asks, as asks tells it. The first rule that holds
 // decides, so each pull request has one status. One opened with no revision
 // reviewed, by a mark or by approving or requesting changes on GitHub, which
-// a sync takes as the mark, still waits for a review.
+// a sync takes as the mark, still waits for a review. A snoozed one is
+// "snoozed" until it wakes, whatever else holds.
 func prStatus(sum PRSummary, t *PR, me, asked string) string {
 	switch {
+	case t != nil && t.asleep(sum.HeadOID, time.Now()):
+		return "snoozed"
 	case me != "" && strings.EqualFold(sum.Author, me):
 		return "mine"
 	case sum.Draft:
@@ -458,8 +463,10 @@ func (f prFilter) match(sum PRSummary, tracked *PR) (ok, waiting bool) {
 	hasLabel := func(name string) bool {
 		return slices.ContainsFunc(sum.Labels, func(l Label) bool { return strings.EqualFold(l.Name, name) })
 	}
+	text := newPRText(sum)
+	text.snoozed = tracked != nil && tracked.asleep(sum.HeadOID, time.Now())
 	switch {
-	case f.text != nil && !f.text(newPRText(sum)),
+	case f.text != nil && !f.text(text),
 		len(f.authors) > 0 && !slices.ContainsFunc(f.authors, is(sum.Author)),
 		slices.ContainsFunc(f.notAuthors, is(sum.Author)),
 		f.draft == "draft" && !sum.Draft,
@@ -921,6 +928,29 @@ func (s *Server) markSeen(w http.ResponseWriter, r *http.Request) {
 	updated, err := s.store.Update(pr.Key(), func(p *PR) {
 		p.Seen = Seen{Head: body.Head, ForcePushes: body.ForcePushes, At: time.Now()}
 	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+// snooze snoozes the pull request at the head the body names, until its next
+// push or, with until, until then too; a body with no head wakes it.
+func (s *Server) snooze(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	var body Snooze
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if body.Head == "" {
+		body = Snooze{}
+	}
+	updated, err := s.store.Update(pr.Key(), func(p *PR) { p.Snooze = body })
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

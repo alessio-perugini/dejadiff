@@ -1,5 +1,6 @@
-import { ChevronRight, Layers, MessageSquare } from 'lucide-react';
+import { AlarmClock, ChevronRight, Layers, MessageSquare } from 'lucide-react';
 import type { MouseEvent } from 'react';
+import { toast } from 'sonner';
 import { GitHubAvatar } from '@/components/avatar';
 import { CIIcon, EffortBadge, LabelChip, LiveDot, MergeChips, PRTitle } from '@/components/pr-bits';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -8,6 +9,7 @@ import { num, plural, shortAge, when } from '@/lib/format';
 import { usePref } from '@/lib/prefs';
 import { prHash } from '@/lib/router';
 import { labelName, useEmoji } from '@/lib/server-info';
+import { snooze, SNOOZES, wakes } from '@/lib/snooze';
 import type { Label, PR, Revision } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -213,6 +215,46 @@ function AskedAge({ asks, at, shortText }: { asks: string; at: string; shortText
   );
 }
 
+// RowSnooze ends the title of a tracked row: on a snoozed one Unsnooze, on
+// any other a Snooze menu that shows while the pointer is over the row or
+// the focus on it. Either changes the list, which onSnoozed reloads.
+function RowSnooze({ sum, tracked, o }: { sum: OpenRow; tracked: PR | null; o: RowOptions }) {
+  if (!tracked) return null;
+  const set = (head: string, until?: Date) =>
+    snooze({ owner: o.owner, repo: o.repo, number: sum.number }, head, until).then(o.onSnoozed, (err: Error) => toast.error(err.message));
+  if (sum.status === 'snoozed') {
+    return (
+      <button
+        type="button"
+        data-key={`unsnooze:#${sum.number}`}
+        title="Put it back in its section"
+        onClick={() => set('')}
+        className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-highlight-text hover:bg-accent"
+      >
+        Unsnooze
+      </button>
+    );
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        data-key={`snooze:#${sum.number}`}
+        title="Snooze: out of the inbox until its next push or a date"
+        aria-label={`Snooze #${sum.number}`}
+        className="shrink-0 rounded-md p-1 text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:hidden"
+      >
+        <AlarmClock className="size-3.5" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Snooze: a push wakes it anyway</DropdownMenuLabel>
+        {SNOOZES.map(([key, text, until]) => (
+          <DropdownMenuItem key={key} data-key={`snooze-${key}`} onSelect={() => set(sum.headOid, until())}>{text}</DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 const lines = (n: number) => `${num(n)} ${n === 1 ? 'line' : 'lines'}`;
 
 // SizeText is the size of a revision without its generated files, which its
@@ -254,6 +296,7 @@ export interface RowOptions {
   onLabel: (name: string) => void;
   kept: Set<string>;
   flat: boolean;
+  onSnoozed: () => void;
 }
 
 // InboxRow is a row of the list. Its section stays the one the server
@@ -310,6 +353,7 @@ function InboxRow({ row: { sum, tracked, sync, seenNow }, o }: { row: Row; o: Ro
             <span title={`Opened by ${sum.author || 'ghost'}`} className={cn(unread && 'text-foreground/75')}>{sum.author || 'ghost'}</span>
             <span className="font-mono">#{sum.number}</span>
             <SyncNote tracked={tracked} sync={sync} />
+            {sum.status === 'snoozed' && tracked?.snooze && <span title={STATUS_NAME.snoozed}>snoozed {wakes(tracked.snooze)}</span>}
             {asksShown && (
               <span title={asksWhy || undefined} className={cn(sum.asks === 'me' && 'font-medium text-danger')}>
                 {sum.asks === 'me' ? 'asks you' : `asks @${sum.asks!.split('/').pop()}`}
@@ -323,6 +367,7 @@ function InboxRow({ row: { sum, tracked, sync, seenNow }, o }: { row: Row; o: Ro
             <RowLabels sum={sum} labels={(sum.labels || []).filter((l) => !o.kept.has(l.name.toLowerCase()))} onLabel={o.onLabel} />
           </div>
         </div>
+        <RowSnooze sum={sum} tracked={tracked} o={o} />
       </div>
       <span className="max-md:hidden">
         <RowIcons owner={o.owner} repo={o.repo} sum={sum} />
@@ -364,7 +409,7 @@ export function ColumnHeads() {
 // card under its header, in section order, its first rows and, when it has
 // more, a link to it alone; a folded one is its header alone. Else the rows
 // come in the sort's order, in one card. Every row keeps its glyph.
-export function InboxTable({ owner, repo, page, f, me, meError, onLabel, onFold }: {
+export function InboxTable({ owner, repo, page, f, me, meError, onLabel, onFold, onSnoozed }: {
   owner: string;
   repo: string;
   page: ListPage;
@@ -373,6 +418,7 @@ export function InboxTable({ owner, repo, page, f, me, meError, onLabel, onFold 
   meError: string;
   onLabel: (name: string) => void;
   onFold: (status: string) => void;
+  onSnoozed: () => void;
 }) {
   const flat = usePref('flat');
   usePref('folded');
@@ -398,6 +444,7 @@ export function InboxTable({ owner, repo, page, f, me, meError, onLabel, onFold 
     // The filters match a label in any case, as GitHub does: so do the rows.
     kept: new Set(f.labels.map((l) => l.toLowerCase())),
     flat,
+    onSnoozed,
   };
   if (!sections) {
     return (

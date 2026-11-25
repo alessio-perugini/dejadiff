@@ -49,6 +49,7 @@ export const KEYS: [string, 'all' | 'list' | 'pr', string, Run][] = [
   [']c', 'pr', 'Next hunk', (n) => act('hunk', n)],
   ['[c', 'pr', 'Previous hunk', (n) => act('hunk', -n)],
   ['v', 'pr', 'Viewed: tick the file, or clear it', () => act('viewed')],
+  ['gx', 'pr', 'GitHub: open the current file there, at the line at the top of the screen', () => act('gitHub')],
   ['V', 'pr', 'By commit: mark the commit viewed and go to the next one not viewed, or clear its mark', () => act('commitViewed')],
   [']r J', 'pr', 'Next push: what it changed; in a commit, the next commit', (n) => act('push', n)],
   ['[r K', 'pr', 'Previous push, or commit', (n) => act('push', -n)],

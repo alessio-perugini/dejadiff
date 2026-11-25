@@ -304,7 +304,9 @@
 :where(.pr-page, .pr-pop) :is(.reviewer.checks-pass .face, .face.checks-pass) .ci { background: var(--o-add-fg); }
 :where(.pr-page, .pr-pop) :is(.reviewer.checks-fail .face, .face.checks-fail) .ci { background: var(--o-del-fg); }
 :where(.pr-page, .pr-pop) :is(.reviewer.checks-wait .face, .face.checks-wait) .ci { background: var(--o-warn-fg); }
+:where(.pr-page, .pr-pop) .reviewer-item { display: inline-flex; align-items: center; gap: 6px; }
 :where(.pr-page, .pr-pop) .reviewer-rev { color: var(--o-muted); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) a.reviewer-rev:hover { color: var(--o-fg); text-decoration: underline; }
 :where(.pr-page, .pr-pop) .pr-header .warn { margin-bottom: 0; }
 :where(.pr-page, .pr-pop) .pr-sub .branches .into { color: var(--o-fg-faint); }
 

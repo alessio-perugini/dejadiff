@@ -451,9 +451,17 @@ builder that keeps multi-platform images.
   still waits for (●), people and teams. An approval or a request for
   changes outweighs a later comment, as on GitHub, and a reviewer asked
   again after a review waits, their last verdict in the tooltip. A review
-  of an older revision than the head names it, such as *r4*. Each review
-  links to it on GitHub. The line is read from GitHub when you open the
-  pull request, at each sync and after you post a review.
+  of an older revision than the head names it, such as *r4*, a link to
+  what they have not seen: the compare from it to the latest revision,
+  its size in the tooltip when dejadiff knows it already. A review of a
+  commit that is not a revision dejadiff has says so in the tooltip and
+  links nothing. On your own pull request, a reviewer of an older
+  revision that GitHub does not wait for again has *Re-request*: it asks
+  GitHub for their review again, and they show as waited for (●). When
+  GitHub refuses, its message shows, with what the token takes when it
+  lacks the permission. Each review links to it on GitHub. The line is
+  read from GitHub when you open the pull request, at each sync and after
+  you post a review.
 - **Review threads**: the review threads of the pull request, read from
   GitHub when you open it and at each sync that brings a push, are cards
   under the line they are on, in the built-in view of a diff whose right

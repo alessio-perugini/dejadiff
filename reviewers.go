@@ -119,3 +119,25 @@ func verdictRank(state string) int {
 	}
 	return 3
 }
+
+const requestReviewMutation = `mutation($id: ID!, $users: [String!], $teams: [String!]) {
+  requestReviewsByLogin(input: {pullRequestId: $id, userLogins: $users, teamSlugs: $teams, union: true}) { clientMutationId }
+}`
+
+// RequestReview asks GitHub for the review of a reviewer again, adding them
+// to who it waits for and leaving the others asked. A team goes by its
+// org/slug, as Reviewers names it.
+func (g *GitHub) RequestReview(ctx context.Context, ref PRRef, login string) error {
+	target, err := g.ReviewTarget(ctx, ref)
+	if err != nil {
+		return err
+	}
+	users, teams := []string{login}, []string{}
+	if strings.Contains(login, "/") {
+		users, teams = teams, users
+	}
+	var data struct {
+		RequestReviewsByLogin *struct{ ClientMutationID *string }
+	}
+	return g.graphql(ctx, requestReviewMutation, map[string]any{"id": target.ID, "users": users, "teams": teams}, &data)
+}

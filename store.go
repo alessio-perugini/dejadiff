@@ -17,13 +17,15 @@ import (
 var errNotFound = errors.New("pull request is not tracked")
 
 // Store keeps the tracked pull requests in a JSON file, and the saved filters
-// of each repository in another next to it.
+// and the local clone of each repository in others next to it.
 type Store struct {
 	path        string
 	filtersPath string // filters.json, next to path
+	clonesPath  string // clones.json, next to path
 	mu          sync.Mutex
 	prs         map[string]PR
 	filters     map[string][]SavedFilter // by owner/repo
+	clones      map[string]string        // the work tree of the user's own clone, by owner/repo
 }
 
 // SavedFilter is a combination of filters of a repository's open pull
@@ -43,8 +45,10 @@ func LoadStore(path string) (*Store, error) {
 	s := &Store{
 		path:        path,
 		filtersPath: filepath.Join(filepath.Dir(path), "filters.json"),
+		clonesPath:  filepath.Join(filepath.Dir(path), "clones.json"),
 		prs:         map[string]PR{},
 		filters:     map[string][]SavedFilter{},
+		clones:      map[string]string{},
 	}
 	var prs []PR
 	if err := readJSONFile(path, &prs); err != nil {
@@ -54,6 +58,9 @@ func LoadStore(path string) (*Store, error) {
 		s.prs[pr.Key()] = pr
 	}
 	if err := readJSONFile(s.filtersPath, &s.filters); err != nil {
+		return nil, err
+	}
+	if err := readJSONFile(s.clonesPath, &s.clones); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -181,6 +188,26 @@ func (s *Store) SaveFilters(r RepoRef, saved []SavedFilter) error {
 		s.filters[key] = saved
 	}
 	return writeJSONFile(s.filtersPath, s.filters)
+}
+
+// Clone returns the path of the user's clone of a repository, "" when unset.
+func (s *Store) Clone(r RepoRef) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.clones[r.Owner+"/"+r.Repo]
+}
+
+// SetClone sets the path of the user's clone of a repository, or forgets it
+// when path is "", and persists the clones.
+func (s *Store) SetClone(r RepoRef, path string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if key := r.Owner + "/" + r.Repo; path == "" {
+		delete(s.clones, key)
+	} else {
+		s.clones[key] = path
+	}
+	return writeJSONFile(s.clonesPath, s.clones)
 }
 
 func (s *Store) save() error {

@@ -53,6 +53,9 @@ export interface KeyActions {
   // gc on a pull request: Conversations, the review threads in place of
   // the code, or the code again.
   talk(): void;
+  // go on a pull request: open the file in view in the editor, at the
+  // line at the top of the screen.
+  openInEditor(): void;
   up(): void;
   compare(): void;
   // Enter on the focused item, when the page wants more than a click.

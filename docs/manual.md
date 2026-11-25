@@ -709,6 +709,26 @@ builder that keeps multi-platform images.
   hunk above or below, or all at once, with how many it hides; lines shown
   up from a hunk go between the band and the header, which stays on its
   hunk. The band at the end of a file shows the rest of the file.
+- **Open in editor**: set the folder of your own clone of a repository
+  with *Local clone…* in the ⋯ menu of its list or of one of its pull
+  requests. The server checks it is a git work tree whose `origin` is that
+  repository, says why when it is not, and keeps it in `clones.json`, so
+  every browser uses it; it must be a path on the machine dejadiff runs on.
+  Pick the editor in the *View* menu, which the browser remembers: VS Code,
+  Cursor, JetBrains (through the Toolbox, which knows the project by the
+  clone's folder name) or *Custom*, a link with `{path}` and `{line}` in it,
+  such as `subl://open?url=file://{path}&line={line}`. Then the line of the
+  right side under the pointer shows an icon at its end, and each file's
+  header has one, for its first line, that open the file there; a click on
+  a line's number still comments on it. They open your clone as it is,
+  which may be at another commit than the diff. Without a clone they say
+  how to set one.
+- **Copy checkout command**: the ⋯ menu of a revision in the *Revisions*
+  tab, and that of the pull request for its latest revision, copy a command
+  that checks the revision out in your clone, `git fetch <mirror>
+  refs/dejadiff/pull/<n>/<sha> && git switch --detach FETCH_HEAD`. It
+  fetches from dejadiff's mirror, so it works after GitHub has dropped the
+  commit; run in a container, the mirror's path is the container's.
 - **Keys, as in vim**: every page works from the keyboard. `?` lists the
   keys, or the button in the top bar does.
 
@@ -781,7 +801,8 @@ box, and after `:` it names the usual commands until you type.
   list, where the focus is on its row; when opening it moved it into a
   folded section, such as *Up to date*, the focus goes to the row now in
   its place and the bottom of the window says where it went.
-  `Ctrl-o`/`Ctrl-i` go back and forward.
+  `Ctrl-o`/`Ctrl-i` go back and forward. `go` opens the file in your
+  editor at the line at the top of the screen, or its first line.
 - **Searching**: `/` focuses the filter box of the list, and `Enter` there
   goes to the first pull request. On a pull request it finds a file by its
   path, or a commit by its subject, as you type (lower case matches either

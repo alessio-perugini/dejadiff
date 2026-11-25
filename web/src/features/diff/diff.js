@@ -73,6 +73,7 @@ import {
   threadShown,
   threadsOf,
   up,
+  unviewed,
   updateView,
   view,
   viewed,
@@ -926,6 +927,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
   let body = null;
   let notes = null; // the review threads on the file and your drafts for it
   let li = null;
+  let ticked = wasViewed; // Viewed as its box shows it, before the server answers
   let loadHint = null;
   let fold = null;
   let state = 'idle'; // idle, loading, shown
@@ -1049,6 +1051,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     const viewed = el('input', { type: 'checkbox', checked: marks.has(f) });
     const showViewed = (on) => {
       viewed.checked = on;
+      ticked = on;
       li?.classList.toggle('viewed', on);
       if (li) li.firstChild.title = rowTitle(on);
       onViewed();
@@ -1058,6 +1061,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
       showViewed(on);
       setOpen(!on);
       if (on && section.getBoundingClientRect().top < stickyOffset()) scrollToFile(section);
+      if (on && prefs.autonext) unviewed(1);
       const done = viewedQueue.then(() => marks.set(f, on));
       setViewedQueue(done.catch(() => {}));
       try {
@@ -1209,6 +1213,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
   };
   section.setOpen = setOpen;
   section.isOpen = isOpen;
+  section.isViewed = () => ticked;
   section.onNear = (n) => {
     isNear = n;
     if (n) {

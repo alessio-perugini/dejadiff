@@ -315,6 +315,24 @@ function ciIcon(ci) {
     : el('span', { class: 'ci', 'aria-hidden': 'true' });
 }
 
+// MERGE_CHIPS name what stands before a merge, by GitHub's review decision
+// and mergeable: [words, why, state].
+const MERGE_CHIPS = {
+  APPROVED: ['Approved', 'The reviews it requires approve it', 'approved'],
+  CHANGES_REQUESTED: ['Changes requested', 'A reviewer asks for changes', 'changes'],
+  CONFLICTING: ['Conflicts', 'It conflicts with its base', 'conflicts'],
+};
+
+// mergeChips are the pills beside the state of an open pull request: whether
+// its reviews approve it or ask for changes and whether it conflicts with its
+// base. They say nothing while a review is still required, or before GitHub
+// has computed the merge.
+function mergeChips(pr) {
+  if (pr.state !== 'OPEN') return [];
+  return [pr.reviewDecision, pr.mergeable].map((k) => MERGE_CHIPS[k]).filter(Boolean)
+    .map(([words, why, state]) => el('span', { class: `state verdict state-${state}`, title: why }, words));
+}
+
 // checksToggle is the mark of the checks in the header, a button that opens
 // and folds the list of them under the header. It keeps one width: the
 // counts, once the list is read, are in its title and the list's head.
@@ -1296,6 +1314,7 @@ function renderHeader(page) {
         el('h1', { title: pr.title }, rest),
         el('div', { class: 'pr-byline' },
           el('span', { class: `state state-${state}` }, state),
+          mergeChips(pr),
           el('span', { class: 'num' }, `#${pr.number}`),
           el('span', { class: 'by' }, avatar(pr.author), el('b', {}, pr.author || 'ghost')),
           // Its branch into the base, as an arrow; the words are read out.

@@ -331,16 +331,21 @@ type labelCount struct {
 // as parsePRQuery reads it; it needs every label kept and none left
 // out, an author among those kept, when any, and none of those left out;
 // with efforts, its review effort must be one of them; with statuses, its
-// status must be one of them. me is the GitHub login of the viewer, which
-// tells their own pull requests, and teams the teams they are in, as
-// org/slug, which tell the reviews asked of them; grouped puts the rows in the
-// order of their statuses, the first SectionRows of each.
+// status must be one of them. With decision, its review decision must be
+// that one, as the review: qualifier names it; failing keeps those whose
+// checks fail and conflicts those that conflict with their base. me is the
+// GitHub login of the viewer, which tells their own pull requests, and teams
+// the teams they are in, as org/slug, which tell the reviews asked of them;
+// grouped puts the rows in the order of their statuses, the first
+// SectionRows of each.
 type prFilter struct {
 	text                                     prQuery
 	draft                                    string
 	labels, notLabels, authors, notAuthors   []string
 	efforts, statuses                        []string
 	sinceReview, forced, updated, unreviewed bool
+	decision                                 string
+	failing, conflicts                       bool
 	me                                       string
 	teams                                    []string
 	grouped                                  bool
@@ -360,6 +365,9 @@ func filterFrom(q url.Values) prFilter {
 		forced:      q.Get("forced") == "1",
 		updated:     q.Get("updated") == "1",
 		unreviewed:  q.Get("unreviewed") == "1",
+		decision:    q.Get("decision"),
+		failing:     q.Get("failing") == "1",
+		conflicts:   q.Get("conflicts") == "1",
 		me:          q.Get("me"),
 		teams:       q["team"],
 		grouped:     q.Get("group") == "status",
@@ -462,7 +470,10 @@ func (f prFilter) match(sum PRSummary, tracked *PR) (ok, waiting bool) {
 		// Updated since I looked: pushed since the user last opened it.
 		f.updated && (tracked == nil || !tracked.updatedSinceSeen(sum.HeadOID, sum.ForcePushes)),
 		// New since my review: pushed after the revision marked as reviewed.
-		f.unreviewed && (tracked == nil || tracked.Reviewed == "" || tracked.Reviewed == sum.HeadOID):
+		f.unreviewed && (tracked == nil || tracked.Reviewed == "" || tracked.Reviewed == sum.HeadOID),
+		f.decision != "" && !decided(sum, f.decision),
+		f.failing && checksResult(sum) != "fail",
+		f.conflicts && sum.Mergeable != "CONFLICTING":
 		return false, false
 	}
 	if len(f.efforts) == 0 {

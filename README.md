@@ -28,8 +28,10 @@ It is a small local web app, a single Go binary, in the spirit of
 - **Review inbox.** Open pull requests sorted into *Needs your review*,
   *Needs your teams' review*, *Changed since your review*, *Updated since you looked*, *Not opened yet*, *Not reviewed yet*
   and *Up to date*,
-  with filters, sorting and saved views. Approving or requesting changes on
-  GitHub marks the revision reviewed.
+  with filters, sorting and saved views. Each row says whether it is
+  approved, has changes requested or conflicts, and filters keep the ones
+  approved, blocked, with failing checks or conflicts. Approving or
+  requesting changes on GitHub marks the revision reviewed.
 - **Commits view.** `git range-diff` between revisions, commit-by-commit
   diffs, and *By commit*: review several pushes together one commit at a
   time, marking each commit viewed.

@@ -32,7 +32,10 @@ const (
 	// The limit holds for each timeline connection of a query apart, and
 	// counts every event of the types asked, also those last: leaves out.
 	timelineLimit = 250
-	listPageSize  = 100
+	// listPageSize is how many open pull requests a page of the listing
+	// asks for. Asking whether each is mergeable makes GitHub check the
+	// merge, and pages of 100 then took it close to its 10 second limit.
+	listPageSize = 50
 	// summaryBatch is how many pull requests one query of summaries loads.
 	// Their queries run at once: a summary takes GitHub tens of milliseconds,
 	// so the updates of a day away come in about the time of one batch.
@@ -75,6 +78,7 @@ type PRInfo struct {
 	Draft                     bool
 	Labels                    []Label
 	CI                        string
+	ReviewDecision, Mergeable string
 	BaseRef, BaseOID          string
 	HeadRef, HeadOID          string
 	// Review is the commit of the viewer's latest review that approved or
@@ -114,6 +118,12 @@ type PRSummary struct {
 	// CI is the state of the checks of the head: SUCCESS, FAILURE, ERROR,
 	// PENDING or EXPECTED, empty when the head has none.
 	CI string `json:"ci,omitempty"`
+	// ReviewDecision is what the reviews required decide: APPROVED,
+	// CHANGES_REQUESTED or REVIEW_REQUIRED, empty when the repository
+	// requires none. Mergeable is MERGEABLE, CONFLICTING or UNKNOWN, until
+	// GitHub has computed it.
+	ReviewDecision string `json:"reviewDecision,omitempty"`
+	Mergeable      string `json:"mergeable,omitempty"`
 	// ForcePushes counts the head force pushes, so a branch force-pushed back
 	// to the same commit still shows as changed.
 	ForcePushes int `json:"forcePushes"`
@@ -150,6 +160,7 @@ fragment PR on PullRequest {
   author { login }
   labels(first: 50) { nodes { name color } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+  reviewDecision mergeable
   baseRefName baseRefOid headRefName headRefOid
   ` + reviewsField + `
 }
@@ -190,6 +201,7 @@ fragment Summary on PullRequest {
   number title url state isDraft updatedAt author { login } baseRefName headRefName headRefOid isCrossRepository
   labels(first: 50) { nodes { name color } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+  reviewDecision mergeable
   timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { filteredCount }
   reviewThreads(first: 100) { nodes { isResolved } }
   ` + reviewsField + `
@@ -240,6 +252,8 @@ type gqlSummary struct {
 	Author                   *gqlLogin
 	Labels                   gqlLabels
 	Commits                  gqlCommits
+	ReviewDecision           string
+	Mergeable                string
 	BaseRefName, HeadRefName string
 	HeadRefOid               string
 	IsCrossRepository        bool
@@ -256,6 +270,7 @@ func (n gqlSummary) summary(trunk string) PRSummary {
 		Number: n.Number, Title: n.Title, URL: n.URL, State: n.State, Draft: n.IsDraft,
 		Author: login(n.Author), UpdatedAt: n.UpdatedAt, BaseRef: n.BaseRefName, HeadRef: n.HeadRefName, HeadOID: n.HeadRefOid,
 		Labels: n.Labels.Nodes, CI: n.Commits.checks(), ForcePushes: n.TimelineItems.FilteredCount,
+		ReviewDecision: n.ReviewDecision, Mergeable: n.Mergeable,
 		CrossRepo: n.IsCrossRepository, DefaultHead: !n.IsCrossRepository && n.HeadRefName == trunk,
 		Review: n.Reviews.mine(), Requested: n.ReviewRequests.names(), Unresolved: n.ReviewThreads.unresolved(),
 	}
@@ -466,6 +481,8 @@ type prNode struct {
 	Author                  *gqlLogin
 	Labels                  gqlLabels
 	Commits                 gqlCommits
+	ReviewDecision          string
+	Mergeable               string
 	BaseRefName, BaseRefOid string
 	HeadRefName, HeadRefOid string
 	Reviews                 gqlReviews
@@ -486,6 +503,7 @@ type prNode struct {
 func (info *PRInfo) merge(n *prNode) {
 	info.Number, info.Title, info.URL, info.State, info.Draft = n.Number, n.Title, n.URL, n.State, n.IsDraft
 	info.Author, info.Labels, info.CI = login(n.Author), n.Labels.Nodes, n.Commits.checks()
+	info.ReviewDecision, info.Mergeable = n.ReviewDecision, n.Mergeable
 	info.BaseRef, info.BaseOID = n.BaseRefName, n.BaseRefOid
 	info.HeadRef, info.HeadOID, info.Review = n.HeadRefName, n.HeadRefOid, n.Reviews.mine()
 	for _, e := range n.TimelineItems.Nodes {

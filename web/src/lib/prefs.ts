@@ -32,6 +32,9 @@ export interface Prefs {
   // the Custom one, with {path} and {line} in it.
   editor: 'vscode' | 'cursor' | 'jetbrains' | 'custom';
   editorTemplate: string;
+  // The days without activity that make an open pull request idle on the
+  // list (the server's idle), 0 for never.
+  idleDays: number;
 }
 
 const KEYS: Record<keyof Prefs, [string, unknown]> = {
@@ -55,6 +58,7 @@ const KEYS: Record<keyof Prefs, [string, unknown]> = {
   botsHidden: ['dejadiff:bots-hidden', false],
   editor: ['dejadiff:editor', 'vscode'],
   editorTemplate: ['dejadiff:editor-template', ''],
+  idleDays: ['dejadiff:idle-days', 7],
 };
 
 function load(): Prefs {

@@ -207,6 +207,18 @@ function WaitingBadge({ n }: { n: number }) {
   );
 }
 
+// IdleChip marks a pull request gone quiet, as the server tells it (stale),
+// with the days since its last activity, the date in its tooltip.
+function IdleChip({ at }: { at: string }) {
+  const days = Math.floor((Date.now() - Date.parse(at)) / 86400000);
+  if (!(days >= 0)) return null;
+  return (
+    <span title={`No activity since ${when(at)}`} className="inline-flex h-[18px] shrink-0 items-center rounded border border-border bg-muted px-1.5 text-[11px] font-medium tabular-nums">
+      idle {days}d
+    </span>
+  );
+}
+
 // SyncNote is what the line under a row's title says of its sync, when
 // there is anything to say: that it is syncing or that its sync failed.
 function SyncNote({ tracked, sync }: { tracked: PR | null; sync: Row['sync'] }) {
@@ -375,6 +387,7 @@ function InboxRow({ row: { sum, tracked, sync, seenNow }, o }: { row: Row; o: Ro
             {sum.asks && sum.askedAt && <AskedAge asks={sum.asks} at={sum.askedAt} shortText={Boolean(asksShown)} />}
             <MergeChips decision={sum.reviewDecision} mergeable={sum.mergeable} />
             <WaitingBadge n={sum.waiting || 0} />
+            {sum.stale && <IdleChip at={sum.updatedAt} />}
             {/* A draft says so after its number, where neither its section
                 nor its mark does. */}
             {sum.draft && glyph !== 'draft' && (o.flat || sum.status === 'mine') && <span>draft</span>}

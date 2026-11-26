@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Kbd } from '@/components/ui/kbd';
 import { EFFORT_LEVELS, EFFORT_MEANING, EFFORT_SHORT } from '@/lib/effort';
-import { num } from '@/lib/format';
+import { num, plural } from '@/lib/format';
 import { setPref, usePref } from '@/lib/prefs';
 import { labelHex, labelName, useEmoji } from '@/lib/server-info';
 import { cn } from '@/lib/utils';
@@ -55,12 +55,13 @@ export function Toolbar({ f, q, setQ, onEnter, data, apply, pickLabel, pickAutho
 }) {
   const emoji = useEmoji();
   const flat = usePref('flat');
+  const idle = usePref('idleDays');
   const labels = data?.labels || [];
   const authors = data?.authors || [];
   // Without a level or an effort sort there is nothing to size, and the
   // address drops it.
   const sizing = f.effort.length > 0 || effortSort(f);
-  const pushes = (f.draft ? 1 : 0) + (['forced', 'updated', 'unreviewed', 'waiting'] as const).filter((k) => f[k]).length;
+  const pushes = (f.draft ? 1 : 0) + (['forced', 'updated', 'unreviewed', 'waiting', 'stale'] as const).filter((k) => f[k]).length;
   const states = (f.decision ? 1 : 0) + (['failing', 'conflicts'] as const).filter((k) => f[k]).length;
   const sortText = SORTS.find(([value]) => value === f.sort)![1];
   return (
@@ -79,9 +80,9 @@ export function Toolbar({ f, q, setQ, onEnter, data, apply, pickLabel, pickAutho
           { key: 'author', hint: 'opened it', values: () => authors.map((a) => ({ value: a })) },
           { key: 'branch', hint: 'its branch holds' },
           { key: 'title', hint: 'its title holds' },
-          { key: 'is', hint: 'draft, ready, conflicting, snoozed or waiting', values: () => [{ value: 'draft', hint: 'drafts' }, { value: 'ready', hint: 'ready for review' },
+          { key: 'is', hint: 'draft, ready, conflicting, snoozed, waiting or stale', values: () => [{ value: 'draft', hint: 'drafts' }, { value: 'ready', hint: 'ready for review' },
             { value: 'conflicting', hint: 'conflicts with its base' }, { value: 'snoozed', hint: 'snoozed' },
-            { value: 'waiting', hint: 'replies wait on you' }] },
+            { value: 'waiting', hint: 'replies wait on you' }, { value: 'stale', hint: `idle ${idle}d or more` }] },
           { key: 'review', hint: 'its review decision', values: () => [{ value: 'approved', hint: 'approved' },
             { value: 'changes_requested', hint: 'changes requested' }, { value: 'required', hint: 'waits for a required review' }, { value: 'none', hint: 'no review required' }] },
           { key: 'checks', hint: 'its checks', values: () => [{ value: 'failing', hint: 'a check failed' }, { value: 'pending', hint: 'still running' },
@@ -178,6 +179,15 @@ export function Toolbar({ f, q, setQ, onEnter, data, apply, pickLabel, pickAutho
               onCheckedChange={(waiting) => apply({ ...f, waiting })}
             >
               Waiting on your reply
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem
+              data-key="more:stale"
+              title={`Keeps the pull requests with no activity for ${plural(idle, 'day')} or more, drafts and snoozed ones aside; :set idle=N changes the days (is:stale)`}
+              checked={f.stale}
+              onSelect={keepOpen}
+              onCheckedChange={(stale) => apply({ ...f, stale })}
+            >
+              {idle ? `Idle ${idle}d or more` : 'Idle (off: :set idle=7)'}
             </DropdownMenuCheckboxItem>
             <p className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">In any section, drafts and yours too</p>
           </DropdownMenuContent>

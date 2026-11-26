@@ -280,6 +280,8 @@ type openRow struct {
 	Asks string `json:"asks,omitempty"`
 	// AskedAt is when GitHub last asked that review, as askedAt tells it.
 	AskedAt time.Time `json:"askedAt,omitzero"`
+	// Stale is set when it has gone quiet, as prFilter.idle tells it.
+	Stale bool `json:"stale,omitempty"`
 }
 
 // listed is a tracked pull request as the list sends it: its revisions
@@ -368,7 +370,8 @@ type labelCount struct {
 // GitHub login of the viewer, which tells their own pull requests, and teams
 // the teams they are in, as org/slug, which tell the reviews asked of them;
 // grouped puts the rows in the order of their statuses, the first
-// SectionRows of each.
+// SectionRows of each. With stale, it must have gone quiet, as idle tells
+// it with idleDays, which the request gives as idle.
 type prFilter struct {
 	text                                     prQuery
 	draft                                    string
@@ -377,7 +380,8 @@ type prFilter struct {
 	sinceReview, forced, updated, unreviewed bool
 	decision                                 string
 	failing, conflicts                       bool
-	waiting                                  bool
+	waiting, stale                           bool
+	idleDays                                 int
 	me                                       string
 	teams                                    []string
 	grouped                                  bool
@@ -401,10 +405,36 @@ func filterFrom(q url.Values) prFilter {
 		failing:     q.Get("failing") == "1",
 		conflicts:   q.Get("conflicts") == "1",
 		waiting:     q.Get("waiting") == "1",
+		stale:       q.Get("stale") == "1",
+		idleDays:    idleDays(q.Get("idle")),
 		me:          q.Get("me"),
 		teams:       q["team"],
 		grouped:     q.Get("group") == "status",
 	}
+}
+
+// DefaultIdleDays is how many days without activity make an open pull
+// request stale when the request does not say, with idle.
+const DefaultIdleDays = 7
+
+// idleDays reads the idle of a request: a number of days, 0 for never; any
+// other value, or none, is DefaultIdleDays.
+func idleDays(s string) int {
+	if n, err := strconv.Atoi(s); err == nil && n >= 0 {
+		return n
+	}
+	return DefaultIdleDays
+}
+
+// idle tells whether an open pull request, as listed, has gone quiet by
+// now: no activity for idleDays days or more. Activity is GitHub's
+// updatedAt, which a push, a comment, a review or an edit moves; the
+// listing has no time of the last push, and the comment times it reads
+// are of the last review threads alone. Drafts and snoozed pull requests
+// are never stale: they are quiet on purpose.
+func (f prFilter) idle(sum PRSummary, snoozed bool, now time.Time) bool {
+	return f.idleDays > 0 && !sum.Draft && !snoozed && !sum.UpdatedAt.IsZero() &&
+		now.Sub(sum.UpdatedAt) >= time.Duration(f.idleDays)*24*time.Hour
 }
 
 // statusOrder lists the review statuses of the inbox in the order its
@@ -494,8 +524,10 @@ func (f prFilter) match(sum PRSummary, tracked *PR) (ok, waiting bool) {
 	hasLabel := func(name string) bool {
 		return slices.ContainsFunc(sum.Labels, func(l Label) bool { return strings.EqualFold(l.Name, name) })
 	}
+	now := time.Now()
 	text := newPRText(sum)
-	text.snoozed = tracked != nil && tracked.asleep(sum, time.Now())
+	text.snoozed = tracked != nil && tracked.asleep(sum, now)
+	text.stale = f.idle(sum, text.snoozed, now)
 	switch {
 	case f.text != nil && !f.text(text),
 		len(f.authors) > 0 && !slices.ContainsFunc(f.authors, is(sum.Author)),
@@ -513,7 +545,8 @@ func (f prFilter) match(sum PRSummary, tracked *PR) (ok, waiting bool) {
 		f.failing && checksResult(sum) != "fail",
 		f.conflicts && sum.Mergeable != "CONFLICTING",
 		// Waiting on you: review threads wait on your reply.
-		f.waiting && sum.Waiting == 0:
+		f.waiting && sum.Waiting == 0,
+		f.stale && !text.stale:
 		return false, false
 	}
 	if len(f.efforts) == 0 {
@@ -653,14 +686,16 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 	for _, status := range statusOrder {
 		resp.Counts[status], resp.Minutes[status], resp.NoEstimate[status] = 0, 0, 0
 	}
-	// A saved filter counts with the login of the request, which it does not
-	// keep. One whose query does not parse counts nothing.
+	// A saved filter counts with the login and the idle days of the request,
+	// which it does not keep. One whose query does not parse counts nothing.
 	var savedNames []string
 	var savedFilters []prFilter
 	for _, sf := range s.store.SavedFilters(repo) {
 		resp.SavedCounts[sf.Name] = 0
 		if sq, err := url.ParseQuery(sf.Query); err == nil {
-			savedNames, savedFilters = append(savedNames, sf.Name), append(savedFilters, filterFrom(sq))
+			saved := filterFrom(sq)
+			saved.idleDays = filter.idleDays
+			savedNames, savedFilters = append(savedNames, sf.Name), append(savedFilters, saved)
 		}
 	}
 	isOpen := map[int]bool{}
@@ -697,6 +732,7 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 		row.Asks = asks(sum.Requested, filter.me, filter.teams)
 		row.AskedAt = askedAt(sum, row.Asks, filter.me)
 		row.Status = prStatus(sum, row.Tracked, filter.me, row.Asks)
+		row.Stale = filter.idle(sum, row.Status == "snoozed", time.Now())
 		// The counts leave out the pull requests waiting for an effort
 		// estimate, as the rows do, until a sync sizes them.
 		ok, waiting := filter.match(sum, row.Tracked)

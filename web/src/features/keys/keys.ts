@@ -46,6 +46,7 @@ export const KEYS: [string, 'all' | 'list' | 'pr', string, Run][] = [
   ['C-o', 'all', 'Back', () => history.back()],
   ['C-i', 'all', 'Forward', () => history.forward()],
   ['?', 'all', 'These keys', () => helpOpen.set(true)],
+  ['x', 'list', 'Select the pull request with the focus, or clear it, to act on the ones selected at once; Shift-click a row picks the rows up to it', () => act('select')],
   [']]', 'list', 'Next page', () => act('pageTo', 'next')],
   ['[[', 'list', 'Previous page', () => act('pageTo', 'prev')],
   [']c', 'pr', 'Next hunk', (n) => act('hunk', n)],
@@ -93,7 +94,7 @@ export const COMMANDS: [string, string][] = [
 export const NATIVE: [string, string][] = [
   ['Enter', 'Open what has the focus; on a file, open or close it'],
   ['Tab', 'Every other control, Shift-Tab back; Space and Enter use it'],
-  ['Esc', 'Leave a text box or a list box, close a picker, drop a count'],
+  ['Esc', 'Leave a text box or a list box, close a picker, drop a count; on the list, select none'],
   ['C-Enter', 'In the box of a review comment, save the draft (Cmd-Enter on a Mac)'],
   ['C-k', 'Open or jump to a pull request or a repository (Cmd-K on a Mac)'],
 ];
@@ -182,6 +183,8 @@ function escape(e: KeyboardEvent) {
   if (isTextBox(e.target) && e.target === document.activeElement && !inOverlay(e.target)) {
     e.preventDefault();
     (e.target as HTMLElement).blur();
+  } else if (!inOverlay(e.target) && !paletteOpen.get() && !helpOpen.get() && pageActions().escape?.()) {
+    e.preventDefault();
   }
 }
 
@@ -353,6 +356,7 @@ const defaults: Partial<KeyActions> = {
   quit: () => act('up'),
   item: (n) => act('goTo', n, false),
   write: () => say('Nothing to write here', true),
+  select: () => say('Nothing to select here', true),
   edit: () => location.reload(),
 };
 

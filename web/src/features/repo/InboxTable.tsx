@@ -3,12 +3,14 @@ import type { MouseEvent } from 'react';
 import { toast } from 'sonner';
 import { GitHubAvatar } from '@/components/avatar';
 import { CIIcon, EffortBadge, JiraChips, LabelChip, LiveDot, MergeChips, PRTitle } from '@/components/pr-bits';
+import { Checkbox } from '@/components/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { NO_ESTIMATE, sinceHolds } from '@/lib/effort';
 import { num, plural, shortAge, when } from '@/lib/format';
 import { usePref } from '@/lib/prefs';
 import { prHash } from '@/lib/router';
 import { labelName, useEmoji } from '@/lib/server-info';
+import { coverage } from '@/lib/selection';
 import { snooze, snoozes, type Wake, wakes } from '@/lib/snooze';
 import type { Label, PR, Revision } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -322,6 +324,40 @@ export interface RowOptions {
   kept: Set<string>;
   flat: boolean;
   onSnoozed: () => void;
+  // sel are the rows selected, selecting whether any is, and onPick
+  // toggles a row, shift for a Shift-click.
+  sel: ReadonlySet<number>;
+  selecting: boolean;
+  onPick: (n: number, shift: boolean) => void;
+}
+
+// RowCheck selects a row, in the place of its review mark: it shows while
+// the pointer is over the row or the focus on it, and on every row while
+// any is selected. It is no stop for Tab: x selects the row with the focus.
+function RowCheck({ sum, tracked, o }: { sum: OpenRow; tracked: PR | null; o: RowOptions }) {
+  const on = o.sel.has(sum.number);
+  const shown = o.selecting || on;
+  return (
+    <span className="relative inline-flex size-4">
+      <span className={cn('inline-flex', shown ? 'invisible' : 'group-hover/row:invisible group-focus-within/row:invisible')}>
+        <ReviewMark sum={sum} tracked={tracked} />
+      </span>
+      <Checkbox
+        tabIndex={-1}
+        checked={on}
+        data-key={`select:#${sum.number}`}
+        aria-label={`Select #${sum.number}`}
+        title="Select it (x); Shift-click selects the rows up to the one picked last"
+        onMouseDown={(e) => e.shiftKey && e.preventDefault()}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          o.onPick(sum.number, e.shiftKey);
+        }}
+        className={cn('absolute inset-0 bg-background', !shown && 'invisible group-hover/row:visible group-focus-within/row:visible')}
+      />
+    </span>
+  );
 }
 
 // InboxRow is a row of the list. Its section stays the one the server
@@ -329,6 +365,7 @@ export interface RowOptions {
 // moves to, until the list moves it. It leaves out the labels the list is
 // filtered by, kept, which every row would repeat.
 function InboxRow({ row: { sum, tracked, sync, seenNow }, o }: { row: Row; o: RowOptions }) {
+  const picked = o.sel.has(sum.number);
   const href = prHash({ owner: o.owner, repo: o.repo, number: sum.number });
   const glyph = (seenNow && opensTo(sum, tracked)) || sum.status;
   const unread = UNREAD.has(glyph);
@@ -341,6 +378,11 @@ function InboxRow({ row: { sum, tracked, sync, seenNow }, o }: { row: Row; o: Ro
   // A click on the row opens it, unless it lands on a control or selects text.
   const onClick = (e: MouseEvent) => {
     if ((e.target as HTMLElement).closest('a, button, [role="menu"], [data-slot="dropdown-menu-trigger"]') || String(getSelection())) return;
+    // Shift on a row picks the rows up to it, as on its checkbox.
+    if (e.shiftKey && o.selecting) {
+      o.onPick(sum.number, true);
+      return;
+    }
     location.hash = href;
   };
   return (
@@ -348,9 +390,14 @@ function InboxRow({ row: { sum, tracked, sync, seenNow }, o }: { row: Row; o: Ro
       onClick={onClick}
       data-row={sum.number}
       data-opens={opensTo(sum, tracked) || undefined}
-      className={cn(ROW_GRID, 'group/row cursor-pointer border-t px-4 py-2.5 transition-colors first:border-t-0 hover:bg-accent/40 has-[a.inbox-title:focus-visible]:bg-accent/60')}
+      data-selected={picked || undefined}
+      className={cn(
+        ROW_GRID,
+        'group/row cursor-pointer border-t px-4 py-2.5 transition-colors first:border-t-0 hover:bg-accent/40 has-[a.inbox-title:focus-visible]:bg-accent/60',
+        picked && 'bg-highlight/10',
+      )}
     >
-      <ReviewMark sum={sum} tracked={tracked} />
+      <RowCheck sum={sum} tracked={tracked} o={o} />
       <div className="flex min-w-0 items-center gap-3">
         <GitHubAvatar login={sum.author} size={28} className="max-sm:hidden" />
         <div className="min-w-0 flex-1">
@@ -418,18 +465,42 @@ function InboxRow({ row: { sum, tracked, sync, seenNow }, o }: { row: Row; o: Ro
   );
 }
 
-// ColumnHeads names the columns over the first card.
-export function ColumnHeads() {
+// ColumnHeads names the columns over the first card, after the checkbox
+// that selects every row shown, or none.
+export function ColumnHeads({ all, onAll }: { all?: 'none' | 'some' | 'all'; onAll?: () => void }) {
   return (
-    <div aria-hidden="true" className={cn(ROW_GRID, 'px-4 pb-1.5 text-[11px] font-medium tracking-wide text-muted-foreground/80 uppercase max-md:hidden')}>
+    <div className={cn(ROW_GRID, 'px-4 pb-1.5 text-[11px] font-medium tracking-wide text-muted-foreground/80 uppercase max-md:hidden')}>
+      <span className="inline-flex">
+        {onAll && (
+          <Checkbox
+            checked={all === 'all' ? true : all === 'some' ? 'indeterminate' : false}
+            data-key="select-all"
+            aria-label={all === 'all' ? 'Select none' : 'Select every row shown'}
+            title={all === 'all' ? 'Select none (Esc)' : 'Select every row shown'}
+            onClick={(e) => {
+              e.preventDefault();
+              onAll();
+            }}
+          />
+        )}
+      </span>
+      <span aria-hidden="true">Pull request</span>
       <span />
-      <span>Pull request</span>
-      <span />
-      <span className="text-center">Effort</span>
-      <span className="text-right">Size</span>
-      <span className="text-right">Updated</span>
+      <span aria-hidden="true" className="text-center">Effort</span>
+      <span aria-hidden="true" className="text-right">Size</span>
+      <span aria-hidden="true" className="text-right">Updated</span>
     </div>
   );
+}
+
+// shownRows are the rows a page of the list draws, in their order: by the
+// sort, or in sections, the rows of the sections shown and open.
+export function shownRows(page: ListPage, f: Filters): Row[] {
+  const rows = [...page.rows.values()];
+  if (!grouped(f)) return rows;
+  const folded = foldedStatuses(f);
+  const counts = page.data.counts || {};
+  return shownStatuses(f).filter((s) => counts[s] && !folded.has(s)).flatMap((s) => rows.filter((row) => row.sum.status === s));
 }
 
 // InboxTable lays out a page of the list. Grouped by status, with two
@@ -437,7 +508,7 @@ export function ColumnHeads() {
 // card under its header, in section order, its first rows and, when it has
 // more, a link to it alone; a folded one is its header alone. Else the rows
 // come in the sort's order, in one card. Every row keeps its glyph.
-export function InboxTable({ owner, repo, page, f, me, meError, onLabel, onFold, onSnoozed }: {
+export function InboxTable({ owner, repo, page, f, me, meError, onLabel, onFold, onSnoozed, sel, onPick, onAll }: {
   owner: string;
   repo: string;
   page: ListPage;
@@ -447,6 +518,9 @@ export function InboxTable({ owner, repo, page, f, me, meError, onLabel, onFold,
   onLabel: (name: string) => void;
   onFold: (status: string) => void;
   onSnoozed: () => void;
+  sel: ReadonlySet<number>;
+  onPick: (n: number, shift: boolean) => void;
+  onAll: () => void;
 }) {
   const flat = usePref('flat');
   usePref('folded');
@@ -473,11 +547,15 @@ export function InboxTable({ owner, repo, page, f, me, meError, onLabel, onFold,
     kept: new Set(f.labels.map((l) => l.toLowerCase())),
     flat,
     onSnoozed,
+    sel,
+    selecting: sel.size > 0,
+    onPick,
   };
+  const all = coverage(sel, shownRows(page, f).map((r) => r.sum.number));
   if (!sections) {
     return (
       <div data-inbox>
-        <ColumnHeads />
+        <ColumnHeads all={all} onAll={onAll} />
         <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
           {rows.map((row) => <InboxRow key={row.sum.number} row={row} o={o} />)}
         </div>
@@ -486,7 +564,7 @@ export function InboxTable({ owner, repo, page, f, me, meError, onLabel, onFold,
   }
   return (
     <div data-inbox className="space-y-3">
-      <ColumnHeads />
+      <ColumnHeads all={all} onAll={onAll} />
       {shown.filter((s) => counts[s]).map((s) => {
         const open = !folded.has(s);
         const mine = open ? rows.filter((row) => row.sum.status === s) : [];

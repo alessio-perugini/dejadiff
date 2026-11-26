@@ -150,6 +150,15 @@
 :where(.pr-page, .pr-pop) .checks-quiet > summary:hover { color: var(--o-fg); }
 :where(.pr-page, .pr-pop) .checks-quiet > :is(ul, ol) { margin-top: 0; }
 :where(.pr-page, .pr-pop) .steps-note { margin: 4px 0 4px 24px; }
+/* The end of a job's log, as text: a block of its own under the check or
+   step, which opens scrolled to its last line (column-reverse keeps the
+   scroll at the end), where the failure is. */
+:where(.pr-page, .pr-pop) .check-log-box { flex-basis: 100%; min-width: 0; margin: 2px 0 6px 24px; }
+:where(.pr-page, .pr-pop) .check-log-box > p { margin: 4px 0; }
+:where(.pr-page, .pr-pop) .check-log-head { display: flex; justify-content: space-between; gap: 12px; font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .check-log { display: flex; flex-direction: column-reverse; max-height: 18em; margin-top: 4px; overflow: auto; border: 1px solid var(--o-border); border-radius: var(--o-radius-md); background: var(--o-bg-subtle); }
+:where(.pr-page, .pr-pop) .check-log pre { margin: 0; padding: 6px 8px; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+:where(.pr-page, .pr-pop) .check-log .log-error { color: var(--o-del-fg); }
 /* A check's glyph is its own, not that of the steps folded under it. As on
    the header's toggle, passing keeps quiet, a muted tick, so one failure
    among the steps is the colour of the list; failing and pending take

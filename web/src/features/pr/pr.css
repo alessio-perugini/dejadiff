@@ -83,13 +83,13 @@
    a "new since review" sits, and an edge in a colour of its own would make
    a family apart. Each status names only its colour. Reviewed is done, and
    done recedes: it keeps the plain tag, and its tick says it. */
-:where(.pr-page, .pr-pop) .tag:is(.new, .updated, .conflict, .behind, .pending, .rd-changed, .rd-dropped) {
+:where(.pr-page, .pr-pop) .tag:is(.new, .updated, .conflict, .behind, .pending, .rd-changed, .rd-dropped, .line-changed) {
   border-color: color-mix(in srgb, var(--state) 35%, transparent);
   background: color-mix(in srgb, var(--state) 12%, var(--o-bg));
   color: var(--o-fg);
 }
 :where(.pr-page, .pr-pop) .tag:is(.new, .updated) { --state: var(--o-accent); }
-:where(.pr-page, .pr-pop) .tag:is(.conflict, .behind, .pending) { --state: var(--o-warn-fg); }
+:where(.pr-page, .pr-pop) .tag:is(.conflict, .behind, .pending, .line-changed) { --state: var(--o-warn-fg); }
 :where(.pr-page, .pr-pop) .tag.rd-changed { --state: var(--o-force); }
 :where(.pr-page, .pr-pop) .tag.rd-dropped { --state: var(--o-del-fg); }
 /* The checks of a pull request are a glyph: on a row a slot of its own
@@ -1826,6 +1826,11 @@ html:has(.pr-page) { scroll-padding-top: calc(var(--topbar-h) + var(--bar-stick)
 :where(.pr-page, .pr-pop) .draft-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--o-muted); font-size: var(--fs-sm); }
 :where(.pr-page, .pr-pop) .comment-draft .btn { border-color: transparent; background: transparent; }
 :where(.pr-page, .pr-pop) .comment-draft .btn:hover { background: var(--o-bg-subtle); color: var(--o-fg); }
+/* A draft whose lines a push changed shows them as they read, under a
+   warning edge, with what settles it. */
+:where(.pr-page, .pr-pop) .line-changed { font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .line-changed .old-lines { margin: 6px 0; padding: 4px 8px; overflow-x: auto; border-radius: var(--o-radius-sm); background: var(--o-del-bg); font: var(--fs-sm)/var(--lh) var(--mono); white-space: pre; }
+:where(.pr-page, .pr-pop) .line-changed-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 /* What goes under a line, its threads and drafts, sits on a band of the
    subtle background between the code above and below, its cards lined up
    with the code: in split view under its side. */

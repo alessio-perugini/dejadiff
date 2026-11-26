@@ -604,6 +604,17 @@ builder that keeps multi-platform images.
   refusal shows, with what the token needs. A review you started on GitHub
   and did not submit stops the post until you submit or discard it there,
   and your own pull request takes *Comment* only.
+- **Suggested changes**: in the box of a comment on lines of the right
+  side, the latest revision, *Suggest* (or `Ctrl-G`) puts those lines, as
+  the head has them, in a ```` ```suggestion ```` block where the caret is.
+  Edit them into the change you want; posted, GitHub shows the comment as
+  a suggestion its author can commit. The left side takes none, as on
+  GitHub. A suggestion in a thread or in a draft shows as a small diff of
+  the lines it is on, `−`, against the ones it suggests, `+`, with the lines
+  both keep: a thread's lines as they were when it was started, from the
+  hunk GitHub quotes, a draft's as the head has them. When those lines are
+  not at hand, as when GitHub's hunk stops short of them, the suggested
+  lines show alone. It is all text, never HTML.
 - **Review effort**: how long a careful review takes, from XS (a quick look,
   up to 50 lines) through S (200), M (400, one sitting) and L (1,200, half a
   day) to XL. It counts added lines, removed lines at half and a minute a
@@ -911,7 +922,8 @@ box, and after `:` it names the usual commands until you type.
   closes when the focus leaves it. In the *Effort*, *Pushes*, *Review*, *Sort*, *View*,
   ⋯ and theme menus `j`/`k` move and `Enter` or `Space` ticks; `Esc` closes them.
   In the box of a review comment, `Ctrl-Enter` (`Cmd-Enter` on a Mac) saves
-  the draft.
+  the draft, and on lines of the right side `Ctrl-G` suggests a change to
+  them.
 
 The keys take `Ctrl-d`, `Ctrl-u`, `Ctrl-o` and `Ctrl-i` from the browser,
 never in a text box. Extensions such as Vimium and Tridactyl take the keys

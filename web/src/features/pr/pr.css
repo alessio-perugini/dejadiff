@@ -2325,3 +2325,14 @@ html:has(.pr-page [data-head-gone]) .pr-crumb .crumb-status:not([hidden]) { disp
 .pr-crumb .crumb-talk .turn { color: var(--warning); font-weight: 600; }
 html:has(.pr-page [data-head-gone]) .pr-crumb .crumb-talk { display: inline-flex; }
 @media (max-width: 720px) { .pr-crumb .crumb-title .pre { display: none; } }
+/* A suggested change in a comment, as GitHub shows it: the lines it is on
+   against the ones it suggests, a strip of diff in the comment's measure. */
+:where(.pr-page, .pr-pop) .suggestion { margin: 6px 0; overflow: hidden; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-lg); background: var(--o-bg); white-space: normal; }
+:where(.pr-page, .pr-pop) .suggestion .sg-head { padding: 3px 10px; border-bottom: 1px solid var(--o-border-muted); background: var(--o-bg-subtle); color: var(--o-muted); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .suggestion .sg-head b { color: var(--o-fg); font-weight: 600; }
+:where(.pr-page, .pr-pop) .suggestion .sg-lines { overflow-x: auto; padding: 4px 0; font: var(--fs-sm)/1.6 var(--mono); }
+:where(.pr-page, .pr-pop) .sg-line { display: grid; grid-template-columns: 3ch auto; min-width: max-content; }
+:where(.pr-page, .pr-pop) .sg-line .sign { color: var(--o-muted); text-align: center; -webkit-user-select: none; user-select: none; }
+:where(.pr-page, .pr-pop) .sg-line .text { padding-right: 16px; white-space: pre; tab-size: 4; }
+:where(.pr-page, .pr-pop) .sg-line.add { background: var(--o-add-bg); }
+:where(.pr-page, .pr-pop) .sg-line.del { background: var(--o-del-bg); }

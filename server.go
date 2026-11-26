@@ -1291,6 +1291,17 @@ func (s *Server) reviewThreads(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
+	// Whether the open threads' lines changed since is local git work; the
+	// threads show without it when it fails.
+	if len(pr.Revisions) > 0 {
+		repo, err := s.tracker.Repo(r.Context(), pr.PRRef)
+		if err == nil {
+			err = markTouched(r.Context(), repo, pr.Revisions, threads)
+		}
+		if err != nil {
+			log.Printf("threads of %s touched since: %v", pr.Key(), err)
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string][]Thread{"threads": threads})
 }
 

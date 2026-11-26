@@ -1055,7 +1055,7 @@ const reviewThreadsQuery = `query($owner: String!, $repo: String!, $number: Int!
         nodes {
           id path line originalLine startLine originalStartLine diffSide isResolved isOutdated subjectType
           viewerCanReply viewerCanResolve viewerCanUnresolve
-          comments(first: 100) { totalCount nodes { id author { login __typename } body createdAt state url diffHunk } }
+          comments(first: 100) { totalCount nodes { id author { login __typename } body createdAt state url diffHunk originalCommit { oid } } }
         }
       }
     }
@@ -1087,6 +1087,11 @@ type Thread struct {
 	// Comments are the thread's first comments and More counts the others.
 	Comments []ThreadComment `json:"comments"`
 	More     int             `json:"more,omitempty"`
+	// OrigCommit is the commit the thread was started on, from its first
+	// comment, and Touched, for an open thread, tells whether the latest
+	// revision changed its lines since (markTouched).
+	OrigCommit string `json:"originalCommit,omitempty"`
+	Touched    *Touch `json:"touched,omitempty"`
 }
 
 // ThreadComment is a comment of a review thread. Author is empty for a
@@ -1127,7 +1132,8 @@ func (g *GitHub) ReviewThreads(ctx context.Context, ref PRRef) ([]Thread, error)
 										Login    string
 										Typename string `json:"__typename"`
 									}
-									CreatedAt time.Time
+									CreatedAt      time.Time
+									OriginalCommit *struct{ Oid string }
 								}
 							}
 						}
@@ -1154,6 +1160,9 @@ func (g *GitHub) ReviewThreads(ctx context.Context, ref PRRef) ([]Thread, error)
 			}
 			if len(n.Comments.Nodes) > 0 {
 				t.Hunk = n.Comments.Nodes[0].DiffHunk
+				if c := n.Comments.Nodes[0].OriginalCommit; c != nil {
+					t.OrigCommit = c.Oid
+				}
 			}
 			for _, c := range n.Comments.Nodes {
 				tc := ThreadComment{ID: c.ID, Body: c.Body, At: c.CreatedAt, Pending: c.State == "PENDING", URL: c.URL}

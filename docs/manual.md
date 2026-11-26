@@ -393,6 +393,17 @@ builder that keeps multi-platform images.
   the revision you marked. The list puts the ones with newer pushes in
   *Changed since your review*, with the revisions that came since and
   about how long they take to review.
+- **Next pull request**: on a pull request, `]p` opens the next one of its
+  section of the list and `[p` the one before, in the order the list shows
+  them: the filters and the sort of the view you opened it from, or of the
+  whole list when you came from elsewhere, and in one list across the
+  sections when the list is not grouped by status. A pull request stays in
+  the section you found it in, though reviewing it moved it on. At either
+  end they say so, *Last in Needs your review*, and never go on to another
+  section. Once you post a review, or mark the revision or the stack
+  reviewed, the bar shows *Next: #123 title*, a link to the next one, and
+  the bottom of the window says it too. They go by the list dejadiff last
+  had from GitHub, without asking it again.
 - **Reviewed on GitHub**: approving or requesting changes on GitHub marks
   the revision you reviewed at the next sync, and at once when you post
   the review from dejadiff, also when a later push
@@ -911,6 +922,8 @@ box, and after `:` it names the usual commands until you type.
   `v` ticks Viewed, of the file or, with the focus on it, the description.
   `]u`/`[u` go to the next or previous file not viewed, going round past
   either end (see *Next file not viewed*); in the *Files* tab, to its row.
+  `]p`/`[p` open the next or previous pull request of its section of the
+  list (see *Next pull request*).
   `gx` opens the current file on GitHub at the line at the top of the
   screen, or the whole file from the file tree. `]r`/`[r`, or `J`/`K`, step through the pushes, showing
   what each one changed; in a commit, through the commits of its revision.

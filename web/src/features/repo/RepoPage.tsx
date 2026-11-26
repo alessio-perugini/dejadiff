@@ -15,6 +15,7 @@ import { refreshRepos, useRepos } from '@/lib/repos';
 import { parseHash } from '@/lib/router';
 import { labelName, useEmoji } from '@/lib/server-info';
 import type { PR, SavedFilter } from '@/lib/types';
+import { coverage, kept, ranged, toggled } from '@/lib/selection';
 import { cn } from '@/lib/utils';
 import { logins, viewerOf } from '@/lib/viewer';
 import type { Route } from '@/lib/router';
@@ -43,7 +44,8 @@ import {
   STATUS_KEYS,
   STATUS_NAME,
 } from './filters';
-import { InboxTable } from './InboxTable';
+import { BulkBar } from './BulkBar';
+import { InboxTable, shownRows } from './InboxTable';
 import { rememberInbox } from './queue';
 import { navStore, RepoNav } from './RepoNav';
 import { Chip, Toolbar } from './Toolbar';
@@ -79,6 +81,10 @@ interface State {
   // pending is what the drawing of a page leaves for after it: where the
   // focus goes and the scroll.
   pending: { refreshed: boolean; held: string | null; restoreScroll: boolean } | null;
+  // selected are the rows selected, by number, and anchor the one picked
+  // last, where a Shift-click starts its range.
+  selected: ReadonlySet<number>;
+  anchor: number | null;
 }
 
 // showRepo lists a page of the open pull requests of a repository that pass
@@ -121,6 +127,8 @@ export function RepoPage({ route }: { route: Extract<Route, { name: 'repo' }> })
       loaded: false,
       seq: 0,
       pending: null,
+      selected: new Set(),
+      anchor: null,
     };
   }
   const s = st.current;
@@ -370,6 +378,23 @@ export function RepoPage({ route }: { route: Extract<Route, { name: 'repo' }> })
     // A list drawn before GitHub answered may lack the matches yet.
     if (s.firstRow && (toFirstRow() || p.refreshed)) s.firstRow = false;
   });
+
+  const setSelected = (sel: ReadonlySet<number>, anchor: number | null) => {
+    s.selected = sel;
+    s.anchor = anchor;
+    rerender();
+  };
+  // pickRow selects row n or clears it, or with shift every row from the
+  // one picked last to it, selected or cleared as n was not or was.
+  const pickRow = (n: number, shift: boolean) => {
+    const numbers = s.page ? shownRows(s.page, s.f).map((r) => r.sum.number) : [];
+    if (shift && s.anchor !== null) setSelected(ranged(s.selected, numbers, s.anchor, n, !s.selected.has(n)), n);
+    else setSelected(toggled(s.selected, n), n);
+  };
+  const pickAll = () => {
+    const numbers = s.page ? shownRows(s.page, s.f).map((r) => r.sum.number) : [];
+    setSelected(coverage(s.selected, numbers) === 'all' ? new Set() : new Set(numbers), null);
+  };
 
   const toFirstRow = () => {
     const a = document.querySelector<HTMLElement>('[data-repo-body] [data-inbox] a.inbox-title');
@@ -677,6 +702,19 @@ export function RepoPage({ route }: { route: Extract<Route, { name: 'repo' }> })
       location.hash = `#/r/${to.owner}/${to.repo}`;
     },
     write,
+    select: () => {
+      const row = document.activeElement?.closest<HTMLElement>('[data-repo-body] [data-inbox] [data-row]');
+      if (!row) {
+        say('Put the cursor on a pull request to select it', true);
+        return;
+      }
+      pickRow(Number(row.dataset.row), false);
+    },
+    escape: () => {
+      if (!s.selected.size) return false;
+      setSelected(new Set(), null);
+      return true;
+    },
     item: (n) => {
       const rows = [...document.querySelectorAll<HTMLElement>('[data-repo-body] [data-nav-item]')];
       const row = rows[Math.min(n, rows.length) - 1];
@@ -684,6 +722,13 @@ export function RepoPage({ route }: { route: Extract<Route, { name: 'repo' }> })
       row?.scrollIntoView({ block: 'nearest' });
     },
   });
+
+  // The selection keeps only the rows still shown, as the list is sorted,
+  // filtered, folded or paged.
+  const shown = s.page ? shownRows(s.page, f) : [];
+  const shownNumbers = shown.map((r) => r.sum.number);
+  s.selected = kept(s.selected, shownNumbers);
+  const selectedRows = shown.filter((r) => s.selected.has(r.sum.number));
 
   const heading = lit ? lit.name : f.statuses.length > 1 ? 'Filtered' : STATUS_NAME[f.statuses[0]] || 'All open';
   const total = (statuses: string[]) => statuses.reduce((n, x) => n + (data?.counts?.[x] || 0), 0);
@@ -873,6 +918,18 @@ export function RepoPage({ route }: { route: Extract<Route, { name: 'repo' }> })
         )}
         {s.page ? (
           <>
+            {selectedRows.length > 0 && (
+              <BulkBar
+                owner={owner}
+                repo={repo}
+                rows={selectedRows}
+                onClear={() => setSelected(new Set(), null)}
+                onDone={() => {
+                  load(false);
+                  pollUpdates();
+                }}
+              />
+            )}
             <InboxTable
               owner={owner}
               repo={repo}
@@ -886,6 +943,9 @@ export function RepoPage({ route }: { route: Extract<Route, { name: 'repo' }> })
                 load(false);
                 pollUpdates();
               }}
+              sel={s.selected}
+              onPick={pickRow}
+              onAll={pickAll}
             />
             <Pager owner={owner} repo={repo} data={s.page.data} f={f} />
             <ClosedTable closed={s.page.data.closed} title="Closed, still tracked" folds onRemoved={() => load(false)} />

@@ -99,6 +99,21 @@ builder that keeps multi-platform images.
   be in. Its row in *Snoozed* says what it waits for, *until checks pass*,
   *until approved* or a date, and has *Unsnooze*. The snooze is kept with the pull request, so every browser
   sees it.
+  To act on several pull requests at once, select their rows: a row's
+  checkbox shows in the place of its review mark while the pointer is over
+  the row or the focus on it, and on every row while any is selected. `x`
+  selects the row with the focus or clears it, Shift-click picks every row
+  from the one picked last to it, and the checkbox over the list selects
+  every row shown, or none. A bar over the list then counts them and has
+  *Snooze*, with the choices of a row's, *Unsnooze*, *Mark seen*, which
+  marks each seen at its latest push as opening it does, so it leaves
+  *Updated since you looked* or *Not opened yet*, and *Clear*; `Esc` clears
+  too. An action that does not apply to some of the rows, as *Until its
+  checks pass* to one whose checks pass, *Unsnooze* to one not snoozed or
+  *Mark seen* to one seen already, leaves those out: the bar says *2 of 5*
+  next to it, and the message after it how many it skipped. The selection
+  stays while the rows do, through a sort, a filter or a fold, and keeps
+  only the ones still shown.
   The nav on the left lists the sections, and a click on one shows it
   alone. Its counts keep to every other filter, so they add up to the pull
   requests the list shows; a section with none is dimmed. *Up to date*,
@@ -1030,7 +1045,9 @@ box, and after `:` it names the usual commands until you type.
   lines, which count all 16; `Enter` or `↓`
   there goes to the first file left, or to the head of the folded group
   that holds it, and `Esc` back to the file the cursor
-  was on. `]]`/`[[` turn the pages of the list.
+  was on. `]]`/`[[` turn the pages of the list. `x` selects the pull
+  request with the focus, to act on the ones selected at once, and `Esc`
+  clears the selection (see *Open pull requests*).
 - **Commands**, after `:`: `:w` marks the revision on the right, or the
   stack, reviewed; on the list `:w name` saves the filters as a view
   (`:w! name` replaces it; filters a view already keeps stay under its

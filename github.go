@@ -1133,7 +1133,7 @@ func (g *GitHub) ReviewThreads(ctx context.Context, ref PRRef) ([]Thread, error)
 								TotalCount int
 								Nodes      []struct {
 									ID, Body, BodyHTML, State, URL, DiffHunk string
-									Author                         *struct {
+									Author                                   *struct {
 										Login    string
 										Typename string `json:"__typename"`
 									}

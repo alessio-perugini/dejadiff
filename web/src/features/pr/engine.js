@@ -5817,7 +5817,47 @@ function draftBox(d, what, original) {
     el('div', { class: 'draft-head' }, el('span', { class: 'tag unposted' }, 'draft'), el('span', {}, what), el('span', { class: 'spacer' }),
       el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'edit', 'data-key': `edit:${d.id}` }, 'Edit'),
       el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'delete', 'data-key': `delete:${d.id}` }, 'Delete')),
+    lineChanged(d),
     el('div', { class: 'draft-body', 'data-body-of': d.id }, withCode(d.body, original)));
+}
+
+// lineChanged shows, on a draft whose lines a push changed or deleted, the
+// lines as they read when it was written, and where the push took it: the
+// nearest lines of the new head. Keep here posts it there, On the file makes
+// it a comment on the file, and the draft's Delete discards it. Until then
+// the review is not posted with it. The buttons also run from the diff,
+// which draws drafts as HTML without handlers; with page they run here.
+function lineChanged(d, page) {
+  const c = d.changed;
+  if (!c) return null;
+  const act = (name, to, label, title) => el('button', {
+    class: 'btn small ctl',
+    type: 'button',
+    'data-act': name,
+    'data-key': `${name}:${d.id}`,
+    title,
+    onclick: page && (() => settleDraft(page, d, to)),
+  }, label);
+  return el('div', { class: 'warn why line-changed' },
+    el('div', {}, el('b', {}, 'Line changed since you wrote this. '),
+      c.gone ? `The file is gone from the head: it was on ${linesWhere(c.startLine, c.line)}.`
+        : `It was on ${linesWhere(c.startLine, c.line)}, now on ${linesWhere(d.startLine, d.line)}, the nearest.`),
+    c.old?.length ? el('pre', { class: 'old-lines' }, c.old.join('\n')) : null,
+    el('div', { class: 'line-changed-acts' },
+      !c.gone && act('keep', 'line', 'Keep here', `Post it on ${linesWhere(d.startLine, d.line)} of the new head`),
+      act('onfile', 'file', 'On the file', 'Post it as a comment on the whole file')));
+}
+
+// settleDraft clears the flag of a draft whose lines a push changed: to
+// 'line' keeps it on the nearest lines, to 'file' makes it a comment on the
+// file.
+async function settleDraft(page, d, to) {
+  try {
+    takeReview(page, await api(`${prPath(page.pr)}/drafts/${encodeURIComponent(d.id)}/settle`, { method: 'POST', body: { to } }));
+    showReview(page);
+  } catch (err) {
+    alert(`Could not move the draft: ${err.message}`);
+  }
 }
 
 // draftItem is a draft in the list of a file's drafts: what it comments on,
@@ -5827,6 +5867,7 @@ function draftBox(d, what, original) {
 // same buttons a few rows apart read as two drafts.
 const draftItem = (page, d, under) => el('li', { 'data-draft': d.id },
   el('span', { class: 'tag unposted' }, 'draft'),
+  d.changed && el('span', { class: 'tag line-changed', title: 'A push changed the lines it was on: settle it under its line or in Submit review' }, 'line changed'),
   under ? el('button', { class: 'linkish what', type: 'button', 'data-act': 'goto', 'data-key': `list-goto:${d.id}`, title: 'Go to it under its line, to edit or delete it there' }, draftWhere(page, d))
     : el('span', { class: 'what' }, draftWhere(page, d)),
   el('span', { class: 'excerpt' }, noTicks(d.body)),
@@ -5853,12 +5894,14 @@ async function dropDraft(page, d) {
 }
 
 // draftAct runs a button of a draft the diff shows: Edit opens the draft in
-// the composer, Delete deletes it.
+// the composer, Delete deletes it, and Keep here and On the file settle one
+// whose lines a push changed.
 function draftAct(page, id, act) {
   const d = draftsOf(page.pr).find((x) => x.id === id);
   const t = d?.thread && threadsOf(page).find((x) => x.id === d.thread);
   if (d && act === 'edit' && !(t && openReply(page, t, d))) openComposer(page, { draft: d });
   else if (d && act === 'delete') dropDraft(page, d);
+  else if (d?.changed && (act === 'keep' || act === 'onfile')) settleDraft(page, d, act === 'keep' ? 'line' : 'file');
 }
 
 // The composer is the one editor of review comments: a dialog docked over
@@ -6154,6 +6197,7 @@ function openReview(page) {
             disabled: busy,
             onclick: () => dropDraft(page, d),
           }, 'Delete')),
+        busy ? null : lineChanged(d, page),
         el('div', { class: 'draft-body', 'data-body-of': d.id }, withCode(d.body, draftOriginal(page, d))),
         page.refused[d.id] && el('p', { class: 'error small' }, page.refused[d.id]))))))]
       : [el('p', { class: 'muted small' }, 'Comment on a line from its number in the diff, Shift-click another to comment on the lines between, or on a file from its header.')])), text);

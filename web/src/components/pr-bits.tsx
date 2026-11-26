@@ -4,7 +4,7 @@ import { CHECKS, GLYPHS, RESULT_TONE } from '@/lib/checks';
 import { EFFORT_BG, EFFORT_TONE, effortTime, effortTitle } from '@/lib/effort';
 import { titleParts } from '@/lib/pr';
 import { labelHex, labelName, useEmoji } from '@/lib/server-info';
-import type { Effort, Label } from '@/lib/types';
+import type { Effort, JiraLink, Label } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 // Small pieces of a pull request that the list and its page share.
@@ -85,6 +85,29 @@ export function MergeChips({ decision, mergeable }: { decision?: string; mergeab
           </span>
         );
       })}
+    </>
+  );
+}
+
+// JiraChips link the Jira tickets a pull request names, each to its page in
+// a new tab.
+export function JiraChips({ links, tabIndex }: { links?: JiraLink[]; tabIndex?: number }) {
+  return (
+    <>
+      {(links || []).map((l) => (
+        <a
+          key={l.key}
+          href={l.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          tabIndex={tabIndex}
+          title={`Open ${l.key} in Jira`}
+          className="inline-flex h-[18px] shrink-0 items-center gap-0.5 rounded border border-info/30 bg-info/10 px-1.5 font-mono text-[11px] font-medium text-info hover:underline"
+        >
+          {l.key}
+          <span aria-hidden="true">↗</span>
+        </a>
+      ))}
     </>
   );
 }

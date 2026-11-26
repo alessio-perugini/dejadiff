@@ -453,7 +453,12 @@
    ends with is inside it, and kept, so no line starts with one. */
 :where(.pr-page, .pr-pop) .tree-head > :is(.muted, .fstat) { display: inline-block; white-space: pre; }
 :where(.pr-page, .pr-pop) .tree .tree-head .fstat { font-size: inherit; }
-:where(.pr-page, .pr-pop) .tree .tree-filter { display: block; width: 100%; min-width: 0; height: var(--ctl); margin-bottom: 8px; }
+:where(.pr-page, .pr-pop) .tree-head > [hidden] { display: none; }
+/* The filter box, and beside it Mine, a chip as tall as the box. */
+:where(.pr-page, .pr-pop) .tree-filter-row { display: flex; gap: 6px; margin-bottom: 8px; }
+:where(.pr-page, .pr-pop) .tree .tree-filter { display: block; flex: 1; width: 100%; min-width: 0; height: var(--ctl); }
+:where(.pr-page, .pr-pop) button.triage.t-mine { flex: none; height: var(--ctl); }
+:where(.pr-page, .pr-pop) button.triage.t-mine:disabled { opacity: 0.5; cursor: default; background: none; color: var(--o-muted); }
 :where(.pr-page, .pr-pop) .tree-progress { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--o-muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 :where(.pr-page, .pr-pop) .tree-progress .meter { flex: 1; min-width: 0; height: 4px; overflow: hidden; border-radius: var(--o-radius-pill); background: var(--o-hairline); }
 :where(.pr-page, .pr-pop) .tree-progress .meter i { display: block; height: 100%; background: var(--o-muted); }
@@ -1461,6 +1466,7 @@
 :where(.pr-page, .pr-pop) .load-diff { flex: none; font-size: var(--fs-sm); }
 :where(.pr-page, .pr-pop) .gen-divider { display: flex; align-items: center; gap: 8px; margin: 20px 0 12px; color: var(--o-muted); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
 :where(.pr-page, .pr-pop) .gen-divider::after { content: ""; flex: 1; border-top: 1px solid var(--o-hairline); }
+:where(.pr-page, .pr-pop) .gen-divider[hidden] { display: none; }
 
 /* ---------- code owners ----------
 

@@ -78,6 +78,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/reviewers", s.requestReview)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/conversation", s.conversation)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/checks/{id}/steps", s.checkSteps)
+	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/checks/{id}/log", s.checkLog)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/drafts", s.saveDraft)
 	mux.HandleFunc("DELETE /api/prs/{owner}/{repo}/{number}/drafts/{id}", s.deleteDraft)
 	mux.HandleFunc("PUT /api/prs/{owner}/{repo}/{number}/review", s.saveReview)
@@ -1254,22 +1255,8 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 // checkSteps lists the steps of one of the Actions checks of a pull request,
 // which must be one of its checks now.
 func (s *Server) checkSteps(w http.ResponseWriter, r *http.Request) {
-	pr, ok := s.lookup(w, r)
+	pr, job, ok := s.actionsJob(w, r)
 	if !ok {
-		return
-	}
-	job, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, fmt.Errorf("%q is not a check", r.PathValue("id")))
-		return
-	}
-	checks, err := s.tracker.gh.Checks(r.Context(), pr.PRRef)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, err)
-		return
-	}
-	if !slices.ContainsFunc(checks, func(c Check) bool { return c.ID == job }) {
-		writeError(w, http.StatusNotFound, fmt.Errorf("check %d is not one of the checks of %s", job, pr.Key()))
 		return
 	}
 	steps, err := s.tracker.gh.Steps(r.Context(), pr.PRRef, job)
@@ -1278,6 +1265,47 @@ func (s *Server) checkSteps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string][]Step{"steps": steps})
+}
+
+// checkLog shows the end of the log of one of the Actions checks of a pull
+// request, cut to the step named by ?step= when it can be, else to the one
+// that failed. A log the token may not read, or GitHub no longer keeps, is a
+// note that says so, not an error.
+func (s *Server) checkLog(w http.ResponseWriter, r *http.Request) {
+	pr, job, ok := s.actionsJob(w, r)
+	if !ok {
+		return
+	}
+	tail, err := s.tracker.gh.LogTail(r.Context(), pr.PRRef, job, r.URL.Query().Get("step"))
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, tail)
+}
+
+// actionsJob is the pull request of a request and the Actions job its path
+// names, which must be one of the checks of the pull request now.
+func (s *Server) actionsJob(w http.ResponseWriter, r *http.Request) (PR, int64, bool) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return PR{}, 0, false
+	}
+	job, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("%q is not a check", r.PathValue("id")))
+		return PR{}, 0, false
+	}
+	checks, err := s.tracker.gh.Checks(r.Context(), pr.PRRef)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return PR{}, 0, false
+	}
+	if !slices.ContainsFunc(checks, func(c Check) bool { return c.ID == job }) {
+		writeError(w, http.StatusNotFound, fmt.Errorf("check %d is not one of the checks of %s", job, pr.Key()))
+		return PR{}, 0, false
+	}
+	return pr, job, true
 }
 
 // reviewThreads lists the review threads of the pull request, as GitHub has

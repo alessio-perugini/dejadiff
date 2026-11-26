@@ -906,6 +906,14 @@ func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, i
 	if err != nil {
 		return nil, err
 	}
+	// Only a new head carries marks over: on the same head, a mark at the
+	// blob it has there that is gone was cleared by the user.
+	var carries []viewCarry
+	if len(revs) > 0 && revs[len(revs)-1].SHA != old.head() {
+		if carries, err = carriedViews(ctx, mirror, revs, old.Viewed); err != nil {
+			return nil, err
+		}
+	}
 	return func(p *PR) {
 		p.PRRef = ref
 		p.setInfo(info)
@@ -914,6 +922,7 @@ func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, i
 		// The estimate goes to the head stored here, from the revision marked
 		// reviewed when old was read, which the user may have changed since.
 		p.setSinceReview(reviewed, p.head(), since)
+		p.carryViewed(carries)
 	}, nil
 }
 
@@ -924,7 +933,8 @@ func (t *Tracker) recordError(ref PRRef, err error) {
 // SyncViewed reads the Viewed marks GitHub has on the pull request and takes
 // them for the files at the blobs of its diff there. The first time, it
 // first sends GitHub the marks dejadiff has there, so that neither loses
-// one. While GitHub has a head dejadiff has not synced, it changes nothing.
+// one, and later the marks GitHub dismissed that a rebuild carried over.
+// While GitHub has a head dejadiff has not synced, it changes nothing.
 func (t *Tracker) SyncViewed(ctx context.Context, pr PR) (PR, error) {
 	got, err := t.gh.ViewedFiles(ctx, pr.PRRef)
 	if err != nil || got.Head != pr.head() {
@@ -934,22 +944,25 @@ func (t *Tracker) SyncViewed(ctx context.Context, pr PR) (PR, error) {
 	if err != nil {
 		return pr, err
 	}
-	if pr.NodeID == "" {
-		var send []string
-		for path, state := range got.States {
-			if state != "VIEWED" && blobs[path] != "" && slices.Contains(pr.Viewed[path], blobs[path]) {
-				send = append(send, path)
-			}
+	// The first time, every mark dejadiff has at GitHub's blobs goes there.
+	// After that only those GitHub dismissed, as it does when a push changes
+	// a file, that a rebuild carried to the new blob since the push left the
+	// file's patch alone: a mark cleared on GitHub reads UNVIEWED.
+	var send []string
+	for path, state := range got.States {
+		if state != "VIEWED" && (pr.NodeID == "" || state == "DISMISSED") &&
+			blobs[path] != "" && slices.Contains(pr.Viewed[path], blobs[path]) {
+			send = append(send, path)
 		}
-		slices.Sort(send)
-		if len(send) > 0 {
-			if err := t.markViewedAt(ctx, got.ID, got.Head, send); err != nil {
-				return pr, err
-			}
+	}
+	slices.Sort(send)
+	if len(send) > 0 {
+		if err := t.markViewedAt(ctx, got.ID, got.Head, send); err != nil {
+			return pr, err
 		}
-		for _, path := range send {
-			got.States[path] = "VIEWED"
-		}
+	}
+	for _, path := range send {
+		got.States[path] = "VIEWED"
 	}
 	return t.store.Update(pr.Key(), func(p *PR) {
 		if p.head() == got.Head {

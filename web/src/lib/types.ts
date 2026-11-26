@@ -138,6 +138,13 @@ export interface PRSummary {
   waitingAt?: string;
 }
 
+// JiraLink is a Jira ticket a pull request names and its page, when
+// dejadiff is given a Jira URL.
+export interface JiraLink {
+  key: string;
+  url: string;
+}
+
 export interface RepoRef {
   owner: string;
   repo: string;

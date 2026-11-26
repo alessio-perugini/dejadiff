@@ -37,6 +37,8 @@ var (
 type Server struct {
 	tracker *Tracker
 	store   *Store
+	// jira links the Jira tickets a pull request names, none when unset.
+	jira Jira
 }
 
 func NewServer(tracker *Tracker, store *Store) *Server {
@@ -280,6 +282,8 @@ type openRow struct {
 	Asks string `json:"asks,omitempty"`
 	// AskedAt is when GitHub last asked that review, as askedAt tells it.
 	AskedAt time.Time `json:"askedAt,omitzero"`
+	// Jira are the Jira tickets its title and head branch name.
+	Jira []JiraLink `json:"jira,omitempty"`
 }
 
 // listed is a tracked pull request as the list sends it: its revisions
@@ -697,6 +701,7 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 		row.Asks = asks(sum.Requested, filter.me, filter.teams)
 		row.AskedAt = askedAt(sum, row.Asks, filter.me)
 		row.Status = prStatus(sum, row.Tracked, filter.me, row.Asks)
+		row.Jira = s.jira.Links(sum.Title, sum.HeadRef)
 		// The counts leave out the pull requests waiting for an effort
 		// estimate, as the rows do, until a sync sizes them.
 		ok, waiting := filter.match(sum, row.Tracked)
@@ -927,9 +932,20 @@ func (s *Server) addPR(w http.ResponseWriter, r *http.Request) {
 	s.sync(w, r, ref, false)
 }
 
+// prPage is a tracked pull request as its page gets it: with the Jira
+// tickets its title and head branch name.
+type prPage struct {
+	PR
+	Jira []JiraLink `json:"jira,omitempty"`
+}
+
+func (s *Server) page(pr PR) prPage {
+	return prPage{PR: pr, Jira: s.jira.Links(pr.Title, pr.HeadRef)}
+}
+
 func (s *Server) getPR(w http.ResponseWriter, r *http.Request) {
 	if pr, ok := s.lookup(w, r); ok {
-		writeJSON(w, http.StatusOK, pr)
+		writeJSON(w, http.StatusOK, s.page(pr))
 	}
 }
 
@@ -960,7 +976,7 @@ func (s *Server) sync(w http.ResponseWriter, r *http.Request, ref PRRef, force b
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, pr)
+	writeJSON(w, http.StatusOK, s.page(pr))
 }
 
 // changed tells the open page of a pull request whether GitHub has anything
@@ -1251,7 +1267,11 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, c)
+	// The description names the Jira tickets too, after the title and branch.
+	writeJSON(w, http.StatusOK, struct {
+		Conversation
+		Jira []JiraLink `json:"jira,omitempty"`
+	}{c, s.jira.Links(pr.Title, pr.HeadRef, c.Body)})
 }
 
 // checkSteps lists the steps of one of the Actions checks of a pull request,

@@ -12,7 +12,8 @@ go run .            # http://localhost:7777
 It runs on Linux, macOS 13 or newer and Windows 10 or newer, on amd64 and
 arm64, built with Go 1.27. Flags: `-addr` (default `127.0.0.1:7777`), `-data`
 (default `~/.local/share/dejadiff`, or `$XDG_DATA_HOME/dejadiff`), `-poll`
-(background sync of the watched repositories, default `10m`, `0` disables).
+(background sync of the watched repositories, default `10m`, `0` disables),
+`-jira-url` and `-jira-projects` (the Jira links, below).
 Keep `-addr` on a loopback address: dejadiff only answers requests for
 `localhost` or a name under `.localhost` (`http://dejadiff.localhost:7777`
 works with no setup), but that is a Host header anyone who reaches the port can send,
@@ -25,6 +26,17 @@ before 26.04 is older: install one with `brew install git` on macOS,
 Ubuntu. It authenticates with `GH_TOKEN`/`GITHUB_TOKEN`, or with
 `gh auth token`. On Windows a file whose name is not UTF-8 shows no diff: a
 command line is UTF-16 there, so git cannot be given its name.
+
+With `-jira-url` (or `DEJADIFF_JIRA_URL`) set to your Jira, as
+`https://example.atlassian.net`, the Jira keys a pull request names, as
+`ABC-123`, link to `<url>/browse/ABC-123`: on its inbox row and in the
+header of its page. The keys come from its title and head branch, as
+`team/ABC-123_short_description`, and on its page from its description
+too. A key is upper case, two letters or more, a dash and a number, with
+no letter or digit right before or after it. `-jira-projects` (or
+`DEJADIFF_JIRA_PROJECTS`), as `ABC,XYZ`, takes only those projects; with
+none, any project is taken but `UTF-8`, `SHA-256`, `ISO-8601` and the like.
+dejadiff never calls Jira: it only links. Without a URL it shows no link.
 
 Open a repository (`owner/repo`) or a single pull request (its URL or
 `owner/repo#123`) from the box in the top bar, or from the first page's
@@ -47,7 +59,8 @@ keeps its data in the `dejadiff-data` volume and runs dejadiff under tini,
 which reaps the processes git leaves behind. Publish the port on
 `127.0.0.1` only, as above, for the reason `-addr` stays on loopback. Flags
 after the image name add to the image's own
-(`docker run … dejadiff -poll 0`). A bind mount of a host directory as
+(`docker run … dejadiff -poll 0`). Compose passes `DEJADIFF_JIRA_URL` and
+`DEJADIFF_JIRA_PROJECTS` from your shell or `.env`, when set. A bind mount of a host directory as
 `/data` needs `--user "$(id -u):$(id -g)"` to write to it.
 
 `docker buildx build --platform linux/amd64,linux/arm64 -t dejadiff .`
@@ -150,7 +163,10 @@ builder that keeps multi-platform images.
   sync on hover. Under the title, small chips say *approved* or *changes
   requested*, GitHub's review decision, and *conflicts* when it conflicts
   with its base; nothing while a required review is still awaited, or
-  before GitHub has computed the merge, which the next poll picks up. An
+  before GitHub has computed the merge, which the next poll picks up. With
+  a Jira URL set (see *Run*), a chip after its number names each Jira
+  ticket its title or head branch names, *ABC-123 ↗*, and opens it in Jira
+  in a new tab. An
   amber speech bubble counts the review threads waiting on your reply, by
   the rule of *Your turn* in *Conversations*: open, and the last word
   someone else's, on your pull request or in a thread you wrote in. It

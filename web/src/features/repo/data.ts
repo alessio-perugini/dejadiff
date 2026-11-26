@@ -2,7 +2,7 @@ import { ago } from '@/lib/format';
 import { headOf } from '@/lib/pr';
 import { estimated, totalTime } from '@/lib/effort';
 import { plural } from '@/lib/format';
-import type { Label, PR, PRSummary } from '@/lib/types';
+import type { JiraLink, Label, PR, PRSummary } from '@/lib/types';
 import { parseHash } from '@/lib/router';
 
 // The shapes of a listing, /api/repos/{owner}/{repo}/open (openPage in
@@ -23,6 +23,8 @@ export interface OpenRow extends PRSummary {
   asks?: string;
   // when GitHub last asked that review, if a review request says.
   askedAt?: string;
+  // the Jira tickets its title and head branch name.
+  jira?: JiraLink[];
 }
 
 export interface LabelCount extends Label {

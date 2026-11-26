@@ -345,6 +345,14 @@ function mergeChips(pr) {
     .map(([words, why, state]) => el('span', { class: `state verdict state-${state}`, title: why }, words));
 }
 
+// jiraChips link the Jira tickets the pull request names, by its title, head
+// branch and, once read, description, each to its page in a new tab.
+function jiraChips(page) {
+  return (page.jira || []).map((l) => el('a', {
+    class: 'jira-chip', href: l.url, target: '_blank', rel: 'noopener noreferrer', title: `Open ${l.key} in Jira`,
+  }, l.key, el('span', { 'aria-hidden': 'true' }, ' ↗')));
+}
+
 // checksToggle is the mark of the checks in the header, a button that opens
 // and folds the list of them under the header. It keeps one width: the
 // counts, once the list is read, are in its title and the list's head.
@@ -499,6 +507,11 @@ async function loadConversation(page) {
   const sameBody = conv.body === page.conversation?.body && conv.createdAt === page.conversation?.createdAt
     && Boolean(conv.error) === Boolean(page.conversation?.error);
   page.conversation = conv;
+  // The description may name more Jira tickets than the title and branch.
+  if (conv.jira && JSON.stringify(conv.jira) !== JSON.stringify(page.jira)) {
+    page.jira = conv.jira;
+    renderHeader(page);
+  }
   if (!sameBody) renderDescription(page);
   if (!same) renderRoom(page);
 }
@@ -1205,6 +1218,7 @@ async function openPR(owner, repo, number) {
     }
   }
   if (current !== page) return;
+  page.jira = page.pr.jira;
   // What you had seen before this visit, which the Compare menu's "Since you
   // last looked" goes from: the visit marks the head seen.
   page.lastSeen = page.pr.seen;
@@ -1500,6 +1514,7 @@ function renderHeader(page) {
           el('span', { class: `state state-${state}` }, state),
           mergeChips(pr),
           el('span', { class: 'num' }, `#${pr.number}`),
+          jiraChips(page),
           el('span', { class: 'by' }, avatar(pr.author), el('b', {}, pr.author || 'ghost')),
           // Its branch into the base, as an arrow; the words are read out.
           el('span', { class: 'branches', title: `${pr.author || 'ghost'} wants to merge ${pr.headRef} into ${pr.baseRef}` },

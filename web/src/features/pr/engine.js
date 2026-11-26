@@ -1779,9 +1779,24 @@ function selection(pr, q) {
   // An unknown revision, or one no older than to, would compare nothing or
   // backwards: compare as with no from.
   if (from !== 'base' && (!has(from) || Number(from) >= to)) from = defaultFrom(pr, revs, to);
-  const tab = q.get('tab') === 'commits' && from !== 'base' ? 'commits' : 'files';
+  const tab = from === 'base' ? 'files'
+    : q.get('tab') === 'commits' ? 'commits'
+      : q.get('tab') === 'base' && rebasedPair(pr, from, to) ? 'base' : 'files';
   return { from: from === 'base' ? 'base' : Number(from), to, tab };
 }
+
+// rebasedPair tells whether revisions from and to have different merge
+// bases: the base branch brought something in between, which the Base tab
+// shows.
+function rebasedPair(pr, from, to) {
+  const [a, b] = [revByN(pr, from), revByN(pr, to)];
+  return Boolean(a?.base && b?.base && a.base !== b.base);
+}
+
+// keptTab is the tab a move to another pair of revisions keeps: Commits and
+// Base, which compare two revisions, while from is one; selection drops
+// Base where the pair did not rebase.
+const keptTab = (sel, from) => (from !== 'base' && sel.tab !== 'files' ? sel.tab : null);
 
 // defaultFrom compares with the revision marked as reviewed, else with the
 // previous one: what changed in the latest push.
@@ -2335,7 +2350,7 @@ function drawBar(page) {
       'aria-current': sel.tab === 'files' ? 'page' : null,
       title: 'The files changed (gt)',
       'data-key': 'files',
-    }, 'Changes', page.fileCount != null && el('span', { class: 'n' }, num(page.fileCount))),
+    }, 'Changes', sel.tab === 'files' && page.fileCount != null && el('span', { class: 'n' }, num(page.fileCount))),
     el('a', {
       class: `tab${sel.tab === 'commits' ? ' on' : ''}${from ? '' : ' disabled'}`,
       href: from ? prHash(pr, { from: sel.from, to: sel.to, tab: 'commits' }) : null,
@@ -2344,7 +2359,15 @@ function drawBar(page) {
         : 'Commits pairs the commits of two revisions: compare with a revision, not with the base',
       'data-key': 'commits',
     }, 'Commits', from && el('span', { class: 'n' }, num((to.commits || []).filter((c) => !c.merge).length))),
-    byCommitTab(page));
+    byCommitTab(page),
+    // Base is there only across a rebase: without one the base brought nothing.
+    from && rebasedPair(pr, from.n, to.n) && el('a', {
+      class: `tab${sel.tab === 'base' ? ' on' : ''}`,
+      href: prHash(pr, { from: sel.from, to: sel.to, tab: 'base' }),
+      'aria-current': sel.tab === 'base' ? 'page' : null,
+      title: `What the base branch brought, between the merge bases of r${from.n} and r${to.n}, to the files the pull request changes (gt)`,
+      'data-key': 'base',
+    }, 'Base', sel.tab === 'base' && page.fileCount != null && el('span', { class: 'n' }, num(page.fileCount))));
   page.bar.replaceChildren(compareMenu(page), tabs, barEnd(view, reviewButton(page), markButton(page, to)));
 }
 
@@ -2420,7 +2443,7 @@ function drawRevStrip(page) {
     return;
   }
   const go = (from, to) => {
-    if (from !== sel.from || to !== sel.to) location.hash = prHash(pr, { from, to, tab: sel.tab === 'commits' && from !== 'base' ? 'commits' : null });
+    if (from !== sel.from || to !== sel.to) location.hash = prHash(pr, { from, to, tab: keptTab(sel, from) });
   };
   // The revision a click on r shows from: the one before it GitHub still has.
   const before = (n) => available(pr).findLast((r) => r.n < n)?.n ?? 'base';
@@ -2515,11 +2538,13 @@ function showDraftCount(page) {
   button.setAttribute('aria-label', n ? `Submit review, ${plural(n, 'draft')}` : 'Submit review');
 }
 
-// showFileCount puts how many files the diff has on the Changes and Files tabs, the
-// bar's and the left column's, once the diff is loaded; null takes it off.
+// showFileCount puts how many files the diff has on the Changes (or Base)
+// and Files tabs, the bar's and the left column's, once the diff is loaded;
+// null takes it off.
 function showFileCount(page, n) {
   page.fileCount = n;
-  for (const tab of [page.bar.querySelector('[data-key="files"]'), page.sideTabs.querySelector('[data-key="side:files"]')]) {
+  const bar = page.sel?.tab === 'base' ? 'base' : 'files';
+  for (const tab of [page.bar.querySelector(`[data-key="${bar}"]`), page.sideTabs.querySelector('[data-key="side:files"]')]) {
     tab?.querySelector('.n')?.remove();
     if (tab && n != null) tab.append(el('span', { class: 'n' }, num(n)));
   }
@@ -2701,7 +2726,7 @@ function compareMenu(page) {
   };
   const apply = (from, to) => {
     box.close();
-    location.hash = prHash(pr, { from, to, tab: sel.tab === 'commits' && from !== 'base' ? 'commits' : null });
+    location.hash = prHash(pr, { from, to, tab: keptTab(sel, from) });
   };
   // pick is what the radios say, and show draws it: the From radios of the
   // To row and newer ones off, the range banded, the preset it makes lit,
@@ -3081,6 +3106,19 @@ function viewOf(page, sel) {
   const to = revByN(pr, sel.to);
   const from = sel.from === 'base' ? null : revByN(pr, sel.from);
   if (sel.tab === 'commits') return { url: `${prPath(pr)}/rangediff?${params}`, render: (d) => [rangeDiffView(pr, d.text, from, to)] };
+  if (sel.tab === 'base') {
+    return {
+      url: `${prPath(pr)}/base?${params}`,
+      render: (d, previous) => [baseHead(pr, d, from, to), diffView(page, d, {
+        viewed: baseViewed(page),
+        previous,
+        what: `what the base brought from r${from.n} to r${to.n}`,
+        empty: 'The base changed none of the files of the pull request.',
+        // Its lines are the base's, which take no review comment, as a stack's.
+        comments: commentsOf(page, d, true),
+      })],
+    };
+  }
   return {
     url: `${prPath(pr)}/diff?${params}`,
     render: (d, previous) => {
@@ -3156,6 +3194,38 @@ function diffNote(page, from, to, d, takes) {
     touched > 0 && [`, ${touched === 1 ? 'one is' : `${num(touched)} are`} in this diff too, marked `,
       el('span', { class: 'base-mark', role: 'img', 'aria-label': 'base changed too' }, '⟲')]);
   return el('div', { class: 'note facts' }, rebasedOnly, rebased, takes);
+}
+
+// baseHead says what the Base view shows, the diff between the merge bases
+// of two revisions under the pull request's files, and lists the base
+// commits that touched those files, oldest first, each linked to GitHub.
+function baseHead(pr, d, from, to) {
+  const repo = pr.url.replace(/\/pull\/\d+\/?$/, '');
+  const commits = d.commits || [];
+  const base = (sha, n) => [el('code', { title: sha }, short(sha)), ` (r${n}'s merge base)`];
+  return el('div', { class: 'base-head' },
+    el('p', { class: 'muted small' }, 'What the base branch brought from ', base(d.from, from.n), ' to ', base(d.to, to.n),
+      ', to the files the pull request changes: ', commits.length ? `${plural(commits.length, 'commit')} touched them.` : 'no commit touched them.'),
+    commits.length > 0 && el('ol', { class: 'base-commits' }, commits.map((c) => el('li', {},
+      el('a', { href: `${repo}/commit/${c.sha}`, target: '_blank', rel: 'noopener', title: `${c.subject}\n${c.author}, ${when(c.date)}\nOpen on GitHub` },
+        el('code', {}, short(c.sha))),
+      el('span', { class: 'subj' }, c.subject),
+      el('span', { class: 'muted small' }, c.author, ' · ', el('span', { title: when(c.date) }, ago(c.date)))))));
+}
+
+// baseViewed keeps the Viewed ticks of the Base view on the page alone: the
+// files there are the base's, not the pull request's, so neither dejadiff
+// nor GitHub keeps them.
+function baseViewed(page) {
+  const seen = (page.baseSeen ||= new Set());
+  const key = (f) => `${f.old}\0${f.new}\0${f.oldBlob}\0${f.blob}`;
+  return {
+    whole: false,
+    label: 'the base',
+    title: 'Marks the file viewed in the Base view, while the page is open: it is the base\'s change, so neither dejadiff nor GitHub keeps it (v)',
+    has: (f) => seen.has(key(f)),
+    set: async (f, on) => (on ? seen.add(key(f)) : seen.delete(key(f))),
+  };
 }
 
 // commitHead shows a commit's message and author and, on a line of its own
@@ -6385,7 +6455,7 @@ function push(n) {
     say(n > 0 ? 'This is the latest push' : 'This is the first push');
     return;
   }
-  location.hash = prHash(pr, { from: j > 0 ? revs[j - 1].n : 'base', to: revs[j].n, tab: sel.tab === 'commits' && j > 0 ? 'commits' : null });
+  location.hash = prHash(pr, { from: j > 0 ? revs[j - 1].n : 'base', to: revs[j].n, tab: keptTab(sel, j > 0 ? revs[j - 1].n : 'base') });
 }
 
 // tab goes to the next tab, or the one before, or tab nth: Files and Commits

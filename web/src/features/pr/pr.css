@@ -1121,6 +1121,12 @@
    none of them, nothing. */
 :where(.pr-page, .pr-pop) .note.facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; margin-bottom: 12px; font-size: var(--fs-sm); }
 :where(.pr-page, .pr-pop) .note.facts:not(:has(> :not(:empty))) { display: none; }
+/* The Base view: what it shows, then the base commits under the files. */
+:where(.pr-page, .pr-pop) .base-head { margin-bottom: 12px; }
+:where(.pr-page, .pr-pop) .base-commits { list-style: none; margin: 6px 0 0; padding: 0; font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .base-commits li { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 1px 0; }
+:where(.pr-page, .pr-pop) .base-commits .subj { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .base-commits .muted { flex: none; }
 :where(.pr-page, .pr-pop) .note p { margin: 0 0 4px; }
 :where(.pr-page, .pr-pop) .note b { color: var(--o-fg); font-weight: 600; }
 :where(.pr-page, .pr-pop) .note code { color: var(--o-fg); }

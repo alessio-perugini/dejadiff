@@ -307,6 +307,16 @@ builder that keeps multi-platform images.
   of the header, or with `za`. Resting the pointer on the tab, or on a link
   to a view of the stack, starts computing it, so it is mostly there by
   the click.
+- **Base tab**, after *Commits*, only when the two revisions compared have
+  different merge bases: what the base branch brought in between, which the
+  Changes tab leaves out. It is the diff from the older merge base to the
+  newer one, limited to the files the pull request changes in either
+  revision, drawn like any other diff, under a list of the base commits
+  that touched those files (`git log old..new -- <files>`), oldest first,
+  each linked to GitHub. It explains a conflict resolution, or a change the
+  author had to make after the rebase. Its *Viewed* ticks last while the
+  page is open: the files there are the base's, so neither dejadiff nor
+  GitHub keeps them.
 - **Stacks**: a pull request based on the branch of another open one is
   stacked on it, as Graphite, git-spice, spr or a hand-made stack leave them.
   A strip under the title shows the stack from its base branch up, a pull

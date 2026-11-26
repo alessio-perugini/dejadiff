@@ -463,7 +463,8 @@ builder that keeps multi-platform images.
   folds its steps open with *Steps*, the ones that passed folded the same
   way. *Refresh* asks GitHub again.
 - **Description**: the description of the pull request, as GitHub renders
-  it, is a card over the diff: who wrote it and when, a link to GitHub,
+  it and sanitized again, as the comments are (see *Review threads*), is a
+  card over the diff: who wrote it and when, a link to GitHub,
   where it is edited, and *Viewed*, which folds it until the description
   changes (`v` and `za` work on it when it has the focus). A click on its
   header folds or unfolds it; a long one shows its first lines, the rest
@@ -532,10 +533,14 @@ builder that keeps multi-platform images.
   requests at its next listing. When GitHub refuses, the card's foot says
   why in GitHub's words, and for a token without the right what it takes:
   the repo scope with a classic token, or Pull requests: write with a
-  fine-grained one. Their text shows as written, never as HTML, so a
-  script in a comment is only text; only inline code shows as code,
-  between runs of as many backticks on one line, as on GitHub, and the
-  line of a resolved thread's first words drops the backticks. *Review
+  fine-grained one. Comments show as GitHub renders their Markdown, as the
+  description does: code, links, lists, quotes and @mentions, a link
+  opening in a new tab. The HTML is sanitized again before it shows:
+  scripts, frames, forms, styles, SVG, event handlers and links that are
+  not http, https or mailto go, so nothing in a comment runs. A suggested
+  change keeps its small diff (see *Writing a review*). Your drafts, not
+  posted yet, show their text as written, with only inline code as code,
+  and the line of a resolved thread's first words drops the backticks. *Review
   threads* in the *View* menu picks which ones the files show: *Open*
   (the default), *All*, or *None*;
   *Show threads by bots* leaves out, when off, the threads only apps

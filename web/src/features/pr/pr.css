@@ -1805,6 +1805,11 @@ html:has(.pr-page) { scroll-padding-top: calc(var(--topbar-h) + var(--bar-stick)
    pull request's description, in the text's own colour, muted in a
    resolved thread. Under a line the base tokens make it the diff theme's. */
 :where(.pr-page, .pr-pop) :is(.tc-body, .draft-body) code { padding: 0 4px; border-radius: var(--o-radius-sm); background: var(--o-bg-subtle); }
+/* A comment GitHub rendered from Markdown: its HTML lays out its lines, at
+   the size the comment had as text; its code, lists and quotes are the
+   description's. An @mention is a name in bold, as on GitHub. */
+:where(.pr-page, .pr-pop) .tc-body.md { white-space: normal; font-size: inherit; line-height: inherit; }
+:where(.pr-page, .pr-pop) .md :is(.user-mention, .team-mention) { color: var(--o-fg); font-weight: 600; }
 /* Under forced colours the chevrons keep their triangle. */
 @media (forced-colors: active) {
   :where(.pr-page, .pr-pop) .chevron { forced-color-adjust: none; border-top-color: CanvasText; }

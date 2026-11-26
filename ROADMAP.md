@@ -159,11 +159,11 @@ Carrying threads across revisions through the interdiff's line mapping can come 
 
 #### Security
 
-Comment bodies are Markdown written by others. Render them without raw HTML: the page talks to an API that acts with my GitHub token, so a script injected in a comment could act as me.
+Comment bodies are Markdown written by others. Render them sanitized, so no script, handler or `javascript:` link in them runs: the page talks to an API that acts with my GitHub token, so a script injected in a comment could act as me.
 
 #### Notes
 
-#8 reads the threads already, to reply to them (`GitHub.ReviewThreads`, `GET /api/prs/{owner}/{repo}/{number}/threads`), and lists them at the top of their file with their text as plain text, and the *Files* tab counts the open ones of each file. The *View* menu picks the threads shown (open, all or none, with or without the ones bots wrote), and resolved ones fold to a line. Threads go under their line when the right side is the head (`line`), or the commit they were written on (`originalLine`, from the first comment's `originalCommit`), and at the top of the file otherwise, each card naming the revision it was written on. The note over the diff counts the open threads on files changed since my review, from the *Since your review* diff. The pull request page sums up the open threads I started, *touched* or not since my comment (`markTouched`, from each thread's first commit to the latest revision). Left: Markdown.
+#8 reads the threads already, to reply to them (`GitHub.ReviewThreads`, `GET /api/prs/{owner}/{repo}/{number}/threads`), and lists them at the top of their file with their text as plain text, and the *Files* tab counts the open ones of each file. The *View* menu picks the threads shown (open, all or none, with or without the ones bots wrote), and resolved ones fold to a line. Threads go under their line when the right side is the head (`line`), or the commit they were written on (`originalLine`, from the first comment's `originalCommit`), and at the top of the file otherwise, each card naming the revision it was written on. The note over the diff counts the open threads on files changed since my review, from the *Since your review* diff. The pull request page sums up the open threads I started, *touched* or not since my comment (`markTouched`, from each thread's first commit to the latest revision). Comments show as Markdown: the threads read GitHub's `bodyHTML` with their `body`, and the page shows it as it shows the description, through `safeHTML`, whose rules (`web/src/lib/safehtml.ts`) drop scripts, frames, SVG, MathML, handlers and links other than http, https and mailto, and make relative sources point at github.com. The threads under a line are written out as HTML and read again, so the elements whose content reads differently the second time go too. A suggestion's block in GitHub's HTML is swapped for the page's own diff of it. Drafts stay text.
 
 #### Done when
 
@@ -171,7 +171,7 @@ Comment bodies are Markdown written by others. Render them without raw HTML: the
 - [x] Resolved and outdated threads are told apart.
 - [x] The summary counts the open threads on files changed since my review.
 - [x] The summary counts my open threads whose lines changed since my comment.
-- [x] A comment containing HTML or a script shows as text.
+- [x] A comment containing HTML or a script is sanitized: nothing in it runs.
 
 ### 5 Keep per-file Viewed across pushes and browsers
 

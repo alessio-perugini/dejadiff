@@ -979,6 +979,9 @@
 /* The stack's span gives way, alone on its row, rather than run out. */
 :where(.pr-page, .pr-pop) .bar > .bar-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 :where(.pr-page, .pr-pop) .bar-count { color: var(--o-muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The next pull request of the inbox section, once this one is reviewed. */
+:where(.pr-page, .pr-pop) .next-pr { display: inline-flex; align-items: center; max-width: 22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) a.next-pr { display: inline-block; line-height: var(--ctl-sm); }
 /* Tabs are underlined, the one shown in the text colour, at the bar's foot.
    On a row of their own, when the bar wraps, they are as tall as one of
    buttons. */

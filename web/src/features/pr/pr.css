@@ -210,6 +210,9 @@
 :where(.pr-page, .pr-pop) .state-approved { --state: var(--o-add-fg); }
 :where(.pr-page, .pr-pop) .state-changes { --state: var(--o-del-fg); }
 :where(.pr-page, .pr-pop) .state-conflicts { --state: var(--o-warn-fg); }
+/* A Jira ticket the pull request names, linked to its page. */
+:where(.pr-page, .pr-pop) .jira-chip { display: inline-flex; flex: none; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--o-radius-sm); background: var(--o-accent-bg); color: var(--o-accent); font: 600 var(--fs-xs) var(--mono); }
+:where(.pr-page, .pr-pop) .jira-chip:hover { text-decoration: underline; }
 
 :where(.pr-page, .pr-pop) .loading,
 :where(.pr-page, .pr-pop) .empty { padding: 32px; color: var(--o-muted); text-align: center; }

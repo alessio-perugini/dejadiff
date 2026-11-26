@@ -2,7 +2,7 @@ import { AlarmClock, ChevronRight, Layers, MessageSquare, MessageSquareReply } f
 import type { MouseEvent } from 'react';
 import { toast } from 'sonner';
 import { GitHubAvatar } from '@/components/avatar';
-import { CIIcon, EffortBadge, LabelChip, LiveDot, MergeChips, PRTitle } from '@/components/pr-bits';
+import { CIIcon, EffortBadge, JiraChips, LabelChip, LiveDot, MergeChips, PRTitle } from '@/components/pr-bits';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { NO_ESTIMATE, sinceHolds } from '@/lib/effort';
 import { num, plural, shortAge, when } from '@/lib/format';
@@ -377,6 +377,7 @@ function InboxRow({ row: { sum, tracked, sync, seenNow }, o }: { row: Row; o: Ro
           <div className="mt-0.5 flex h-[18px] min-w-0 items-center gap-x-2 overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
             <span title={`Opened by ${sum.author || 'ghost'}`} className={cn(unread && 'text-foreground/75')}>{sum.author || 'ghost'}</span>
             <span className="font-mono">#{sum.number}</span>
+            <JiraChips links={sum.jira} tabIndex={-1} />
             <SyncNote tracked={tracked} sync={sync} />
             {sum.status === 'snoozed' && tracked?.snooze && <span title={STATUS_NAME.snoozed}>snoozed {wakes(tracked.snooze)}</span>}
             {asksShown && (

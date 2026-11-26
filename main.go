@@ -19,16 +19,22 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:7777", "address to listen on")
 	dataDir := flag.String("data", defaultDataDir(), "directory for tracked pull requests, saved filters and repository mirrors")
 	poll := flag.Duration("poll", 10*time.Minute, "how often to re-sync open pull requests in the background (0 disables)")
+	jiraURL := flag.String("jira-url", os.Getenv("DEJADIFF_JIRA_URL"), "Jira base URL that ticket keys like ABC-123 link to, as <url>/browse/ABC-123 (none links nothing; default $DEJADIFF_JIRA_URL)")
+	jiraProjects := flag.String("jira-projects", os.Getenv("DEJADIFF_JIRA_PROJECTS"), "comma-separated Jira project keys to link, any when empty (default $DEJADIFF_JIRA_PROJECTS)")
 	flag.Parse()
 
+	jira, err := NewJira(*jiraURL, *jiraProjects)
+	if err != nil {
+		log.Fatal(err)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *addr, *dataDir, *poll); err != nil {
+	if err := run(ctx, *addr, *dataDir, *poll, jira); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context, addr, dataDir string, poll time.Duration) error {
+func run(ctx context.Context, addr, dataDir string, poll time.Duration, jira Jira) error {
 	if err := checkGit(ctx); err != nil {
 		return err
 	}
@@ -45,7 +51,9 @@ func run(ctx context.Context, addr, dataDir string, poll time.Duration) error {
 		go tracker.Poll(ctx, poll)
 	}
 
-	srv := &http.Server{Addr: addr, Handler: NewServer(tracker, store).Handler(), ReadHeaderTimeout: 10 * time.Second}
+	server := NewServer(tracker, store)
+	server.jira = jira
+	srv := &http.Server{Addr: addr, Handler: server.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

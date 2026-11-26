@@ -2,7 +2,7 @@ import { ago } from '@/lib/format';
 import { headOf } from '@/lib/pr';
 import { estimated, totalTime } from '@/lib/effort';
 import { plural } from '@/lib/format';
-import type { Label, PR, PRSummary } from '@/lib/types';
+import type { JiraLink, Label, PR, PRSummary } from '@/lib/types';
 import { parseHash } from '@/lib/router';
 
 // The shapes of a listing, /api/repos/{owner}/{repo}/open (openPage in
@@ -26,6 +26,8 @@ export interface OpenRow extends PRSummary {
   // no activity for the idle days or more (idleDays in filters.ts), by
   // updatedAt; never a draft or a snoozed one.
   stale?: boolean;
+  // the Jira tickets its title and head branch name.
+  jira?: JiraLink[];
 }
 
 export interface LabelCount extends Label {

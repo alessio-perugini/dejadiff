@@ -2251,6 +2251,17 @@ dialog.review-box::backdrop { background: var(--o-backdrop); }
 :where(.pr-page, .pr-pop) .pr-sub .reviewers + .reviewers { margin-top: 8px; }
 :where(.pr-page, .pr-pop) .pr-header .reviewers-head { margin-right: 2px; color: var(--o-muted); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
 :where(.pr-page, .pr-pop) .pr-header :is(.warn, section.checks) { margin-left: 58px; }
+:where(.pr-page, .pr-pop) .pr-sub .reviewers + .your-threads { margin-top: 8px; }
+/* Your open threads, touched since your comment or not, folded to a line. */
+:where(.pr-page, .pr-pop) .your-threads > summary { cursor: pointer; }
+:where(.pr-page, .pr-pop) .your-threads > ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 6px 0 0; padding: 0; list-style: none; }
+:where(.pr-page, .pr-pop) .your-threads .yt-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; width: 100%; min-width: 0; padding: 3px 6px; border: 0; border-radius: var(--o-radius-sm); background: none; color: var(--o-fg); font: inherit; text-align: left; cursor: pointer; }
+:where(.pr-page, .pr-pop) .your-threads .yt-item:hover { background: var(--o-bg-subtle); }
+:where(.pr-page, .pr-pop) .your-threads .yt-item code { min-width: 0; overflow-wrap: anywhere; }
+:where(.pr-page, .pr-pop) .yt-excerpt { flex: 1 1 12em; min-width: 0; overflow: hidden; color: var(--o-muted); text-overflow: ellipsis; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .yt-excerpt code { padding: 0 3px; }
+:where(.pr-page, .pr-pop) .yt-tag { flex: none; padding: 0 6px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-pill); color: var(--o-muted); font-size: var(--fs-sm); line-height: 16px; }
+:where(.pr-page, .pr-pop) .yt-tag.touched { border-color: color-mix(in srgb, var(--o-add-fg) 45%, transparent); background: color-mix(in srgb, var(--o-add-fg) 12%, transparent); color: var(--o-add-fg); font-weight: 600; }
 @media (max-width: 720px) {
   .pr-page { --gutter: 16px; }
   :where(.pr-page, .pr-pop) .pr-title { flex-wrap: wrap; }

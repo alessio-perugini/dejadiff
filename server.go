@@ -49,6 +49,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/emojis", s.emojis)
 	mux.HandleFunc("GET /api/repos", s.listRepos)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/open", s.openPRs)
+	mux.HandleFunc("GET /api/repos/{owner}/{repo}/queue", s.queue)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/viewer", s.viewer)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/filters", s.savedFilters)
 	mux.HandleFunc("PUT /api/repos/{owner}/{repo}/filters", s.saveFilters)

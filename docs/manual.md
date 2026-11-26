@@ -633,10 +633,20 @@ builder that keeps multi-platform images.
   *Post review* posts it,
   which the line under the title, with a link to the review, and the
   bottom of the window then say. *Approve* and *Request changes* also mark
-  the push it posts on reviewed, unless you marked a later one. A push since
-  leaves a comment in place when it leaves its file alone; one on a file it
-  changed is named, to delete or write again, and a push dejadiff has not
-  synced stops the post until you sync. The review starts pending on
+  the push it posts on reviewed, unless you marked a later one. A push
+  since you wrote a comment on lines takes it along once dejadiff syncs the
+  push: a fast-forward, a force push and a rebase alike, through the file's
+  diff from the version the comment was written on to the new head, on its
+  side, and to the file's new path when it was renamed. A comment whose
+  lines only moved goes to their new number. One whose lines the push
+  changed or deleted is not moved quietly: it goes to the nearest line,
+  marked *Line changed since you wrote this*, with the lines as they read
+  when you wrote it, and waits for you. *Keep here* posts it on the
+  nearest lines, *On the file* makes it a comment on the file, and
+  *Delete* discards it; the file list tags it *line changed*, and *Submit
+  review* shows the same choice, and does not post the review with it
+  until you choose. Comments on files and replies stay where they are. A
+  push dejadiff has not synced stops the post until you sync. The review starts pending on
   GitHub, takes each comment and is submitted; when a step fails, it is
   deleted again, and the drafts stay. Posting needs a token that can write
   pull request reviews, the `repo` scope that `gh auth login` grants, or

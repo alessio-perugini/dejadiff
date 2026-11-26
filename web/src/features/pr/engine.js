@@ -1442,7 +1442,7 @@ function renderHeader(page) {
         // its link, rather than a box over the diff.
         page.posted && field('Your review', el('a', { href: page.posted, target: '_blank', rel: 'noopener' }, 'Posted, see it on GitHub ↗')),
         pr.labels?.length > 0 && field('Labels', el('span', { class: 'labels' }, pr.labels.map((l) => labelChip(l))))),
-      el('div', { class: 'pr-sub' }, reviewersLine(page), ownersLine(page))),
+      el('div', { class: 'pr-sub' }, reviewersLine(page), ownersLine(page), yourThreadsLine(page))),
     page.checksOpen && checksPanel(page),
     pr.syncError && el('div', { class: 'warn' }, `Last sync failed: ${pr.syncError}`),
     page.viewedErrors?.size > 0 && el('div', { class: 'warn' }, `Could not read Viewed from GitHub: ${
@@ -3922,6 +3922,64 @@ function ownersLine(page) {
       },
     }, el('span', { class: 'ci', 'aria-hidden': 'true' }, '✓'), `${num(approved.length)} approved`)
       : approved.map((s) => ownerChip(o.path, s))));
+}
+
+// TOUCH_ORDER lists your threads touched first, then the ones not, then
+// the ones the server could not tell about.
+const TOUCH_ORDER = { touched: 0, untouched: 1, unknown: 2 };
+
+// touchOf is how a thread you started stands since your comment, from the
+// server's touched (markTouched in addressed.go): its state, its tag and
+// what the tag's title says.
+function touchOf(page, t) {
+  const x = t.touched;
+  if (!x) return { state: 'unknown', tag: 'can’t tell', title: 'Started on a commit dejadiff does not have' };
+  const latest = (page.pr.revisions || []).findLast((r) => !r.missing)?.n;
+  const span = `from r${x.since}${latest && latest !== x.since ? ` to r${latest}` : ''}`;
+  if (x.deleted) return { state: 'touched', tag: 'file deleted', title: `The file was deleted ${span}` };
+  if (x.changed) return { state: 'touched', tag: 'touched', title: `Its lines, or the 3 around them, changed ${span}${x.path ? `; the file is ${x.path} now` : ''}` };
+  if (latest === x.since) return { state: 'untouched', tag: 'not touched', title: `No push since r${x.since}, which it was written on` };
+  return { state: 'untouched', tag: 'not touched', title: `Its lines and the 3 around them are the same ${span}${x.path ? `; the file is ${x.path} now` : ''}` };
+}
+
+// yourThreadsLine says under the reviewers how many of the open threads
+// you started the author touched since your comment: whether a revision
+// pushed after it changed their lines. It opens to a list of them, each a
+// way to the thread in Conversations.
+function yourThreadsLine(page) {
+  const me = page.me?.login?.toLowerCase();
+  if (!me) return null;
+  const mine = threadsOf(page).filter((t) => !t.resolved && t.comments[0]?.author?.toLowerCase() === me)
+    .map((t) => ({ t, touch: touchOf(page, t) }))
+    .sort((a, b) => TOUCH_ORDER[a.touch.state] - TOUCH_ORDER[b.touch.state]);
+  if (mine.length === 0) return null;
+  const touched = mine.filter((m) => m.touch.state === 'touched').length;
+  const where = (t) => {
+    const end = t.originalLine || t.line;
+    const start = (t.originalLine ? t.originalStartLine : t.startLine) || end;
+    const sign = t.side === 'LEFT' ? '−' : '';
+    return t.file || !end ? t.path : `${t.path}:${sign}${start < end ? `${start}–${end}` : end}`;
+  };
+  return el('details', {
+    class: 'your-threads',
+    open: page.yourThreadsOpen || null,
+    ontoggle: (e) => { page.yourThreadsOpen = e.target.open; },
+  },
+  el('summary', {}, el('span', { class: 'reviewers-head' }, 'Your threads'), ' ',
+    el('b', {}, `${num(touched)} of ${num(mine.length)}`), ` touched since your comment`),
+  el('ul', {}, mine.map(({ t, touch }) => el('li', {},
+    el('button', {
+      type: 'button',
+      class: 'yt-item',
+      title: `${touch.title}. Open the thread in Conversations`,
+      onclick: () => {
+        setRoom(page, true);
+        pickThread(page, t);
+      },
+    },
+    el('span', { class: `yt-tag ${touch.state}` }, touch.tag),
+    el('code', {}, where(t)),
+    t.comments[0] && el('span', { class: 'yt-excerpt' }, excerpt(t.comments[0].body)))))));
 }
 
 // ownerSetKey names a set of owners as the server's sets and the groups do.

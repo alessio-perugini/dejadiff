@@ -541,6 +541,21 @@ builder that keeps multi-platform images.
   in that file. The note over the diff counts the open threads on files
   it does not show, with a link to the diff from the base, which shows
   them all, and in the *Files* tab a file's row counts its open threads.
+- **Your threads**: under the reviewers, *Your threads: 3 of 5 touched
+  since your comment* counts the open review threads you started and how
+  many of them the author touched since: whether a revision pushed after
+  your comment changed the lines the thread is on, or the 3 lines around
+  them. It compares the commit your first comment was on with the latest
+  revision, as the interdiff does, so what a rebase pulled in from the base
+  branch does not count; a thread on the left side is followed from the
+  base to that commit first. A click opens the list: each thread, *touched*,
+  *file deleted* or *not touched*, its file and lines on the commit you
+  wrote it on and its first words, and a click opens it in
+  *Conversations*. Hovering one says from which revision to which, and the
+  file's new path when it was renamed since. A thread started on a commit
+  dejadiff never had, pushed before it tracked the pull request and gone
+  from GitHub since, says *can’t tell*. A thread on a line a deleted file
+  had counts as touched only once the file is back.
 - **Conversations**: the switch at the top right of the header, *Code* or
   *Conversations*, or `gc`, puts the Discussion and the review threads in
   place of the code;

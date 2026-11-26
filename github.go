@@ -1055,7 +1055,7 @@ const reviewThreadsQuery = `query($owner: String!, $repo: String!, $number: Int!
         nodes {
           id path line originalLine startLine originalStartLine diffSide isResolved isOutdated subjectType
           viewerCanReply viewerCanResolve viewerCanUnresolve
-          comments(first: 100) { totalCount nodes { id author { login __typename } body createdAt state url diffHunk } }
+          comments(first: 100) { totalCount nodes { id author { login __typename } body createdAt state url diffHunk originalCommit { oid } } }
         }
       }
     }
@@ -1081,6 +1081,10 @@ type Thread struct {
 	// resolve the thread, or unresolve it.
 	CanResolve   bool `json:"canResolve,omitempty"`
 	CanUnresolve bool `json:"canUnresolve,omitempty"`
+	// Commit is the commit the thread was written on, from its first
+	// comment: OrigLine and OrigStartLine number the lines of that commit
+	// on the right side, and of its merge base on the left.
+	Commit string `json:"commit,omitempty"`
 	// Hunk is the diff GitHub quotes over the thread, from its first
 	// comment: the hunk's lines up to the last one it is on.
 	Hunk string `json:"hunk,omitempty"`
@@ -1127,7 +1131,8 @@ func (g *GitHub) ReviewThreads(ctx context.Context, ref PRRef) ([]Thread, error)
 										Login    string
 										Typename string `json:"__typename"`
 									}
-									CreatedAt time.Time
+									OriginalCommit *struct{ Oid string }
+									CreatedAt      time.Time
 								}
 							}
 						}
@@ -1153,7 +1158,11 @@ func (g *GitHub) ReviewThreads(ctx context.Context, ref PRRef) ([]Thread, error)
 				t.Line, t.OrigLine, t.StartLine, t.OrigStartLine = 0, 0, 0, 0
 			}
 			if len(n.Comments.Nodes) > 0 {
-				t.Hunk = n.Comments.Nodes[0].DiffHunk
+				first := n.Comments.Nodes[0]
+				t.Hunk = first.DiffHunk
+				if first.OriginalCommit != nil {
+					t.Commit = first.OriginalCommit.Oid
+				}
 			}
 			for _, c := range n.Comments.Nodes {
 				tc := ThreadComment{ID: c.ID, Body: c.Body, At: c.CreatedAt, Pending: c.State == "PENDING", URL: c.URL}

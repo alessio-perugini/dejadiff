@@ -752,7 +752,7 @@ func TestMarkViewedBatches(t *testing.T) {
 }
 
 func TestReviewThreads(t *testing.T) {
-	comment := func(id, author, state string) string {
+	comment := func(id, author, state string, commit ...string) string {
 		by := "null"
 		if author != "" {
 			typename := "User"
@@ -761,8 +761,12 @@ func TestReviewThreads(t *testing.T) {
 			}
 			by = `{"login":"` + author + `","__typename":"` + typename + `"}`
 		}
-		return fmt.Sprintf(`{"id":%q,"author":%s,"body":"text of %s","createdAt":"2026-10-30T09:00:00Z","state":%q,"url":"https://github.com/o/r/pull/1#%s","diffHunk":"hunk of %s"}`,
-			id, by, id, state, id, id)
+		original := "null"
+		if len(commit) > 0 {
+			original = `{"oid":"` + commit[0] + `"}`
+		}
+		return fmt.Sprintf(`{"id":%q,"author":%s,"body":"text of %s","createdAt":"2026-10-30T09:00:00Z","state":%q,"url":"https://github.com/o/r/pull/1#%s","diffHunk":"hunk of %s","originalCommit":%s}`,
+			id, by, id, state, id, id, original)
 	}
 	page := func(cursor string, more bool, threads ...string) string {
 		return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":%t,"endCursor":%q},"nodes":[%s]}}}}}`,
@@ -783,12 +787,12 @@ func TestReviewThreads(t *testing.T) {
 			name: "threads over two pages, with a deleted account's comment, a bot's and a pending one",
 			pages: map[string]string{
 				"": page("c1", true, `{"id":"T1","path":"a.go","line":12,"originalLine":10,"startLine":9,"originalStartLine":7,"diffSide":"RIGHT","subjectType":"LINE","viewerCanReply":true,`+
-					`"viewerCanResolve":true,"comments":{"totalCount":2,"nodes":[`+comment("C1", "alice", "SUBMITTED")+`,`+comment("C2", "", "PENDING")+`]}}`),
+					`"viewerCanResolve":true,"comments":{"totalCount":2,"nodes":[`+comment("C1", "alice", "SUBMITTED", "abc1")+`,`+comment("C2", "", "PENDING", "def2")+`]}}`),
 				"c1": page("", false, `{"id":"T2","path":"b.go","line":1,"originalLine":1,"startLine":1,"diffSide":"RIGHT","isResolved":true,"isOutdated":true,"subjectType":"FILE",`+
 					`"viewerCanUnresolve":true,"comments":{"totalCount":102,"nodes":[`+comment("C3", "bob", "SUBMITTED")+`,`+comment("C4", "copilot-bot", "SUBMITTED")+`]}}`),
 			},
 			want: []Thread{
-				{ID: "T1", Path: "a.go", Line: 12, OrigLine: 10, StartLine: 9, OrigStartLine: 7, Side: "RIGHT", CanReply: true, CanResolve: true, Hunk: "hunk of C1",
+				{ID: "T1", Path: "a.go", Line: 12, OrigLine: 10, StartLine: 9, OrigStartLine: 7, Side: "RIGHT", Commit: "abc1", CanReply: true, CanResolve: true, Hunk: "hunk of C1",
 					Comments: []ThreadComment{want("C1", "alice", false), want("C2", "", true)}},
 				{ID: "T2", Path: "b.go", Side: "RIGHT", File: true, Resolved: true, Outdated: true, CanUnresolve: true, Hunk: "hunk of C3",
 					Comments: []ThreadComment{want("C3", "bob", false), want("C4", "copilot-bot", false)}, More: 100},

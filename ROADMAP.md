@@ -163,11 +163,11 @@ Comment bodies are Markdown written by others. Render them without raw HTML: the
 
 #### Notes
 
-#8 reads the threads already, to reply to them (`GitHub.ReviewThreads`, `GET /api/prs/{owner}/{repo}/{number}/threads`), and lists them at the top of their file with their text as plain text, and the *Files* tab counts the open ones of each file. The *View* menu picks the threads shown (open, all or none, with or without the ones bots wrote), and resolved ones fold to a line. Left: placing them under their lines, the summary, and Markdown.
+#8 reads the threads already, to reply to them (`GitHub.ReviewThreads`, `GET /api/prs/{owner}/{repo}/{number}/threads`), and lists them at the top of their file with their text as plain text, and the *Files* tab counts the open ones of each file. The *View* menu picks the threads shown (open, all or none, with or without the ones bots wrote), and resolved ones fold to a line. Threads go under their line when the right side is the head (`line`), or the commit they were written on (`originalLine`, from the first comment's `originalCommit`), and at the top of the file otherwise, each card naming the revision it was written on. Left: the summary, and Markdown.
 
 #### Done when
 
-- [ ] Threads show on their line for the revision they belong to, and at the top of the file otherwise.
+- [x] Threads show on their line for the revision they belong to, and at the top of the file otherwise.
 - [x] Resolved and outdated threads are told apart.
 - [ ] The summary counts the open threads on files changed since my review.
 - [x] A comment containing HTML or a script shows as text.

@@ -765,8 +765,8 @@ func TestReviewThreads(t *testing.T) {
 		if len(commit) > 0 {
 			original = `{"oid":"` + commit[0] + `"}`
 		}
-		return fmt.Sprintf(`{"id":%q,"author":%s,"body":"text of %s","createdAt":"2026-10-30T09:00:00Z","state":%q,"url":"https://github.com/o/r/pull/1#%s","diffHunk":"hunk of %s","originalCommit":%s}`,
-			id, by, id, state, id, id, original)
+		return fmt.Sprintf(`{"id":%q,"author":%s,"body":"text of %s","bodyHTML":"<p>text of %s</p>","createdAt":"2026-10-30T09:00:00Z","state":%q,"url":"https://github.com/o/r/pull/1#%s","diffHunk":"hunk of %s","originalCommit":%s}`,
+			id, by, id, id, state, id, id, original)
 	}
 	page := func(cursor string, more bool, threads ...string) string {
 		return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":%t,"endCursor":%q},"nodes":[%s]}}}}}`,
@@ -774,7 +774,7 @@ func TestReviewThreads(t *testing.T) {
 	}
 	at := time.Date(2026, 10, 30, 9, 0, 0, 0, time.UTC)
 	want := func(id, author string, pending bool) ThreadComment {
-		return ThreadComment{ID: id, Author: author, Bot: strings.HasSuffix(author, "-bot"), Body: "text of " + id, At: at, Pending: pending,
+		return ThreadComment{ID: id, Author: author, Bot: strings.HasSuffix(author, "-bot"), Body: "text of " + id, BodyHTML: "<p>text of " + id + "</p>", At: at, Pending: pending,
 			URL: "https://github.com/o/r/pull/1#" + id}
 	}
 	tests := []struct {

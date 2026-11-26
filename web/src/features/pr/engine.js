@@ -24,6 +24,7 @@ import { setPageTitle as setShellTitle, crumbsStore } from '@/features/shell/slo
 import { say as saySlot, ask as askSlot, markError } from '@/features/keys/registry';
 import { avatarHTML } from '@/components/avatar';
 import { hueOf } from '@/lib/hue';
+import { absolute, dropElement, keepAttribute } from '@/lib/safehtml';
 import { hasSuggestion, hunkLines, insertSuggestion, lineDiff, splitSuggestions } from '@/lib/suggestion';
 import { domCrumb } from './crumb-host';
 import { cloneDialog, copyCheckout, EDITOR_NOTE, EDITORS, editorLink, launch, loadClone } from '@/lib/editor';
@@ -431,43 +432,29 @@ const VERDICTS = {
 // loadReviewers asks GitHub who reviewed the pull request and who it waits
 // for, and shows them in the header. A failed read keeps the ones shown.
 // safeHTML is HTML GitHub rendered from Markdown, as a fragment to insert:
-// GitHub sanitized it, and it is sanitized again here all the same. Scripts,
-// frames, forms, styles, SVG animations and handlers go; a link or a source
-// stays only as http, https or mailto, read as the browser would, relative
-// ones taken from github.com. Links open in a new tab, but a link to a place
-// in the text itself, as a footnote, scrolls to it. A template parses it
+// GitHub sanitized it, and it is sanitized again here all the same, by the
+// rules of lib/safehtml. Scripts, frames, forms, styles, SVG, MathML, HTML
+// comments and handlers go; a link or a source stays only as http, https or
+// mailto, read as the browser would, relative ones taken from github.com, as
+// they are written out.
+// Links open in a new tab; one to a place in the text itself, as a
+// footnote, scrolls to it (see the listener below). A template parses it
 // inert: nothing in it runs or loads before it is inserted.
 function safeHTML(html) {
   const t = document.createElement('template');
   t.innerHTML = html || '';
-  t.content.querySelectorAll('script, style, iframe, frame, object, embed, form, button, link, meta, base, '
-    + 'set, animate, animateMotion, animateTransform, input:not([type="checkbox"])').forEach((n) => n.remove());
-  const allowed = (v, schemes) => {
-    try {
-      return schemes.includes(new URL(v, 'https://github.com/').protocol);
-    } catch {
-      return false;
-    }
-  };
+  const notes = document.createTreeWalker(t.content, NodeFilter.SHOW_COMMENT);
+  const drop = [];
+  while (notes.nextNode()) drop.push(notes.currentNode);
+  drop.push(...[...t.content.querySelectorAll('*')].filter((n) => dropElement(n.localName, n.getAttribute('type'))));
+  drop.forEach((n) => n.remove());
   for (const n of t.content.querySelectorAll('*')) {
     for (const a of [...n.attributes]) {
-      const name = a.name.toLowerCase();
-      const link = ['href', 'xlink:href'].includes(name);
-      const source = ['src', 'srcset', 'poster', 'action', 'formaction', 'srcdoc', 'data', 'background'].includes(name);
-      if (name.startsWith('on') || name === 'style' || name === 'srcdoc'
-        || (link && !a.value.startsWith('#') && !allowed(a.value, ['http:', 'https:', 'mailto:']))
-        || (source && !allowed(name === 'srcset' ? a.value.trim().split(/\s+/)[0] : a.value, ['http:', 'https:']))) {
-        n.removeAttribute(a.name);
-      }
+      if (!keepAttribute(a.name, a.value)) n.removeAttribute(a.name);
     }
-    if (n.tagName === 'A' && n.getAttribute('href')?.startsWith('#')) {
-      const id = decodeURIComponent(n.getAttribute('href').slice(1));
-      n.addEventListener('click', (e) => {
-        e.preventDefault();
-        (n.closest('.md') || document).querySelector(`[id="${CSS.escape(id)}"], [name="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'center' });
-      });
-    } else if (n.tagName === 'A' && n.getAttribute('href')) {
-      n.href = new URL(n.getAttribute('href'), 'https://github.com/').href;
+    for (const a of ['src', 'poster']) if (n.hasAttribute(a)) n.setAttribute(a, absolute(n.getAttribute(a)));
+    if (n.tagName === 'A' && n.getAttribute('href') && !n.getAttribute('href').startsWith('#')) {
+      n.href = absolute(n.getAttribute('href'));
       n.target = '_blank';
       n.rel = 'noopener noreferrer';
     }
@@ -476,6 +463,21 @@ function safeHTML(html) {
   }
   return t.content;
 }
+
+// A link to a place in GitHub's text, as a footnote's, scrolls to it in the
+// same text, and leaves the address, which routes the page, alone. One
+// listener hears them all, the threads drawn under a line as HTML too.
+document.addEventListener('click', (e) => {
+  const a = e.target instanceof Element && e.target.closest('.md a[href^="#"]');
+  if (!a) return;
+  e.preventDefault();
+  const raw = a.getAttribute('href').slice(1);
+  let id = raw;
+  try {
+    id = decodeURIComponent(raw);
+  } catch { /* kept as written */ }
+  a.closest('.md').querySelector(`[id="${CSS.escape(id)}"], [name="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'center' });
+});
 
 // loadConversation asks GitHub for the description of the pull request and
 // the comments and reviews under it, for the description's card and the
@@ -5379,6 +5381,22 @@ const withCode = (text, original = null) => splitSuggestions(text).map((part) =>
   ? inlineCode(part) : suggestionView(part.suggestion, original)));
 const noTicks = (text) => text.replace(INLINE_CODE, (_, ticks, s) => unpad(s));
 
+// commentBody shows a review comment's text as GitHub renders its Markdown,
+// sanitized (safeHTML), with each suggested change, which GitHub draws as a
+// diff of its own, drawn as a diff here (suggestionView). Without GitHub's
+// HTML, or when its suggestions are not the ones of the Markdown, it is the
+// text as written, its inline code as code (withCode).
+function commentBody(c, original) {
+  const text = () => el('div', { class: 'tc-body' }, withCode(c.body, original));
+  if (!c.bodyHTML) return text();
+  const html = safeHTML(c.bodyHTML);
+  const suggestions = splitSuggestions(c.body).filter((p) => typeof p !== 'string');
+  const blobs = html.querySelectorAll('.js-suggested-changes-blob');
+  if (blobs.length !== suggestions.length) return text();
+  blobs.forEach((b, i) => b.replaceWith(suggestionView(suggestions[i].suggestion, original)));
+  return el('div', { class: 'tc-body md' }, html);
+}
+
 // suggestionView shows a suggested change as a small diff: the lines it is
 // on, original, against the ones it suggests, the lines both have kept.
 // Without the original lines, as on a thread whose hunk GitHub cut short,
@@ -5483,7 +5501,7 @@ document.addEventListener('toggle', (e) => {
 // with why GitHub refused it under the foot, said aloud on the draw that
 // tells it only. Its head
 // folds it, and folded it ends in the first words of its first comment.
-// Bodies are text, never HTML. Its head names the revision it was written
+// Bodies are GitHub's HTML, sanitized (commentBody). Its head names the revision it was written
 // on, when that is one of the page's. That it is outdated, or that a bot wrote a
 // comment, is a muted word, not a chip; pending on GitHub stays a chip, in
 // the warning colour, as it stops the post. The summary holds no control:
@@ -5518,7 +5536,7 @@ function threadBox(page, t, replies, reader = false) {
       c.pending && el('span', { class: 'tag pending', title: 'In your review pending on GitHub, which only you see until you submit it there' }, 'pending on GitHub'),
       el('span', { class: 'spacer' }),
       el('span', { class: 'tc-when', title: when(c.at) }, ago(c.at))),
-    el('div', { class: 'tc-body' }, withCode(c.body, original))));
+    commentBody(c, original)));
   const reply = t.canReply && !pending && el('button', { class: 'btn small reply', type: 'button', 'data-act': 'reply', 'data-thread': t.id, 'data-key': `reply:${t.id}` },
     el('span', { class: 'reply-icon', 'aria-hidden': 'true' }), reader ? 'Write a reply…' : 'Reply');
   const change = page.resolving?.get(t.id);

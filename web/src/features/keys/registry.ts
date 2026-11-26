@@ -74,6 +74,11 @@ export interface KeyActions {
   quit(): void;
   edit(arg: string, bang: boolean): void | Promise<void>;
   item(n: number): void;
+  // x on the list: select the row with the focus, or clear it.
+  select(): void;
+  // Esc outside a text box and an overlay, after the keys' own: true when
+  // the page used it, as the list clearing its selection.
+  escape(): boolean;
   set(option: string, value: string | boolean): boolean;
   // hintMode picks the keys the idle command line shows: 'pr', 'commits'
   // (the Commits tab), 'commit' (one commit), 'bycommit' (a commit stepped

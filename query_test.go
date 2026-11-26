@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"net/url"
+	"testing"
+	"time"
+)
 
 func TestPRQuery(t *testing.T) {
 	fix := PRSummary{Number: 12, Title: "Fix the login form", Author: "alice", HeadRef: "alice/login-fix",
@@ -81,6 +85,51 @@ func TestPRQuery(t *testing.T) {
 				if got != tt.want[i] {
 					t.Errorf("#%d: got %t, want %t", sum.Number, got, tt.want[i])
 				}
+			}
+		})
+	}
+}
+
+func TestStale(t *testing.T) {
+	day := 24 * time.Hour
+	tests := []struct {
+		name, query    string
+		age            time.Duration
+		draft, snoozed bool
+		want, kept     bool // the row's chip, and whether the query keeps it
+	}{
+		{name: "quiet a week", query: "q=is:stale", age: 7*day + time.Minute, want: true, kept: true},
+		{name: "active yesterday", query: "q=is:stale", age: day, kept: false},
+		{name: "just under a week", query: "q=is:stale", age: 7*day - time.Minute, kept: false},
+		{name: "not stale", query: "q=-is:stale", age: day, kept: true},
+		{name: "stale flag", query: "stale=1", age: 8 * day, want: true, kept: true},
+		{name: "stale flag, active", query: "stale=1", age: day, kept: false},
+		{name: "draft", query: "q=is:stale", age: 30 * day, draft: true, kept: false},
+		{name: "snoozed", query: "q=is:stale", age: 30 * day, snoozed: true, kept: false},
+		{name: "longer idle", query: "q=is:stale&idle=14", age: 8 * day, kept: false},
+		{name: "shorter idle", query: "q=is:stale&idle=2", age: 3 * day, want: true, kept: true},
+		{name: "idle off", query: "q=is:stale&idle=0", age: 300 * day, kept: false},
+		{name: "idle not a number", query: "q=is:stale&idle=soon", age: 8 * day, want: true, kept: true},
+		{name: "idle negative", query: "q=is:stale&idle=-3", age: 5 * day, kept: false},
+		{name: "no filter", age: 30 * day, want: true, kept: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			q, err := url.ParseQuery(tt.query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := filterFrom(q)
+			sum := PRSummary{Number: 1, Draft: tt.draft, HeadOID: "h", UpdatedAt: time.Now().Add(-tt.age)}
+			var tracked *PR
+			if tt.snoozed {
+				tracked = &PR{Snooze: Snooze{Head: "h"}}
+			}
+			if got := f.idle(sum, tt.snoozed, time.Now()); got != tt.want {
+				t.Errorf("idle = %v, want %v", got, tt.want)
+			}
+			if kept, _ := f.match(sum, tracked); kept != tt.kept {
+				t.Errorf("kept = %v, want %v", kept, tt.kept)
 			}
 		})
 	}

@@ -157,10 +157,19 @@ builder that keeps multi-platform images.
   reads the last 20 threads of each pull request, so a reply in an older
   one shows only in *Your turn* once you open it; *Waiting on your reply*,
   in *Pushes*, or `is:waiting` keeps the pull requests it counts, in any
-  section. A click anywhere on a row opens it. Filter by text, by authors
+  section. A grey *idle 12d* chip marks a pull request gone quiet: no
+  activity for 7 days or more, the date of the last one on hover.
+  Activity is GitHub's last update of the pull request, which a push, a
+  comment, a review or an edit moves. Drafts and snoozed pull requests
+  never get it, since they are quiet on purpose. `:set idle=14` changes
+  the days, `:set idle=0` turns the chip off, and `:set idle` tells the
+  days set; your browser remembers them. *Idle 7d or more*, in *Pushes*,
+  or `is:stale` keeps those pull requests, in the address and in saved
+  views like the other filters; a saved view counts by the days you set.
+  A click anywhere on a row opens it. Filter by text, by authors
   and labels, by review effort (*Effort*), by drafts, force pushes, pushes
-  since you looked or since your review and replies waiting on you
-  (*Pushes*), and by review decision, failing checks and conflicts
+  since you looked or since your review, replies waiting on you and idle
+  pull requests (*Pushes*), and by review decision, failing checks and conflicts
   (*Review*).
   The text box searches as GitHub does: each word must show in the
   number, title, author or branch, in either case, and a `"quoted
@@ -171,7 +180,7 @@ builder that keeps multi-platform images.
   `branch:` and `title:` look at that field alone (a label or author by
   its whole name), `is:draft` and `is:ready` at the draft state,
   `is:snoozed` at a snooze not woken yet, `is:waiting` at the threads
-  waiting on your reply, `is:conflicting` at a conflict with the base, `review:approved`,
+  waiting on your reply, `is:stale` at the idle chip, `is:conflicting` at a conflict with the base, `review:approved`,
   `review:changes_requested`, `review:required` and `review:none` at the
   review decision, as on GitHub, and `checks:failing`, `checks:pending`,
   `checks:passing` and `checks:none` at the checks of the head. A search
@@ -992,7 +1001,7 @@ box, and after `:` it names the usual commands until you type.
   pull request or a repository, `:e` alone syncs this one, `:e!` rebuilds
   every revision. `:12` goes to item 12. `:set split`, `nosplit`, `ws`
   (`iwhite`), `nows`, `threads=all` (or `open`, `none`), `nobots`,
-  `nogroupowners`, `nogroupgen`, `autonext`, `engine=delta`, `algo=histogram`, `theme=dark`, `difftheme=dracula`
+  `nogroupowners`, `nogroupgen`, `autonext`, `idle=14`, `engine=delta`, `algo=histogram`, `theme=dark`, `difftheme=dracula`
   change the options, `:set` alone lists them, and
   `:colo dracula` sets the diff theme.
 - **Everything else**: `Tab` reaches every control, `Space` and `Enter` use

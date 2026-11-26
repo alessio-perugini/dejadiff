@@ -710,6 +710,11 @@ func TestBuildKeepsMarks(t *testing.T) {
 	seen := Seen{Head: "older", ForcePushes: 1, At: time.Date(2026, 10, 24, 10, 0, 0, 0, time.UTC)}
 	stale := SinceReview{From: "older", To: mid, Effort: Effort{Level: "XL"}}
 	marked := SinceReview{From: mid, To: head, Effort: Effort{Level: "XL"}}
+	// A draft on line 2 of f at mid, which head leaves as it was.
+	draft := Draft{ID: "d", Path: "f", Line: 2, Side: "RIGHT", Blob: g.git("rev-parse", mid+":f"), Body: "why?"}
+	followed := draft
+	followed.Blob = g.git("rev-parse", head+":f")
+	drafted := &PR{Revisions: []Revision{{N: 1, SHA: mid, Base: base}}, Review: Review{Drafts: []Draft{draft}}}
 	tests := []struct {
 		name         string
 		before       *PR
@@ -718,6 +723,7 @@ func TestBuildKeepsMarks(t *testing.T) {
 		wantReviewed string
 		wantSeen     Seen
 		wantSince    SinceReview
+		wantDrafts   []Draft
 	}{
 		{name: "first build has no marks"},
 		{
@@ -740,6 +746,12 @@ func TestBuildKeepsMarks(t *testing.T) {
 			name: "estimate the mark stored during the rebuild stays", before: &PR{},
 			meanwhile: func(p *PR) { p.Reviewed, p.SinceReview = mid, marked }, wantReviewed: mid, wantSince: marked,
 		},
+		{name: "rebuild takes the drafts on lines to the new head", before: drafted, wantDrafts: []Draft{followed}},
+		{
+			name: "a draft edited during the rebuild follows with its new text", before: drafted,
+			meanwhile: func(p *PR) { p.editDraft("d", "edited") }, wantDrafts: []Draft{{ID: "d", Path: "f", Line: 2, Side: "RIGHT", Blob: followed.Blob, Body: "edited"}},
+		},
+		{name: "a draft deleted during the rebuild stays deleted", before: drafted, meanwhile: func(p *PR) { p.deleteDraft("d") }, wantDrafts: []Draft{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -776,6 +788,9 @@ func TestBuildKeepsMarks(t *testing.T) {
 			}
 			if got.SinceReview != tt.wantSince {
 				t.Errorf("since review %+v, want %+v", got.SinceReview, tt.wantSince)
+			}
+			if !reflect.DeepEqual(got.Review.Drafts, tt.wantDrafts) {
+				t.Errorf("drafts %+v, want %+v", got.Review.Drafts, tt.wantDrafts)
 			}
 		})
 	}

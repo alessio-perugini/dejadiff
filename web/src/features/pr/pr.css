@@ -1749,6 +1749,7 @@ html:has(.pr-page) { scroll-padding-top: calc(var(--topbar-h) + var(--bar-stick)
 :where(.pr-page, .pr-pop) .thread .lref { font: 600 var(--fs-sm) var(--mono); font-variant-numeric: tabular-nums; }
 :where(.pr-page, .pr-pop) .thread .lref.add { color: var(--o-add-fg); }
 :where(.pr-page, .pr-pop) .thread .lref.del { color: var(--o-del-fg); }
+:where(.pr-page, .pr-pop) .thread .thread-rev { color: var(--o-muted); font: 500 var(--fs-sm) var(--mono); }
 :where(.pr-page, .pr-pop) .thread .outdated,
 :where(.pr-page, .pr-pop) .tc-head .bot { padding: 0 6px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-pill); color: var(--o-muted); font-size: var(--fs-xs); font-weight: 500; line-height: 16px; }
 :where(.pr-page, .pr-pop) .thread-head .excerpt { display: none; }

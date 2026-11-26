@@ -75,7 +75,7 @@ func TestMarkTouched(t *testing.T) {
 			r2: map[string]string{"f": orig}, thread: Thread{Path: "f", OrigLine: 10, Side: "LEFT"}, want: &Touch{Changed: true, Since: 1},
 		},
 		{name: "a resolved thread is left out", r2: map[string]string{"f": ed(orig, 10, 10, "x")}, thread: Thread{Path: "f", OrigLine: 10, Side: "RIGHT", Resolved: true}},
-		{name: "a thread on a commit no revision holds is left out", r2: map[string]string{"f": ed(orig, 10, 10, "x")}, thread: Thread{Path: "f", OrigLine: 10, Side: "RIGHT", OrigCommit: "0123"}},
+		{name: "a thread on a commit no revision holds is left out", r2: map[string]string{"f": ed(orig, 10, 10, "x")}, thread: Thread{Path: "f", OrigLine: 10, Side: "RIGHT", Commit: "0123"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -90,8 +90,8 @@ func TestMarkTouched(t *testing.T) {
 			r2 := g.commit(tt.r2)
 			revs := []Revision{{N: 1, SHA: r1, Base: base}, {N: 2, SHA: r2, Base: newBase}}
 			th := tt.thread
-			if th.OrigCommit == "" {
-				th.OrigCommit = r1
+			if th.Commit == "" {
+				th.Commit = r1
 			}
 			threads := []Thread{th}
 			if err := markTouched(context.Background(), g.repo, revs, threads); err != nil {

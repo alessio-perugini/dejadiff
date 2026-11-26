@@ -4061,6 +4061,8 @@ function commentsOf(page, d, stack = false) {
     head,
     right,
     left: right && d.from === head.base,
+    from: d.from,
+    to: d.to,
     builtin: prefs.engine === 'builtin',
     rightName: sel.commit ? `commit ${short(sel.commit)}` : `r${sel.to}`,
     leftName: sel.commit ? 'the commit’s parent' : `r${sel.from}, an older revision`,
@@ -5111,7 +5113,35 @@ function takesText(page, c, d) {
     const text = `${plural(away, 'open review thread')} on other files`;
     parts.push(c.left ? fact(text) : el('a', { href: prHash(pr, { from: 'base', to: c.head.n }), 'data-key': 'takes:away' }, text));
   }
+  // The open threads on files changed since your review are the ones to
+  // look at again, whoever started them.
+  const since = sinceReviewFiles(page);
+  const again = since && threadsOf(page).filter((t) => !t.resolved && since.files.has(t.path)).length;
+  if (again) {
+    const text = `${plural(again, 'open review thread')} on files changed since your review`;
+    const here = sel.from === since.from && sel.to === c.head.n && !sel.commit;
+    parts.push(here ? fact(text) : el('a', { href: prHash(pr, { from: since.from, to: c.head.n }), 'data-key': 'takes:since' }, text));
+  }
   return parts;
+}
+
+// sinceReviewFiles is the revision you marked reviewed, as from, and the
+// paths at the head of the files changed since, from the Since your review
+// diff the page keeps; null without a mark before the head, or until that
+// diff comes, when the note over the diff draws again.
+function sinceReviewFiles(page) {
+  const reviewed = reviewedRev(page.pr);
+  const head = reviewHead(page.pr);
+  if (!reviewed || !head || reviewed.n >= head.n) return null;
+  const params = diffParams();
+  params.set('from', reviewed.n);
+  params.set('to', head.n);
+  const d = fetchView(page.cache ||= new Map(), `${prPath(page.pr)}/diff?${params}`);
+  if (d.then) {
+    d.then(() => current === page && page.reviewNote?.draw(), () => {});
+    return null;
+  }
+  return { from: reviewed.n, files: new Set((d.files || []).map((f) => f.new)) };
 }
 
 // lineDrafts maps the lines of a file that drafts are on, as R12 or L12, to
@@ -5140,11 +5170,21 @@ const threadKept = (page, t, replies) => replies.length > 0 || Boolean(page.reso
 // threads do, or the file was asked to show them all, or it keeps it.
 const threadShown = (page, t, replies) => !threadHidden(t) || threadKept(page, t, replies) || Boolean(page.threadsShown?.has(t.path));
 
-// lineThread tells whether a review thread goes under its line in the
-// diff: one on a line GitHub finds in its diff at the latest push, on a side
-// the built-in view shows as GitHub numbers it, the head on the right or
-// its merge base on the left, as the lines that take comments.
-const lineThread = (c, t) => !c.stack && c.builtin && !t.file && t.line > 0 && (t.side === 'LEFT' ? c.left : c.right);
+// threadSpot is the line a review thread goes under in the diff, as
+// { side, line, start }, or null when it goes at the top of its file. It is
+// the line GitHub finds it on at the latest push, on a side the built-in
+// view shows as GitHub numbers it, the head on the right or its merge base
+// on the left, as the lines that take comments. Otherwise, outdated or not,
+// it is the line it was written on, when the right side here is the commit
+// it was written on, and for one on the left the left side is that
+// commit's merge base.
+function threadSpot(c, t) {
+  if (c.stack || !c.builtin || t.file) return null;
+  if (t.line > 0 && (t.side === 'LEFT' ? c.left : c.right)) return { side: t.side, line: t.line, start: t.startLine };
+  if (!(t.originalLine > 0) || !t.commit || t.commit !== c.to) return null;
+  if (t.side === 'LEFT' && c.from !== (c.page.pr.revisions || []).find((r) => r.sha === t.commit)?.base) return null;
+  return { side: t.side, line: t.originalLine, start: t.originalStartLine };
+}
 
 // lineNotes maps the lines of a file that comments go under, as R12 or
 // L12, to what goes there: the review threads shown on the line, each with
@@ -5158,7 +5198,9 @@ function lineNotes(c, f) {
   const drafts = draftsOf(c.page.pr).filter((d) => d.path === f.new);
   for (const t of threadsOf(c.page)) {
     const replies = drafts.filter((d) => d.thread === t.id);
-    if (t.path === f.new && lineThread(c, t) && threadShown(c.page, t, replies)) add(`${t.side === 'LEFT' ? 'L' : 'R'}${t.line}`, { thread: t, replies });
+    const spot = t.path === f.new && threadShown(c.page, t, replies) && threadSpot(c, t);
+    // Its card names the lines it is drawn on.
+    if (spot) add(`${spot.side === 'LEFT' ? 'L' : 'R'}${spot.line}`, { thread: { ...t, line: spot.line, startLine: spot.start }, replies });
   }
   for (const [key, ds] of lineDrafts(c, f) || []) for (const d of ds) add(key, { draft: d });
   return notes.size ? notes : null;
@@ -5441,7 +5483,8 @@ document.addEventListener('toggle', (e) => {
 // with why GitHub refused it under the foot, said aloud on the draw that
 // tells it only. Its head
 // folds it, and folded it ends in the first words of its first comment.
-// Bodies are text, never HTML. That it is outdated, or that a bot wrote a
+// Bodies are text, never HTML. Its head names the revision it was written
+// on, when that is one of the page's. That it is outdated, or that a bot wrote a
 // comment, is a muted word, not a chip; pending on GitHub stays a chip, in
 // the warning colour, as it stops the post. The summary holds no control:
 // the buttons are at the foot. It is drawn as HTML under its line, so its
@@ -5456,11 +5499,13 @@ function threadBox(page, t, replies, reader = false) {
   const open = reader || Boolean(writing) || threadOpen(page, t, replies);
   const lines = !t.file && threadLines(t);
   const original = threadOriginal(t);
+  const rev = t.commit && (page.pr.revisions || []).find((r) => r.sha === t.commit);
   const head = el('summary', { class: 'thread-head', title: 'Open or fold the thread', 'data-key': `thread:${t.id}` },
     el('span', { class: 'chevron', 'aria-hidden': 'true' }),
     el('b', { class: 'thread-state' }, t.resolved ? 'Resolved thread' : 'Open thread'),
     el('span', { class: 'where' }, t.file ? 'on the file' : [lines.includes('–') ? 'lines ' : 'line ',
       el('span', { class: `lref ${t.outdated ? 'old' : t.side === 'LEFT' ? 'del' : 'add'}` }, lines)]),
+    rev && el('span', { class: 'thread-rev', title: `Written on r${rev.n}` }, `r${rev.n}`),
     t.outdated && el('span', { class: 'outdated', title: 'The code it is on changed since: it shows the line it was on' }, 'outdated'),
     first && el('span', { class: 'excerpt', 'aria-hidden': 'true' }, el('b', {}, first.author || 'ghost'), ` ${noTicks(first.body.slice(0, 300))}`),
     el('span', { class: 'faces', 'aria-hidden': 'true', title: authors.join(', ') }, authors.slice(0, 3).map((a) => avatar(a)),
@@ -5486,6 +5531,9 @@ function threadBox(page, t, replies, reader = false) {
     class: `thread${t.resolved ? ' resolved' : ''}`,
     open,
     'data-thread': t.id,
+    // The lines it is drawn on, which drawThread keeps.
+    'data-line': t.line || null,
+    'data-start': t.startLine || null,
   }, head,
   el('div', { class: 'thread-comments' }, comments,
     t.more > 0 && el('div', { class: 'tc more' }, `${plural(t.more, 'more comment')} on GitHub`),
@@ -5522,12 +5570,16 @@ function replyForm(t, r) {
 }
 
 // drawThread draws a thread's card again where it is, under its line or
-// over its file, and puts the focus on what has the key focus, if given.
+// over its file, naming the lines it is drawn on, and puts the focus on
+// what has the key focus, if given.
 function drawThread(page, t, focus) {
   const replies = draftsOf(page.pr).filter((d) => d.thread === t.id);
   const at = `details.thread[data-thread="${CSS.escape(t.id)}"]`;
   const boxes = [...(page.content?.querySelectorAll(at) || []), ...(page.reader?.querySelectorAll(at) || [])];
-  for (const box of boxes) box.replaceWith(threadBox(page, t, replies, Boolean(box.closest('.cv-reader'))));
+  for (const box of boxes) {
+    const drawn = box.dataset.line ? { ...t, line: Number(box.dataset.line), startLine: Number(box.dataset.start) || undefined } : t;
+    box.replaceWith(threadBox(page, drawn, replies, Boolean(box.closest('.cv-reader'))));
+  }
   if (!focus) return boxes.length > 0;
   const to = (page.roomOpen ? page.reader : page.content).querySelector(`[data-key="${CSS.escape(`${focus}:${t.id}`)}"]`);
   to?.focus({ preventScroll: !to.matches('textarea') });
@@ -7155,7 +7207,7 @@ export {
   jumpTo,
   keepFocus,
   lineNotes,
-  lineThread,
+  threadSpot,
   lines,
   load,
   markFile,

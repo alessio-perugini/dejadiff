@@ -1,9 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -192,4 +198,162 @@ func resultRank(result string) int {
 		return 2
 	}
 	return 3
+}
+
+// logLines is how many lines of the end of a job's log the checks show.
+const logLines = 50
+
+// maxLogBytes caps what is read of the log of a job, and maxLogLine what is
+// shown of one of its lines.
+const (
+	maxLogBytes = 16 << 20
+	maxLogLine  = 2000
+)
+
+// errLogTooLong is the log of a job too long to read whole.
+var errLogTooLong = fmt.Errorf("the log is over %d MB", maxLogBytes>>20)
+
+// JobLog reads the log of the job of an Actions check, at most maxLogBytes
+// of it. GitHub answers with a redirect to a download, which the client
+// follows without the token, as it goes to another host.
+func (g *GitHub) JobLog(ctx context.Context, ref PRRef, job int64) (string, error) {
+	u, err := url.JoinPath(g.restEndpoint, "repos", ref.Owner, ref.Repo, "actions", "jobs", strconv.FormatInt(job, 10), "logs")
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil) //nolint:gosec // G704: the host is GitHub's API; the path is built from validated names and numbers
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "bearer "+g.token)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	resp, err := g.client.Do(req) //nolint:gosec // G704: see the request above
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return "", &statusError{code: resp.StatusCode, msg: fmt.Sprintf("github: %s: %s", resp.Status, bytes.TrimSpace(msg))}
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxLogBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if len(raw) > maxLogBytes {
+		return "", errLogTooLong
+	}
+	return string(raw), nil
+}
+
+// LogTail reads the end of the log of the job of an Actions check, cut to
+// step when it can be (see logTail). A log the token may not read, or that
+// GitHub no longer keeps, has a Note that says so instead of lines.
+func (g *GitHub) LogTail(ctx context.Context, ref PRRef, job int64, step string) (LogTail, error) {
+	raw, err := g.JobLog(ctx, ref, job)
+	if err != nil {
+		if note := logNote(err); note != "" {
+			return LogTail{Lines: []string{}, Note: note}, nil
+		}
+		return LogTail{}, err
+	}
+	return logTail(raw, step), nil
+}
+
+// logNote says why a job's log could not be read, when it is not a failure
+// of dejadiff or GitHub: a token that may not read it, a log GitHub no
+// longer keeps, or one too long. It is "" for the others.
+func logNote(err error) string {
+	var status *statusError
+	switch {
+	case errors.Is(err, errLogTooLong):
+		return "The log is too long to read here (" + err.Error() + "); read it on GitHub."
+	case !errors.As(err, &status):
+		return ""
+	case status.code == http.StatusUnauthorized,
+		status.code == http.StatusForbidden && !strings.Contains(strings.ToLower(status.msg), "rate limit"):
+		return "The token cannot read Actions logs. It takes the repo scope with a classic token, " +
+			"or Actions: read with a fine-grained one; restart dejadiff after changing the token."
+	case status.code == http.StatusNotFound, status.code == http.StatusGone:
+		return "GitHub has no log for this job: it may have expired or been deleted."
+	}
+	return ""
+}
+
+// LogTail is the end of the log of an Actions job: the last lines of the
+// step named Step, or of the whole job when Step is "", or a Note that says
+// why there are none.
+type LogTail struct {
+	Lines []string `json:"lines"`
+	Step  string   `json:"step,omitempty"`
+	Note  string   `json:"note,omitempty"`
+}
+
+var (
+	// logStamp is the time GitHub writes before each line of a job's log.
+	logStamp = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ?`)
+	// logEscape is a terminal escape sequence: CSI, OSC or a two-byte one.
+	logEscape = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[@-_]`)
+	// logCommand is a workflow command GitHub writes in a log, as ##[error].
+	logCommand = regexp.MustCompile(`^##\[(\w+)\](.*)$`)
+)
+
+// logSection is a part of a job's log: a step, from the line that starts it
+// to the one before the next.
+type logSection struct {
+	name       string
+	start, end int
+	failed     bool
+}
+
+// logTail cuts the end of a job's log down to a step. Each step that runs
+// something opens with a group "Run …", and the post steps with "Post job
+// cleanup.", so those lines split the log into steps; what comes before the
+// first is setting up the job. The step is the one whose group is named
+// step, else the first with an error, else the whole log. Its last logLines
+// lines are kept, without their times, terminal escapes or the markers of
+// the workflow commands.
+func logTail(raw, step string) LogTail {
+	lines := strings.Split(strings.TrimPrefix(strings.ReplaceAll(raw, "\r\n", "\n"), "\ufeff"), "\n")
+	for i, l := range lines {
+		lines[i] = logEscape.ReplaceAllString(logStamp.ReplaceAllString(l, ""), "")
+	}
+	sections := []logSection{{name: "Set up job"}}
+	for i, l := range lines {
+		if name, ok := strings.CutPrefix(l, "##[group]"); ok && strings.HasPrefix(name, "Run ") || l == "Post job cleanup." {
+			sections[len(sections)-1].end = i
+			sections = append(sections, logSection{name: strings.TrimPrefix(l, "##[group]"), start: i})
+		}
+		if strings.HasPrefix(l, "##[error]") {
+			sections[len(sections)-1].failed = true
+		}
+	}
+	sections[len(sections)-1].end = len(lines)
+	pick := logSection{end: len(lines)}
+	if i := slices.IndexFunc(sections, func(s logSection) bool { return step != "" && s.name == step }); i >= 0 {
+		pick = sections[i]
+	} else if i := slices.IndexFunc(sections, func(s logSection) bool { return s.failed }); i >= 0 {
+		pick = sections[i]
+	}
+	out := []string{}
+	for _, l := range lines[pick.start:pick.end] {
+		if m := logCommand.FindStringSubmatch(l); m != nil {
+			switch m[1] {
+			case "endgroup":
+				continue
+			case "error", "warning", "notice", "debug":
+				l = strings.ToUpper(m[1][:1]) + m[1][1:] + ": " + m[2]
+			default:
+				l = m[2]
+			}
+		}
+		if len(l) > maxLogLine {
+			l = strings.ToValidUTF8(l[:maxLogLine], "") + " …"
+		}
+		out = append(out, l)
+	}
+	for len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == "" {
+		out = out[:len(out)-1]
+	}
+	return LogTail{Lines: out[max(0, len(out)-logLines):], Step: pick.name}
 }

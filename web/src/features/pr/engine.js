@@ -644,7 +644,8 @@ const checkDetail = (x) => !PLAIN_DETAILS.has(x.detail) && el('span', { class: '
 
 // checkRow is one check: its result, its name, linked on GitHub, and what it
 // came to when the glyph does not say it. An Actions job that did not pass
-// has a button that folds its steps under it.
+// has a button that folds its steps under it, and one that failed a button
+// that folds the end of its log.
 function checkRow(page, check) {
   const open = Boolean(page.stepsOpen?.has(check.id));
   return el('li', { class: `check checks-${check.result}` },
@@ -658,12 +659,16 @@ function checkRow(page, check) {
       'aria-expanded': String(open),
       onclick: () => toggleSteps(page, check.id),
     }, open ? 'Hide steps' : 'Steps') : null,
-    open && stepsList(page, check.id));
+    check.id && check.result === 'fail' && logButton(page, check),
+    page.logOpen?.has(logKey(check)) && logBox(page, check),
+    open && stepsList(page, check));
 }
 
 // stepsList is the steps of a job, or the note while they load or fail to.
-// The ones that passed or were skipped fold away as the checks do.
-function stepsList(page, id) {
+// The ones that passed or were skipped fold away as the checks do; one that
+// failed has a button that folds the end of its log.
+function stepsList(page, check) {
+  const { id } = check;
   const s = page.steps?.[id];
   if (!s) return el('p', { class: 'muted steps-note' }, 'Loading steps…');
   if (s.error) return el('p', { class: 'warn steps-note' }, `Could not read the steps: ${s.error}`);
@@ -671,7 +676,77 @@ function stepsList(page, id) {
   return el('div', { class: 'steps' }, quietSplit(page, `steps-${id}`, s.list, (list) => el('ol', {}, list.map((st) => el('li', { class: `step checks-${st.result}` },
     el('span', { class: 'check-glyph', role: 'img', 'aria-label': RESULT_WORDS[st.result], title: RESULT_WORDS[st.result] }, GLYPHS[st.result]),
     el('span', { class: 'check-name' }, st.name),
-    checkDetail(st))))));
+    checkDetail(st),
+    st.result === 'fail' && logButton(page, check, st),
+    page.logOpen?.has(logKey(check, st)) && logBox(page, check, st))))));
+}
+
+// logKey names the log of a job, or of one of its steps.
+const logKey = (check, step) => (step ? `${check.id}:${step.number}` : String(check.id));
+
+// logButton folds the end of the log of a job, or of one of its steps,
+// under it.
+function logButton(page, check, step) {
+  const key = logKey(check, step);
+  const open = Boolean(page.logOpen?.has(key));
+  return el('button', {
+    type: 'button',
+    class: 'btn small ctl',
+    'data-key': `log-${key}`,
+    'aria-expanded': String(open),
+    title: step ? 'Show the last lines of the log of this step' : 'Show the last lines of the log of the step that failed',
+    onclick: () => toggleLog(page, check, step),
+  }, open ? 'Hide log' : 'Log');
+}
+
+// logBox is the end of the log of a job or step, as text, with a link to the
+// whole log on GitHub; or the note while it loads, or why there is none.
+// The block opens scrolled to its end, where the failure is.
+function logBox(page, check, step) {
+  const l = page.logs?.[logKey(check, step)];
+  const href = check.url && (step ? `${check.url}#step:${step.number}:1` : check.url);
+  const link = href && el('a', { href, target: '_blank', rel: 'noopener' }, 'Full log on GitHub');
+  let body;
+  if (!l) body = el('p', { class: 'muted' }, 'Loading the log…');
+  else if (l.error) body = el('p', { class: 'warn' }, `Could not read the log: ${l.error}`);
+  else if (l.note) body = el('p', { class: 'muted' }, l.note);
+  else if (l.lines.length === 0) body = el('p', { class: 'muted' }, 'The log is empty.');
+  else {
+    body = el('div', { class: 'check-log' }, el('pre', {}, l.lines.map((line) => el('span', { class: line.startsWith('Error: ') ? 'log-error' : null }, line, '\n'))));
+  }
+  const what = l?.lines?.length ? `Last ${l.lines.length} lines of ${l.step ? `“${l.step}”` : 'the job'}` : '';
+  return el('div', { class: 'check-log-box' }, el('div', { class: 'check-log-head muted' }, el('span', {}, what), link), body);
+}
+
+// toggleLog folds the end of the log of a job or step, asking GitHub for it
+// the first time.
+function toggleLog(page, check, step) {
+  const key = logKey(check, step);
+  page.logOpen ||= new Set();
+  page.logs ||= {};
+  if (page.logOpen.delete(key)) return renderHeader(page);
+  page.logOpen.add(key);
+  if (page.logs[key] === undefined) loadLog(page, check, step);
+  renderHeader(page);
+}
+
+// loadLog asks GitHub for the end of the log of a job, cut to the step, and
+// shows it, or why it could not.
+async function loadLog(page, check, step) {
+  const key = logKey(check, step);
+  page.logs[key] = null;
+  renderHeader(page);
+  let got;
+  try {
+    const query = step ? `?step=${encodeURIComponent(step.name)}` : '';
+    const res = await api(`${prPath(page.pr)}/checks/${check.id}/log${query}`);
+    got = { lines: res.lines || [], step: res.step || '', note: res.note || '' };
+  } catch (err) {
+    got = { error: err.message };
+  }
+  if (current !== page) return;
+  page.logs[key] = got;
+  renderHeader(page);
 }
 
 // toggleSteps folds the steps of an Actions job, asking GitHub for them the

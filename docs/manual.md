@@ -462,6 +462,14 @@ builder that keeps multi-platform images.
   counts the failing or pending ones; an Actions job that did not pass
   folds its steps open with *Steps*, the ones that passed folded the same
   way. *Refresh* asks GitHub again.
+  A failed Actions job, and each failed step of it, has *Log*: the last
+  50 lines of the step's log, as plain text without times or colours,
+  opened at its end, with a link to the full log on GitHub. On the job
+  it is the step that failed, found by the step groups and errors in the
+  log, or the end of the whole log when there are none. The log is read
+  from GitHub when you open it, never while listing or syncing, and up to
+  16 MB. A token that may not read Actions logs (classic: repo scope;
+  fine-grained: Actions read) gets a note that says so instead.
 - **Description**: the description of the pull request, as GitHub renders
   it and sanitized again, as the comments are (see *Review threads*), is a
   card over the diff: who wrote it and when, a link to GitHub,

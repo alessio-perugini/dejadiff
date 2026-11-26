@@ -2,7 +2,7 @@ import { api } from '@/lib/api';
 import { parseHash, prHash } from '@/lib/router';
 import { logins, viewerOf } from '@/lib/viewer';
 import { say } from '@/features/keys/registry';
-import { type Filters, filterKey, filterParams, filtersFrom, grouped, STATUS_NAME } from './filters';
+import { type Filters, filterKey, filterParams, filtersFrom, grouped, idleDays, STATUS_NAME } from './filters';
 
 // The queue of the inbox: ]p and [p on a pull request open the next and the
 // previous one of its section, in the order the inbox shows them, with the
@@ -83,6 +83,7 @@ export async function queueOf(owner: string, repo: string, number: number): Prom
   const view = fromRepo(owner, repo);
   const f = filtersFrom(new URLSearchParams(view.query));
   const qs = filterParams(f, 1);
+  qs.set('idle', String(idleDays()));
   const me = logins.get(`${owner}/${repo}`) || (await viewerOf(owner, repo));
   if (me.login) qs.set('me', me.login);
   for (const t of me.teams || []) qs.append('team', t);

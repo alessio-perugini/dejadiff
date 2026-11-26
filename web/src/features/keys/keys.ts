@@ -85,7 +85,7 @@ export const COMMANDS: [string, string][] = [
   [':q', 'Go up, as -'],
   [':e owner/repo#123', 'Open a pull request or a repository; :e alone syncs this one, :e! rebuilds every revision'],
   [':12', 'Item 12'],
-  [':set', 'split, nosplit, ws, nows (hide whitespace), threads=all|open|none, nobots, nogroupowners, nogroupgen (leave the files in place), autonext (Viewed goes on to the next file not viewed), engine=delta, algo=histogram, theme=dark, difftheme=dracula; alone, list them'],
+  [':set', 'split, nosplit, ws, nows (hide whitespace), threads=all|open|none, nobots, nogroupowners, nogroupgen (leave the files in place), autonext (Viewed goes on to the next file not viewed), idle=7 (days without activity that make a pull request idle on the list, 0 for never), engine=delta, algo=histogram, theme=dark, difftheme=dracula; alone, list them'],
   [':colo dracula', 'The diff theme'],
   [':h', 'These keys'],
 ];
@@ -419,7 +419,7 @@ export async function command(text: string) {
 // OPTIONS are what :set changes: on and off ones, and ones that take a value
 // from a list. iwhite is vim's own name for hiding whitespace. A page that
 // wants more than the preference changed handles it in its set action.
-type Option = { list?: readonly (readonly [string, string])[]; get: () => string | boolean; set: (v: string | boolean) => void };
+type Option = { list?: readonly (readonly [string, string])[]; num?: true; get: () => string | boolean; set: (v: string | boolean) => void };
 const THREAD_MODES = [['open', 'Open'], ['all', 'All'], ['none', 'None']] as const;
 const OPTIONS: Record<string, Option> = {
   split: { get: () => prefs.get().split, set: (on) => setPref('split', Boolean(on)) },
@@ -429,6 +429,7 @@ const OPTIONS: Record<string, Option> = {
   groupowners: { get: () => !prefs.get().ownersInPlace, set: (on) => setPref('ownersInPlace', !on) },
   groupgen: { get: () => !prefs.get().genInPlace, set: (on) => setPref('genInPlace', !on) },
   autonext: { get: () => prefs.get().autonext, set: (on) => setPref('autonext', Boolean(on)) },
+  idle: { num: true, get: () => String(prefs.get().idleDays), set: (v) => setPref('idleDays', Number(v)) },
   engine: {
     list: ENGINES,
     get: () => prefs.get().engine,
@@ -449,7 +450,7 @@ const setOption = (name: string, value: string | boolean) => {
 // way, name=value sets one that takes a value, and name? or a bare one that
 // takes a value tells it.
 export function setOptions(arg: string) {
-  const show = (name: string) => (OPTIONS[name].list ? `${name}=${OPTIONS[name].get()}` : `${OPTIONS[name].get() ? '' : 'no'}${name}`);
+  const show = (name: string) => (OPTIONS[name].list || OPTIONS[name].num ? `${name}=${OPTIONS[name].get()}` : `${OPTIONS[name].get() ? '' : 'no'}${name}`);
   if (!arg) {
     say(Object.keys(OPTIONS).map(show).join('  '));
     return;
@@ -458,12 +459,18 @@ export function setOptions(arg: string) {
     const [, no, key, op, value] = /^(no)?([a-z]+)(!|\?|=(.*))?$/.exec(word) || [];
     const name = OPTION_NAMES[key] || key;
     const o = OPTIONS[name];
-    if (!o || (no && o.list)) {
+    if (!o || (no && (o.list || o.num))) {
       say(`Unknown option: ${word}`, true);
       return;
     }
-    if (op === '?' || (o.list && !op)) {
+    if (op === '?' || ((o.list || o.num) && !op)) {
       say(show(name));
+    } else if (o.num) {
+      if (!/^\d{1,4}$/.test(value ?? '')) {
+        say(`Invalid argument: ${word}; a number of days, 0 for never`, true);
+        return;
+      }
+      setOption(name, String(Number(value)));
     } else if (o.list) {
       if (!o.list.some(([v]) => v === value)) {
         say(`Invalid argument: ${word}; one of ${o.list.map(([v]) => v).join(', ')}`, true);

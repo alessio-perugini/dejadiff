@@ -23,6 +23,9 @@ export interface OpenRow extends PRSummary {
   asks?: string;
   // when GitHub last asked that review, if a review request says.
   askedAt?: string;
+  // no activity for the idle days or more (idleDays in filters.ts), by
+  // updatedAt; never a draft or a snoozed one.
+  stale?: boolean;
 }
 
 export interface LabelCount extends Label {

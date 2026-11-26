@@ -10,7 +10,7 @@ import { api } from '@/lib/api';
 import { cloneDialog } from '@/lib/editor';
 import { num } from '@/lib/format';
 import { headOf } from '@/lib/pr';
-import { prefs, setPref } from '@/lib/prefs';
+import { prefs, setPref, usePref } from '@/lib/prefs';
 import { refreshRepos, useRepos } from '@/lib/repos';
 import { parseHash } from '@/lib/router';
 import { labelName, useEmoji } from '@/lib/server-info';
@@ -625,6 +625,17 @@ export function RepoPage({ route }: { route: Extract<Route, { name: 'repo' }> })
     })));
   }, [data, key, owner, repo]);
   useEffect(() => () => paletteItems.set([]), []);
+
+  // :set idle=N lists the page again, since the server marks the idle rows
+  // and is:stale keeps them by it.
+  const idle = usePref('idleDays');
+  const idleListed = useRef(idle);
+  useEffect(() => {
+    if (idleListed.current === idle) return;
+    idleListed.current = idle;
+    if (s.loaded) load(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idle]);
 
   useKeyActions({
     fold: (how) => {

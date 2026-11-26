@@ -88,6 +88,7 @@ export interface Filters {
   failing: boolean;
   conflicts: boolean;
   waiting: boolean;
+  stale: boolean;
   statuses: string[];
   sort: string;
 }
@@ -114,6 +115,15 @@ export function foldedStatuses(f: Filters) {
 // the ones before it; a section alone pages through all of its rows.
 export const grouped = (f: Filters) => !prefs.get().flat && shownStatuses(f).length > 1;
 
+// idleDays is how many days without activity make a pull request idle, the
+// preference, which the server takes as idle with every list it answers: it
+// marks the idle rows and keeps them for is:stale. It stays out of the
+// address and saved views, like the login.
+export const idleDays = () => {
+  const n = Number(prefs.get().idleDays);
+  return Number.isInteger(n) && n >= 0 ? n : 7;
+};
+
 // apiQuery is the query the page asks the server for a page of the list
 // with: the filters, the login that tells your own pull requests, your
 // teams, which tell the reviews asked of them, and, in sections by status,
@@ -121,6 +131,7 @@ export const grouped = (f: Filters) => !prefs.get().flat && shownStatuses(f).len
 // "none", which keeps no pull request, for the counts.
 export function apiQuery(f: Filters, pageNo: number, me: string, teams: string[]) {
   const qs = filterParams(f, pageNo);
+  qs.set('idle', String(idleDays()));
   if (me) qs.set('me', me);
   for (const t of teams) qs.append('team', t);
   if (!grouped(f)) return qs;
@@ -153,6 +164,7 @@ export function filtersFrom(q: URLSearchParams): Filters {
     failing: q.get('failing') === '1',
     conflicts: q.get('conflicts') === '1',
     waiting: q.get('waiting') === '1',
+    stale: q.get('stale') === '1',
     statuses: STATUS_KEYS.filter((s) => q.getAll('status').includes(s)),
     sort: SORT_KEYS.has(sort) ? sort : '',
   };
@@ -183,6 +195,7 @@ export function filterParams(f: Filters, pageNo: number) {
   if (f.failing) qs.set('failing', '1');
   if (f.conflicts) qs.set('conflicts', '1');
   if (f.waiting) qs.set('waiting', '1');
+  if (f.stale) qs.set('stale', '1');
   for (const s of STATUS_KEYS) if (f.statuses.includes(s)) qs.append('status', s);
   if (f.sort) qs.set('sort', f.sort);
   return qs;

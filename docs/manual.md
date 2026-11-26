@@ -398,8 +398,13 @@ builder that keeps multi-platform images.
   from the revision you marked reviewed, the file then shows as viewed in
   every diff of the pull request, and of its commits, whose right side has
   that same blob, in any browser: a push that leaves the file alone keeps
-  the mark, one that changes it, a rebase that brings it changes from the
-  base too, clears it. Any other diff, a commit or a range from another
+  the mark, and one that changes it clears it. A rebase changes the blob of
+  every file the base touched, so when a new push gives a file viewed
+  another blob, dejadiff compares the file's patch from its merge base, as
+  `git patch-id` does, before and after: when the author's change to the
+  file is the same, only on another base, the mark carries over to the new
+  blob. A push that changes the patch, or a rebase that conflicted on the
+  file, clears it. Any other diff, a commit or a range from another
   revision, may show only part of the file's changes: there the box reads
   *Viewed · r2→r5* (*Viewed · this commit* in a commit), and the mark holds
   only in a diff between the same two versions of the file. The *Files*
@@ -425,7 +430,9 @@ builder that keeps multi-platform images.
   are GitHub's own *Viewed*. Opening a pull request, and syncing it, read
   GitHub's: the first time dejadiff sends GitHub the marks it has there, so
   neither loses one, and from then on GitHub's hold, so a file ticked or
-  cleared on GitHub is on dejadiff too. Ticking or clearing one in dejadiff
+  cleared on GitHub is on dejadiff too. GitHub drops a mark when a push
+  changes the file's blob; one dejadiff carried over a rebase it sends
+  again. Ticking or clearing one in dejadiff
   tells GitHub first, and when GitHub says no the box goes back with its
   error. GitHub marks a file as its latest push has it, so a mark that lands
   on a push dejadiff has not synced yet is taken back, and the error says to

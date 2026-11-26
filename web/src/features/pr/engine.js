@@ -24,6 +24,7 @@ import { setPageTitle as setShellTitle, crumbsStore } from '@/features/shell/slo
 import { say as saySlot, ask as askSlot, markError } from '@/features/keys/registry';
 import { avatarHTML } from '@/components/avatar';
 import { hueOf } from '@/lib/hue';
+import { hasSuggestion, hunkLines, insertSuggestion, lineDiff, splitSuggestions } from '@/lib/suggestion';
 import { domCrumb } from './crumb-host';
 import { cloneDialog, copyCheckout, EDITOR_NOTE, EDITORS, editorLink, launch, loadClone } from '@/lib/editor';
 import {
@@ -5165,7 +5166,7 @@ function lineNotes(c, f) {
 
 // noteHTML draws a note under a line: a thread, or a draft of yours.
 const noteHTML = (page, n) => (n.thread ? threadBox(page, n.thread, n.replies)
-  : draftBox(n.draft, `Your comment on ${linesWhere(n.draft.startLine, n.draft.line)}`)).outerHTML;
+  : draftBox(n.draft, `Your comment on ${linesWhere(n.draft.startLine, n.draft.line)}`, draftOriginal(page, n.draft))).outerHTML;
 
 // inHunks tells whether a line of a side is in one of a file's hunks on
 // GitHub, each [oldStart, oldCount, newStart, newCount].
@@ -5328,9 +5329,85 @@ function hiddenText(threads) {
 const FENCE = /(```[\s\S]*?(?:```|$))/;
 const INLINE_CODE = /(?<!`)(`+)(?!`)([^\n]*?[^`\n])\1(?!`)/g;
 const unpad = (s) => (s[0] === ' ' && s.at(-1) === ' ' && s.trim() ? s.slice(1, -1) : s);
-const withCode = (text) => text.split(FENCE).map((part, i) => (i % 2 ? part
+const inlineCode = (text) => text.split(FENCE).map((part, i) => (i % 2 ? part
   : part.split(INLINE_CODE).map((s, j) => (j % 3 === 2 ? el('code', {}, unpad(s)) : j % 3 ? '' : s))));
+// A suggested change, a ```suggestion fence, shows as GitHub shows it: a
+// diff of the lines it is on, original, against its own (suggestionView).
+const withCode = (text, original = null) => splitSuggestions(text).map((part) => (typeof part === 'string'
+  ? inlineCode(part) : suggestionView(part.suggestion, original)));
 const noTicks = (text) => text.replace(INLINE_CODE, (_, ticks, s) => unpad(s));
+
+// suggestionView shows a suggested change as a small diff: the lines it is
+// on, original, against the ones it suggests, the lines both have kept.
+// Without the original lines, as on a thread whose hunk GitHub cut short,
+// it shows the suggested ones alone, and says so. All of it is text.
+function suggestionView(lines, original) {
+  return el('div', { class: 'suggestion', role: 'figure', 'aria-label': 'Suggested change' },
+    el('div', { class: 'sg-head' }, el('b', {}, 'Suggested change'),
+      !original && el('span', { class: 'muted' }, ' · the lines it replaces are not at hand'),
+      original && !lines.length && el('span', { class: 'muted' }, ' · deletes the lines')),
+    (original?.length || lines.length) > 0 && el('div', { class: 'sg-lines' }, lineDiff(original || [], lines).map((l) => el('div', { class: `sg-line ${l.kind}` },
+      el('span', { class: 'sign', 'aria-hidden': 'true' }, l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '),
+      el('span', { class: 'text' }, l.text || ' ')))));
+}
+
+// threadOriginal is the code a review thread is on, its lines on its side
+// in the hunk GitHub quotes over it, as they were when it was started: what
+// a suggestion in it replaces. It is null on a file, or when the hunk does
+// not hold them.
+function threadOriginal(t) {
+  if (t.file || !t.hunk) return null;
+  const end = t.originalLine || t.line;
+  const start = (t.originalLine ? t.originalStartLine : t.startLine) || end;
+  return hunkLines(t.hunk, t.side, start, end);
+}
+
+// headLines reads the lines start to end of a file at the head, the ones a
+// suggestion on them replaces: { lines } once read, and wait, the read. A
+// read is kept by the head, so a push reads again, and a failed one is
+// dropped, to read again on the next ask. Drafts drawn before it came draw
+// their text again with it. It is null while dejadiff lacks the head.
+function headLines(page, path, start, end) {
+  const head = reviewHead(page.pr);
+  if (!head) return null;
+  const key = [head.sha, path, start, end].join('\n');
+  page.headLines ||= new Map();
+  let got = page.headLines.get(key);
+  if (!got) {
+    got = { lines: null };
+    const q = new URLSearchParams({ rev: head.sha, path, start: String(start), count: String(end - start + 1) });
+    got.wait = api(`${prPath(page.pr)}/lines?${q}`).then(({ lines }) => {
+      if (lines.length !== end - start + 1) throw new Error(`${path} has no ${linesWhere(start, end)} at r${head.n}`);
+      got.lines = lines.map((l) => l.replace(/\r$/, ''));
+      return got.lines;
+    });
+    got.wait.then(() => drawDraftBodies(page), () => page.headLines.delete(key));
+    page.headLines.set(key, got);
+  }
+  return got;
+}
+
+// draftOriginal is the code a draft is on, for a suggestion in it: a reply
+// takes its thread's, a comment on lines of the head reads them (headLines),
+// null until they come.
+function draftOriginal(page, d) {
+  if (d.thread) {
+    const t = threadsOf(page).find((x) => x.id === d.thread);
+    return t ? threadOriginal(t) : null;
+  }
+  if (!d.line || d.side !== 'RIGHT' || !hasSuggestion(d.body)) return null;
+  return headLines(page, d.path, d.startLine || d.line, d.line)?.lines || null;
+}
+
+// drawDraftBodies draws the text of the drafts shown again, with the lines
+// their suggestions replace as they come.
+function drawDraftBodies(page) {
+  if (current !== page) return;
+  for (const box of document.querySelectorAll('[data-body-of]')) {
+    const d = draftsOf(page.pr).find((x) => x.id === box.dataset.bodyOf);
+    if (d && hasSuggestion(d.body)) box.replaceChildren(...withCode(d.body, draftOriginal(page, d)));
+  }
+}
 
 // threadLines names the lines a review thread is on as a diff numbers them,
 // +21 on the right side, −21 on the left, +18–21 for a range; on a line
@@ -5378,6 +5455,7 @@ function threadBox(page, t, replies, reader = false) {
   // to the reader's (renderReader).
   const open = reader || Boolean(writing) || threadOpen(page, t, replies);
   const lines = !t.file && threadLines(t);
+  const original = threadOriginal(t);
   const head = el('summary', { class: 'thread-head', title: 'Open or fold the thread', 'data-key': `thread:${t.id}` },
     el('span', { class: 'chevron', 'aria-hidden': 'true' }),
     el('b', { class: 'thread-state' }, t.resolved ? 'Resolved thread' : 'Open thread'),
@@ -5395,7 +5473,7 @@ function threadBox(page, t, replies, reader = false) {
       c.pending && el('span', { class: 'tag pending', title: 'In your review pending on GitHub, which only you see until you submit it there' }, 'pending on GitHub'),
       el('span', { class: 'spacer' }),
       el('span', { class: 'tc-when', title: when(c.at) }, ago(c.at))),
-    el('div', { class: 'tc-body' }, withCode(c.body))));
+    el('div', { class: 'tc-body' }, withCode(c.body, original))));
   const reply = t.canReply && !pending && el('button', { class: 'btn small reply', type: 'button', 'data-act': 'reply', 'data-thread': t.id, 'data-key': `reply:${t.id}` },
     el('span', { class: 'reply-icon', 'aria-hidden': 'true' }), reader ? 'Write a reply…' : 'Reply');
   const change = page.resolving?.get(t.id);
@@ -5411,7 +5489,7 @@ function threadBox(page, t, replies, reader = false) {
   }, head,
   el('div', { class: 'thread-comments' }, comments,
     t.more > 0 && el('div', { class: 'tc more' }, `${plural(t.more, 'more comment')} on GitHub`),
-    replies.filter((d) => d.id !== writing?.draft?.id).map((d) => draftBox(d, 'Your reply'))),
+    replies.filter((d) => d.id !== writing?.draft?.id).map((d) => draftBox(d, 'Your reply', original))),
   writing ? replyForm(t, writing) : (reply || resolve || gh) && el('div', { class: 'thread-foot' }, reply, resolve, gh),
   !writing && change?.error && el('p', { class: 'error small thread-error', role: change.alert && 'alert' }, change.error));
 }
@@ -5587,13 +5665,14 @@ document.addEventListener('keydown', (e) => {
 }, true);
 
 // draftBox shows a draft, read only, what saying what it comments on, with
-// buttons that edit and delete it. Its text is text, never HTML.
-function draftBox(d, what) {
+// buttons that edit and delete it. Its text is text, never HTML; a
+// suggestion in it is a diff against original, the lines it is on.
+function draftBox(d, what, original) {
   return el('div', { class: 'comment-draft', 'data-draft': d.id },
     el('div', { class: 'draft-head' }, el('span', { class: 'tag unposted' }, 'draft'), el('span', {}, what), el('span', { class: 'spacer' }),
       el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'edit', 'data-key': `edit:${d.id}` }, 'Edit'),
       el('button', { class: 'btn small ctl', type: 'button', 'data-act': 'delete', 'data-key': `delete:${d.id}` }, 'Delete')),
-    el('div', { class: 'draft-body' }, withCode(d.body)));
+    el('div', { class: 'draft-body', 'data-body-of': d.id }, withCode(d.body, original)));
 }
 
 // draftItem is a draft in the list of a file's drafts: what it comments on,
@@ -5715,11 +5794,19 @@ function openComposer(page, target) {
     const save = el('button', { class: 'btn small primary', type: 'button', title: 'Keep it in your review, to post with it (Ctrl-Enter)' }, 'Save draft');
     const cancel = el('button', { class: 'btn small ctl', type: 'button', title: draft ? 'Leave the draft as it was' : 'Drop this comment', onclick: closeComposer }, 'Cancel');
     const remove = draft && el('button', { class: 'btn small ctl', type: 'button' }, 'Delete');
+    // Suggest puts the lines commented on, as the head has them, in a
+    // ```suggestion block where the caret is, to edit into the change:
+    // GitHub shows it as one its reader can commit. Only lines of the head
+    // take one, the right side.
+    const lined = draft ? !draft.thread && draft : !thread && target;
+    const suggest = lined?.line && lined.side === 'RIGHT' ? el('button', {
+      class: 'btn small ctl', type: 'button', title: 'Suggest a change to the lines: put them in the comment, to edit (Ctrl-G)',
+    }, 'Suggest') : null;
     const busy = (on) => {
       // A button disabled with the focus would drop it out of the box, which
       // then could not give it back to what opened it: the text box keeps it.
-      if (on && [save, cancel, remove].includes(document.activeElement)) text.focus();
-      for (const b of [save, cancel, remove]) if (b) b.disabled = on;
+      if (on && [save, cancel, remove, suggest].includes(document.activeElement)) text.focus();
+      for (const b of [save, cancel, remove, suggest]) if (b) b.disabled = on;
       text.readOnly = on;
     };
     const keep = async () => {
@@ -5745,6 +5832,27 @@ function openComposer(page, target) {
       showReview(page);
     };
     save.addEventListener('click', keep);
+    suggest?.addEventListener('click', async () => {
+      const got = headLines(page, path, lined.startLine || lined.line, lined.line);
+      if (!got) {
+        t.fail('dejadiff does not have the latest push of the pull request: sync it to suggest a change.');
+        return;
+      }
+      suggest.disabled = true;
+      try {
+        const lines = await got.wait;
+        if (composer.target !== t) return;
+        const put = insertSuggestion(text.value, text.selectionStart, lines);
+        text.value = put.text;
+        text.setSelectionRange(put.caret, put.caret);
+        t.fail('');
+      } catch (err) {
+        t.fail(`Could not read the lines to suggest a change to: ${err.message}`);
+      } finally {
+        suggest.disabled = text.readOnly;
+        text.focus();
+      }
+    });
     // Deleting closes the box before the file draws again, as saving does,
     // so the focus goes back to the button that opened it while it is there.
     remove?.addEventListener('click', async () => {
@@ -5761,12 +5869,19 @@ function openComposer(page, target) {
       showReview(page);
     });
     // Ctrl-Enter saves from anywhere in the box, its buttons too.
+    // Ctrl-G suggests a change, as on GitHub.
     composer.onkeydown = (e) => {
-      if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.isComposing) return;
+      if (!(e.ctrlKey || e.metaKey) || e.isComposing) return;
+      if (e.key === 'g' && suggest && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        if (!suggest.disabled) suggest.click();
+        return;
+      }
+      if (e.key !== 'Enter') return;
       e.preventDefault();
       keep();
     };
-    parts = [quote, text, error, el('div', { class: 'composer-actions' }, remove, el('span', { class: 'spacer' }), cancel, save)];
+    parts = [quote, text, error, el('div', { class: 'composer-actions' }, remove, suggest, el('span', { class: 'spacer' }), cancel, save)];
   }
   composer.target = t;
   const from = document.activeElement;
@@ -5894,7 +6009,7 @@ function openReview(page) {
             disabled: busy,
             onclick: () => dropDraft(page, d),
           }, 'Delete')),
-        el('div', { class: 'draft-body' }, withCode(d.body)),
+        el('div', { class: 'draft-body', 'data-body-of': d.id }, withCode(d.body, draftOriginal(page, d))),
         page.refused[d.id] && el('p', { class: 'error small' }, page.refused[d.id]))))))]
       : [el('p', { class: 'muted small' }, 'Comment on a line from its number in the diff, Shift-click another to comment on the lines between, or on a file from its header.')])), text);
     const choice = (value, name, what) => el('label', { class: 'verdict' },

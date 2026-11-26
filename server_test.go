@@ -1173,8 +1173,13 @@ func TestViewedOnGitHub(t *testing.T) {
 		},
 		{
 			name: "later reads take GitHub's marks at its blobs", call: "viewed/sync", nodeID: "PR_1",
-			viewed: map[string][]string{"a.go": {older, a}}, states: map[string]string{"a.go": "DISMISSED", "b.go": "VIEWED"},
+			viewed: map[string][]string{"a.go": {older, a}}, states: map[string]string{"a.go": "UNVIEWED", "b.go": "VIEWED"},
 			wantCode: http.StatusOK, wantViewed: map[string][]string{"a.go": {older}, "b.go": {b}}, wantNodeID: "PR_1",
+		},
+		{
+			name: "later reads send a mark GitHub dismissed that a rebuild carried over", call: "viewed/sync", nodeID: "PR_1",
+			viewed: map[string][]string{"a.go": {older, a}}, states: map[string]string{"a.go": "DISMISSED", "b.go": "DISMISSED"},
+			wantCode: http.StatusOK, wantSent: []string{"mark a.go"}, wantViewed: map[string][]string{"a.go": {older, a}}, wantNodeID: "PR_1",
 		},
 		{
 			name: "read while GitHub has a newer head changes nothing", call: "viewed/sync", head: other,

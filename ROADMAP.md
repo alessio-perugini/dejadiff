@@ -182,7 +182,7 @@ Comment bodies are Markdown written by others. Render them without raw HTML: the
 
 #### Proposal
 
-Keep it on the server with the tracked pull request: for each path, the blob of its right side when it was marked viewed. A file shows as viewed in any diff whose right side has the same blob for that path, so a push that changes the file clears it by itself, and one that doesn't keeps it. A rebase that changes the file through the base clears it too, which is acceptable.
+Keep it on the server with the tracked pull request: for each path, the blob of its right side when it was marked viewed. A file shows as viewed in any diff whose right side has the same blob for that path, so a push that changes the file clears it by itself, and one that doesn't keeps it. A rebase changes the blob of every file the base touched; when the file's patch against its merge base is the same before and after, as `git patch-id` compares it, the mark carries over to the new blob.
 
 The diff's file list needs the right side's blob id, if it doesn't carry it already. The file list summary can count "12 of 40 files viewed".
 
@@ -190,6 +190,7 @@ The diff's file list needs the right side's blob id, if it doesn't carry it alre
 
 - [x] *Viewed* survives a reload, a new push that leaves the file alone and another browser.
 - [x] A push that changes the file clears it.
+- [x] A rebase that leaves the file's patch alone keeps it; one that conflicted on the file clears it.
 - [x] Stack views either follow or say they don't: they follow, a file viewed when a member shown has it marked at the blob it has on top of the stack.
 
 ### 6 Search the diff and filter its files by path

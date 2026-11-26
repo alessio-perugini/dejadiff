@@ -37,13 +37,13 @@ func markTouched(ctx context.Context, repo *Repo, revs []Revision, threads []Thr
 	byCommit := map[string][]int{}
 	var commits []string
 	for i, t := range threads {
-		if t.Resolved || t.OrigCommit == "" || !t.File && t.OrigLine == 0 {
+		if t.Resolved || t.Commit == "" || !t.File && t.OrigLine == 0 {
 			continue
 		}
-		if byCommit[t.OrigCommit] == nil {
-			commits = append(commits, t.OrigCommit)
+		if byCommit[t.Commit] == nil {
+			commits = append(commits, t.Commit)
 		}
-		byCommit[t.OrigCommit] = append(byCommit[t.OrigCommit], i)
+		byCommit[t.Commit] = append(byCommit[t.Commit], i)
 	}
 	for _, sha := range commits {
 		rev, ok := revisionOf(revs, sha)

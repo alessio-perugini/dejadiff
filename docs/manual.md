@@ -507,15 +507,20 @@ builder that keeps multi-platform images.
   post a review.
 - **Review threads**: the review threads of the pull request, read from
   GitHub when you open it and at each sync that brings a push, are cards
-  under the line they are on, in the built-in view of a diff whose right
-  side is the latest push (and whose left side is its base, for a thread
-  on the left side); in split view under their side. A thread on the
-  file, one GitHub no longer finds a line for, or one on a line the diff
-  does not draw, is listed at the top of its file instead, in every diff
-  that shows the file. A card's head says *Open thread* or *Resolved
-  thread* and the lines, `+21` on the right side and `−21` on the left,
-  marked *outdated* when the code changed since, with the pictures of who
-  wrote in it; it folds the card. Each comment shows its author's picture,
+  under the line they are on, in the built-in view; in split view under
+  their side. In a diff whose right side is the latest push (and whose
+  left side is its base, for a thread on the left side) a thread goes on
+  the line GitHub finds it on now. In a diff whose right side is the
+  revision or commit a thread was written on, as `base → r3` for one
+  written on r3, it goes on the line it was written on, outdated or not
+  (on the left side, when the left side is that revision's base). A
+  thread on the file, one with no line in the revision shown, or one on a
+  line the diff does not draw, is listed at the top of its file instead,
+  in every diff that shows the file. A card's head says *Open thread* or
+  *Resolved thread*, the lines it is drawn on, `+21` on the right side
+  and `−21` on the left, the revision it was written on, as `r3`, and
+  *outdated* when the code changed since, with the pictures of who wrote
+  in it; it folds the card. Each comment shows its author's picture,
   name, *bot* when an app wrote it, its age, and *pending on GitHub* when
   it is in a review of yours not submitted there; *Reply* answers the
   thread, *Resolve* marks it resolved on GitHub and *Unresolve* opens it
@@ -540,7 +545,10 @@ builder that keeps multi-platform images.
   open, your reply in it. A file counts the threads it leaves out, with *Show* to show them
   in that file. The note over the diff counts the open threads on files
   it does not show, with a link to the diff from the base, which shows
-  them all, and in the *Files* tab a file's row counts its open threads.
+  them all, and, once you have marked a revision reviewed, the open
+  threads, whoever started them, on files changed since your review, with
+  a link to *Since your review*. In the *Files* tab a file's row counts
+  its open threads.
 - **Your threads**: under the reviewers, *Your threads: 3 of 5 touched
   since your comment* counts the open review threads you started and how
   many of them the author touched since: whether a revision pushed after

@@ -25,7 +25,7 @@ Sizes: S a few hours, M a day or two, L about a week.
 | [#1](https://github.com/alessio-perugini/dejadiff/issues/1) | [Take the reviewed mark from my latest GitHub review](#1-take-the-reviewed-mark-from-my-latest-github-review) | now | S | done |
 | [#2](https://github.com/alessio-perugini/dejadiff/issues/2) | [Add review requests, review decision, checks and conflicts to the inbox](#2-add-review-requests-review-decision-checks-and-conflicts-to-the-inbox) | now | M | done |
 | [#3](https://github.com/alessio-perugini/dejadiff/issues/3) | [Add keyboard shortcuts and a link to the line on GitHub](#3-add-keyboard-shortcuts-and-a-link-to-the-line-on-github) | now | S | done |
-| [#4](https://github.com/alessio-perugini/dejadiff/issues/4) | [Show GitHub review threads on the diff (read only)](#4-show-github-review-threads-on-the-diff-read-only) | next | M | open |
+| [#4](https://github.com/alessio-perugini/dejadiff/issues/4) | [Show GitHub review threads on the diff (read only)](#4-show-github-review-threads-on-the-diff-read-only) | next | M | done |
 | [#5](https://github.com/alessio-perugini/dejadiff/issues/5) | [Keep per-file Viewed across pushes and browsers](#5-keep-per-file-viewed-across-pushes-and-browsers) | next | M | done |
 | [#6](https://github.com/alessio-perugini/dejadiff/issues/6) | [Search the diff and filter its files by path](#6-search-the-diff-and-filter-its-files-by-path) | next | M | done |
 | [#7](https://github.com/alessio-perugini/dejadiff/issues/7) | [Expand the context around hunks](#7-expand-the-context-around-hunks) | next | M | open |
@@ -163,12 +163,13 @@ Comment bodies are Markdown written by others. Render them without raw HTML: the
 
 #### Notes
 
-#8 reads the threads already, to reply to them (`GitHub.ReviewThreads`, `GET /api/prs/{owner}/{repo}/{number}/threads`), and lists them at the top of their file with their text as plain text, and the *Files* tab counts the open ones of each file. The *View* menu picks the threads shown (open, all or none, with or without the ones bots wrote), and resolved ones fold to a line. The pull request page sums up the open threads I started, *touched* or not since my comment (`markTouched`, from each thread's `originalCommit` to the latest revision). Left: placing them under their lines, and Markdown.
+#8 reads the threads already, to reply to them (`GitHub.ReviewThreads`, `GET /api/prs/{owner}/{repo}/{number}/threads`), and lists them at the top of their file with their text as plain text, and the *Files* tab counts the open ones of each file. The *View* menu picks the threads shown (open, all or none, with or without the ones bots wrote), and resolved ones fold to a line. Threads go under their line when the right side is the head (`line`), or the commit they were written on (`originalLine`, from the first comment's `originalCommit`), and at the top of the file otherwise, each card naming the revision it was written on. The note over the diff counts the open threads on files changed since my review, from the *Since your review* diff. The pull request page sums up the open threads I started, *touched* or not since my comment (`markTouched`, from each thread's first commit to the latest revision). Left: Markdown.
 
 #### Done when
 
-- [ ] Threads show on their line for the revision they belong to, and at the top of the file otherwise.
+- [x] Threads show on their line for the revision they belong to, and at the top of the file otherwise.
 - [x] Resolved and outdated threads are told apart.
+- [x] The summary counts the open threads on files changed since my review.
 - [x] The summary counts my open threads whose lines changed since my comment.
 - [x] A comment containing HTML or a script shows as text.
 

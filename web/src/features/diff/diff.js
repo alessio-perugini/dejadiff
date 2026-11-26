@@ -37,7 +37,7 @@ import {
   jumpTo,
   keepFocus,
   lineNotes,
-  lineThread,
+  threadSpot,
   lines,
   load,
   markFile,
@@ -1176,7 +1176,8 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     const replies = (t) => drafts.filter((d) => d.thread === t.id);
     const all = Boolean(page.threadsShown?.has(f.new));
     const hidden = threads.filter((t) => threadHidden(t) && !threadKept(page, t, replies(t)));
-    const shown = threads.filter((t) => threadShown(page, t, replies(t)) && !(lineThread(comments, t) && (body?.drawsLine?.(t) ?? true)));
+    const atLine = (spot) => Boolean(spot) && (body?.drawsLine?.(spot) ?? true);
+    const shown = threads.filter((t) => threadShown(page, t, replies(t)) && !atLine(threadSpot(comments, t)));
     const ids = new Set(threads.map((t) => t.id));
     const others = drafts.filter((d) => !ids.has(d.thread));
     const under = (d) => comments.builtin && d.line > 0 && d.blob === (d.side === 'LEFT' ? f.oldBlob : f.blob)
@@ -1502,7 +1503,8 @@ function renderBody(body, f, res, near, moves, fetchLines, comments, gitHubLine)
   // revealThread draws the chunk a thread's line is in, if the diff draws
   // the thread under it, and gives its card.
   body.revealThread = (t) => {
-    const box = boxes[draftChunk(t)];
+    const spot = threadSpot(comments, t);
+    const box = spot && boxes[draftChunk(spot)];
     box?.onNear(true);
     return box?.querySelector(`details.thread[data-thread="${CSS.escape(t.id)}"]`) || null;
   };

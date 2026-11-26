@@ -1081,17 +1081,19 @@ type Thread struct {
 	// resolve the thread, or unresolve it.
 	CanResolve   bool `json:"canResolve,omitempty"`
 	CanUnresolve bool `json:"canUnresolve,omitempty"`
+	// Commit is the commit the thread was written on, from its first
+	// comment: OrigLine and OrigStartLine number the lines of that commit
+	// on the right side, and of its merge base on the left.
+	Commit string `json:"commit,omitempty"`
 	// Hunk is the diff GitHub quotes over the thread, from its first
 	// comment: the hunk's lines up to the last one it is on.
 	Hunk string `json:"hunk,omitempty"`
 	// Comments are the thread's first comments and More counts the others.
 	Comments []ThreadComment `json:"comments"`
 	More     int             `json:"more,omitempty"`
-	// OrigCommit is the commit the thread was started on, from its first
-	// comment, and Touched, for an open thread, tells whether the latest
-	// revision changed its lines since (markTouched).
-	OrigCommit string `json:"originalCommit,omitempty"`
-	Touched    *Touch `json:"touched,omitempty"`
+	// Touched, for an open thread, tells whether the latest revision
+	// changed its lines since Commit (markTouched).
+	Touched *Touch `json:"touched,omitempty"`
 }
 
 // ThreadComment is a comment of a review thread. Author is empty for a
@@ -1159,9 +1161,10 @@ func (g *GitHub) ReviewThreads(ctx context.Context, ref PRRef) ([]Thread, error)
 				t.Line, t.OrigLine, t.StartLine, t.OrigStartLine = 0, 0, 0, 0
 			}
 			if len(n.Comments.Nodes) > 0 {
-				t.Hunk = n.Comments.Nodes[0].DiffHunk
-				if c := n.Comments.Nodes[0].OriginalCommit; c != nil {
-					t.OrigCommit = c.Oid
+				first := n.Comments.Nodes[0]
+				t.Hunk = first.DiffHunk
+				if first.OriginalCommit != nil {
+					t.Commit = first.OriginalCommit.Oid
 				}
 			}
 			for _, c := range n.Comments.Nodes {

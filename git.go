@@ -340,12 +340,22 @@ func (r *Repo) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 	return false, err
 }
 
-// Log lists the commits in base..head, oldest first.
-func (r *Repo) Log(ctx context.Context, base, head string) ([]Commit, error) {
-	out, err := r.git(ctx, "log", "--reverse", "--format="+logFormat, base+".."+head)
+// Log lists the commits in base..head, oldest first; with paths, only the
+// ones that touched one of them.
+func (r *Repo) Log(ctx context.Context, base, head string, paths ...string) ([]Commit, error) {
+	args := []string{"log", "--reverse", "--format=" + logFormat, base + ".." + head}
+	var env []string
+	if len(paths) > 0 {
+		// A loose glob may take in a commit that touched another file too:
+		// the list is a guide, the diff says what changed.
+		specs, _ := pathspecs(paths)
+		args, env = append(append(args, "--"), specs...), []string{"GIT_LITERAL_PATHSPECS=0"}
+	}
+	raw, err := r.run(ctx, env, nil, args...)
 	if err != nil {
 		return nil, err
 	}
+	out := strings.TrimSpace(string(raw))
 	commits := []Commit{}
 	if out == "" {
 		return commits, nil

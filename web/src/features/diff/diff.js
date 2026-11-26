@@ -1124,8 +1124,8 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     stat(), gitHubLink, open, comment,
     el('label', {
       class: 'viewed',
-      title: marks.whole ? 'Marks the file viewed in every diff with this version of it, and on GitHub when it is the version of the latest push (v)'
-        : `Marks the file viewed in ${marks.label} only: this diff starts neither from the base nor from the revision you marked reviewed, so it may not show all of the file's changes, and GitHub is not told (v)`,
+      title: marks.title || (marks.whole ? 'Marks the file viewed in every diff with this version of it, and on GitHub when it is the version of the latest push (v)'
+        : `Marks the file viewed in ${marks.label} only: this diff starts neither from the base nor from the revision you marked reviewed, so it may not show all of the file's changes, and GitHub is not told (v)`),
     }, viewed, 'Viewed', !marks.whole && el('span', { class: 'scope' }, `· ${marks.label}`)));
     notes = el('div', {
       class: 'file-comments',

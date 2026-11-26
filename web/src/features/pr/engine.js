@@ -26,6 +26,7 @@ import { avatarHTML } from '@/components/avatar';
 import { hueOf } from '@/lib/hue';
 import { absolute, dropElement, keepAttribute } from '@/lib/safehtml';
 import { hasSuggestion, hunkLines, insertSuggestion, lineDiff, splitSuggestions } from '@/lib/suggestion';
+import { textDiff } from '@/lib/textdiff';
 import { domCrumb } from './crumb-host';
 import { keepSection, queueOf } from '@/features/repo/queue';
 import { cloneDialog, copyCheckout, EDITOR_NOTE, EDITORS, editorLink, launch, loadClone } from '@/lib/editor';
@@ -504,8 +505,10 @@ async function loadConversation(page) {
   // asked to see whole stays so.
   const same = JSON.stringify(conv) === JSON.stringify(page.conversation);
   // The Markdown tells an edit: the HTML's image links change on each read.
+  // The mark of Viewed is drawn there too, with what changed since.
   const sameBody = conv.body === page.conversation?.body && conv.createdAt === page.conversation?.createdAt
-    && Boolean(conv.error) === Boolean(page.conversation?.error);
+    && Boolean(conv.error) === Boolean(page.conversation?.error) && conv.viewed === page.conversation?.viewed
+    && JSON.stringify(conv.before) === JSON.stringify(page.conversation?.before);
   page.conversation = conv;
   // The description may name more Jira tickets than the title and branch.
   if (conv.jira && JSON.stringify(conv.jira) !== JSON.stringify(page.jira)) {
@@ -1323,29 +1326,44 @@ function clampBox(box, limit = 320) {
   });
 }
 
-// DESC_VIEWED keeps, for each pull request whose description was marked
-// Viewed, a hash of the Markdown it was: one edited since shows again.
-// The latest DESC_KEPT of them are kept.
-const DESC_VIEWED = 'dejadiff:desc-viewed';
-const DESC_KEPT = 200;
-const textHash = (t) => {
-  let h = 0;
-  for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
-  return (h >>> 0).toString(36);
-};
-// descViewed tells whether the description was marked Viewed as it is; until
-// it is read, whether it was marked at all, so that it is drawn folded from
-// the start rather than folding when it comes.
-const descViewed = (page) => {
-  const mark = local.get(DESC_VIEWED, {})[page.key];
-  return page.conversation ? mark === textHash(page.conversation.body || '') : mark !== undefined;
-};
-function setDescViewed(page, on) {
-  const all = local.get(DESC_VIEWED, {});
-  delete all[page.key];
-  if (on) all[page.key] = textHash(page.conversation?.body || '');
-  for (const k of Object.keys(all).slice(0, -DESC_KEPT)) delete all[k];
-  local.set(DESC_VIEWED, Object.keys(all).length ? all : null);
+// descViewed tells whether the description was marked Viewed as it is, as
+// dejadiff found when it read it; until it is read, whether it was marked at
+// all, so that it is drawn folded from the start rather than folding when it
+// comes.
+const descViewed = (page) => (page.conversation ? Boolean(page.conversation.viewed) : Boolean(page.pr.descViewed));
+
+// setDescViewed marks the description Viewed as the page shows it, its title
+// and Markdown, or clears the mark: what an edit since is diffed against. It
+// tells whether that worked.
+async function setDescViewed(page, on) {
+  const conv = page.conversation;
+  try {
+    page.pr = await api(prPath(page.pr) + '/description/viewed', { method: 'POST', body: { viewed: on, title: page.pr.title, body: conv.body || '' } });
+  } catch (err) {
+    say(`Could not mark the description viewed: ${err.message}`, true);
+    return false;
+  }
+  if (current === page && page.conversation === conv) page.conversation = { ...conv, viewed: on, before: undefined };
+  return true;
+}
+
+// descDiff draws what changed in the description since it was marked
+// Viewed, from before, the title and Markdown it had then: by line, the
+// words changed marked within. It is drawn as text, never as HTML: the
+// description is anyone's to write.
+function descDiff(page, before) {
+  const lines = (rows) => rows.map((r) => r.kind === 'skip'
+    ? el('div', { class: 'dd-skip' }, `⋯ ${plural(r.count, 'unchanged line')}`)
+    : el('div', { class: `sg-line ${r.kind}` },
+      el('span', { class: 'sign', 'aria-hidden': 'true' }, r.kind === 'add' ? '+' : r.kind === 'del' ? '−' : ' '),
+      el('span', { class: 'text' }, r.spans.map((sp) => (sp.changed ? el(r.kind === 'add' ? 'ins' : 'del', {}, sp.text) : sp.text)), r.spans.every((sp) => !sp.text) && ' ')));
+  const title = textDiff(before.title, page.pr.title, 0);
+  const body = textDiff(before.body, page.conversation.body || '');
+  return el('div', { class: 'desc-diff' },
+    el('p', { class: 'muted' }, `Changes since you marked it Viewed ${ago(before.at)}, as Markdown.`),
+    title.length > 0 && el('div', { class: 'dd-part' }, el('h3', {}, 'Title'), el('div', { class: 'dd-lines' }, lines(title))),
+    body.length > 0 && el('div', { class: 'dd-part' }, title.length > 0 && el('h3', {}, 'Description'), el('div', { class: 'dd-lines' }, lines(body))),
+    !title.length && !body.length && el('p', {}, 'Only its line ends changed.'));
 }
 
 // renderDescription draws the description of the pull request over the
@@ -1353,14 +1371,19 @@ function setDescViewed(page, on) {
 // names it, who wrote it and when, with a link to GitHub, where it is
 // edited, and Viewed, which folds it until it changes; a click elsewhere
 // on the header folds or unfolds it. Its text is GitHub's rendering, set
-// larger than the diff's, a long one cut short until asked for.
+// larger than the diff's, a long one cut short until asked for. One that
+// changed since it was marked Viewed says so, and Show changes shows how,
+// by its Markdown, in place of its text.
 function renderDescription(page) {
   const conv = page.conversation;
   const author = conv?.author || page.pr.author;
+  const before = conv?.before;
+  if (!before) page.descDiff = false;
   const text = !conv ? el('p', { class: 'muted' }, 'Loading the description…')
     : conv.error && conv.bodyHTML == null ? el('p', { class: 'error' }, `Could not read the description from GitHub: ${conv.error}`)
-      : conv.bodyHTML ? el('div', { class: 'md clampable' }, safeHTML(conv.bodyHTML))
-        : el('p', { class: 'muted' }, 'No description provided.');
+      : page.descDiff ? descDiff(page, before)
+        : conv.bodyHTML ? el('div', { class: 'md clampable' }, safeHTML(conv.bodyHTML))
+          : el('p', { class: 'muted' }, 'No description provided.');
   const viewed = descViewed(page);
   const card = el('section', { class: `pr-desc${viewed ? ' folded' : ''}`, 'aria-label': 'Description' });
   const fold = (on) => {
@@ -1382,13 +1405,32 @@ function renderDescription(page) {
   const box = el('input', {
     type: 'checkbox',
     'data-key': 'desc-viewed',
-    disabled: !conv,
-    onchange: () => {
-      setDescViewed(page, box.checked);
-      fold(box.checked);
+    disabled: !conv || conv.body == null,
+    onchange: async () => {
+      const on = box.checked;
+      fold(on);
+      box.disabled = true;
+      if (await setDescViewed(page, on)) {
+        if (current === page) renderDescription(page);
+        return;
+      }
+      box.checked = !on;
+      box.disabled = false;
+      fold(!on);
     },
   });
   box.checked = viewed;
+  const changes = before && el('button', {
+    class: `btn small toggle desc-changes${page.descDiff ? ' on' : ''}`,
+    type: 'button',
+    'data-key': 'desc-changes',
+    'aria-pressed': String(Boolean(page.descDiff)),
+    title: page.descDiff ? 'Show the description as GitHub renders it' : 'Show what changed in its Markdown since you marked it Viewed',
+    onclick: () => {
+      page.descDiff = !page.descDiff;
+      renderDescription(page);
+    },
+  }, page.descDiff ? 'Show description' : 'Show changes');
   card.append(
     el('div', {
       class: 'desc-head',
@@ -1397,9 +1439,11 @@ function renderDescription(page) {
     toggle,
     el('span', { class: 'desc-icon', 'aria-hidden': 'true', html: '<svg viewBox="0 0 16 16"><path d="M4 1.75h5.5L12.25 4.5v9.75H4z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6 7.25h4.25M6 9.5h4.25M6 11.75h2.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>' }),
     el('h2', { class: 'desc-title' }, 'Description'),
+    before && el('span', { class: 'tag desc-changed', title: `Marked Viewed ${ago(before.at)}, ${when(before.at)}` }, 'Changed since you viewed it'),
     conv?.createdAt && el('span', { class: 'desc-by' }, avatar(author), el('b', {}, author), ' opened ',
       el('span', { title: when(conv.createdAt) }, ago(conv.createdAt))),
     el('span', { class: 'spacer' }),
+    changes,
     el('a', { class: 'gh', href: page.pr.url, target: '_blank', rel: 'noopener', title: 'The pull request on GitHub, where its description is edited' }, 'GitHub ↗'),
     el('label', { class: 'viewed', title: 'Fold the description until it changes' }, box, 'Viewed')),
     el('div', { class: 'pr-desc-body' }, text));

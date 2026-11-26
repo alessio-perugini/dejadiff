@@ -80,6 +80,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/reviewers", s.reviewers)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/reviewers", s.requestReview)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/conversation", s.conversation)
+	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/description/viewed", s.markDescViewed)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/checks/{id}/steps", s.checkSteps)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/checks/{id}/log", s.checkLog)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/drafts", s.saveDraft)
@@ -1304,10 +1305,15 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The description names the Jira tickets too, after the title and branch.
+	// Viewed tells whether it reads as when it was marked Viewed, and Before
+	// what it was then, when it was marked but changed since.
+	viewed, before := pr.descChange(pr.Title, c.Body)
 	writeJSON(w, http.StatusOK, struct {
 		Conversation
-		Jira []JiraLink `json:"jira,omitempty"`
-	}{c, s.jira.Links(pr.Title, pr.HeadRef, c.Body)})
+		Jira   []JiraLink  `json:"jira,omitempty"`
+		Viewed bool        `json:"viewed"`
+		Before *DescViewed `json:"before,omitempty"`
+	}{c, s.jira.Links(pr.Title, pr.HeadRef, c.Body), viewed, before})
 }
 
 // checkSteps lists the steps of one of the Actions checks of a pull request,

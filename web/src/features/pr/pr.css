@@ -83,12 +83,12 @@
    a "new since review" sits, and an edge in a colour of its own would make
    a family apart. Each status names only its colour. Reviewed is done, and
    done recedes: it keeps the plain tag, and its tick says it. */
-:where(.pr-page, .pr-pop) .tag:is(.new, .updated, .conflict, .behind, .pending, .rd-changed, .rd-dropped, .line-changed) {
+:where(.pr-page, .pr-pop) .tag:is(.new, .updated, .desc-changed, .conflict, .behind, .pending, .rd-changed, .rd-dropped, .line-changed) {
   border-color: color-mix(in srgb, var(--state) 35%, transparent);
   background: color-mix(in srgb, var(--state) 12%, var(--o-bg));
   color: var(--o-fg);
 }
-:where(.pr-page, .pr-pop) .tag:is(.new, .updated) { --state: var(--o-accent); }
+:where(.pr-page, .pr-pop) .tag:is(.new, .updated, .desc-changed) { --state: var(--o-accent); }
 :where(.pr-page, .pr-pop) .tag:is(.conflict, .behind, .pending, .line-changed) { --state: var(--o-warn-fg); }
 :where(.pr-page, .pr-pop) .tag.rd-changed { --state: var(--o-force); }
 :where(.pr-page, .pr-pop) .tag.rd-dropped { --state: var(--o-del-fg); }
@@ -352,6 +352,20 @@
 /* Its text reads as a document: a size up from the diff's, in roomy
    margins and lines no longer than the eye takes in. */
 :where(.pr-page, .pr-pop) .pr-desc-body { padding: 18px 24px 20px; }
+:where(.pr-page, .pr-pop) .desc-head .desc-changed { flex: none; margin-left: 4px; }
+:where(.pr-page, .pr-pop) .desc-head .desc-changes { flex: none; }
+/* What changed in the description is its Markdown, diffed as the
+   suggestions are, but wrapped: a paragraph is often one long line. */
+:where(.pr-page, .pr-pop) .desc-diff > p { margin: 0 0 12px; }
+:where(.pr-page, .pr-pop) .desc-diff .dd-part + .dd-part { margin-top: 14px; }
+:where(.pr-page, .pr-pop) .desc-diff h3 { margin: 0 0 6px; color: var(--o-muted); font-size: var(--fs-sm); font-weight: 600; }
+:where(.pr-page, .pr-pop) .desc-diff .dd-lines { overflow: hidden; padding: 4px 0; border: 1px solid var(--o-hairline); border-radius: var(--o-radius-md); font: var(--fs-sm)/1.6 var(--mono); }
+:where(.pr-page, .pr-pop) .desc-diff .sg-line { min-width: 0; grid-template-columns: 3ch minmax(0, 1fr); }
+:where(.pr-page, .pr-pop) .desc-diff .sg-line .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+:where(.pr-page, .pr-pop) .desc-diff :is(ins, del) { border-radius: 2px; color: inherit; text-decoration: none; }
+:where(.pr-page, .pr-pop) .desc-diff ins { background: var(--o-add-x); }
+:where(.pr-page, .pr-pop) .desc-diff del { background: var(--o-del-x); }
+:where(.pr-page, .pr-pop) .desc-diff .dd-skip { padding: 2px 3ch; color: var(--o-muted); background: var(--o-bg-subtle); }
 :where(.pr-page, .pr-pop) .pr-desc-body > p { margin: 0; }
 :where(.pr-page, .pr-pop) .pr-desc-body .md { max-width: 92ch; font-size: var(--fs-base); line-height: 1.6; }
 :where(.pr-page, .pr-pop) .pr-desc-body .md :is(h1, h2) { font-size: var(--fs-xl); }

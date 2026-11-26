@@ -510,10 +510,18 @@ builder that keeps multi-platform images.
   it and sanitized again, as the comments are (see *Review threads*), is a
   card over the diff: who wrote it and when, a link to GitHub,
   where it is edited, and *Viewed*, which folds it until the description
-  changes (`v` and `za` work on it when it has the focus). A click on its
-  header folds or unfolds it; a long one shows its first lines, the rest
-  under *Show more*. Read from GitHub when you open the pull request, at
-  each sync and after you post a review.
+  or the title changes (`v` and `za` work on it when it has the focus). A
+  click on its header folds or unfolds it; a long one shows its first
+  lines, the rest under *Show more*. Read from GitHub when you open the
+  pull request, at each sync and after you post a review.
+  *Viewed* keeps the title and the description's Markdown as the page
+  showed them when you ticked it, so an edit made while the page was open
+  still counts. When either changed since, the card unfolds with *Changed
+  since you viewed it* and *Show changes*, which puts in place of the
+  description what changed in its Markdown and title, by line with the
+  changed words marked, as plain text, a few unchanged lines around each
+  change. Ticking *Viewed* again takes what it shows now as the new
+  starting point; clearing it forgets the old one.
 - **Discussion**: the pull request's own conversation, outside the code,
   is the first entry of *Conversations* (see below) and what it shows
   first. Its card in the list gives the last words said, who said them
@@ -1050,6 +1058,6 @@ all of them in one fetch, and computes only the new revisions. *Sync with
 GitHub*, in the ⋯ menu of a pull request, computes all its revisions again.
 
 Tracked pull requests live in `<data>/state.json`, with the review you are
-writing on each, saved views in `<data>/filters.json`. Stop watching and
+writing on each and the description you marked Viewed, saved views in `<data>/filters.json`. Stop watching and
 Remove forget the drafts of a review not posted yet. The server only answers
 on localhost, because it acts with your GitHub token.

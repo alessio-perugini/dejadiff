@@ -10,6 +10,7 @@
 
 import syntax from '@/lib/syntax.js';
 import { EDITOR_NOTE, editorLink } from '@/lib/editor';
+import { mineWhy } from '@/lib/owners';
 import {
   again,
   api,
@@ -58,6 +59,7 @@ import {
   prefs,
   push,
   roveStop,
+  say,
   screenBottom,
   scrollToFile,
   scrollToLine,
@@ -295,7 +297,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   // Grouped, the generated files come last, in the tree and in the diff: in
   // a group of their own, or last of their owners' group.
   const grouped = generated.length > 0 && !prefs.genInPlace;
-  const owners = d.codeowners ? ownership(page, d) : null;
+  const owners = ownership(page, d);
   page.groupable = { codeowners: owners?.file, generated: generated.length };
   updateView(page);
   const groups = owners && !prefs.ownersInPlace ? ownerGroups(owners, sorted) : null;
@@ -392,6 +394,15 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   }
   const noneYours = groups?.some((g) => g.yours && !g.files.length);
   const yours = owners ? d.files.filter(owners.yours) : [];
+  // Mine shows only your files, in the tree and the diff, with the filter
+  // box; why says why it can't, and the toggle is off meanwhile.
+  page.mine = {
+    n: yours.length,
+    total: d.files.length,
+    why: mineWhy(owners, d.files),
+  };
+  const mineButton = el('button', { type: 'button', class: 'triage t-mine', 'data-key': 'tree:mine', onclick: () => setMine(page, !prefs.mine) },
+    'Mine', el('span', { class: 'n' }, num(yours.length)));
   // The filter box hides the files its words leave out (pathFilter), in the
   // tree and the diff; Enter or the down arrow goes on to the first file
   // left, and Escape back to the file the keys were on, keeping the text.
@@ -447,6 +458,19 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     noneYours && el('span', { class: 'muted', title: groupNote(owners, { yours: true }) }, 'none yours'),
   ].filter(Boolean);
   facts.slice(0, -1).forEach((f) => f.append(el('span', { class: 'muted' }, ' · ')));
+  // With Mine on, the head counts your files out of all of them instead.
+  const mineFact = el('span', { class: 'muted', title: owners?.me ? groupNote(owners, { yours: true }) : null },
+    `${num(yours.length)} of ${plural(d.files.length, 'file')} ${yours.length === 1 ? 'is' : 'are'} yours`);
+  const head = el('div', { class: 'tree-head' }, facts, mineFact);
+  page.drawMine = () => {
+    const on = mineOn(page);
+    mineButton.disabled = Boolean(page.mine.why);
+    mineButton.setAttribute('aria-pressed', String(on));
+    mineButton.title = page.mine.why || `${mineFact.textContent}: ${on ? 'show them all again' : 'show only those, in the tree and the diff'} (gm, :set mine)`;
+    mineFact.hidden = !on;
+    for (const f of facts.slice(1)) f.hidden = on;
+  };
+  page.drawMine();
   // The triage: a chip for each place a file can stand that some file does,
   // with how many do; one pressed shows only those files in the tree, and
   // pressed again, all. A file viewed meanwhile moves to Viewed.
@@ -475,8 +499,8 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     if (page.treeStatus) filterTree(page);
   };
   page.tree.replaceChildren(...[
-    el('div', { class: 'tree-head' }, facts),
-    filter,
+    head,
+    el('div', { class: 'tree-filter-row' }, filter, mineButton),
     el('div', { class: 'tree-progress' }, viewedText, el('span', { class: 'meter', 'aria-hidden': 'true' }, meter),
       d.effort?.level && effortChip(d.effort, what)),
     triageRow,
@@ -514,7 +538,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     }
     if (first) roveStop(page.tree);
     markFile();
-    if (page.treeQuery || page.treeStatus) filterTree(page);
+    if (page.treeQuery || page.treeStatus || mineOn(page)) filterTree(page);
     // The tree drawn again puts the focus back once the file is there, and
     // the scroll once the tree is that long.
     if (keep?.key) {
@@ -537,12 +561,13 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     body = groups.map((g) => {
       const part = sections.slice(at, at + g.files.length);
       at += g.files.length;
-      return part.length > 0 && [el('div', { class: `gen-divider owner-divider${g.yours ? ' yours' : ''}`, title: groupNote(owners, g) },
-        groupTitle(owners, g), ownerMark(page, g.files), el('span', { class: 'n' }, num(part.length))), part];
+      return part.length > 0 && [Object.assign(el('div', { class: `gen-divider owner-divider${g.yours ? ' yours' : ''}`, title: groupNote(owners, g) },
+        groupTitle(owners, g), ownerMark(page, g.files), el('span', { class: 'n' }, num(part.length))), { parts: part }), part];
     });
   } else if (grouped) {
     body = [sections.slice(0, written.length),
-      el('div', { class: 'gen-divider', title: 'Generated files are closed until you open them' }, 'Generated', el('span', { class: 'n' }, num(generated.length))),
+      Object.assign(el('div', { class: 'gen-divider', title: 'Generated files are closed until you open them' }, 'Generated', el('span', { class: 'n' }, num(generated.length))),
+        { parts: sections.slice(written.length) }),
       sections.slice(written.length)];
   }
   const box = el('div', { class: 'diff-box' }, body);
@@ -789,12 +814,34 @@ function pathTest(term) {
   return (p) => re.test(p);
 }
 
-// filterTree shows the files of the tree its filter box keeps (pathFilter);
-// the others hide, and so do the folder rows and the groups they leave
-// empty. The diff hides them too. The triage chips filter the tree alone.
-function filterTree(page) {
+// mineOn tells whether Mine keeps only your files: on, and some file of the
+// diff shown is yours.
+const mineOn = (page) => Boolean(prefs.mine && page.mine && !page.mine.why);
+
+// setMine turns Mine on or off, as gm and :set mine do; on, it says why it
+// can't apply to the diff shown, when it can't.
+function setMine(page, on) {
+  prefs.mine = on;
+  if (!page?.mine) return;
+  if (on && page.mine.why) say(page.mine.why, true);
+  page.drawMine();
+  filterTree(page);
+}
+
+// kept tells whether the filter box and Mine keep a section of the diff.
+function kept(page, section) {
   const keep = pathFilter(page.treeQuery);
-  for (const section of page.diffFind?.sections || []) section.hidden = Boolean(keep) && !keep(section.paths);
+  return (!keep || keep(section.paths)) && (!mineOn(page) || section.mine);
+}
+
+// filterTree shows the files of the tree its filter box and Mine keep
+// (kept); the others hide, and so do the folder rows and the groups they
+// leave empty. The diff hides them too, and the dividers of the groups they
+// leave empty. The triage chips filter the tree alone.
+function filterTree(page) {
+  const narrowed = Boolean(pathFilter(page.treeQuery)) || mineOn(page);
+  for (const section of page.diffFind?.sections || []) section.hidden = !kept(page, section);
+  for (const divider of page.diffFind?.box.querySelectorAll('.gen-divider') || []) divider.hidden = Boolean(divider.parts?.every((s) => s.hidden));
   const status = page.treeStatus;
   const list = page.tree.querySelector('.tree-list');
   if (!list) return;
@@ -803,7 +850,7 @@ function filterTree(page) {
     const rows = [...ul.children];
     for (const li of rows) {
       if (!li.firstChild?.section) continue;
-      li.hidden = (Boolean(keep) && !keep(li.firstChild.section.paths))
+      li.hidden = !kept(page, li.firstChild.section)
         || (Boolean(status) && li.firstChild.section.triage?.() !== status);
       any ||= !li.hidden;
     }
@@ -824,11 +871,11 @@ function filterTree(page) {
   for (const g of list.querySelectorAll(':is(.owner-group, .gen-group)')) {
     const left = g.querySelectorAll('li:not(.dir, .gen-group, [hidden])').length;
     const n = g.querySelector('summary > .n');
-    n.textContent = ` ${keep || status ? `${num(left)} of ` : ''}${num(Number(n.dataset.n))}`;
-    g.querySelector('summary > .fstat').hidden = Boolean(keep || status);
+    n.textContent = ` ${narrowed || status ? `${num(left)} of ` : ''}${num(Number(n.dataset.n))}`;
+    g.querySelector('summary > .fstat').hidden = Boolean(narrowed || status);
     g.hidden = !left;
   }
-  page.tree.querySelector('.tree-none').hidden = any || !(keep || status);
+  page.tree.querySelector('.tree-none').hidden = any || !(narrowed || status);
 }
 
 // ---------- the search of the text ----------
@@ -839,14 +886,13 @@ function filterTree(page) {
 // section, and whether the server stopped short of them all.
 async function searchText(page, q) {
   const { d, files, sectionOf } = page.diffFind;
-  const keep = pathFilter(page.treeQuery);
-  const kept = keep ? files.filter((f) => keep([f.old, f.new])) : files;
-  if (!kept.length) return { hits: [], capped: false };
+  const left = files.filter((f) => kept(page, sectionOf.get(f)));
+  if (!left.length) return { hits: [], capped: false };
   const res = await api(`${prPath(page.pr)}/search`, {
     method: 'POST',
-    body: { from: d.from, to: d.to, files: kept.map((f) => ({ old: f.old, new: f.new, gen: Boolean(f.generated) })), ws: prefs.ws, algo: prefs.algo, q },
+    body: { from: d.from, to: d.to, files: left.map((f) => ({ old: f.old, new: f.new, gen: Boolean(f.generated) })), ws: prefs.ws, algo: prefs.algo, q },
   });
-  return { hits: res.hits.map((h) => ({ ...h, section: sectionOf.get(kept[h.file]) })), capped: res.capped };
+  return { hits: res.hits.map((h) => ({ ...h, section: sectionOf.get(left[h.file]) })), capped: res.capped };
 }
 
 // showHit opens the file of a hit and goes to its line, drawing the chunk it
@@ -902,6 +948,8 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
   section.fileKey = fileKey(f);
   section.path = name;
   section.paths = [f.old, f.new];
+  // Whether its code owners include you, which Mine keeps (mineOn).
+  section.mine = Boolean(owners?.yours(f));
   section.newPath = f.new;
   // Where the file and its lines are on GitHub: its anchor on the Files
   // changed page comes before the lines are drawn.
@@ -2248,6 +2296,8 @@ export {
   fileSection,
   filterTree,
   foldedAway,
+  mineOn,
+  setMine,
   folderItem,
   folderRows,
   gapHTML,

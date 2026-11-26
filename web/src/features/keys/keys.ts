@@ -53,6 +53,7 @@ export const KEYS: [string, 'all' | 'list' | 'pr', string, Run][] = [
   ['v', 'pr', 'Viewed: tick the file, or clear it', () => act('viewed')],
   [']u', 'pr', 'Next file not viewed, round past the last one; in the Files tab, its row', (n) => act('unviewed', n)],
   ['[u', 'pr', 'Previous file not viewed', (n) => act('unviewed', -n)],
+  ['gm', 'pr', 'Mine: only the files you own as code owner, yourself or through a team, in the tree and the diff; again, all of them', () => act('mine')],
   [']p', 'pr', 'Next pull request of its inbox section, in the order and with the filters of the inbox it was opened from; never on to another section', () => walkQueue(1)],
   ['[p', 'pr', 'Previous pull request of its inbox section', () => walkQueue(-1)],
   ['gx', 'pr', 'GitHub: open the current file there, at the line at the top of the screen', () => act('gitHub')],
@@ -85,7 +86,7 @@ export const COMMANDS: [string, string][] = [
   [':q', 'Go up, as -'],
   [':e owner/repo#123', 'Open a pull request or a repository; :e alone syncs this one, :e! rebuilds every revision'],
   [':12', 'Item 12'],
-  [':set', 'split, nosplit, ws, nows (hide whitespace), threads=all|open|none, nobots, nogroupowners, nogroupgen (leave the files in place), autonext (Viewed goes on to the next file not viewed), idle=7 (days without activity that make a pull request idle on the list, 0 for never), engine=delta, algo=histogram, theme=dark, difftheme=dracula; alone, list them'],
+  [':set', 'split, nosplit, ws, nows (hide whitespace), threads=all|open|none, nobots, nogroupowners, nogroupgen (leave the files in place), mine (only the files you own as code owner), autonext (Viewed goes on to the next file not viewed), idle=7 (days without activity that make a pull request idle on the list, 0 for never), engine=delta, algo=histogram, theme=dark, difftheme=dracula; alone, list them'],
   [':colo dracula', 'The diff theme'],
   [':h', 'These keys'],
 ];

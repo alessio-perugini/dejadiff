@@ -28,6 +28,7 @@ import { absolute, dropElement, keepAttribute } from '@/lib/safehtml';
 import { hasSuggestion, hunkLines, insertSuggestion, lineDiff, splitSuggestions } from '@/lib/suggestion';
 import { textDiff } from '@/lib/textdiff';
 import { domCrumb } from './crumb-host';
+import { CODEOWNERS_PLACES, ownership as ownershipOf } from '@/lib/owners';
 import { keepSection, queueOf } from '@/features/repo/queue';
 import { cloneDialog, copyCheckout, EDITOR_NOTE, EDITORS, editorLink, launch, loadClone } from '@/lib/editor';
 import {
@@ -42,6 +43,7 @@ import {
   rangeDiffEntries,
   rangeDiffView,
   searchText,
+  setMine,
   showHit,
   sizes,
   readSizes,
@@ -2805,7 +2807,7 @@ function viewMenu(page) {
     const { codeowners, generated: gen } = page.groupable || {};
     owners.disabled = !codeowners;
     ownersRow.title = codeowners ? `Grouped, the files come by code owner, as ${codeowners} says, yours first, in the tree and in the diff`
-      : 'This diff has no code owners: the base branch has no CODEOWNERS file (.github/CODEOWNERS, CODEOWNERS or docs/CODEOWNERS)';
+      : `This diff has no code owners: the base branch has no CODEOWNERS file (${CODEOWNERS_PLACES})`;
     generated.disabled = !gen;
     generatedRow.title = gen ? `This diff has ${plural(gen, 'generated file')}: grouped, they come last${codeowners && !prefs.ownersInPlace ? ' of their owners’ group' : ''}, in the tree and in the diff`
       : 'This diff has no generated files';
@@ -3234,6 +3236,7 @@ async function load(page, rerender = false) {
   page.blind = Boolean(data.codeowners && !page.me);
   page.observer?.disconnect(); // the previous diff's lazy loading stops with it
   page.reviewNote = null; // a view that takes comments says so again
+  page.mine = null; // a diff of files says again whether Mine can apply
   // The Commits tab pairs commits, and lists no files: its left column shows
   // the revisions.
   if (!data.files) page.tree.replaceChildren(el('div', { class: 'empty' }, 'The Commits tab lists no files.'));
@@ -3966,33 +3969,14 @@ function stackRangeDiffView(page, d) {
 
 // ---------- code owners ----------
 //
-// A diff names the CODEOWNERS file of the pull request's base and the code
-// owners of each of its files, as GitHub asks for their reviews. The page
-// asks GitHub once per repository who you are and which teams of its owner
-// you are in, to tell the files you own, yourself or through a team.
+// Which code owners of a diff are you, and so which of its files are
+// yours, is lib/owners.ts's ownership.
 
-
-// ownership tells which code owners of a diff are you: your login and your
-// teams, as GitHub said. me is null while GitHub has not said, pending, or
-// when it could not say, and error says why it could not, or why it could
-// not say your teams.
+// ownership is that of a diff on the page, null when its base has no
+// CODEOWNERS file. A pull request of yours asks no review of you.
 function ownership(page, d) {
-  const me = page.me?.login ? page.me : null;
-  const handles = new Set(me ? [me.login, ...me.teams].map((h) => `@${h}`.toLowerCase()) : []);
-  const isMe = (name) => handles.has(name.toLowerCase());
-  const file = d.codeowners.path;
   const authors = page.sel.stack ? page.sel.stack.range.map((m) => m.author) : [page.pr.author];
-  return {
-    me,
-    file,
-    pending: page.me === undefined,
-    error: page.me?.error || page.me?.teamsError,
-    // A pull request of yours asks no review of you.
-    authored: Boolean(me) && authors.every((a) => a?.toLowerCase() === me.login.toLowerCase()),
-    isMe,
-    yours: (f) => Boolean(f.owners?.names.some(isMe)),
-    rules: (f) => (f.owners ? f.owners.rules.map((r) => `${file} line ${r.line}: ${r.pattern}`).join('\n') : `No rule of ${file} matches it`),
-  };
+  return ownershipOf(page.me, d.codeowners?.path, authors);
 }
 
 // ownerGroups splits the files of a diff by their code owners, each group in
@@ -7193,6 +7177,7 @@ const OPTIONS = {
   bots: { get: () => prefs.bots, set: (on) => setBots(current, on) },
   groupowners: { get: () => !prefs.ownersInPlace, set: (on) => setOwnersInPlace(current, !on) },
   groupgen: { get: () => !prefs.genInPlace, set: (on) => setGenInPlace(current, !on) },
+  mine: { get: () => prefs.mine, set: (on) => setMine(current, on) },
   autonext: { get: () => prefs.autonext, set: (on) => setAutonext(current, on) },
   engine: {
     list: ENGINES,
@@ -7360,6 +7345,12 @@ export const keyActions = {
   ...Object.fromEntries(Object.entries({ fold, foldAll, tab, again, hunk, viewed, unviewed, gitHub, push, stackView, compare }).map(([k, run]) => [k, codeOnly(run)])),
   up,
   commitViewed: codeOnly(toggleCommitViewed),
+  // gm toggles Mine, or says why it can't.
+  mine: codeOnly(() => {
+    if (!current?.mine) say('Mine works on a diff of files', true);
+    else if (current.mine.why) say(current.mine.why, true);
+    else setMine(current, !prefs.mine);
+  }),
   talk: () => current?.room && setRoom(current, !current.roomOpen),
   // Ctrl-F searches the text of a diff shown, and leaves the rest to the
   // browser's find, as a second Ctrl-F in the search does.
@@ -7463,6 +7454,7 @@ export {
   prefs,
   push,
   roveStop,
+  say,
   screenBottom,
   scrollToFile,
   scrollToLine,

@@ -1055,7 +1055,7 @@ const reviewThreadsQuery = `query($owner: String!, $repo: String!, $number: Int!
         nodes {
           id path line originalLine startLine originalStartLine diffSide isResolved isOutdated subjectType
           viewerCanReply viewerCanResolve viewerCanUnresolve
-          comments(first: 100) { totalCount nodes { id author { login __typename } body createdAt state url diffHunk originalCommit { oid } } }
+          comments(first: 100) { totalCount nodes { id author { login __typename } body bodyHTML createdAt state url diffHunk originalCommit { oid } } }
         }
       }
     }
@@ -1099,15 +1099,18 @@ type Thread struct {
 // ThreadComment is a comment of a review thread. Author is empty for a
 // deleted account, Bot is set when an app wrote it, as Copilot's reviewer,
 // and Pending is set while it is in a review the token's user has not
-// submitted, which only they see.
+// submitted, which only they see. Body is the Markdown as written and
+// BodyHTML the HTML GitHub renders from it, sanitized by GitHub and again
+// by the page before it shows it.
 type ThreadComment struct {
-	ID      string    `json:"id"`
-	Author  string    `json:"author"`
-	Bot     bool      `json:"bot,omitempty"`
-	Body    string    `json:"body"`
-	At      time.Time `json:"at"`
-	Pending bool      `json:"pending,omitempty"`
-	URL     string    `json:"url"`
+	ID       string    `json:"id"`
+	Author   string    `json:"author"`
+	Bot      bool      `json:"bot,omitempty"`
+	Body     string    `json:"body"`
+	BodyHTML string    `json:"bodyHTML,omitempty"`
+	At       time.Time `json:"at"`
+	Pending  bool      `json:"pending,omitempty"`
+	URL      string    `json:"url"`
 }
 
 // ReviewThreads reads the review threads of a pull request.
@@ -1129,7 +1132,7 @@ func (g *GitHub) ReviewThreads(ctx context.Context, ref PRRef) ([]Thread, error)
 							Comments                               struct {
 								TotalCount int
 								Nodes      []struct {
-									ID, Body, State, URL, DiffHunk string
+									ID, Body, BodyHTML, State, URL, DiffHunk string
 									Author                         *struct {
 										Login    string
 										Typename string `json:"__typename"`
@@ -1168,7 +1171,7 @@ func (g *GitHub) ReviewThreads(ctx context.Context, ref PRRef) ([]Thread, error)
 				}
 			}
 			for _, c := range n.Comments.Nodes {
-				tc := ThreadComment{ID: c.ID, Body: c.Body, At: c.CreatedAt, Pending: c.State == "PENDING", URL: c.URL}
+				tc := ThreadComment{ID: c.ID, Body: c.Body, BodyHTML: c.BodyHTML, At: c.CreatedAt, Pending: c.State == "PENDING", URL: c.URL}
 				if c.Author != nil {
 					tc.Author, tc.Bot = c.Author.Login, c.Author.Typename == "Bot"
 				}

@@ -113,6 +113,9 @@ type PR struct {
 	// through the commits of a range of pushes, one by one. A commit is
 	// marked by its sha, so a rebase that rewrites it clears the mark.
 	ViewedCommits []string `json:"viewedCommits,omitempty"`
+	// DescViewed is the title and description as they were when the user
+	// marked the description Viewed: it folds until they change.
+	DescViewed DescViewed `json:"descViewed,omitzero"`
 	// NodeID is the pull request's GitHub node id, set by the first read of
 	// its Viewed marks from GitHub. From then on, at the blobs of its diff
 	// there, GitHub's marks are the ones that hold, and a mark goes to GitHub.

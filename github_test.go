@@ -761,8 +761,8 @@ func TestReviewThreads(t *testing.T) {
 			}
 			by = `{"login":"` + author + `","__typename":"` + typename + `"}`
 		}
-		return fmt.Sprintf(`{"id":%q,"author":%s,"body":"text of %s","createdAt":"2026-10-30T09:00:00Z","state":%q,"url":"https://github.com/o/r/pull/1#%s","diffHunk":"hunk of %s"}`,
-			id, by, id, state, id, id)
+		return fmt.Sprintf(`{"id":%q,"author":%s,"body":"text of %s","createdAt":"2026-10-30T09:00:00Z","state":%q,"url":"https://github.com/o/r/pull/1#%s","diffHunk":"hunk of %s","originalCommit":{"oid":"c-%s"}}`,
+			id, by, id, state, id, id, id)
 	}
 	page := func(cursor string, more bool, threads ...string) string {
 		return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":%t,"endCursor":%q},"nodes":[%s]}}}}}`,
@@ -788,9 +788,9 @@ func TestReviewThreads(t *testing.T) {
 					`"viewerCanUnresolve":true,"comments":{"totalCount":102,"nodes":[`+comment("C3", "bob", "SUBMITTED")+`,`+comment("C4", "copilot-bot", "SUBMITTED")+`]}}`),
 			},
 			want: []Thread{
-				{ID: "T1", Path: "a.go", Line: 12, OrigLine: 10, StartLine: 9, OrigStartLine: 7, Side: "RIGHT", CanReply: true, CanResolve: true, Hunk: "hunk of C1",
+				{ID: "T1", Path: "a.go", Line: 12, OrigLine: 10, StartLine: 9, OrigStartLine: 7, Side: "RIGHT", CanReply: true, CanResolve: true, Hunk: "hunk of C1", OrigCommit: "c-C1",
 					Comments: []ThreadComment{want("C1", "alice", false), want("C2", "", true)}},
-				{ID: "T2", Path: "b.go", Side: "RIGHT", File: true, Resolved: true, Outdated: true, CanUnresolve: true, Hunk: "hunk of C3",
+				{ID: "T2", Path: "b.go", Side: "RIGHT", File: true, Resolved: true, Outdated: true, CanUnresolve: true, Hunk: "hunk of C3", OrigCommit: "c-C3",
 					Comments: []ThreadComment{want("C3", "bob", false), want("C4", "copilot-bot", false)}, More: 100},
 			},
 			wantStatus: http.StatusOK,

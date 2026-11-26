@@ -163,13 +163,13 @@ Comment bodies are Markdown written by others. Render them without raw HTML: the
 
 #### Notes
 
-#8 reads the threads already, to reply to them (`GitHub.ReviewThreads`, `GET /api/prs/{owner}/{repo}/{number}/threads`), and lists them at the top of their file with their text as plain text, and the *Files* tab counts the open ones of each file. The *View* menu picks the threads shown (open, all or none, with or without the ones bots wrote), and resolved ones fold to a line. Left: placing them under their lines, the summary, and Markdown.
+#8 reads the threads already, to reply to them (`GitHub.ReviewThreads`, `GET /api/prs/{owner}/{repo}/{number}/threads`), and lists them at the top of their file with their text as plain text, and the *Files* tab counts the open ones of each file. The *View* menu picks the threads shown (open, all or none, with or without the ones bots wrote), and resolved ones fold to a line. The pull request page sums up the open threads I started, *touched* or not since my comment (`markTouched`, from each thread's `originalCommit` to the latest revision). Left: placing them under their lines, and Markdown.
 
 #### Done when
 
 - [ ] Threads show on their line for the revision they belong to, and at the top of the file otherwise.
 - [x] Resolved and outdated threads are told apart.
-- [ ] The summary counts the open threads on files changed since my review.
+- [x] The summary counts my open threads whose lines changed since my comment.
 - [x] A comment containing HTML or a script shows as text.
 
 ### 5 Keep per-file Viewed across pushes and browsers

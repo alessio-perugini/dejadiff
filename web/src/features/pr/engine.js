@@ -4984,7 +4984,35 @@ function takesText(page, c, d) {
     const text = `${plural(away, 'open review thread')} on other files`;
     parts.push(c.left ? fact(text) : el('a', { href: prHash(pr, { from: 'base', to: c.head.n }), 'data-key': 'takes:away' }, text));
   }
+  // The open threads on files changed since your review are the ones to
+  // look at again, whoever started them.
+  const since = sinceReviewFiles(page);
+  const again = since && threadsOf(page).filter((t) => !t.resolved && since.files.has(t.path)).length;
+  if (again) {
+    const text = `${plural(again, 'open review thread')} on files changed since your review`;
+    const here = sel.from === since.from && sel.to === c.head.n && !sel.commit;
+    parts.push(here ? fact(text) : el('a', { href: prHash(pr, { from: since.from, to: c.head.n }), 'data-key': 'takes:since' }, text));
+  }
   return parts;
+}
+
+// sinceReviewFiles is the revision you marked reviewed, as from, and the
+// paths at the head of the files changed since, from the Since your review
+// diff the page keeps; null without a mark before the head, or until that
+// diff comes, when the note over the diff draws again.
+function sinceReviewFiles(page) {
+  const reviewed = reviewedRev(page.pr);
+  const head = reviewHead(page.pr);
+  if (!reviewed || !head || reviewed.n >= head.n) return null;
+  const params = diffParams();
+  params.set('from', reviewed.n);
+  params.set('to', head.n);
+  const d = fetchView(page.cache ||= new Map(), `${prPath(page.pr)}/diff?${params}`);
+  if (d.then) {
+    d.then(() => current === page && page.reviewNote?.draw(), () => {});
+    return null;
+  }
+  return { from: reviewed.n, files: new Set((d.files || []).map((f) => f.new)) };
 }
 
 // lineDrafts maps the lines of a file that drafts are on, as R12 or L12, to

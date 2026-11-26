@@ -528,7 +528,10 @@ builder that keeps multi-platform images.
   open, your reply in it. A file counts the threads it leaves out, with *Show* to show them
   in that file. The note over the diff counts the open threads on files
   it does not show, with a link to the diff from the base, which shows
-  them all, and in the *Files* tab a file's row counts its open threads.
+  them all, and, once you have marked a revision reviewed, the open
+  threads, whoever started them, on files changed since your review, with
+  a link to *Since your review*. In the *Files* tab a file's row counts
+  its open threads.
 - **Conversations**: the switch at the top right of the header, *Code* or
   *Conversations*, or `gc`, puts the Discussion and the review threads in
   place of the code;

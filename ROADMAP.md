@@ -28,7 +28,7 @@ Sizes: S a few hours, M a day or two, L about a week.
 | [#4](https://github.com/alessio-perugini/dejadiff/issues/4) | [Show GitHub review threads on the diff (read only)](#4-show-github-review-threads-on-the-diff-read-only) | next | M | done |
 | [#5](https://github.com/alessio-perugini/dejadiff/issues/5) | [Keep per-file Viewed across pushes and browsers](#5-keep-per-file-viewed-across-pushes-and-browsers) | next | M | done |
 | [#6](https://github.com/alessio-perugini/dejadiff/issues/6) | [Search the diff and filter its files by path](#6-search-the-diff-and-filter-its-files-by-path) | next | M | done |
-| [#7](https://github.com/alessio-perugini/dejadiff/issues/7) | [Expand the context around hunks](#7-expand-the-context-around-hunks) | next | M | open |
+| [#7](https://github.com/alessio-perugini/dejadiff/issues/7) | [Expand the context around hunks](#7-expand-the-context-around-hunks) | next | M | done |
 | [#8](https://github.com/alessio-perugini/dejadiff/issues/8) | [Write review comments and submit a review from dejadiff](#8-write-review-comments-and-submit-a-review-from-dejadiff) | later | L | done |
 | [#9](https://github.com/alessio-perugini/dejadiff/issues/9) | [One review inbox across all watched repositories](#9-one-review-inbox-across-all-watched-repositories) | later | M | open |
 | [#10](https://github.com/alessio-perugini/dejadiff/issues/10) | [Show what came in from the base when a revision is rebased](#10-show-what-came-in-from-the-base-when-a-revision-is-rebased) | later | S | done |
@@ -236,9 +236,9 @@ The built-in view only: external engines keep their own output.
 
 #### Done when
 
-- [ ] Expanding works between hunks, above the first and below the last, in unified and split views.
-- [ ] It works on a replayed (rebased) left side.
-- [ ] Line numbers stay right on both sides.
+- [x] Expanding works between hunks, above the first and below the last, in unified and split views.
+- [x] It works on a replayed (rebased) left side.
+- [x] Line numbers stay right on both sides.
 
 ## Later: valuable, but costs or risks more
 

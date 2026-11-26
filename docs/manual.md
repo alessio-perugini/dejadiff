@@ -775,7 +775,10 @@ builder that keeps multi-platform images.
   arrows that show the lines the patch leaves out, 20 at a time from the
   hunk above or below, or all at once, with how many it hides; lines shown
   up from a hunk go between the band and the header, which stays on its
-  hunk. The band at the end of a file shows the rest of the file.
+  hunk. The band above the first hunk shows lines up from it, or all of
+  them from the top of the file. The band at the end of a file shows the
+  rest of the file. The lines shown are numbered on both sides, a
+  replayed (rebased) left side included, in unified and split view.
 - **Open in editor**: set the folder of your own clone of a repository
   with *Local clone…* in the ⋯ menu of its list or of one of its pull
   requests. The server checks it is a git work tree whose `origin` is that

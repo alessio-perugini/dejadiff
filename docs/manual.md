@@ -787,6 +787,18 @@ builder that keeps multi-platform images.
   or for an owner named by an email address, a set someone else approved
   reads *can't tell*, and its tooltip says why. A stack's diff shows no
   marks.
+- **Mine**: the *Mine* chip beside the file tree's filter box, `gm`, or
+  `:set mine` shows only the files whose code owners include you, yourself
+  or through a team, as *Your review* counts them: the tree and the diff
+  hide the others, and the head of the tree reads *8 of 40 files are
+  yours*. It goes with the filter box, which then filters your files; with
+  the triage chips; with `]u`/`[u`, which step through the files shown; and
+  with the search of the text, which looks in them alone. Grouped by code
+  owner, only *Your review* stays. It works the same on a commit, a
+  comparison and a stack. The browser remembers it from one pull request to
+  the next. The chip is off, and its tooltip says why, on a diff whose base
+  branch has no CODEOWNERS file, while GitHub has not said who you are, and
+  on a diff with no file of yours; the diff then shows every file.
 - **Massive diffs**: a diff arrives as its list of files with their line
   counts; a file's patch is fetched when the file is open and near the
   screen (it reads *Loading diff…* until it comes), the files on screen
@@ -990,7 +1002,9 @@ box, and after `:` it names the usual commands until you type.
   folded section, such as *Up to date*, the focus goes to the row now in
   its place and the bottom of the window says where it went.
   `Ctrl-o`/`Ctrl-i` go back and forward. `go` opens the file in your
-  editor at the line at the top of the screen, or its first line.
+  editor at the line at the top of the screen, or its first line. `gm`
+  turns *Mine* on and off, showing only the files you own as code owner
+  (see *Mine*), or says why it can't.
 - **Searching**: `/` focuses the filter box of the list, and `Enter` there
   goes to the first pull request. On a diff it searches the text of the
   whole diff (see *Massive diffs*), as `Ctrl-F` does: `Enter` goes to the
@@ -1017,7 +1031,7 @@ box, and after `:` it names the usual commands until you type.
   pull request or a repository, `:e` alone syncs this one, `:e!` rebuilds
   every revision. `:12` goes to item 12. `:set split`, `nosplit`, `ws`
   (`iwhite`), `nows`, `threads=all` (or `open`, `none`), `nobots`,
-  `nogroupowners`, `nogroupgen`, `autonext`, `idle=14`, `engine=delta`, `algo=histogram`, `theme=dark`, `difftheme=dracula`
+  `nogroupowners`, `nogroupgen`, `mine`, `autonext`, `idle=14`, `engine=delta`, `algo=histogram`, `theme=dark`, `difftheme=dracula`
   change the options, `:set` alone lists them, and
   `:colo dracula` sets the diff theme.
 - **Everything else**: `Tab` reaches every control, `Space` and `Enter` use

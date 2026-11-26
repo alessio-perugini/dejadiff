@@ -31,7 +31,7 @@ Sizes: S a few hours, M a day or two, L about a week.
 | [#7](https://github.com/alessio-perugini/dejadiff/issues/7) | [Expand the context around hunks](#7-expand-the-context-around-hunks) | next | M | open |
 | [#8](https://github.com/alessio-perugini/dejadiff/issues/8) | [Write review comments and submit a review from dejadiff](#8-write-review-comments-and-submit-a-review-from-dejadiff) | later | L | done |
 | [#9](https://github.com/alessio-perugini/dejadiff/issues/9) | [One review inbox across all watched repositories](#9-one-review-inbox-across-all-watched-repositories) | later | M | open |
-| [#10](https://github.com/alessio-perugini/dejadiff/issues/10) | [Show what came in from the base when a revision is rebased](#10-show-what-came-in-from-the-base-when-a-revision-is-rebased) | later | S | open |
+| [#10](https://github.com/alessio-perugini/dejadiff/issues/10) | [Show what came in from the base when a revision is rebased](#10-show-what-came-in-from-the-base-when-a-revision-is-rebased) | later | S | done |
 | [#11](https://github.com/alessio-perugini/dejadiff/issues/11) | [Notify on pushes and review requests](#11-notify-on-pushes-and-review-requests) | later | S | done |
 | [#12](https://github.com/alessio-perugini/dejadiff/issues/12) | [Dim moved code](#12-dim-moved-code) | later | M | done |
 | [#13](https://github.com/alessio-perugini/dejadiff/issues/13) | [Distribute dejadiff as a binary](#13-distribute-dejadiff-as-a-binary) | later | S | open |
@@ -308,8 +308,8 @@ When the two revisions compared have different merge bases (`from.base`, `to.bas
 
 #### Done when
 
-- [ ] A compare across a rebase offers the *Base* view, and one without a rebase doesn't.
-- [ ] It shows only the files the pull request changes, with their base commits.
+- [x] A compare across a rebase offers the *Base* view, and one without a rebase doesn't.
+- [x] It shows only the files the pull request changes, with their base commits.
 
 ### 11 Notify on pushes and review requests
 

@@ -4,6 +4,9 @@ services:
     image: dejadiff
     environment:
       GH_TOKEN: ${GH_TOKEN:?set GH_TOKEN, for example to the output of gh auth token}
+      # Optional: link Jira keys like ABC-123 to <url>/browse/ABC-123.
+      DEJADIFF_JIRA_URL: ${DEJADIFF_JIRA_URL:-}
+      DEJADIFF_JIRA_PROJECTS: ${DEJADIFF_JIRA_PROJECTS:-}
     ports:
       # Loopback only: dejadiff checks the Host header, which anyone who can
       # reach the port can forge, and its API acts with your GitHub token.

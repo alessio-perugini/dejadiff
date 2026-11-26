@@ -1862,10 +1862,12 @@ function gapsOf(lines) {
 // gap above a hunk is its header too, hunk the header's line, while it
 // touches the hunk; once lines are shown up from the hunk, or the gap is all
 // shown, the header is a row of its own, under them, since its ranges name
-// the hunk's lines, not those.
+// the hunk's lines, not those. The gap at the top of the file has no hunk
+// above it, but Show all fills it from its top all the same; the end of the
+// file has no end below it to fill up from.
 function gapHTML(model, key, gap, hunk) {
   const rest = gap.hi - gap.lo + 1;
-  const above = gap.above && gap.lo > gap.first ? revealedRows(model, gap.first, gap.lo - 1, gap.delta) : '';
+  const above = gap.lo > gap.first ? revealedRows(model, gap.first, gap.lo - 1, gap.delta) : '';
   const below = gap.below && gap.hi < gap.last ? revealedRows(model, gap.hi + 1, gap.last, gap.delta) : '';
   const header = hunk ? hunkRow(model, hunk) : '';
   if (rest <= 0) return above + below + header;

@@ -268,6 +268,7 @@ Depends on #4.
 - A line comment keeps the blob its line is counted in. It holds while the file keeps that blob at the head, and at the post it is checked against GitHub's merge base and the hunks of the diff there, so a push or a moved base that changes it stops the post and names it.
 - A line takes a comment only where the right side is the latest revision, which maps its lines to the head one to one, and on the left side only in the diff from the base. Lines are single: no ranges.
 - The token is not checked up front: its scopes say nothing for a fine-grained token. The post's first write starts an empty pending review, so a refusal there costs nothing and shows GitHub's message with what the token needs.
+- Suggested changes: *Suggest* in the composer of a comment on lines of the head puts them, read from the head, in a ` ```suggestion ` block, which GitHub posts as a suggestion. A suggestion in a thread or a draft shows as a diff of the lines it is on against its own: a thread's from the hunk GitHub quotes over it, a draft's from the head. Replies, written in their thread's card, have no *Suggest*.
 
 #### Done when
 

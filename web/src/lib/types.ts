@@ -64,6 +64,10 @@ export interface Draft {
   thread?: string;
   body: string;
   at: string;
+  // Set when a push changed or deleted the lines the draft is on: the lines
+  // as they read when it was written, and where it was. line, startLine and
+  // blob above already point at the nearest lines of the new head.
+  changed?: { old: string[]; line: number; startLine?: number; gone?: boolean };
 }
 
 export interface Seen {

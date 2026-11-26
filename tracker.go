@@ -147,6 +147,9 @@ type Draft struct {
 	Thread string    `json:"thread,omitempty"` // a reply: the GitHub node id of its thread
 	Body   string    `json:"body"`
 	At     time.Time `json:"at"`
+	// Changed is set when a push changed or deleted the lines the draft is
+	// on: see movedDrafts.
+	Changed *LineChange `json:"changed,omitempty"`
 }
 
 // Seen is the head the branch had, as the pair moved compares, when the user
@@ -914,6 +917,13 @@ func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, i
 			return nil, err
 		}
 	}
+	// A new head takes the drafts on lines along to their lines there.
+	var moves []draftMove
+	if len(revs) > 0 && revs[len(revs)-1].SHA != old.head() {
+		if moves, err = movedDrafts(ctx, mirror, old.head(), revs, old.Review.Drafts, missing); err != nil {
+			return nil, err
+		}
+	}
 	return func(p *PR) {
 		p.PRRef = ref
 		p.setInfo(info)
@@ -923,6 +933,7 @@ func (t *Tracker) build(ctx context.Context, mirror *Repo, owner, repo string, i
 		// reviewed when old was read, which the user may have changed since.
 		p.setSinceReview(reviewed, p.head(), since)
 		p.carryViewed(carries)
+		p.moveDrafts(moves)
 	}, nil
 }
 

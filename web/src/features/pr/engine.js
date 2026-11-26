@@ -27,6 +27,7 @@ import { hueOf } from '@/lib/hue';
 import { absolute, dropElement, keepAttribute } from '@/lib/safehtml';
 import { hasSuggestion, hunkLines, insertSuggestion, lineDiff, splitSuggestions } from '@/lib/suggestion';
 import { domCrumb } from './crumb-host';
+import { keepSection, queueOf } from '@/features/repo/queue';
 import { cloneDialog, copyCheckout, EDITOR_NOTE, EDITORS, editorLink, launch, loadClone } from '@/lib/editor';
 import {
   RD_HOW,
@@ -1703,10 +1704,44 @@ document.addEventListener('visibilitychange', checkChanged);
 async function markReviewed(page, sha) {
   try {
     page.pr = await api(prPath(page.pr) + '/reviewed', { method: 'POST', body: { sha } });
+    page.next = null;
     showMark(page);
+    const rev = sha && (page.pr.revisions || []).find((r) => r.sha === sha);
+    if (rev) showNext(page, `r${rev.n} marked reviewed`);
   } catch (err) {
     alert(err.message);
   }
+}
+
+// showNext puts the next pull request of the inbox section, in the inbox's
+// order, beside the bar's buttons once this one is reviewed, posted or
+// marked, so it is one click or ]p away; or says this was the last one.
+// said is the confirmation, which the command line says with it.
+async function showNext(page, said) {
+  let q;
+  try {
+    q = await queueOf(page.pr.owner, page.pr.repo, page.pr.number);
+  } catch {
+    return; // ]p says why
+  }
+  if (current !== page || !q.index) return;
+  page.next = { ...q.next, section: q.section, name: q.name };
+  renderBar(page);
+  say(q.next ? `${said} · Next: #${q.next.number} ${q.next.title} (]p)` : `${said} · Last in ${q.name}`);
+}
+
+// nextLink is the link to the next pull request showNext found, if any.
+function nextLink(page) {
+  const next = page?.next;
+  if (!next) return null;
+  if (!next.number) return el('span', { class: 'next-pr muted' }, `Last in ${next.name}`);
+  return el('a', {
+    class: 'btn small next-pr',
+    href: prHash({ ...page.pr, number: next.number }),
+    title: `Next in ${next.name}: #${next.number} ${next.title} (]p)`,
+    'data-key': 'next-pr',
+    onclick: () => keepSection(page.pr.owner, page.pr.repo, next.number, next.section),
+  }, `Next: #${next.number} ${next.title}`);
 }
 
 // showReviewedTag moves the Discussion's reviewed tag to the push of the
@@ -2376,7 +2411,7 @@ function toggleCommitViewed() {
 // barEnd holds the end of the bar, View and the buttons after it, which
 // keep to the right as one when the bar wraps, while what comes before them
 // keeps to the left.
-const barEnd = (...items) => el('div', { class: 'bar-end' }, ...items);
+const barEnd = (...items) => el('div', { class: 'bar-end' }, nextLink(current), ...items);
 
 // drawBar draws the bar of what the page shows: two revisions compared, a
 // commit, the whole stack, or nothing left to show. Each but the stack's
@@ -3664,17 +3699,21 @@ function renderStackBar(page, view) {
 async function markStackReviewed(page, range, to) {
   const { since, tab } = page.sel;
   page.markingStack = true;
+  page.next = null;
   renderBar(page);
+  let marked = Boolean(to);
   try {
     for (const [i, m] of range.entries()) {
       m.tracked = await api(prPath(m.tracked) + '/reviewed', { method: 'POST', body: { sha: to ? to[i].rev.sha : '' } });
       if (m.number === page.pr.number) page.pr = m.tracked;
     }
   } catch (err) {
+    marked = false;
     alert(err.message);
   }
   page.markingStack = false;
   if (current !== page) return;
+  if (marked) showNext(page, `${stackSpan(range)} marked reviewed`);
   history.replaceState(null, '', stackHash(page.pr, range[0].number, range[range.length - 1].number,
     { since: to || since === 'base' ? since : null, tab: tab === 'commits' ? tab : null }));
   const shown = page.shown;
@@ -6279,6 +6318,7 @@ function openReview(page) {
     // The header that links to the review may have scrolled away from the
     // bar the post started from: the command line says it too.
     say('Review posted to GitHub.');
+    showNext(page, 'Review posted to GitHub.');
     loadThreads(page);
     loadReviewers(page);
     loadConversation(page);

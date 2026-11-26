@@ -4,6 +4,7 @@ import { targetHash } from '@/lib/router';
 import { ALGORITHMS, ENGINE_COMMANDS, ENGINES, enginesStore } from '@/lib/server-info';
 import { Store } from '@/lib/store';
 import { DIFF_THEMES, THEMES } from '@/lib/theme';
+import { walkQueue } from '../repo/queue';
 import { paletteOpen } from '../shell/CommandPalette';
 import { helpOpen } from '../shell/help';
 import { ask, type KeyActions, pageActions, say } from './registry';
@@ -52,6 +53,8 @@ export const KEYS: [string, 'all' | 'list' | 'pr', string, Run][] = [
   ['v', 'pr', 'Viewed: tick the file, or clear it', () => act('viewed')],
   [']u', 'pr', 'Next file not viewed, round past the last one; in the Files tab, its row', (n) => act('unviewed', n)],
   ['[u', 'pr', 'Previous file not viewed', (n) => act('unviewed', -n)],
+  [']p', 'pr', 'Next pull request of its inbox section, in the order and with the filters of the inbox it was opened from; never on to another section', () => walkQueue(1)],
+  ['[p', 'pr', 'Previous pull request of its inbox section', () => walkQueue(-1)],
   ['gx', 'pr', 'GitHub: open the current file there, at the line at the top of the screen', () => act('gitHub')],
   ['V', 'pr', 'By commit: mark the commit viewed and go to the next one not viewed, or clear its mark', () => act('commitViewed')],
   [']r J', 'pr', 'Next push: what it changed; in a commit, the next commit', (n) => act('push', n)],

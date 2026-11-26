@@ -44,6 +44,7 @@ import {
   STATUS_NAME,
 } from './filters';
 import { InboxTable } from './InboxTable';
+import { rememberInbox } from './queue';
 import { navStore, RepoNav } from './RepoNav';
 import { Chip, Toolbar } from './Toolbar';
 
@@ -140,6 +141,8 @@ export function RepoPage({ route }: { route: Extract<Route, { name: 'repo' }> })
     const at = document.activeElement as HTMLElement | null;
     const held = at?.matches?.('[data-inbox] a.inbox-title:focus-visible') ? at.getAttribute('href') : null;
     s.page = page;
+    // ]p and [p on a pull request opened from it walk this view.
+    rememberInbox(owner, repo, s.f, page.data.prs);
     s.stale = false;
     s.refreshing = !refreshed;
     s.pending = { refreshed, held, restoreScroll };

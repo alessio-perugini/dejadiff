@@ -80,6 +80,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/checks/{id}/steps", s.checkSteps)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/drafts", s.saveDraft)
 	mux.HandleFunc("DELETE /api/prs/{owner}/{repo}/{number}/drafts/{id}", s.deleteDraft)
+	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/drafts/{id}/settle", s.settleDraft)
 	mux.HandleFunc("PUT /api/prs/{owner}/{repo}/{number}/review", s.saveReview)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/review/submit", s.submitReview)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/stack", s.stack)
@@ -1375,6 +1376,41 @@ func (s *Server) saveDraft(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteDraft(w http.ResponseWriter, r *http.Request) {
 	if pr, ok := s.lookup(w, r); ok {
 		s.changeReview(w, pr, func(p *PR) bool { return p.deleteDraft(r.PathValue("id")) })
+	}
+}
+
+// settleDraft clears the flag a push left on a draft whose lines it
+// changed: {"to": "line"} keeps it on the nearest lines, where the push
+// took it, and {"to": "file"} makes it a comment on the file.
+func (s *Server) settleDraft(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		To string `json:"to"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if body.To != "line" && body.To != "file" {
+		writeError(w, http.StatusBadRequest, errors.New(`expected to keep it on its "line" or put it on the "file"`))
+		return
+	}
+	found, refused := false, error(nil)
+	updated, err := s.store.Update(pr.Key(), func(p *PR) { found, refused = p.settleDraft(r.PathValue("id"), body.To) })
+	switch {
+	case errors.Is(err, errNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+	case !found:
+		writeError(w, http.StatusNotFound, errDraftGone)
+	case refused != nil:
+		writeError(w, http.StatusConflict, refused)
+	default:
+		writeJSON(w, http.StatusOK, updated.Review)
 	}
 }
 

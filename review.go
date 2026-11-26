@@ -256,6 +256,8 @@ func (t *Tracker) draftProblems(ctx context.Context, pr PR, base string, drafts 
 	for _, d := range drafts {
 		why := d.problem(files, hunks)
 		switch {
+		case d.Changed != nil:
+			problems[d.ID] = "the lines changed since you wrote this: keep it on the nearest lines, make it a comment on the file, or discard it"
 		case d.Thread != "" || why == "":
 		case d.Side == "LEFT" && base != built:
 			// The left side was counted from dejadiff's merge base, which a

@@ -828,6 +828,34 @@
 :where(.pr-page, .pr-pop, .diff-scope) .trunc { padding: 0; border: 0; background: none; font: inherit; color: var(--o-accent); font-style: italic; cursor: pointer; -webkit-user-select: none; user-select: none; }
 :where(.pr-page, .pr-pop, .diff-scope) .trunc:hover { text-decoration: underline; }
 :where(.pr-page, .pr-pop, .diff-scope) .file-note.error { color: var(--o-del-fg); }
+
+/* ---------- files as they look ---------- */
+
+/* Rendered pressed reads as on, as the selected triage button does. */
+:where(.pr-page, .pr-pop, .diff-scope) .file-head .rendered[aria-pressed="true"] { border-color: var(--o-border); background: var(--o-selected-bg); color: var(--o-fg); }
+/* An image sits on a checkerboard, so its transparent parts show as such. */
+:where(.pr-page, .pr-pop, .diff-scope) .image-diff { display: grid; gap: 10px; padding: 12px; }
+:where(.pr-page, .pr-pop, .diff-scope) .image-modes { display: flex; gap: 4px; justify-content: center; }
+:where(.pr-page, .pr-pop, .diff-scope) .image-modes .ctl[aria-pressed="true"] { border-color: var(--o-border); background: var(--o-selected-bg); color: var(--o-fg); font-weight: 600; }
+:where(.pr-page, .pr-pop, .diff-scope) .image-2up { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; }
+:where(.pr-page, .pr-pop, .diff-scope) .image-side { display: grid; flex: 1 1 0; gap: 6px; justify-items: center; min-width: min(240px, 100%); margin: 0; }
+:where(.pr-page, .pr-pop, .diff-scope) .image-frame { --checker: color-mix(in srgb, var(--o-fg) 8%, var(--o-bg)); max-width: 100%; border: 1px solid var(--o-border); background: repeating-conic-gradient(var(--checker) 0 25%, var(--o-bg) 0 50%) 0 0 / 16px 16px; }
+:where(.pr-page, .pr-pop, .diff-scope) .image-side.old .image-frame { border-color: var(--o-del-fg); }
+:where(.pr-page, .pr-pop, .diff-scope) .image-side.new .image-frame { border-color: var(--o-add-fg); }
+:where(.pr-page, .pr-pop, .diff-scope) .image-frame img { display: block; max-width: 100%; height: auto; }
+:where(.pr-page, .pr-pop, .diff-scope) .image-side figcaption,
+:where(.pr-page, .pr-pop, .diff-scope) .image-range { color: var(--o-muted); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop, .diff-scope) .image-size.error { color: var(--o-del-fg); }
+:where(.pr-page, .pr-pop, .diff-scope) .image-over { display: grid; gap: 8px; justify-items: center; }
+:where(.pr-page, .pr-pop, .diff-scope) .image-stack { position: relative; box-sizing: content-box; }
+:where(.pr-page, .pr-pop, .diff-scope) .image-stack img { position: absolute; top: 0; left: 0; max-width: none; }
+:where(.pr-page, .pr-pop, .diff-scope) .swipe-bar { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--o-accent); pointer-events: none; }
+:where(.pr-page, .pr-pop, .diff-scope) .image-range { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; }
+:where(.pr-page, .pr-pop, .diff-scope) .image-range input { width: min(320px, 60vw); }
+/* A Markdown file reads as the description does, its new or changed blocks
+   barred in the colour of added lines. */
+:where(.pr-page, .pr-pop, .diff-scope) .md-file { max-width: 92ch; padding: 4px 24px 16px; }
+:where(.pr-page, .pr-pop, .diff-scope) .md-changed { box-shadow: -12px 0 0 var(--o-add-bg), -15px 0 0 var(--o-add-fg); background: var(--o-add-bg); }
 /* Off-screen files and file tree rows are not laid out or painted. A group
    of the tree is laid out, for its rows to be, and so is a folder line,
    which is shorter than a row: a row's room taken for one would put the

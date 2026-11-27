@@ -1,10 +1,12 @@
-import { AlarmClock, ChevronRight, Layers, MessageSquare, MessageSquareReply } from 'lucide-react';
-import type { MouseEvent } from 'react';
+import { AlarmClock, ArrowRight, ChevronRight, Layers, MessageSquare, MessageSquareReply } from 'lucide-react';
+import { type MouseEvent, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { GitHubAvatar } from '@/components/avatar';
 import { CIIcon, EffortBadge, JiraChips, LabelChip, LiveDot, MergeChips, PRTitle } from '@/components/pr-bits';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { api, prPath } from '@/lib/api';
+import { blockerLine, type FailedCheck, firstFailed } from '@/lib/blocker';
 import { NO_ESTIMATE, sinceHolds } from '@/lib/effort';
 import { num, plural, shortAge, when } from '@/lib/format';
 import { usePref } from '@/lib/prefs';
@@ -242,6 +244,59 @@ function AskedAge({ asks, at, shortText }: { asks: string; at: string; shortText
   );
 }
 
+// useFailedCheck is the first failing check of the head of a row of yours
+// whose checks fail, which the server lists for a tracked pull request
+// only; null until then, and for any other row.
+function useFailedCheck(owner: string, repo: string, sum: OpenRow, tracked: PR | null) {
+  const key = sum.blocker?.kind === 'failing' && tracked ? `${sum.number}@${sum.headOid}` : '';
+  const [got, setGot] = useState<{ key: string; check: FailedCheck | null }>({ key: '', check: null });
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    api<{ checks: { name: string; url?: string; result: string }[] }>(`${prPath({ owner, repo, number: sum.number })}/checks`)
+      .then((r) => live && setGot({ key, check: firstFailed(r.checks || []) }), () => {});
+    return () => {
+      live = false;
+    };
+  }, [owner, repo, sum.number, key]);
+  return got.key === key ? got.check : null;
+}
+
+// NEXT_TONE colours the line of what blocks a pull request of yours.
+const NEXT_TONE = { danger: 'text-danger', warning: 'text-warning', success: 'text-success', muted: 'text-muted-foreground' };
+
+// BlockerActions are the actions of what blocks a pull request of yours,
+// after its line: Update branch on one that conflicts with its base, Merge
+// on one ready to merge (#35 in ROADMAP.md). None yet.
+function BlockerActions(_: { sum: OpenRow; tracked: PR | null; o: RowOptions }) {
+  return null;
+}
+
+// BlockerLine says, under the title of a row of yours, what comes next for
+// it, in the tone of who it waits on: you in colour, others muted. Failing
+// checks end with the first that fails, linked to its log, once the server
+// listed them. The line is no stop for Tab, as the one above it.
+function BlockerLine({ sum, tracked, o }: { sum: OpenRow; tracked: PR | null; o: RowOptions }) {
+  const failed = useFailedCheck(o.owner, o.repo, sum, tracked);
+  if (!sum.blocker) return null;
+  const line = blockerLine(sum.blocker, sum.waiting || 0, failed);
+  return (
+    <div data-blocker={sum.blocker.kind} className={cn('mt-0.5 flex h-[18px] min-w-0 items-center gap-1 overflow-hidden text-xs whitespace-nowrap', NEXT_TONE[line.tone])}>
+      <ArrowRight className="size-3 shrink-0" aria-hidden="true" />
+      <span title={line.title} className={cn(line.yours && 'font-medium')}>{line.text}</span>
+      {line.check && (line.check.url
+        ? (
+            <a href={line.check.url} target="_blank" rel="noopener noreferrer" tabIndex={-1} title={line.title} className="min-w-0 truncate font-medium hover:underline">
+              {line.check.name}
+              <span aria-hidden="true"> ↗</span>
+            </a>
+          )
+        : <span className="min-w-0 truncate font-medium">{line.check.name}</span>)}
+      <BlockerActions sum={sum} tracked={tracked} o={o} />
+    </div>
+  );
+}
+
 // RowSnooze ends the title of a tracked row: on a snoozed one Unsnooze, on
 // any other a Snooze menu that shows while the pointer is over the row or
 // the focus on it. Either changes the list, which onSnoozed reloads.
@@ -441,6 +496,7 @@ function InboxRow({ row: { sum, tracked, sync, seenNow }, o }: { row: Row; o: Ro
             {sum.draft && glyph !== 'draft' && (o.flat || sum.status === 'mine') && <span>draft</span>}
             <RowLabels sum={sum} labels={(sum.labels || []).filter((l) => !o.kept.has(l.name.toLowerCase()))} onLabel={o.onLabel} />
           </div>
+          <BlockerLine sum={sum} tracked={tracked} o={o} />
         </div>
         <RowSnooze sum={sum} tracked={tracked} o={o} />
       </div>

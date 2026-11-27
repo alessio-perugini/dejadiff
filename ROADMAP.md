@@ -352,11 +352,18 @@ The line can land before #35, without the actions.
 #### Settled
 
 - *Your pull requests* stays where it is; its rows are sorted by the line, the ones waiting on you first.
+- The server works out the line (`blocker` in `blocker.go`), as it sorts. It adds four cases to the list: *Changes requested by @x* (waits on you, until you ask them again), *Draft*, *Needs an approval, nobody is asked* (`REVIEW_REQUIRED` with no request) and *Checks running*. The order is conflicts, failing checks, replies, changes requested, draft, reviews asked, nobody asked, checks running, ready. The sort puts the ones on you first in that order, *Ready to merge* last of them, then reviews asked and checks running.
+- The listing adds `latestOpinionatedReviews(first: 20)` for who asked for changes. A page of 25 still costs 7 points, as before.
+- The failing check is not in the listing: `statusCheckRollup.contexts` on every row would weigh far more than the few own rows that fail. The row asks the checks of its head (`/checks`) once tracked, which the list does right away; until then it says *Checks failing*.
+- The code owners are stored on the pull request (`PR.CodeOwners`) when its page reads the reviewers and owner sets, so the list orders the reviewers asked without reading git.
+- An explicit sort wins over the line. A page drawn from dejadiff's own summaries, before GitHub answers, has no line: they lack who is asked.
+- `mergeStateStatus` is left out: a branch behind a base that protection requires up to date still reads *Ready to merge*.
+- #35 attaches *Update branch* and *Merge* in `BlockerActions` (`web/src/features/repo/InboxTable.tsx`), which ends the line and renders nothing yet.
 
 #### Done when
 
-- [ ] Each row of your pull requests says in one line what blocks it.
-- [ ] The ones waiting on you come first.
+- [x] Each row of your pull requests says in one line what blocks it.
+- [x] The ones waiting on you come first.
 - [ ] With #35, the ready ones offer *Merge* and the conflicting ones *Update branch*.
 
 ## Later: valuable, but costs or risks more

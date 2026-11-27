@@ -746,12 +746,13 @@ async function loadMerge(page) {
   renderHeader(page);
 }
 
-// landingItems are the ⋯ menu's actions that land an open pull request, by
-// what GitHub lets the user do now: Merge… when it can be merged, Enable
-// auto-merge… when it waits on reviews or checks, Update branch… when the
-// base has moved on, and a note while auto-merge is on. Each asks first, in
-// the action dialog; the pull request syncs once GitHub took the write.
-function landingItems(page, close) {
+// landings are the actions that land an open pull request, by what GitHub
+// lets the user do now: Merge… when it can be merged, Enable auto-merge…
+// when it waits on reviews or checks, Update branch… when the base has moved
+// on. The ⋯ menu and the command palette offer the same. Each run asks
+// first, in the action dialog; the pull request syncs once GitHub took the
+// write.
+function landings(page) {
   const s = page.merge;
   const at = headRev(page.pr);
   if (!s || !at || page.pr.state !== 'OPEN') return [];
@@ -761,18 +762,27 @@ function landingItems(page, close) {
     page.merge = state;
     syncNow(page, false);
   };
-  const item = (key, kind, text, title) => el('button', {
-    class: 'menu-item', type: 'button', 'data-key': key, title,
-    onclick: () => {
-      close();
-      askLanding({ kind, pr: page.pr, ...at, done });
-    },
-  }, text);
+  const landing = (key, kind, text, title) => ({ key, text, title, run: () => askLanding({ kind, pr: page.pr, ...at, done }) });
   return [
-    s.autoMerge && el('p', { class: 'menu-note' }, `Auto-merge on: ${MERGE_WORDS[s.autoMerge][0].toLowerCase()}`),
-    offer.action === 'merge' && item('merge', 'merge', 'Merge…', `Merge ${at.rev} into ${s.base} on GitHub${offer.note ? `. ${offer.note}` : ''}`),
-    offer.action === 'auto' && item('merge', 'merge', 'Enable auto-merge…', `GitHub merges ${at.rev} once it may. ${offer.note}`),
-    s.canUpdate && item('update-branch', 'update', 'Update branch…', `Bring the branch up to date with ${s.base}, by a merge or a rebase`),
+    offer.action === 'merge' && landing('merge', 'merge', 'Merge…', `Merge ${at.rev} into ${s.base} on GitHub${offer.note ? `. ${offer.note}` : ''}`),
+    offer.action === 'auto' && landing('merge', 'merge', 'Enable auto-merge…', `GitHub merges ${at.rev} once it may. ${offer.note}`),
+    s.canUpdate && landing('update-branch', 'update', 'Update branch…', `Bring the branch up to date with ${s.base}, by a merge or a rebase`),
+  ].filter(Boolean);
+}
+
+// landingItems are the ⋯ menu's landings, after a note while auto-merge is
+// on.
+function landingItems(page, close) {
+  const s = page.merge;
+  return [
+    s?.autoMerge && page.pr.state === 'OPEN' && el('p', { class: 'menu-note' }, `Auto-merge on: ${MERGE_WORDS[s.autoMerge][0].toLowerCase()}`),
+    ...landings(page).map((l) => el('button', {
+      class: 'menu-item', type: 'button', 'data-key': l.key, title: l.title,
+      onclick: () => {
+        close();
+        l.run();
+      },
+    }, l.text)),
   ].filter(Boolean);
 }
 
@@ -7530,6 +7540,7 @@ function paletteItemsOf(page) {
       { title: c.title })),
     ...(page.reviewers?.list || []).filter((r) => reRequestable(page, r)).map((r) => action(`rerequest ${r.login}`, `Ask ${r.login} for a review again`,
       () => reRequest(page, r.login), { title: 'GitHub notifies them and waits for them', keywords: ['re-request'] })),
+    ...landings(page).map((l) => action(l.key, l.text, l.run, { title: l.title, keywords: ['land'] })),
   ].filter(Boolean);
   const files = page.content ? [...page.content.querySelectorAll('section.file:not([hidden])')] : [];
   const fileItems = files.map((f, i) => {

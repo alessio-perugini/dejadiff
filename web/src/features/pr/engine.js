@@ -448,11 +448,12 @@ const VERDICTS = {
 // rules of lib/safehtml. Scripts, frames, forms, styles, SVG, MathML, HTML
 // comments and handlers go; a link or a source stays only as http, https or
 // mailto, read as the browser would, relative ones taken from github.com, as
-// they are written out.
+// they are written out, or first made absolute by resolve(url, 'link' or
+// 'source'), as a Markdown file's are from its place in the repository.
 // Links open in a new tab; one to a place in the text itself, as a
 // footnote, scrolls to it (see the listener below). A template parses it
 // inert: nothing in it runs or loads before it is inserted.
-function safeHTML(html) {
+function safeHTML(html, resolve = (url) => url) {
   const t = document.createElement('template');
   t.innerHTML = html || '';
   const notes = document.createTreeWalker(t.content, NodeFilter.SHOW_COMMENT);
@@ -464,9 +465,9 @@ function safeHTML(html) {
     for (const a of [...n.attributes]) {
       if (!keepAttribute(a.name, a.value)) n.removeAttribute(a.name);
     }
-    for (const a of ['src', 'poster']) if (n.hasAttribute(a)) n.setAttribute(a, absolute(n.getAttribute(a)));
+    for (const a of ['src', 'poster']) if (n.hasAttribute(a)) n.setAttribute(a, absolute(resolve(n.getAttribute(a), 'source')));
     if (n.tagName === 'A' && n.getAttribute('href') && !n.getAttribute('href').startsWith('#')) {
-      n.href = absolute(n.getAttribute('href'));
+      n.href = absolute(resolve(n.getAttribute('href'), 'link'));
       n.target = '_blank';
       n.rel = 'noopener noreferrer';
     }
@@ -7454,6 +7455,7 @@ export {
   prefs,
   push,
   roveStop,
+  safeHTML,
   say,
   screenBottom,
   scrollToFile,

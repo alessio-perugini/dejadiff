@@ -43,8 +43,10 @@ It is a small local web app, a single Go binary, in the spirit of
 - **Review effort** for each pull request, from XS to XL, with an estimate
   in minutes.
 - **Smarter diffs.** Moved code and moved files are detected, generated files
-  are grouped last, files are grouped by CODEOWNERS, and big diffs load
-  lazily (2,000 files open in under half a second).
+  are grouped last, files are grouped by CODEOWNERS, changed images show
+  old and new (side by side, swipe or onion skin), Markdown can be read
+  rendered with its changed blocks marked, and big diffs load lazily (2,000
+  files open in under half a second).
 - **Diff engines and themes.** The built-in view with syntax colours,
   [difftastic](https://difftastic.wilfred.me.uk/) or
   [delta](https://dandavison.github.io/delta/), several themes, and split or

@@ -93,6 +93,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/pushes", s.pushes)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/files", s.fileDiffs)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/lines", s.fileLines)
+	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/blob", s.blob)
+	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/markdown", s.markdown)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/search", s.searchDiff)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/rangediff", s.rangeDiff)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/base", s.base)

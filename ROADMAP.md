@@ -25,16 +25,22 @@ Sizes: S a few hours, M a day or two, L about a week.
 | [#1](https://github.com/alessio-perugini/dejadiff/issues/1) | [Take the reviewed mark from my latest GitHub review](#1-take-the-reviewed-mark-from-my-latest-github-review) | now | S | done |
 | [#2](https://github.com/alessio-perugini/dejadiff/issues/2) | [Add review requests, review decision, checks and conflicts to the inbox](#2-add-review-requests-review-decision-checks-and-conflicts-to-the-inbox) | now | M | done |
 | [#3](https://github.com/alessio-perugini/dejadiff/issues/3) | [Add keyboard shortcuts and a link to the line on GitHub](#3-add-keyboard-shortcuts-and-a-link-to-the-line-on-github) | now | S | done |
+| — | [Merge, update the branch and re-run failed jobs from dejadiff](#35-merge-update-the-branch-and-re-run-failed-jobs-from-dejadiff) | now | M | open |
+| — | [Run actions and jump to files from the command palette](#37-run-actions-and-jump-to-files-from-the-command-palette) | now | S | open |
 | [#4](https://github.com/alessio-perugini/dejadiff/issues/4) | [Show GitHub review threads on the diff (read only)](#4-show-github-review-threads-on-the-diff-read-only) | next | M | done |
 | [#5](https://github.com/alessio-perugini/dejadiff/issues/5) | [Keep per-file Viewed across pushes and browsers](#5-keep-per-file-viewed-across-pushes-and-browsers) | next | M | done |
 | [#6](https://github.com/alessio-perugini/dejadiff/issues/6) | [Search the diff and filter its files by path](#6-search-the-diff-and-filter-its-files-by-path) | next | M | done |
 | [#7](https://github.com/alessio-perugini/dejadiff/issues/7) | [Expand the context around hunks](#7-expand-the-context-around-hunks) | next | M | done |
+| — | [Show review threads on the lines their code moved to](#33-show-review-threads-on-the-lines-their-code-moved-to) | next | M | open |
+| — | [Say what blocks each of my own pull requests](#34-say-what-blocks-each-of-my-own-pull-requests) | next | M | open |
 | [#8](https://github.com/alessio-perugini/dejadiff/issues/8) | [Write review comments and submit a review from dejadiff](#8-write-review-comments-and-submit-a-review-from-dejadiff) | later | L | done |
 | [#9](https://github.com/alessio-perugini/dejadiff/issues/9) | [One review inbox across all watched repositories](#9-one-review-inbox-across-all-watched-repositories) | later | M | open |
 | [#10](https://github.com/alessio-perugini/dejadiff/issues/10) | [Show what came in from the base when a revision is rebased](#10-show-what-came-in-from-the-base-when-a-revision-is-rebased) | later | S | done |
 | [#11](https://github.com/alessio-perugini/dejadiff/issues/11) | [Notify on pushes and review requests](#11-notify-on-pushes-and-review-requests) | later | S | done |
 | [#12](https://github.com/alessio-perugini/dejadiff/issues/12) | [Dim moved code](#12-dim-moved-code) | later | M | done |
 | [#13](https://github.com/alessio-perugini/dejadiff/issues/13) | [Distribute dejadiff as a binary](#13-distribute-dejadiff-as-a-binary) | later | S | open |
+| — | [Read dependency updates at a glance](#36-read-dependency-updates-at-a-glance) | later | M | open |
+| — | [Show images, Markdown and notebooks as they look](#38-show-images-markdown-and-notebooks-as-they-look) | later | M | open |
 | [#14](https://github.com/alessio-perugini/dejadiff/issues/14) | [Summarize an interdiff with AI](#14-summarize-an-interdiff-with-ai) | bet | M | open |
 | [#15](https://github.com/alessio-perugini/dejadiff/issues/15) | [Shared multi-user deployment with GitHub OAuth](#15-shared-multi-user-deployment-with-github-oauth) | bet | L | open |
 | [#16](https://github.com/alessio-perugini/dejadiff/issues/16) | [GitLab and Bitbucket support](#16-gitlab-and-bitbucket-support) | bet | L | open |
@@ -135,6 +141,58 @@ On each line of the right side, a link that opens it on GitHub: `https://github.
 - [x] Every shortcut above works and is listed by `?`.
 - [x] No shortcut fires inside an input, select or textarea.
 - [x] The line link opens the same line on GitHub, for the head and for older revisions.
+
+### 35 Merge, update the branch and re-run failed jobs from dejadiff
+
+Issue to open · size M
+
+#### Problem
+
+Once a pull request is approved, the last steps send me to GitHub: merging it, re-running a flaky job, bringing the branch up to date with its base. The checks list already shows the failed job and the end of its log (`checks.go`), with no way to act on it.
+
+#### Proposal
+
+- *Re-run* on a failed job of GitHub Actions in the checks list, and *Re-run failed jobs* on its run: `POST /repos/{owner}/{repo}/actions/jobs/{job}/rerun` and `.../actions/runs/{run}/rerun-failed-jobs`. The checks list has the job's id already. Checks of other apps keep their link to GitHub.
+- *Update branch* in the ⋯ menu of the header when the base has moved on: `updatePullRequestBranch`, by merge or by rebase, with `expectedHeadOid`. A rebase becomes a new revision at the next sync, like any force push.
+- *Merge* when GitHub says it can be merged, with the methods the repository allows (`mergeCommitAllowed`, `squashMergeAllowed`, `rebaseMergeAllowed`), and *Enable auto-merge* when it waits on checks or reviews (`enablePullRequestAutoMerge`). Both send `expectedHeadOid`, so a push in between makes GitHub refuse.
+- Each one asks first, in a dialog that names the action and the revision it acts on. A refusal shows GitHub's message.
+
+The token needs more for these: Actions write to re-run, Contents write to merge and update the branch. The README's *Security* section lists them.
+
+#### Settled
+
+- A merge takes GitHub's default commit message, for squash too: nothing to edit in dejadiff for now.
+- No key merges: *Merge* and *Update branch* are in the header's ⋯ menu and the command palette, always behind the dialog.
+
+#### Done when
+
+- [ ] A failed Actions job can be re-run from the checks list, and shows as pending at the next sync.
+- [ ] *Update branch* merges or rebases; a rebase shows as a new revision.
+- [ ] *Merge* and *Enable auto-merge* work, and fail cleanly when the head moved.
+- [ ] README and manual describe them.
+
+### 37 Run actions and jump to files from the command palette
+
+Issue to open · size S
+
+#### Problem
+
+⌘K or `:e` opens the palette (`CommandPalette.tsx`), which opens a pull request or a repository, and lists the pull requests of the list (`paletteItems` in `RepoPage.tsx`). Everything else is a vim key or a menu. A new user finds actions only by reading `?`, and on a pull request of 300 files a file is found through the tree or `/path:`.
+
+#### Proposal
+
+- An *Actions* group: every action of `KEYS` (`web/src/features/keys/keys.ts`) the page can run now, with its key shown on the right, so the palette teaches the keys. Picking one runs it as its key does.
+- The actions of the ⋯ menus that have no key: snooze, ask again for a review, open in the editor, copy the checkout command.
+- On a pull request, its files by fuzzy path, the ones not viewed first, and its revisions and compares (`r3`, *Since your review*).
+
+#### Settled
+
+- One list in groups (*Actions*, *Files*, *Revisions*, then the ones there today), filtered by what is typed: no prefixes.
+
+#### Done when
+
+- [ ] Every action `?` lists can be found and run from the palette, with its key shown.
+- [ ] A file of the open pull request can be jumped to from the palette.
 
 ## Next: the core of a review tool
 
@@ -239,6 +297,67 @@ The built-in view only: external engines keep their own output.
 - [x] Expanding works between hunks, above the first and below the last, in unified and split views.
 - [x] It works on a replayed (rebased) left side.
 - [x] Line numbers stay right on both sides.
+
+### 33 Show review threads on the lines their code moved to
+
+Issue to open · size M
+
+#### Problem
+
+A thread shows under its line only when the right side is the head or the commit it was written on (#4). In the interdiff of a re-review, `r2 → r3`, a thread written on r2 sits at the top of its file, away from the code that answers it. `markTouched` (`addressed.go`) already tells whether the author changed its lines, not where they are now.
+
+#### Proposal
+
+Map the thread's lines from its commit to the right side shown, through the same blob-to-blob hunks `follow` and `mapLine` use (`addressed.go`), as drafts are moved after a push (`anchor.go`).
+
+- Lines still there: the card goes under the line they map to, with a note "written on r2, line 40".
+- Lines changed since: the card opens with the lines it was written on quoted, as a moved draft shows them (`LineChange`).
+- Lines deleted: the card stays at the top of the file and says so.
+- A renamed file is followed, as `fileSteps` does.
+
+#### Settled
+
+- Only onto the right side. The left side keeps today's placement.
+- A resolved thread stays folded wherever it lands.
+
+#### Done when
+
+- [ ] In `rN → rM`, a thread written on an earlier revision shows under the line its code is on in rM.
+- [ ] A thread whose lines changed shows the lines it was written on.
+- [ ] A thread whose lines are gone stays at the top of the file and says so.
+- [ ] A rename is followed.
+
+### 34 Say what blocks each of my own pull requests
+
+Issue to open · size M
+
+#### Problem
+
+The inbox is made for reviewing. *Your pull requests* lists the ones I opened, with the same chips as the others, but not what I need as their author: who still has to approve, which threads wait on my answer, what keeps the merge back. The pull request page knows most of it (code owners in `approvals.go`, reviewers, `Waiting` in `PRSummary`); the list does not say it.
+
+#### Proposal
+
+Each row of *Your pull requests* gets one line saying what comes next, the first that holds:
+
+- conflicts with the base: *Update branch* (#35);
+- failing checks: the first failed check, linked to its log;
+- threads waiting on your reply: their count (`Waiting`);
+- reviews missing: who, code owners first, and how long they have been asked;
+- nothing: *Ready to merge*, with *Merge* (#35).
+
+The section is sorted by that line, the ones waiting on me first. The listing gives most of it (`summaryFragment`): add the logins already asked and the latest review of each. Code owners need the files, so they show once the pull request was opened here.
+
+The line can land before #35, without the actions.
+
+#### Settled
+
+- *Your pull requests* stays where it is; its rows are sorted by the line, the ones waiting on you first.
+
+#### Done when
+
+- [ ] Each row of your pull requests says in one line what blocks it.
+- [ ] The ones waiting on you come first.
+- [ ] With #35, the ready ones offer *Merge* and the conflicting ones *Update branch*.
 
 ## Later: valuable, but costs or risks more
 
@@ -381,6 +500,55 @@ Its priority goes up if the team is to use dejadiff.
 
 - [ ] `go install` works.
 - [ ] A tag publishes the binaries and the image.
+
+### 36 Read dependency updates at a glance
+
+Issue to open · size M
+
+#### Problem
+
+Renovate and Dependabot open many pull requests whose diff is mostly a lock file. dejadiff marks lock files generated and leaves them closed (`generatedNames` in `generated.go`). That is right for a feature, but in a dependency update the lock file is the change, and its raw diff (`go.sum`, `package-lock.json`) can't be read.
+
+#### Proposal
+
+- Over each changed lock file, a table of the packages it changes: name, old version → new version, added or removed. Major bumps are marked. Start with the formats that keep one entry per package version: `go.sum`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `uv.lock`, `poetry.lock`. The others keep the raw diff.
+- The release notes the bots put in the description already show beside the diff.
+- *Approve* in the inbox's bulk bar (`BulkBar.tsx`), for the selected pull requests whose checks pass, through the review submit (`SubmitReview`). The ones it skips are named, as for *Snooze*.
+
+#### Settled
+
+- Bulk *Approve* only takes pull requests opened by a bot (a login ending in `[bot]`, or an app) whose checks pass, never your own. It asks first, naming how many.
+- `go.mod` and `package.json` stay as they are: they read well enough.
+
+#### Done when
+
+- [ ] A changed lock file shows its version changes as a table above the raw diff.
+- [ ] Several selected pull requests can be approved at once, skipping those with failing checks.
+
+### 38 Show images, Markdown and notebooks as they look
+
+Issue to open · size M
+
+#### Problem
+
+A binary file shows only "Binary file changed." (`web/src/features/diff/diff.js`), so a changed icon or screenshot can't be reviewed. A changed document reads as Markdown source, and a notebook as JSON.
+
+#### Proposal
+
+- An endpoint that serves a file of the mirror at a revision, with its type from the extension, `X-Content-Type-Options: nosniff` and a `sandbox` CSP. SVG is only ever shown in an `<img>`, never inline, as it can carry scripts.
+- Images (PNG, JPEG, GIF, WebP, SVG): old and new side by side with their sizes, plus *Swipe* and *Onion skin* as on GitHub.
+- Markdown: a *Rendered* toggle on the file that shows the new side rendered, through the same sanitizer as comments (`safehtml.ts`), with the changed blocks marked.
+
+#### Settled
+
+- Markdown is rendered by GitHub's `POST /markdown` (mode `gfm`, the repository as context), then sanitized by `safehtml.ts`.
+- Notebooks are left out for now: images and Markdown first.
+
+#### Done when
+
+- [ ] A changed image shows old and new.
+- [ ] A Markdown file can be read rendered, sanitized.
+- [ ] Nothing served from the mirror runs a script.
 
 ## Bets: ideas kept, not planned
 

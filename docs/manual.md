@@ -107,11 +107,15 @@ builder that keeps multi-platform images.
   every row shown, or none. A bar over the list then counts them and has
   *Snooze*, with the choices of a row's, *Unsnooze*, *Mark seen*, which
   marks each seen at its latest push as opening it does, so it leaves
-  *Updated since you looked* or *Not opened yet*, and *Clear*; `Esc` clears
-  too. An action that does not apply to some of the rows, as *Until its
-  checks pass* to one whose checks pass, *Unsnooze* to one not snoozed or
-  *Mark seen* to one seen already, leaves those out: the bar says *2 of 5*
-  next to it, and the message after it how many it skipped. The selection
+  *Updated since you looked* or *Not opened yet*, *Approve*, and *Clear*;
+  `Esc` clears too. *Approve* posts an approving review on GitHub for each
+  pull request a bot opened (Dependabot, Renovate or another app) whose
+  checks pass, at the push dejadiff synced; it asks first, saying how many,
+  and never takes one a person opened, yours included. An action that does
+  not apply to some of the rows, as *Until its checks pass* to one whose
+  checks pass, *Unsnooze* to one not snoozed, *Mark seen* to one seen
+  already or *Approve* to one with failing checks, leaves those out: the
+  bar says *2 of 5* next to it, and the message after it how many it skipped. The selection
   stays while the rows do, through a sort, a filter or a fold, and keeps
   only the ones still shown.
   The nav on the left lists the sections, and a click on one shows it
@@ -819,6 +823,16 @@ builder that keeps multi-platform images.
   the file tree counts every file, as the tab does, and only the lines
   written by hand, its title the generated ones'. The *View*
   menu's row is off on a diff with no generated files.
+- **Dependency updates**: a changed lock file that keeps one entry per
+  package version (`go.sum`, `package-lock.json`, `yarn.lock`,
+  `pnpm-lock.yaml`, `Cargo.lock`, `uv.lock`, `poetry.lock`) opens on a
+  table of the packages it changes: name, old version → new version, or
+  *added* and *removed*, the updated ones first, a major bump marked. Its
+  raw diff stays closed under the table until *Load diff*. A dash stands
+  for a side with no version of its own, when the lock file keeps several
+  versions of a package and only one of them goes or comes. Other lock
+  files keep their raw diff alone, and `go.mod` and `package.json` read
+  well enough as they are.
 - **Code owners**: the files of a diff come by code owner, after the
   CODEOWNERS file GitHub reads (`.github/CODEOWNERS`, else `CODEOWNERS`,
   else `docs/CODEOWNERS`) on the base branch as it was at the latest push,

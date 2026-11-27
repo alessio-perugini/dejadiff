@@ -418,6 +418,9 @@ type FileChange struct {
 	Binary    bool   `json:"binary,omitempty"`
 	// Generated is set by ChangesMarked for a generated file.
 	Generated *Generated `json:"generated,omitempty"`
+	// Deps is set by ChangesMarked on a lock file whose package changes the
+	// deps endpoint lists.
+	Deps bool `json:"deps,omitempty"`
 	// Moved are, as ChangesMarked found them, the runs of lines of the file
 	// that moved within the diff.
 	Moved []Move `json:"moved,omitempty"`

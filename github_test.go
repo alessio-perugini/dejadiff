@@ -1051,3 +1051,23 @@ func TestChangesBy(t *testing.T) {
 		})
 	}
 }
+
+func TestSummaryBot(t *testing.T) {
+	tests := []struct {
+		author string
+		want   bool
+	}{
+		{author: `{"login":"dependabot","__typename":"Bot"}`, want: true},
+		{author: `{"login":"alice","__typename":"User"}`},
+		{author: `null`},
+	}
+	for _, tt := range tests {
+		var n gqlSummary
+		if err := json.Unmarshal([]byte(`{"number":1,"author":`+tt.author+`}`), &n); err != nil {
+			t.Fatal(err)
+		}
+		if got := n.summary("main").Bot; got != tt.want {
+			t.Errorf("author %s: bot %v, want %v", tt.author, got, tt.want)
+		}
+	}
+}

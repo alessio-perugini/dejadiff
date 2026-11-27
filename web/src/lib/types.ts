@@ -140,6 +140,8 @@ export interface PRSummary {
   waitingAt?: string;
   // changesBy are the reviewers whose verdict asks for changes.
   changesBy?: string[];
+  // bot is set when an app opened it, as Dependabot or Renovate.
+  bot?: boolean;
 }
 
 // JiraLink is a Jira ticket a pull request names and its page, when

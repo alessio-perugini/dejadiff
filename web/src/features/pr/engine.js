@@ -31,6 +31,8 @@ import { domCrumb } from './crumb-host';
 import { CODEOWNERS_PLACES, ownership as ownershipOf } from '@/lib/owners';
 import { keepSection, queueOf } from '@/features/repo/queue';
 import { cloneDialog, copyCheckout, EDITOR_NOTE, EDITORS, editorLink, launch, loadClone } from '@/lib/editor';
+import { askLanding, loadMergeState } from '@/lib/landing';
+import { MERGE_WORDS, mergeOffer, rerunOffer } from '@/lib/merge';
 import {
   RD_HOW,
   diffView,
@@ -679,8 +681,91 @@ function checkRow(page, check) {
       onclick: () => toggleSteps(page, check.id),
     }, open ? 'Hide steps' : 'Steps') : null,
     check.id && check.result === 'fail' && logButton(page, check),
+    rerunButtons(page, check),
     page.logOpen?.has(logKey(check)) && logBox(page, check),
     open && stepsList(page, check));
+}
+
+// headRev is the latest revision of a pull request, as the actions that
+// land it name it: its sha and r3.
+const headRev = (pr) => {
+  const r = (pr.revisions || []).at(-1);
+  return r ? { head: r.sha, rev: `r${r.n}` } : null;
+};
+
+// rerunButtons are Re-run on a failed Actions job, and Re-run failed jobs,
+// which re-runs every failed job of its workflow run, when more than one
+// job failed. Each asks first; once GitHub queued the jobs the checks are
+// read again and the pull request synced, which shows them pending.
+function rerunButtons(page, check) {
+  const offer = rerunOffer(page.checks?.list || []);
+  const at = headRev(page.pr);
+  if (!offer.jobs.has(check.id) || !at) return null;
+  const ask = (kind) => askLanding({
+    kind, pr: page.pr, ...at, job: check.id, name: check.name,
+    done: () => {
+      if (current !== page) return;
+      loadChecks(page);
+      syncNow(page, false);
+    },
+  });
+  return [el('button', {
+    type: 'button', class: 'btn small ctl', 'data-key': `rerun-${check.id}`, title: 'Run this job again on GitHub Actions', onclick: () => ask('rerun'),
+  }, 'Re-run'),
+  offer.failed && el('button', {
+    type: 'button', class: 'btn small ctl', 'data-key': `rerun-failed-${check.id}`,
+    title: 'Run every failed job of the workflow run of this job again on GitHub Actions', onclick: () => ask('rerun-failed'),
+  }, 'Re-run failed jobs')];
+}
+
+// loadMerge asks GitHub what it lets the user do to land an open pull
+// request now, for the ⋯ menu to offer Merge, Enable auto-merge and Update
+// branch. A failed read offers none of them.
+async function loadMerge(page) {
+  if (page.pr.state !== 'OPEN') {
+    page.merge = null;
+    return;
+  }
+  const seq = (page.mergeSeq = (page.mergeSeq || 0) + 1);
+  let state = null;
+  try {
+    state = await loadMergeState(page.pr);
+  } catch {
+    // The menu offers no landing; the dialog would say why anyway.
+  }
+  if (current !== page || page.mergeSeq !== seq) return;
+  page.merge = state;
+  renderHeader(page);
+}
+
+// landingItems are the ⋯ menu's actions that land an open pull request, by
+// what GitHub lets the user do now: Merge… when it can be merged, Enable
+// auto-merge… when it waits on reviews or checks, Update branch… when the
+// base has moved on, and a note while auto-merge is on. Each asks first, in
+// the action dialog; the pull request syncs once GitHub took the write.
+function landingItems(page, close) {
+  const s = page.merge;
+  const at = headRev(page.pr);
+  if (!s || !at || page.pr.state !== 'OPEN') return [];
+  const offer = mergeOffer(s);
+  const done = (state) => {
+    if (current !== page) return;
+    page.merge = state;
+    syncNow(page, false);
+  };
+  const item = (key, kind, text, title) => el('button', {
+    class: 'menu-item', type: 'button', 'data-key': key, title,
+    onclick: () => {
+      close();
+      askLanding({ kind, pr: page.pr, ...at, done });
+    },
+  }, text);
+  return [
+    s.autoMerge && el('p', { class: 'menu-note' }, `Auto-merge on: ${MERGE_WORDS[s.autoMerge][0].toLowerCase()}`),
+    offer.action === 'merge' && item('merge', 'merge', 'Merge…', `Merge ${at.rev} into ${s.base} on GitHub${offer.note ? `. ${offer.note}` : ''}`),
+    offer.action === 'auto' && item('merge', 'merge', 'Enable auto-merge…', `GitHub merges ${at.rev} once it may. ${offer.note}`),
+    s.canUpdate && item('update-branch', 'update', 'Update branch…', `Bring the branch up to date with ${s.base}, by a merge or a rebase`),
+  ].filter(Boolean);
 }
 
 // stepsList is the steps of a job, or the note while they load or fail to.
@@ -1231,6 +1316,7 @@ async function openPR(owner, repo, number) {
   showSelection();
   loadThreads(page);
   loadReviewers(page);
+  loadMerge(page);
   loadConversation(page);
   markSeen(page.pr);
   if (Date.now() - Date.parse(page.pr.syncedAt) > 60_000) syncNow(page, false);
@@ -1531,6 +1617,7 @@ function renderHeader(page) {
       },
     }, 'Local clone…'),
     el('p', { class: 'menu-note', title: when(pr.syncedAt) }, syncing ? 'syncing…' : `synced ${ago(pr.syncedAt)}`),
+    ...landingItems(page, () => actions.close()),
     ...snoozeItems(page, () => actions.close())],
   });
   // The note says how long ago the sync was when the menu opens, not when
@@ -1713,6 +1800,7 @@ async function syncNow(page, force) {
     if (moved && current === page) markSeen(pr);
     if (rebuilt && current === page) loadThreads(page);
     if (current === page) loadReviewers(page);
+    if (current === page) loadMerge(page);
     if (current === page) loadConversation(page);
     pullViewed(page, pr);
   } catch (err) {

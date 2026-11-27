@@ -535,6 +535,31 @@ builder that keeps multi-platform images.
   from GitHub when you open it, never while listing or syncing, and up to
   16 MB. A token that may not read Actions logs (classic: repo scope;
   fine-grained: Actions read) gets a note that says so instead.
+  A failed Actions job also has *Re-run*, and when more than one job
+  failed, *Re-run failed jobs*, which runs every failed job of that job's
+  workflow run again, with the jobs they need. Checks of other apps keep
+  their link to GitHub. Each asks first (see *Merge and update the
+  branch*), then the checks are read again and the pull request synced,
+  which shows the jobs pending once GitHub has queued them. Re-running
+  takes *Actions: write* with a fine-grained token, or the `repo` scope.
+- **Merge and update the branch**: the ⋯ menu of an open pull request
+  offers what GitHub lets you do now, read when the page opens and at
+  each sync. *Merge…* when GitHub says it can be merged, with the methods
+  the repository allows (merge commit, squash, rebase), the one GitHub
+  offers you first picked; *Enable auto-merge…* instead when it waits on
+  required reviews or checks and auto-merge is allowed, and *Auto-merge
+  on* while it is. *Update branch…* when the base has moved on, by a merge
+  or a rebase; a rebase rewrites the branch, and the next sync shows it as
+  a new revision, as any force push. A merge takes GitHub's default
+  commit message, squash included. No key merges: each opens a dialog
+  that names the action, the pull request and the revision it acts on,
+  such as *r3, 1a2b3c4*, and waits for you to confirm. The write tells
+  GitHub the head you saw, so a push you have not synced makes GitHub
+  refuse it; when GitHub already has a newer head the dialog says so and
+  lets you sync first. A refusal shows GitHub's message in the dialog,
+  with what the token takes when it lacks the permission: *Contents:
+  write* and *Pull requests: write* with a fine-grained token, or the
+  `repo` scope. The pull request syncs once GitHub took the write.
 - **Description**: the description of the pull request, as GitHub renders
   it and sanitized again, as the comments are (see *Review threads*), is a
   card over the diff: who wrote it and when, a link to GitHub,

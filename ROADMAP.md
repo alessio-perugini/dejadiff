@@ -163,13 +163,17 @@ The token needs more for these: Actions write to re-run, Contents write to merge
 
 - A merge takes GitHub's default commit message, for squash too: nothing to edit in dejadiff for now.
 - No key merges: *Merge* and *Update branch* are in the header's ⋯ menu and the command palette, always behind the dialog.
+- What the ⋯ menu offers comes from one read of GitHub when the page opens and at each sync (`GET .../merge`, `mergeStateStatus` and the `viewerCan…` fields): *Merge* on `CLEAN`, `UNSTABLE` and `HAS_HOOKS`, *Enable auto-merge* on `BLOCKED` and `BEHIND` when `viewerCanEnableAutoMerge`, *Update branch* when `viewerCanUpdateBranch`, which GitHub sets only when the base has moved on. Turning auto-merge off stays on GitHub.
+- The merge and update endpoints take any pull request, tracked or not, so the inbox (#34) can land one never opened here. They answer with the state after; the caller syncs.
+- *Re-run failed jobs* goes by a job, whose run the server reads from GitHub when re-running, so the checks read stays as it was. It shows when more than one job failed; one failed job has *Re-run* alone.
+- The dialog does not send a write when GitHub's head is not the one shown: it says to sync first. `expectedHeadOid` still covers a push in between.
 
 #### Done when
 
-- [ ] A failed Actions job can be re-run from the checks list, and shows as pending at the next sync.
-- [ ] *Update branch* merges or rebases; a rebase shows as a new revision.
-- [ ] *Merge* and *Enable auto-merge* work, and fail cleanly when the head moved.
-- [ ] README and manual describe them.
+- [x] A failed Actions job can be re-run from the checks list, and shows as pending at the next sync.
+- [x] *Update branch* merges or rebases; a rebase shows as a new revision.
+- [x] *Merge* and *Enable auto-merge* work, and fail cleanly when the head moved.
+- [x] README and manual describe them.
 
 ### 37 Run actions and jump to files from the command palette
 

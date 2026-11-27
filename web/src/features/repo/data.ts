@@ -1,4 +1,5 @@
 import { ago } from '@/lib/format';
+import type { Blocker } from '@/lib/blocker';
 import { headOf } from '@/lib/pr';
 import { estimated, totalTime } from '@/lib/effort';
 import { plural } from '@/lib/format';
@@ -28,6 +29,8 @@ export interface OpenRow extends PRSummary {
   stale?: boolean;
   // the Jira tickets its title and head branch name.
   jira?: JiraLink[];
+  // what comes next for one of yours, when GitHub listed it.
+  blocker?: Blocker;
 }
 
 export interface LabelCount extends Label {

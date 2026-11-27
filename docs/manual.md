@@ -137,7 +137,21 @@ builder that keeps multi-platform images.
   counts from the new one. GitHub tells it from the last 100 review
   requests of the pull request, and a request older than those shows none.
   GitHub tells who it asks in its listing, which a page drawn before GitHub
-  answers does not have yet. The
+  answers does not have yet. Each row of *Your pull requests* has a line
+  under its title that says what comes next for it, the first that holds:
+  *Conflicts with the base*; *Failing:* and the first check that fails,
+  linked to its log, once dejadiff tracks the pull request (*Checks
+  failing* until then); how many review threads wait on your reply;
+  *Changes requested by @bob*, until you ask them again; *Draft: mark it
+  ready for review*; *Waiting on* the reviewers GitHub still asks, code
+  owners first, and how long ago the first of them was asked; *Needs an
+  approval, nobody is asked* when the reviews the repository requires are
+  missing and GitHub asks nobody; *Checks running*; else *Ready to merge*.
+  The code owners are those of the files of its diff, which dejadiff knows
+  once you opened the pull request here. Unless sorted otherwise, the
+  section puts the ones waiting on you first, in that order with *Ready to
+  merge* last of them, then those waiting on a review or on their checks.
+  The line too needs GitHub's listing. The
   head of the list counts the pull requests the folded sections hold apart,
   as the list leaves them out, and the head and the foot of the list say
   which rows of how many the page shows, when the list takes more than one. The poller syncs the 25 most recently updated pull requests right

@@ -368,7 +368,7 @@ The line can land before #35, without the actions.
 
 - [x] Each row of your pull requests says in one line what blocks it.
 - [x] The ones waiting on you come first.
-- [ ] With #35, the ready ones offer *Merge* and the conflicting ones *Update branch*.
+- [x] With #35, the ready ones offer *Merge*. The conflicting ones offer nothing: GitHub cannot update a branch that conflicts with its base.
 
 ## Later: valuable, but costs or risks more
 

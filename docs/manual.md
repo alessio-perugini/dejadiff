@@ -146,7 +146,9 @@ builder that keeps multi-platform images.
   ready for review*; *Waiting on* the reviewers GitHub still asks, code
   owners first, and how long ago the first of them was asked; *Needs an
   approval, nobody is asked* when the reviews the repository requires are
-  missing and GitHub asks nobody; *Checks running*; else *Ready to merge*.
+  missing and GitHub asks nobody; *Checks running*; else *Ready to merge*,
+  followed by *Merge…*, which opens the same dialog as the pull request's
+  ⋯ menu.
   The code owners are those of the files of its diff, which dejadiff knows
   once you opened the pull request here. Unless sorted otherwise, the
   section puts the ones waiting on you first, in that order with *Ready to

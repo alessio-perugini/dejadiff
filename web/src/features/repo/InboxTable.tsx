@@ -8,6 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { api, prPath } from '@/lib/api';
 import { blockerLine, type FailedCheck, firstFailed } from '@/lib/blocker';
 import { NO_ESTIMATE, sinceHolds } from '@/lib/effort';
+import { askLanding } from '@/lib/landing';
 import { num, plural, shortAge, when } from '@/lib/format';
 import { usePref } from '@/lib/prefs';
 import { prHash } from '@/lib/router';
@@ -265,11 +266,27 @@ function useFailedCheck(owner: string, repo: string, sum: OpenRow, tracked: PR |
 // NEXT_TONE colours the line of what blocks a pull request of yours.
 const NEXT_TONE = { danger: 'text-danger', warning: 'text-warning', success: 'text-success', muted: 'text-muted-foreground' };
 
-// BlockerActions are the actions of what blocks a pull request of yours,
-// after its line: Update branch on one that conflicts with its base, Merge
-// on one ready to merge (#35 in ROADMAP.md). None yet.
-function BlockerActions(_: { sum: OpenRow; tracked: PR | null; o: RowOptions }) {
-  return null;
+// BlockerActions end the line of a pull request of yours: Merge on one ready
+// to merge, through the action dialog, which reads the merge state itself
+// and offers auto-merge when GitHub still waits on something. A conflicting
+// one gets nothing: GitHub cannot update a branch that conflicts, the author
+// resolves it locally.
+function BlockerActions({ sum, o }: { sum: OpenRow; tracked: PR | null; o: RowOptions }) {
+  if (sum.blocker?.kind !== 'ready' || !sum.headOid) return null;
+  return (
+    <button
+      type="button"
+      data-key={`merge:#${sum.number}`}
+      title="Merge it on GitHub, after a confirmation"
+      onClick={(e) => {
+        e.stopPropagation();
+        askLanding({ kind: 'merge', pr: { owner: o.owner, repo: o.repo, number: sum.number }, head: sum.headOid, done: o.onSnoozed });
+      }}
+      className="ml-1 shrink-0 rounded-md px-1.5 py-0.5 text-xs font-medium text-highlight-text hover:bg-accent"
+    >
+      Merge…
+    </button>
+  );
 }
 
 // BlockerLine says, under the title of a row of yours, what comes next for

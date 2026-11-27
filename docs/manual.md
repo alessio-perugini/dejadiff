@@ -1044,8 +1044,9 @@ filtered by what you type, with no prefix to learn.
   at the right, so the palette teaches the keys, and `:w`, `:wq` and `:q`.
   On a pull request, the actions of the ⋯ menus too: *Sync with GitHub*
   (`:e!`), *Copy checkout command*, *Local clone…*, the *Snooze* choices or
-  *Unsnooze*, and *Ask … for a review again* for each reviewer the header
-  offers it for. `go`, in the list, opens the file in view in your editor.
+  *Unsnooze*, *Ask … for a review again* for each reviewer the header
+  offers it for, and *Merge…*, *Enable auto-merge…* or *Update branch…*
+  when the menu offers them. `go`, in the list, opens the file in view in your editor.
   Picking one runs it as its key does, once the palette has closed.
 - *Files*: on a pull request, the files of the diff shown, by their path:
   the letters typed in order are enough, `srvgo` finds `server.go`, a

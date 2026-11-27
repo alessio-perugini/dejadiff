@@ -11,6 +11,7 @@
 import syntax from '@/lib/syntax.js';
 import { EDITOR_NOTE, editorLink } from '@/lib/editor';
 import { mineWhy } from '@/lib/owners';
+import { bytes, changedBlocks, inRepo, previewKind, previewQuery } from '@/lib/preview';
 import {
   again,
   api,
@@ -59,6 +60,7 @@ import {
   prefs,
   push,
   roveStop,
+  safeHTML,
   say,
   screenBottom,
   scrollToFile,
@@ -286,6 +288,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   }
   const loader = bodyLoader(page, d);
   const gitHub = gitHubOf(page.pr, d);
+  const preview = previewSource(page, d);
   const conflicted = new Set(conflicts);
   const replayed = new Set(replays);
   // The files come folder by folder, each folder's own files before its
@@ -343,7 +346,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     if (autoOpen) budget -= lines;
     const conflict = (conflicted.has(f.new) && 'Did not replay cleanly onto the new base: the left side holds conflict markers')
       || (replayed.has(f.new) && 'Did not replay cleanly onto the pull request below: the right side holds conflict markers, or the side git kept');
-    const section = fileSection(f, { viewed, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves, owners, inGroup: Boolean(groups), lines: lineSource(page, d), onViewed: countViewed, comments, most, gitHub,
+    const section = fileSection(f, { viewed, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves, owners, inGroup: Boolean(groups), lines: lineSource(page, d), onViewed: countViewed, comments, most, gitHub, preview,
       again: !viewed.has(f) && Boolean(viewed.before?.(f)), baseTouched: touched.has(f.new) });
     section.triage = () => triage(f);
     sectionOf.set(f, section);
@@ -936,8 +939,14 @@ const BASE_TOUCHED = 'The base branch changed this file too between the two revi
 // fileSection is one file of a diff. Its header and body are built when it
 // first comes near the screen or is jumped to: until then a file costs one
 // empty element, however many files the diff has.
-function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previous, prTag, moves, owners, inGroup, lines, onViewed, comments, most = 1, again = false, baseTouched = false, gitHub }) {
+function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previous, prTag, moves, owners, inGroup, lines, onViewed, comments, most = 1, again = false, baseTouched = false, gitHub, preview }) {
   const wasViewed = marks.has(f);
+  // How the file can show as it looks, from preview (previewSource): a
+  // binary image always does, an SVG or a Markdown file but a deleted one
+  // when Rendered is on.
+  const look = preview ? previewKind(f.new) : '';
+  let rendered = look === 'image' && f.binary;
+  const renders = look && !f.binary && !(look === 'markdown' && f.status === 'D');
   // What the file stands for before it is drawn: its height when this diff
   // was last drawn, else a guess from its line counts.
   const estimate = previous?.open && previous.height > 60 ? previous.height - sizes.closedFile
@@ -988,6 +997,18 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     loadHint?.remove();
     // Until the diff is drawn, a thread on a line waits for it; a file that
     // draws no line lists it over the file.
+    const mine = body;
+    if (rendered) {
+      state = 'loading';
+      body.drawsLine = () => false;
+      const view = await (look === 'image' ? imageView(preview, f) : markdownView(preview, f));
+      if (body !== mine) return; // Rendered went off meanwhile
+      state = 'shown';
+      body.style.minHeight = '';
+      body.replaceChildren(view);
+      drawComments();
+      return;
+    }
     if (f.binary) {
       body.drawsLine = () => false;
       body.innerHTML = '<div class="file-note">Binary file changed.</div>';
@@ -998,6 +1019,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     state = 'loading';
     body.style.minHeight = `${estimate}px`;
     const res = await loader(f, section, () => isNear && section.isConnected && isOpen());
+    if (body !== mine) return; // Rendered went on meanwhile
     if (!res) {
       state = 'idle'; // it left the screen before its turn: asked again when back
       return;
@@ -1089,13 +1111,31 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
   const rowTitle = (viewedNow) => [f.new, f.old !== f.new && `Renamed from ${f.old}`, f.status !== 'M' && f.status !== 'R' && STATUS[f.status],
     conflict && 'conflict', baseTouched && 'base changed too', again && !viewedNow && 'changed since you viewed it', f.generated && 'generated',
     yours && 'yours', viewedNow && 'viewed', notesLine()].filter(Boolean).join('\n');
+  // newBody is an empty body: the patch, drawn or shown further by an
+  // expander, may then draw the lines of drafts the list holds.
+  const newBody = () => {
+    const b = el('div', { class: 'file-body diff-scope' });
+    b.onLines = () => drawComments();
+    return b;
+  };
+  // setRendered shows the file as it looks, or its diff again, in a new
+  // body, and opens it.
+  let renderedButton = null;
+  const setRendered = (on) => {
+    rendered = on;
+    renderedButton?.setAttribute('aria-pressed', String(on));
+    const fresh = newBody();
+    body.replaceWith(fresh);
+    body = fresh;
+    state = 'idle';
+    drawComments();
+    if (isOpen()) show();
+    else setOpen(true);
+  };
   section.prepare = () => {
     if (body) return;
     section.style.minHeight = '';
-    body = el('div', { class: 'file-body diff-scope' });
-    // The patch, drawn or shown further by an expander, may now draw the
-    // lines of drafts the list holds.
-    body.onLines = () => drawComments();
+    body = newBody();
     if (isOpen()) body.style.minHeight = `${estimate}px`;
     const viewed = el('input', { type: 'checkbox', checked: marks.has(f) });
     const showViewed = (on) => {
@@ -1156,6 +1196,18 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
         openLine(pr, f.new, 1);
       },
     });
+    renderedButton = renders && el('button', {
+      class: 'btn small ctl rendered',
+      type: 'button',
+      'data-key': `rendered:${f.new}`,
+      'aria-pressed': String(rendered),
+      title: look === 'image' ? 'Show the image as it looks, old and new, instead of its source'
+        : 'Show the file rendered by GitHub, its changed blocks marked, instead of its diff',
+      onclick: (e) => {
+        e.stopPropagation();
+        setRendered(!rendered);
+      },
+    }, 'Rendered');
     const href = gitHub?.file(f, anchor);
     gitHubLink = href && el('a', {
       class: 'btn small ctl', href, target: '_blank', rel: 'noopener', 'data-key': `github:${f.new}`,
@@ -1169,7 +1221,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     }, fold, badge() || el('span', { class: 'fstatus-slot' }), pathLabel(f, name),
     prTags(true), ownerTags(), conflictTag(), baseTag(), genTag(), big, loadHint,
     movedLines > 0 && el('span', { class: 'moved', title: `${plural(movedLines, 'line')} moved within the diff are dimmed` }, `${num(movedLines)} moved`),
-    stat(), gitHubLink, open, comment,
+    stat(), renderedButton, gitHubLink, open, comment,
     el('label', {
       class: 'viewed',
       title: marks.title || (marks.whole ? 'Marks the file viewed in every diff with this version of it, and on GitHub when it is the version of the latest push (v)'
@@ -1870,6 +1922,149 @@ function chunkTable(model, chunk) {
 // the new side, since the lines a gap leaves out are the same on both sides.
 function lineSource(page, d) {
   return (f, start, count) => api(`${prPath(page.pr)}/lines?${new URLSearchParams({ rev: d.to, path: f.new, start, count })}`);
+}
+
+// ---------- files as they look ----------
+
+// previewSource reads the sides of the files of diff d that show as they
+// look: an image's bytes, and a Markdown file as GitHub renders it, with
+// the links and sources in it made to point where GitHub points them, from
+// the file's place at the right side's commit. The server takes them only
+// from a diff of the pull request, so the diff of a stack has none.
+function previewSource(page, d) {
+  if (d.members) return null;
+  const path = prPath(page.pr);
+  const repo = page.pr.url.replace(/\/pull\/\d+\/?$/, '');
+  return {
+    blob: async (f, side) => {
+      const res = await fetch(`/api${path}/blob?${previewQuery(d, f, side)}`);
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `${res.status} ${res.statusText}`);
+      return res.blob();
+    },
+    markdown: (f, side) => api(`${path}/markdown?${previewQuery(d, f, side)}`).then((r) => r.html),
+    resolve: (f) => (url, kind) => inRepo(url, kind, repo, d.to, f.new),
+  };
+}
+
+// IMAGE_MODES are the ways an image's two sides show, as GitHub has them.
+const IMAGE_MODES = [['side', 'Side by side'], ['swipe', 'Swipe'], ['onion', 'Onion skin']];
+let imageMode = 'side'; // the one picked last, which the next image takes
+
+// imageView shows an image of a diff: its old and new sides next to each
+// other, each with its size, or one over the other, by Swipe and Onion skin.
+// An added or deleted one shows its one side. The bytes show only in an
+// <img>, where an SVG runs no script, and through a blob: URL, which the
+// image keeps once it is drawn.
+function imageView(preview, f) {
+  const sides = [f.status !== 'A' && 'old', f.status !== 'D' && 'new'].filter(Boolean);
+  const shots = sides.map((side) => {
+    const img = el('img', { alt: `${side === 'old' ? f.old : f.new}, ${side === 'old' ? 'before' : 'after'}` });
+    const size = el('span', { class: 'image-size' }, 'Loading…');
+    const ready = preview.blob(f, side).then((blob) => new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(blob);
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        size.textContent = `${num(img.naturalWidth)} × ${num(img.naturalHeight)} px · ${bytes(blob.size)}`;
+        resolve();
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error('the browser cannot draw it'));
+      };
+      img.src = url;
+    })).catch((err) => {
+      size.textContent = `Could not show it: ${err.message}`;
+      size.classList.add('error');
+      throw err;
+    });
+    return { side, img, size, ready };
+  });
+  const view = el('div', { class: 'image-diff' });
+  const stage = el('div', { class: 'image-stage' });
+  const label = (s) => ({ old: f.status === 'D' ? 'Deleted' : 'Before', new: f.status === 'A' ? 'Added' : 'After' })[s.side];
+  const draw = () => {
+    const [was, is] = shots;
+    for (const s of shots) s.img.removeAttribute('style');
+    if (imageMode === 'side' || shots.length < 2 || !was.img.naturalWidth || !is.img.naturalWidth) {
+      stage.replaceChildren(el('div', { class: 'image-2up' }, shots.map((s) => el('figure', { class: `image-side ${s.side}` },
+        el('div', { class: 'image-frame' }, s.img), el('figcaption', {}, el('b', {}, label(s)), ' ', s.size)))));
+      return;
+    }
+    // One over the other, in a frame as big as the bigger of them, scaled
+    // down together to the room there is.
+    const w = Math.max(was.img.naturalWidth, is.img.naturalWidth);
+    const h = Math.max(was.img.naturalHeight, is.img.naturalHeight);
+    for (const s of shots) s.img.style.width = `${(100 * s.img.naturalWidth) / w}%`;
+    const bar = el('div', { class: 'swipe-bar' });
+    const frame = el('div', { class: `image-frame image-stack ${imageMode}`, style: `width: min(100%, ${w}px); aspect-ratio: ${w} / ${h}` },
+      was.img, is.img, imageMode === 'swipe' && bar);
+    const set = (v) => {
+      if (imageMode === 'swipe') {
+        is.img.style.clipPath = `inset(0 0 0 ${v}%)`;
+        bar.style.left = `${v}%`;
+      } else is.img.style.opacity = String(v / 100);
+    };
+    const range = el('input', {
+      type: 'range', min: '0', max: '100', value: '50', 'aria-label': imageMode === 'swipe' ? 'Where the after side starts' : 'How much the after side shows',
+      oninput: (e) => set(Number(e.target.value)),
+    });
+    set(50);
+    stage.replaceChildren(el('div', { class: 'image-over' }, frame,
+      el('div', { class: 'image-range' }, el('span', {}, label(was), ' ', was.size), range, el('span', {}, label(is), ' ', is.size))));
+  };
+  draw();
+  view.append(stage);
+  if (shots.length === 2) {
+    Promise.all(shots.map((s) => s.ready)).then(() => {
+      const modes = el('div', { class: 'image-modes', role: 'group', 'aria-label': 'How the two sides show' },
+        IMAGE_MODES.map(([mode, name]) => el('button', {
+          class: 'btn small ctl', type: 'button', 'aria-pressed': String(mode === imageMode),
+          onclick: () => {
+            imageMode = mode;
+            for (const [i, b] of [...modes.children].entries()) b.setAttribute('aria-pressed', String(IMAGE_MODES[i][0] === mode));
+            draw();
+          },
+        }, name)));
+      view.prepend(modes);
+      draw();
+    }, () => {});
+  }
+  return view;
+}
+
+// markdownView shows a Markdown file of a diff rendered by GitHub, its new
+// side, sanitized as comments are (safeHTML), with the blocks that are new
+// or changed against the old side marked. Blocks pair by their HTML before
+// the links in them are made absolute, as the two sides' commits differ; a
+// list that changed marks only its items the old side has not got, when
+// it has any.
+async function markdownView(preview, f) {
+  let html;
+  let old = null;
+  try {
+    [html, old] = await Promise.all([preview.markdown(f, 'new'), f.status === 'A' ? null : preview.markdown(f, 'old').catch(() => null)]);
+  } catch (err) {
+    return el('div', { class: 'file-note error' }, `Could not render this file: ${err.message}`);
+  }
+  const doc = el('div', { class: 'md md-file' }, safeHTML(html, preview.resolve(f)));
+  let marked = 0;
+  if (old != null) {
+    const plain = (h) => [...safeHTML(h).children];
+    const [was, is] = [plain(old), plain(html)];
+    const changed = changedBlocks(was.map((n) => n.outerHTML), is.map((n) => n.outerHTML));
+    const isList = (n) => n.matches('ul, ol');
+    const items = new Set(was.filter(isList).flatMap((n) => [...n.children].map((li) => li.outerHTML)));
+    [...doc.children].forEach((n, i) => {
+      if (!changed[i]) return;
+      const fresh = isList(n) ? [...n.children].filter((_, j) => !items.has(is[i].children[j]?.outerHTML)) : [];
+      for (const m of fresh.length ? fresh : [n]) m.classList.add('md-changed');
+      marked += fresh.length || 1;
+    });
+  }
+  const note = old == null ? (f.status === 'A' ? 'Rendered by GitHub. The file is new.' : 'Rendered by GitHub.')
+    : marked ? `Rendered by GitHub. ${plural(marked, 'block')} new or changed ${marked === 1 ? 'is' : 'are'} marked.`
+      : 'Rendered by GitHub. No block is new or changed.';
+  return el('div', { class: 'md-preview' }, el('div', { class: 'file-note' }, note), doc);
 }
 
 // gapsOf finds the lines a patch leaves out: between its hunks, before the

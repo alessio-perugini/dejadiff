@@ -27,6 +27,7 @@ import { hueOf } from '@/lib/hue';
 import { absolute, dropElement, keepAttribute } from '@/lib/safehtml';
 import { hasSuggestion, hunkLines, insertSuggestion, lineDiff, splitSuggestions } from '@/lib/suggestion';
 import { textDiff } from '@/lib/textdiff';
+import { followed, linesWhere, revisionOf, spotNote } from '@/lib/threadspot';
 import { domCrumb } from './crumb-host';
 import { CODEOWNERS_PLACES, ownership as ownershipOf } from '@/lib/owners';
 import { keepSection, queueOf } from '@/features/repo/queue';
@@ -5336,13 +5337,73 @@ const threadShown = (page, t, replies) => !threadHidden(t) || threadKept(page, t
 // on the left, as the lines that take comments. Otherwise, outdated or not,
 // it is the line it was written on, when the right side here is the commit
 // it was written on, and for one on the left the left side is that
-// commit's merge base.
+// commit's merge base. One on the right side written on an earlier
+// revision goes where the server followed its lines to (threadMoves),
+// unless none of them is left there.
 function threadSpot(c, t) {
   if (c.stack || !c.builtin || t.file) return null;
   if (t.line > 0 && (t.side === 'LEFT' ? c.left : c.right)) return { side: t.side, line: t.line, start: t.startLine };
+  const moved = threadMoves(c)?.get(t.id);
+  if (moved) return moved.line > 0 ? { side: 'RIGHT', line: moved.line, start: moved.startLine } : null;
   if (!(t.originalLine > 0) || !t.commit || t.commit !== c.to) return null;
   if (t.side === 'LEFT' && c.from !== (c.page.pr.revisions || []).find((r) => r.sha === t.commit)?.base) return null;
   return { side: t.side, line: t.originalLine, start: t.originalStartLine };
+}
+
+// threadMoves is where the lines of the review threads written on an
+// earlier revision are on the right side of the diff c, by thread id, as
+// the server follows them (threadSpots in addressed.go): null until it
+// answers. It asks once for each right side and each reading of the
+// threads, and draws the review again with the answer; when it fails, the
+// threads stay at the top of their file.
+function threadMoves(c) {
+  const { page } = c;
+  if (c.stack || !c.builtin || !Array.isArray(page.threads)) {
+    page.threadMoves = null;
+    return null;
+  }
+  let m = page.threadMoves;
+  if (!m || m.to !== c.to || m.threads !== page.threads) {
+    m = page.threadMoves = { to: c.to, threads: page.threads, spots: null };
+    const asked = page.threads.filter((t) => followed(t, page.pr.revisions || [], c.to, c.right))
+      .map(({ id, path, commit, originalLine, originalStartLine }) => ({ id, path, commit, originalLine, originalStartLine }));
+    if (asked.length) {
+      const was = m;
+      api(`${prPath(page.pr)}/threads/lines`, { method: 'POST', body: { to: c.to, threads: asked } }).then(({ spots }) => {
+        was.spots = new Map(Object.entries(spots || {}));
+        if (current === page && page.threadMoves === was) drawReview(page);
+      }, () => {});
+    }
+  }
+  return m.spots;
+}
+
+// threadPath is the path of a review thread's file on the right side of
+// the diff c: the file's new name, when the server followed it there.
+const threadPath = (c, t) => threadMoves(c)?.get(t.id)?.path || t.path;
+
+// threadHere is a review thread as the diff shown draws it: on the lines
+// the server followed it to (threadMoves), or none when they are gone, with
+// where it followed them from and to, for its card to say (threadBox).
+function threadHere(page, t) {
+  const m = page.threadMoves;
+  const moved = m?.spots?.get(t.id);
+  if (!moved) return t;
+  return { ...t, line: moved.line || 0, startLine: moved.startLine, moved, movedTo: (page.pr.revisions || []).find((r) => r.sha === m.to)?.n };
+}
+
+// movedNote says, on the card of a thread the server followed, where it
+// was written and, when its lines changed or are gone since, the lines it
+// was written on, as a draft a push moved shows them (lineChanged).
+function movedNote(page, t) {
+  const s = t.moved;
+  if (!s) return null;
+  const rev = revisionOf(page.pr.revisions || [], t.commit);
+  const written = !rev ? '' : rev.sha === t.commit ? `r${rev.n}` : `commit ${short(t.commit)}`;
+  const { head, text } = spotNote(s, t.originalStartLine, t.originalLine, written, t.movedTo ? `r${t.movedTo}` : 'this side');
+  if (!s.changed) return el('p', { class: 'thread-moved' }, text);
+  return el('div', { class: 'warn why line-changed thread-moved' }, el('div', {}, el('b', {}, head), text),
+    s.changed.old?.length ? el('pre', { class: 'old-lines' }, s.changed.old.join('\n')) : null);
 }
 
 // lineNotes maps the lines of a file that comments go under, as R12 or
@@ -5357,9 +5418,9 @@ function lineNotes(c, f) {
   const drafts = draftsOf(c.page.pr).filter((d) => d.path === f.new);
   for (const t of threadsOf(c.page)) {
     const replies = drafts.filter((d) => d.thread === t.id);
-    const spot = t.path === f.new && threadShown(c.page, t, replies) && threadSpot(c, t);
+    const spot = threadPath(c, t) === f.new && threadShown(c.page, t, replies) && threadSpot(c, t);
     // Its card names the lines it is drawn on.
-    if (spot) add(`${spot.side === 'LEFT' ? 'L' : 'R'}${spot.line}`, { thread: { ...t, line: spot.line, startLine: spot.start }, replies });
+    if (spot) add(`${spot.side === 'LEFT' ? 'L' : 'R'}${spot.line}`, { thread: { ...threadHere(c.page, t), line: spot.line, startLine: spot.start }, replies });
   }
   for (const [key, ds] of lineDrafts(c, f) || []) for (const d of ds) add(key, { draft: d });
   return notes.size ? notes : null;
@@ -5470,10 +5531,6 @@ function commentLine(c, f, res, number, extend) {
   if (opened) pickLines(body, side, start, end);
   number.parentElement.scrollIntoView({ block: 'nearest' });
 }
-
-// linesWhere says what lines a comment is on: "line 12", or "lines 10–12"
-// for a range.
-const linesWhere = (start, end) => (start && start < end ? `lines ${start}–${end}` : `line ${end}`);
 
 // threadWhere says where on its file a review thread is: on a line, the one
 // it was on when GitHub no longer finds it in the diff, or on the file.
@@ -5710,6 +5767,7 @@ function threadBox(page, t, replies, reader = false) {
     'data-line': t.line || null,
     'data-start': t.startLine || null,
   }, head,
+  !reader && movedNote(page, t),
   el('div', { class: 'thread-comments' }, comments,
     t.more > 0 && el('div', { class: 'tc more' }, `${plural(t.more, 'more comment')} on GitHub`),
     replies.filter((d) => d.id !== writing?.draft?.id).map((d) => draftBox(d, 'Your reply', original))),
@@ -5752,8 +5810,10 @@ function drawThread(page, t, focus) {
   const at = `details.thread[data-thread="${CSS.escape(t.id)}"]`;
   const boxes = [...(page.content?.querySelectorAll(at) || []), ...(page.reader?.querySelectorAll(at) || [])];
   for (const box of boxes) {
-    const drawn = box.dataset.line ? { ...t, line: Number(box.dataset.line), startLine: Number(box.dataset.start) || undefined } : t;
-    box.replaceWith(threadBox(page, drawn, replies, Boolean(box.closest('.cv-reader'))));
+    const reader = Boolean(box.closest('.cv-reader'));
+    const here = reader ? t : threadHere(page, t);
+    const drawn = box.dataset.line ? { ...here, line: Number(box.dataset.line), startLine: Number(box.dataset.start) || undefined } : here;
+    box.replaceWith(threadBox(page, drawn, replies, reader));
   }
   if (!focus) return boxes.length > 0;
   const to = (page.roomOpen ? page.reader : page.content).querySelector(`[data-key="${CSS.escape(`${focus}:${t.id}`)}"]`);
@@ -7435,6 +7495,8 @@ export {
   keepFocus,
   lineNotes,
   threadSpot,
+  threadPath,
+  threadHere,
   lines,
   load,
   markFile,

@@ -319,13 +319,17 @@ Map the thread's lines from its commit to the right side shown, through the same
 
 - Only onto the right side. The left side keeps today's placement.
 - A resolved thread stays folded wherever it lands.
+- The page asks for the lines of the diff it shows, `POST .../threads/lines` with the right side and the threads it read, so GitHub is not read again on each compare. The server maps each thread blob to blob from its commit to that revision's head (`threadSpots`), the base branch's changes included, since what counts is where the code is there.
+- Followed: threads on the right side written on a commit of the revision shown or an earlier one, that GitHub's own line does not already place. That includes an outdated thread in a diff to the latest push.
+- Lines changed go under the nearest lines, as a moved draft does (`mapLines`). Gone means every line was deleted with nothing put in its place; then the card sits at the top of the file.
+- A diff between two revisions leaves out the lines neither changed: a followed thread on one of those is listed at the top of the file, with its note, as drafts are.
 
 #### Done when
 
-- [ ] In `rN → rM`, a thread written on an earlier revision shows under the line its code is on in rM.
-- [ ] A thread whose lines changed shows the lines it was written on.
-- [ ] A thread whose lines are gone stays at the top of the file and says so.
-- [ ] A rename is followed.
+- [x] In `rN → rM`, a thread written on an earlier revision shows under the line its code is on in rM.
+- [x] A thread whose lines changed shows the lines it was written on.
+- [x] A thread whose lines are gone stays at the top of the file and says so.
+- [x] A rename is followed.
 
 ### 34 Say what blocks each of my own pull requests
 

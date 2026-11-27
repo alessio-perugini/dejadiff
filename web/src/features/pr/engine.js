@@ -19,6 +19,7 @@ import { effectiveDiffTheme } from '@/lib/theme';
 import { DELTA_SYNTAX_OF, THEMES as PAGE_THEMES, DIFF_THEMES as DIFF_THEME_LIST } from './theme-bridge';
 import { lastRepoPage as lastRepoStore } from '@/features/home/last';
 import { pollUpdates } from '@/features/shell/updates';
+import { addPaletteItems } from '@/features/shell/palette';
 import { snooze, snoozes, wakes } from '@/lib/snooze';
 import { setPageTitle as setShellTitle, crumbsStore } from '@/features/shell/slots';
 import { say as saySlot, ask as askSlot, markError } from '@/features/keys/registry';
@@ -582,7 +583,7 @@ function reviewerChip(page, r) {
     el('span', { class: 'ci', 'aria-hidden': 'true' }, r.requested ? GLYPHS.wait : verdict[1])),
   r.team ? el('span', {}, r.login) : el('b', {}, r.login)),
   rev && unseenLink(page, r, rev),
-  older && !r.requested && mine(page) && el('button', {
+  reRequestable(page, r) && el('button', {
     type: 'button',
     class: 'btn small ctl',
     'data-key': `rerequest-${r.login}`,
@@ -594,6 +595,11 @@ function reviewerChip(page, r) {
 
 // mine tells whether you opened the pull request, once GitHub said who you are.
 const mine = (page) => Boolean(page.me?.login) && page.pr.author?.toLowerCase() === page.me.login.toLowerCase();
+
+// reRequestable tells whether you can ask a reviewer for a review again: on
+// your own pull request, one who reviewed an older commit and is not asked
+// again.
+const reRequestable = (page, r) => Boolean(r.commit) && r.commit !== headOf(page.pr) && !r.requested && mine(page);
 
 // unseenLink is the revision a reviewer reviewed, older than the head, as a
 // link to what they have not seen: the compare from it to the latest
@@ -1595,20 +1601,19 @@ function renderHeader(page) {
   watchTitle(page);
 }
 
-// snoozeItems end the ⋯ menu of an open pull request: the Snooze choices,
-// which keep it out of the inbox, the bell and the notifications until its
-// next push, a date, its checks passing or its approval, or, while it is
-// snoozed, when it wakes and Unsnooze. As asleep in tracker.go, a snooze on
-// a state wakes on the state the last sync saw.
-// Each closes the menu and redraws the header.
-function snoozeItems(page, close) {
+// snoozeChoices are the Snooze choices of an open pull request, which keep
+// it out of the inbox, the bell and the notifications until its next push,
+// a date, its checks passing or its approval, or, while it is snoozed,
+// Unsnooze; with the note that heads them in the ⋯ menu. As asleep in
+// tracker.go, a snooze on a state wakes on the state the last sync saw.
+// Each redraws the header; the menu and the palette list them.
+function snoozeChoices(page) {
   const { pr } = page;
-  if (pr.state !== 'OPEN') return [];
+  if (pr.state !== 'OPEN') return { note: '', choices: [] };
   const z = pr.snooze;
   const asleep = z?.head && z.head === headOf(pr) && (z.on === 'checks' ? pr.ci !== 'SUCCESS'
     : z.on === 'approved' ? pr.reviewDecision !== 'APPROVED' : !(Date.parse(z.until) <= Date.now()));
   const set = async (head, wake) => {
-    close();
     try {
       page.pr.snooze = (await snooze(pr, head, wake)).snooze;
     } catch (err) {
@@ -1619,13 +1624,28 @@ function snoozeItems(page, close) {
     pollUpdates();
     say(head ? `Snoozed ${wakes(page.pr.snooze)}` : 'Unsnoozed: back in its section of the list');
   };
-  const item = (key, text, title, onclick) => el('button', { class: 'menu-item', type: 'button', 'data-key': key, title, onclick }, text);
   if (asleep) {
-    return [el('p', { class: 'menu-note' }, `Snoozed ${wakes(z)}`),
-      item('unsnooze', 'Unsnooze', 'Put it back in its section of the list', () => set(''))];
+    return { note: `Snoozed ${wakes(z)}`, choices: [{ key: 'unsnooze', text: 'Unsnooze', title: 'Put it back in its section of the list', run: () => set('') }] };
   }
-  return [el('p', { class: 'menu-note' }, 'Snooze: a push wakes it anyway'),
-    ...snoozes(pr.ci, pr.reviewDecision).map(([key, text, wake]) => item(`snooze-${key}`, text, 'Keep it out of the list, the bell and the notifications', () => set(headOf(pr), wake())))];
+  return {
+    note: 'Snooze: a push wakes it anyway',
+    choices: snoozes(pr.ci, pr.reviewDecision).map(([key, text, wake]) => ({
+      key: `snooze-${key}`, text, title: 'Keep it out of the list, the bell and the notifications', run: () => set(headOf(pr), wake()),
+    })),
+  };
+}
+
+// snoozeItems end the ⋯ menu of an open pull request: the Snooze choices,
+// each closing the menu first.
+function snoozeItems(page, close) {
+  const { note, choices } = snoozeChoices(page);
+  if (!choices.length) return [];
+  return [el('p', { class: 'menu-note' }, note), ...choices.map((c) => el('button', {
+    class: 'menu-item', type: 'button', 'data-key': c.key, title: c.title, onclick: () => {
+      close();
+      c.run();
+    },
+  }, c.text))];
 }
 
 // drawHeadStatus puts what decides a review in the breadcrumb, which shows
@@ -7259,6 +7279,7 @@ function hintMode() {
 export function mountPR(container) {
   app = container;
   readSizes();
+  const unlist = addPaletteItems(() => paletteItemsOf(current));
   let before = current?.sel && JSON.stringify(engineOptions(current));
   const unwatch = prefStore.subscribe(() => {
     if (!current?.sel) return;
@@ -7269,6 +7290,7 @@ export function mountPR(container) {
   });
   return () => {
     unwatch();
+    unlist();
     closeComposer();
     reviewBox?.close();
     if (current?.pr) backTo = prHash(current.pr);
@@ -7337,6 +7359,59 @@ function openInEditor() {
   const lines = [...file.querySelectorAll('td.ln[data-n]')];
   const at = lines.find((td) => td.getBoundingClientRect().bottom > top) || lines.at(-1);
   openLine(current.pr, file.newPath, Number(at?.dataset.n) || 1);
+}
+
+// paletteItemsOf are what the command palette offers on a pull request
+// besides the keys: the actions of its ⋯ menus, which have none, its files,
+// the ones not viewed first, then the Compare menu's presets and its
+// revisions, the latest first, each as what its push changed.
+function paletteItemsOf(page) {
+  if (!page?.pr) return [];
+  const { pr, sel } = page;
+  const revs = available(pr);
+  const latest = revs.at(-1);
+  const action = (id, label, run, more) => ({ id: `pr ${id}`, group: 'Actions', label, run: () => current === page && run(), ...more });
+  const actions = [
+    action('sync', 'Sync with GitHub', () => syncNow(page, true), { key: ':e!', title: 'Fetch it again from GitHub and rebuild every revision' }),
+    latest && action('checkout', `Copy checkout command of r${latest.n}`, () => copyCheckout(pr.owner, pr.repo, pr.number, latest.sha, `r${latest.n}`),
+      { title: `Copies a git command that checks out r${latest.n}, ${short(latest.sha)}, in your clone, from dejadiff's mirror` }),
+    action('clone', 'Local clone…', () => cloneDialog.set({ owner: pr.owner, repo: pr.repo }),
+      { title: `The folder of your own clone of ${pr.owner}/${pr.repo}, for Open in editor`, keywords: ['editor'] }),
+    ...snoozeChoices(page).choices.map((c) => action(c.key, c.key === 'unsnooze' ? c.text : `Snooze ${c.text.charAt(0).toLowerCase()}${c.text.slice(1)}`, c.run,
+      { title: c.title })),
+    ...(page.reviewers?.list || []).filter((r) => reRequestable(page, r)).map((r) => action(`rerequest ${r.login}`, `Ask ${r.login} for a review again`,
+      () => reRequest(page, r.login), { title: 'GitHub notifies them and waits for them', keywords: ['re-request'] })),
+  ].filter(Boolean);
+  const files = page.content ? [...page.content.querySelectorAll('section.file:not([hidden])')] : [];
+  const fileItems = files.map((f, i) => {
+    const seen = Boolean(f.isViewed?.());
+    return { id: `file ${i} ${f.path}`, group: 'Files', label: f.path, fuzzy: true, later: seen, hint: seen ? 'viewed' : undefined, run: () => current === page && revealFile(page, f) };
+  });
+  const compares = presets(page).filter((p) => !p.disabled).map((p) => ({
+    id: `compare ${p.key}`,
+    group: 'Revisions',
+    label: p.name,
+    hint: `${revName(p.from)} → ${revName(p.to)}`,
+    href: prHash(pr, { from: p.from, to: p.to, tab: sel ? keptTab(sel, p.from) : null }),
+  }));
+  const pushes = revs.map((r, i) => ({
+    id: `rev r${r.n}`,
+    group: 'Revisions',
+    label: `r${r.n} · ${[KIND_LABEL[r.kind] || r.kind, r.rebased && 'rebased'].filter(Boolean).join(', ')}`,
+    hint: `${day(r.at)} ${clock(r.at)}`.trim(),
+    title: i ? `What changed from r${revs[i - 1].n} to r${r.n}` : `The pull request at r${r.n}`,
+    href: prHash(pr, { from: i ? revs[i - 1].n : 'base', to: r.n }),
+  })).reverse();
+  return [...actions, ...fileItems, ...compares, ...pushes];
+}
+
+// revealFile opens a file of the diff and goes there with the focus, from
+// Conversations too. A file an external engine draws only goes there.
+function revealFile(page, file) {
+  if (!file.isConnected) return;
+  setRoom(page, false);
+  if (file.reveal) file.reveal(() => {});
+  else jumpTo(file);
 }
 
 export const keyActions = {

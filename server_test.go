@@ -23,14 +23,15 @@ func TestOpenPRsPage(t *testing.T) {
 	// bug, multiples of 3 sign-it; alice wrote the even ones; multiples of 5
 	// are drafts; multiples of 4 were never force-pushed. #13 asks the review
 	// of carol and ALICE, #7 of alice, #11 of the team o/core, #1 of the team
-	// o/other and of one the token cannot see.
+	// o/other and of one the token cannot see, #14 of carol. #4 conflicts
+	// with its base.
 	user := func(login string) string {
 		return `{"requestedReviewer":{"__typename":"User","login":"` + login + `"}}`
 	}
 	team := func(slug string) string {
 		return `{"requestedReviewer":{"__typename":"Team","combinedSlug":"` + slug + `"}}`
 	}
-	requests := map[int][]string{13: {user("carol"), user("ALICE")}, 7: {user("alice")}, 11: {team("o/core")}, 1: {team("o/other"), `{"requestedReviewer":null}`}}
+	requests := map[int][]string{13: {user("carol"), user("ALICE")}, 7: {user("alice")}, 11: {team("o/core")}, 1: {team("o/other"), `{"requestedReviewer":null}`}, 14: {user("carol")}}
 	g := fakeGitHub(t, func(query string, _ map[string]any) string {
 		var nodes []string
 		for n := 30; n >= 1; n-- {
@@ -47,10 +48,11 @@ func TestOpenPRsPage(t *testing.T) {
 			if n == 7 {
 				threads = `{"isResolved":false,"comments":{"nodes":[{"viewerDidAuthor":true},{"viewerDidAuthor":false}]}}`
 			}
+			mergeable := map[bool]string{true: "CONFLICTING", false: "MERGEABLE"}[n == 4]
 			nodes = append(nodes, fmt.Sprintf(`{"number":%d,"title":"PR %d","isDraft":%t,"author":{"login":%q},"headRefName":"branch-%d",`+
 				`"headRefOid":"h%d","updatedAt":"2026-10-24T10:%02d:00Z","labels":{"nodes":[%s]},"timelineItems":{"filteredCount":%d},`+
-				`"reviewRequests":{"nodes":[%s]},"recentThreads":{"nodes":[%s]}}`,
-				n, n, n%5 == 0, author, n, n, n, strings.Join(labels, ","), n%4, strings.Join(requests[n], ","), threads))
+				`"reviewRequests":{"nodes":[%s]},"recentThreads":{"nodes":[%s]},"mergeable":%q}`,
+				n, n, n%5 == 0, author, n, n, n, strings.Join(labels, ","), n%4, strings.Join(requests[n], ","), threads, mergeable))
 		}
 		return listingJSON(t, query, "", nodes...)
 	})
@@ -126,7 +128,7 @@ func TestOpenPRsPage(t *testing.T) {
 		wantSaved       map[string]int // savedBase when nil
 		wantMinutes     map[string]int // the statuses with minutes, compared with wantNoEstimate when either is set
 		wantNoEstimate  map[string]int // the statuses with pull requests left out of the minutes
-		wantHead        []string       // the first rows, as #number:status@asks, compared when set
+		wantHead        []string       // the first rows, as #number:status@asks!blocker, compared when set
 		wantTail        []string       // the last rows, the same way, compared when set
 	}{
 		{
@@ -170,7 +172,8 @@ func TestOpenPRsPage(t *testing.T) {
 		{
 			name: "not grouped, the reviews asked keep the sort's order", path: "o/r/open?me=alice&team=o/core&sort=created-asc",
 			wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 1, wantRows: 25,
-			wantHead:  []string{"#1:unopened", "#2:mine", "#3:changed", "#4:mine", "#5:draft", "#6:mine", "#7:review@me", "#8:mine", "#9:updated", "#10:mine", "#11:team@o/core"},
+			wantHead: []string{"#1:unopened", "#2:mine!ready", "#3:changed", "#4:mine!conflicts", "#5:draft", "#6:mine!ready", "#7:review@me", "#8:mine!ready",
+				"#9:updated", "#10:mine!draft", "#11:team@o/core"},
 			wantSaved: aliceSaved,
 		},
 		{
@@ -179,7 +182,21 @@ func TestOpenPRsPage(t *testing.T) {
 			wantHead: []string{"#3:changed", "#12:updated", "#9:updated", "#29:unopened"},
 		},
 		{
-			name: "your own, drafts included", path: "o/r/open?me=alice&status=mine", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 30, wantRows: 15,
+			name: "your own, drafts included, by what blocks them", path: "o/r/open?me=alice&status=mine", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 4, wantRows: 15,
+			wantHead:  []string{"#4:mine!conflicts", "#30:mine!draft", "#20:mine!draft", "#10:mine!draft", "#28:mine!ready"},
+			wantTail:  []string{"#6:mine!ready", "#2:mine!ready", "#14:mine!review"},
+			wantSaved: aliceSaved,
+		},
+		{
+			name: "grouped, your own by what blocks them", path: "o/r/open?group=status&me=alice&status=mine&status=draft",
+			wantPage: 1, wantPages: 1, wantTotal: 18, wantFirst: 4, wantRows: 13,
+			wantHead:  []string{"#4:mine!conflicts", "#30:mine!draft", "#20:mine!draft", "#10:mine!draft", "#28:mine!ready"},
+			wantTail:  []string{"#16:mine!ready", "#25:draft", "#15:draft", "#5:draft"},
+			wantSaved: aliceSaved,
+		},
+		{
+			name: "your own sorted otherwise", path: "o/r/open?me=alice&status=mine&sort=created-asc", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 2, wantRows: 15,
+			wantHead:   []string{"#2:mine!ready", "#4:mine!conflicts", "#6:mine!ready"},
 			wantCounts: map[string]int{"review": 2, "team": 0, "changed": 1, "updated": 1, "unopened": 8, "unreviewed": 0, "seen": 0, "mine": 15, "draft": 3, "snoozed": 0},
 			wantSaved:  aliceSaved,
 		},
@@ -267,6 +284,9 @@ func TestOpenPRsPage(t *testing.T) {
 				row := fmt.Sprintf("#%d:%s", r.Number, r.Status)
 				if r.Asks != "" {
 					row += "@" + r.Asks
+				}
+				if r.Blocker != nil {
+					row += "!" + r.Blocker.Kind
 				}
 				rows = append(rows, row)
 			}

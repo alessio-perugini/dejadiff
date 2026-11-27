@@ -148,6 +148,10 @@ type PRSummary struct {
 	// WaitingAt is when the latest of their last comments came.
 	Waiting   int       `json:"waiting,omitempty"`
 	WaitingAt time.Time `json:"waitingAt,omitzero"`
+	// ChangesBy are the reviewers whose verdict that stands asks for
+	// changes, by login, among the first 20 reviewers: a listing has them,
+	// a sync does not.
+	ChangesBy []string `json:"changesBy,omitempty"`
 }
 
 // reviewsField selects the latest reviews that approved or requested changes,
@@ -212,6 +216,7 @@ fragment Summary on PullRequest {
   ` + reviewsField + `
   ` + reviewRequestsField + `
   ` + requestEventsField + `
+  ` + verdictsField + `
 }`
 
 // openPullRequestsQuery lists the numbers of the open pull requests, which
@@ -270,6 +275,7 @@ type gqlSummary struct {
 	ReviewThreads            gqlThreadStates
 	ViewerDidAuthor          bool
 	RecentThreads            threadTurns
+	LatestOpinionatedReviews gqlVerdicts
 }
 
 // summary is n in a repository whose default branch is trunk.
@@ -284,7 +290,32 @@ func (n gqlSummary) summary(trunk string) PRSummary {
 	}
 	sum.RequestedAt = n.RequestEvents.requestedAt(sum.Requested)
 	sum.Waiting, sum.WaitingAt = n.RecentThreads.waiting(n.ViewerDidAuthor)
+	sum.ChangesBy = n.LatestOpinionatedReviews.changesBy()
 	return sum
+}
+
+// verdictsField selects the verdict that stands of each reviewer, their
+// latest approval or request for changes, which tells who asked for
+// changes. A listing of 25 still costs what it did without it.
+const verdictsField = `latestOpinionatedReviews(first: 20) { nodes { author { login } state } }`
+
+// gqlVerdicts are the verdicts verdictsField selects.
+type gqlVerdicts struct {
+	Nodes []struct {
+		Author *gqlLogin
+		State  string
+	}
+}
+
+// changesBy are the reviewers whose verdict asks for changes.
+func (v gqlVerdicts) changesBy() []string {
+	var logins []string
+	for _, n := range v.Nodes {
+		if who := login(n.Author); who != "" && n.State == "CHANGES_REQUESTED" {
+			logins = append(logins, who)
+		}
+	}
+	return logins
 }
 
 type gqlLogin struct{ Login string }

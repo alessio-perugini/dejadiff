@@ -40,6 +40,9 @@ It is a small local web app, a single Go binary, in the spirit of
 - **Review on GitHub.** Mark files *Viewed* (kept in sync with GitHub), read
   review threads and CI status, see who reviewed and who GitHub still
   waits for, and post line comments as one review.
+- **Land it from dejadiff.** Merge a pull request or turn on auto-merge,
+  bring its branch up to date with its base, and re-run failed Actions
+  jobs, each after a dialog that names the revision it acts on.
 - **Review effort** for each pull request, from XS to XL, with an estimate
   in minutes.
 - **Smarter diffs.** Moved code and moved files are detected, generated files
@@ -119,8 +122,10 @@ reach the port can fake that, so keep `-addr` on a loopback address and
 publish the container port on `127.0.0.1` only.
 
 To post reviews the token needs the `repo` scope (or *Pull requests: write*
-for a fine-grained token). To group files by team ownership it needs
-`read:org`.
+for a fine-grained token). To merge a pull request, turn on auto-merge or
+update its branch, a fine-grained token also needs *Contents: write*, and
+to re-run Actions jobs *Actions: write*; the `repo` scope covers both. To
+group files by team ownership it needs `read:org`.
 
 ## Data
 

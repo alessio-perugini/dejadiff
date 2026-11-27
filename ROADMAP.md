@@ -188,11 +188,15 @@ Issue to open · size S
 #### Settled
 
 - One list in groups (*Actions*, *Files*, *Revisions*, then the ones there today), filtered by what is typed: no prefixes.
+- A page adds its items with `addPaletteItems(() => items)` (`web/src/features/shell/palette.ts`), which returns what takes them out, or `usePaletteItems` in a component. An item has an `id`, a `group`, a `label`, an `href` or a `run`, and an optional `key` shown at its right. The sources are asked as the palette opens, so they say what holds then; a `run` runs once the palette has closed and given the focus back, so it acts as its key does.
+- The matching is `lib/palette.ts`: a key typed matches its action first, in its case; then a part of a file's name, a part of a label, a keyword where a word starts; the letters in order only for paths (`srvgo`), since a sentence would match most anything. Files not viewed come before the viewed ones that match as well. A group shows 200 lines at most.
+- *Actions* takes the keys of `KEYS` that work on the page and `:w`, `:wq`, `:q`; on a pull request *Sync with GitHub* (`:e!`), *Copy checkout command* of the latest revision, *Local clone…*, the *Snooze* choices and *Ask … for a review again*. Open in the editor is `go`, the file in view.
+- *Revisions* takes the *Compare* presets that apply, then each revision, the latest first, as what its push changed.
 
 #### Done when
 
-- [ ] Every action `?` lists can be found and run from the palette, with its key shown.
-- [ ] A file of the open pull request can be jumped to from the palette.
+- [x] Every action `?` lists can be found and run from the palette, with its key shown.
+- [x] A file of the open pull request can be jumped to from the palette.
 
 ## Next: the core of a review tool
 

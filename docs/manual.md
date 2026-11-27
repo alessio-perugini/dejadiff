@@ -922,6 +922,28 @@ builder that keeps multi-platform images.
   every kept line marked moved. The diff of a revision from its base keeps
   them apart, as GitHub lists them, so that review threads, line comments
   and *Viewed* go by GitHub's paths there.
+- **Images and Markdown as they look**: a changed PNG, JPEG, GIF or WebP
+  shows its old and new versions side by side, each with its size in
+  pixels and bytes, on a checkerboard that shows what is transparent;
+  *Swipe* lays the new one over the old with a slider that moves the line
+  between them, and *Onion skin* fades the new one in over the old; the
+  next image takes the way picked last. An added or deleted image shows
+  its one side. An SVG or a Markdown file has a *Rendered* button in its header
+  that shows it as it looks instead of its diff, and shows the diff again:
+  an SVG as the images are, and a Markdown file as GitHub renders it (its
+  Markdown API, in the mode of comments, with the repository as context),
+  the blocks that are new or changed against the old side marked in green,
+  and in a changed list only the items that are. Its links and images point
+  where GitHub points them, from the file's place at the right side's
+  commit. A deleted Markdown file has no *Rendered*, nor do the files of
+  the diff of a stack. The files come from the mirror, written by whoever
+  wrote the pull request, while the page acts with your token, so none
+  can run a script: the server serves an image only from a diff of the
+  pull request, both of its ends the pull request's own and its path one
+  the diff changes, typed by its extension, never sniffed, and in a
+  sandbox that runs nothing should it be opened as a page; the page shows
+  it only in an `<img>`, where an SVG runs no script. GitHub's HTML of a
+  Markdown file is sanitized as comments are.
 - **Diff engines**: in the *View* menu of the bar, pick the built-in view,
   [difftastic](https://difftastic.wilfred.me.uk/) (`difft`, syntax-aware) or
   [delta](https://dandavison.github.io/delta/) (`delta`, syntax

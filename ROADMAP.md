@@ -558,12 +558,17 @@ A binary file shows only "Binary file changed." (`web/src/features/diff/diff.js`
 
 - Markdown is rendered by GitHub's `POST /markdown` (mode `gfm`, the repository as context), then sanitized by `safehtml.ts`.
 - Notebooks are left out for now: images and Markdown first.
+- Two endpoints, `GET …/blob` (an image's bytes) and `GET …/markdown` (GitHub's HTML), take `from`, `to`, `side` (`old` or `new`) and `path`, as the page has them for a file of a diff. They refuse unless `to` is a revision, a commit or the base of one of the pull request, `from` is one of those too, the parent of the commit `to`, or a revision replayed onto the base of `to` (the tree `compare` writes), and `from..to` changes `path`. `/blob` serves only the image extensions, `/markdown` only Markdown ones.
+- An image goes out typed by its extension with `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox` and `Cross-Origin-Resource-Policy: same-origin`. The page fetches it and shows it in an `<img>` through a `blob:` URL, which gives its size in bytes too.
+- A binary image always shows as an image. An SVG is text in git, so it shows its diff, and *Rendered* shows it as the other images. A deleted Markdown file has no *Rendered*. The diff of a stack shows no previews: its ends are no one pull request's.
+- Changed blocks: the top-level blocks of GitHub's HTML of both sides pair by their longest common run (`lib/preview.ts`), before links are made absolute, as the two sides' commits differ. In a changed list only the items the old side has not got are marked. Removed blocks are not marked.
+- Relative links and images in a Markdown file point where GitHub points them: `blob/<sha>/<folder>/` for a link, `raw/<sha>/<folder>/` for a source, at the right side's commit; `safeHTML` takes a resolver for that.
 
 #### Done when
 
-- [ ] A changed image shows old and new.
-- [ ] A Markdown file can be read rendered, sanitized.
-- [ ] Nothing served from the mirror runs a script.
+- [x] A changed image shows old and new.
+- [x] A Markdown file can be read rendered, sanitized.
+- [x] Nothing served from the mirror runs a script.
 
 ## Bets: ideas kept, not planned
 

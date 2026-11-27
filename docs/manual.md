@@ -931,7 +931,7 @@ builder that keeps multi-platform images.
   its one side. An SVG or a Markdown file has a *Rendered* button in its header
   that shows it as it looks instead of its diff, and shows the diff again:
   an SVG as the images are, and a Markdown file as GitHub renders it (its
-  Markdown API, in the mode of comments, with the repository as context),
+  Markdown API, in the mode of its file view),
   the blocks that are new or changed against the old side marked in green,
   and in a changed list only the items that are. Its links and images point
   where GitHub points them, from the file's place at the right side's

@@ -174,7 +174,7 @@ func TestMarkdown(t *testing.T) {
 				}
 				return
 			}
-			want := map[string]string{"text": tt.wantText, "mode": "gfm", "context": "o/r"}
+			want := map[string]string{"text": tt.wantText, "mode": "markdown"}
 			for k, v := range want {
 				if asked[k] != v {
 					t.Errorf("GitHub was asked %s %q, want %q", k, asked[k], v)

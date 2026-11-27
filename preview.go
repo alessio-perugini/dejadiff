@@ -67,7 +67,7 @@ func (s *Server) blob(w http.ResponseWriter, r *http.Request) {
 // markdown renders a Markdown file of a diff of the pull request, as
 // GitHub renders it: the side old or new of path in the diff from..to.
 func (s *Server) markdown(w http.ResponseWriter, r *http.Request) {
-	pr, repo, rev, p, ok := s.diffFile(w, r, func(p string) bool { return markdownExts[ext(p)] })
+	_, repo, rev, p, ok := s.diffFile(w, r, func(p string) bool { return markdownExts[ext(p)] })
 	if !ok {
 		return
 	}
@@ -76,7 +76,7 @@ func (s *Server) markdown(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	html, err := s.tracker.gh.Markdown(r.Context(), pr.Owner, pr.Repo, string(text))
+	html, err := s.tracker.gh.Markdown(r.Context(), string(text))
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return

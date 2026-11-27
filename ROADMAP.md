@@ -556,7 +556,7 @@ A binary file shows only "Binary file changed." (`web/src/features/diff/diff.js`
 
 #### Settled
 
-- Markdown is rendered by GitHub's `POST /markdown` (mode `gfm`, the repository as context), then sanitized by `safehtml.ts`.
+- Markdown is rendered by GitHub's `POST /markdown` in its `markdown` mode, as its file view renders a file, then sanitized by `safehtml.ts`. The `gfm` mode, made for comments, turns every line break into `<br>` and breaks the paragraphs of hard-wrapped documents.
 - Notebooks are left out for now: images and Markdown first.
 - Two endpoints, `GET …/blob` (an image's bytes) and `GET …/markdown` (GitHub's HTML), take `from`, `to`, `side` (`old` or `new`) and `path`, as the page has them for a file of a diff. They refuse unless `to` is a revision, a commit or the base of one of the pull request, `from` is one of those too, the parent of the commit `to`, or a revision replayed onto the base of `to` (the tree `compare` writes), and `from..to` changes `path`. `/blob` serves only the image extensions, `/markdown` only Markdown ones.
 - An image goes out typed by its extension with `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox` and `Cross-Origin-Resource-Policy: same-origin`. The page fetches it and shows it in an `<img>` through a `blob:` URL, which gives its size in bytes too.

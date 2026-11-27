@@ -39,6 +39,8 @@ import {
   keepFocus,
   lineNotes,
   threadSpot,
+  threadPath,
+  threadHere,
   lines,
   load,
   markFile,
@@ -1219,7 +1221,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     if (comments.stack) return;
     const { page } = comments;
     const at = (t) => (t.file ? 0 : t.line || t.originalLine);
-    const threads = threadsOf(page).filter((t) => t.path === f.new).sort((a, b) => at(a) - at(b));
+    const threads = threadsOf(page).filter((t) => threadPath(comments, t) === f.new).sort((a, b) => at(a) - at(b));
     const drafts = draftsOf(page.pr).filter((d) => d.path === f.new);
     const replies = (t) => drafts.filter((d) => d.thread === t.id);
     const all = Boolean(page.threadsShown?.has(f.new));
@@ -1230,7 +1232,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     const others = drafts.filter((d) => !ids.has(d.thread));
     const under = (d) => comments.builtin && d.line > 0 && d.blob === (d.side === 'LEFT' ? f.oldBlob : f.blob)
       && Boolean(body?.drawsLine?.(d));
-    keepFocus(notes, () => notes.replaceChildren(...shown.map((t) => threadBox(page, t, replies(t))),
+    keepFocus(notes, () => notes.replaceChildren(...shown.map((t) => threadBox(page, threadHere(page, t), replies(t))),
       ...(hidden.length ? [el('button', {
         class: 'linkish threads-more',
         type: 'button',

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"slices"
 )
@@ -293,4 +294,99 @@ func linesTouched(hunks [][4]int, lo, hi int) bool {
 		}
 	}
 	return false
+}
+
+// ThreadSpot is where the lines of a review thread are on the right side
+// of a later revision: under Line, StartLine for a range, of Path, its path
+// there. Changed keeps the lines it was written on when a push changed
+// them, as a moved draft does; Gone, then, says none of them is left, and
+// Line is 0.
+type ThreadSpot struct {
+	Path      string      `json:"path"`
+	Line      int         `json:"line,omitempty"`
+	StartLine int         `json:"startLine,omitempty"`
+	Changed   *LineChange `json:"changed,omitempty"`
+}
+
+// threadSpots follows each of threads, on lines of the right side of the
+// commit it was written on, to the commit to, by its id: through the diff
+// of the one to the other, the base branch's changes and all, since what
+// counts is where the code is in to, and a renamed file is followed as
+// fileSteps pairs it. Lines a hunk replaced go to the lines it put in
+// their place; a thread whose lines were all deleted, or whose file was,
+// has no line. Threads on the file are left out.
+func threadSpots(ctx context.Context, repo *Repo, to string, threads []Thread) (map[string]ThreadSpot, error) {
+	byCommit := map[string][]Thread{}
+	var commits []string
+	for _, t := range threads {
+		if t.File || t.OrigLine <= 0 || t.Commit == "" {
+			continue
+		}
+		if byCommit[t.Commit] == nil {
+			commits = append(commits, t.Commit)
+		}
+		byCommit[t.Commit] = append(byCommit[t.Commit], t)
+	}
+	spots := map[string]ThreadSpot{}
+	for _, sha := range commits {
+		var paths []string
+		for _, t := range byCommit[sha] {
+			paths = append(paths, t.Path)
+		}
+		steps := map[string]fileStep{}
+		if sha != to {
+			var err error
+			if steps, err = fileSteps(ctx, repo, sha, to, paths); err != nil {
+				return nil, err
+			}
+		}
+		for _, t := range byCommit[sha] {
+			d, ok := steps[t.Path]
+			if !ok {
+				d = fileStep{path: t.Path}
+			}
+			start := t.OrigStartLine
+			if start >= t.OrigLine {
+				start = 0
+			}
+			spot := ThreadSpot{Path: d.path}
+			gone := d.gone || linesGone(d.hunks, start, t.OrigLine)
+			var changed bool
+			if !gone {
+				spot.StartLine, spot.Line, changed = mapLines(d.hunks, start, t.OrigLine)
+			}
+			if gone || changed {
+				old, err := commitLines(ctx, repo, sha, t.Path, start, t.OrigLine)
+				if err != nil {
+					return nil, err
+				}
+				spot.Changed = &LineChange{Old: old, Line: t.OrigLine, StartLine: start, Gone: gone}
+			}
+			spots[t.ID] = spot
+		}
+	}
+	return spots, nil
+}
+
+// linesGone tells whether hunks, which have no context lines, deleted
+// every one of the lines start to end, start 0 for the one line end, and
+// put none in their place.
+func linesGone(hunks [][4]int, start, end int) bool {
+	for n := cmp.Or(start, end); n <= end; n++ {
+		deleted := func(h [4]int) bool { return h[1] > 0 && h[3] == 0 && h[0] <= n && n < h[0]+h[1] }
+		if !slices.ContainsFunc(hunks, deleted) {
+			return false
+		}
+	}
+	return true
+}
+
+// commitLines reads lines start to end of path at commit sha, start 0 for
+// the one line end; none when it has no such file.
+func commitLines(ctx context.Context, repo *Repo, sha, path string, start, end int) ([]string, error) {
+	blob, err := repo.blobAt(ctx, sha, path)
+	if err != nil || blob == "" {
+		return []string{}, err
+	}
+	return repo.blobLines(ctx, blob, cmp.Or(start, end), end)
 }

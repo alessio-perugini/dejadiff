@@ -623,7 +623,15 @@ builder that keeps multi-platform images.
   revision or commit a thread was written on, as `base → r3` for one
   written on r3, it goes on the line it was written on, outdated or not
   (on the left side, when the left side is that revision's base). A
-  thread on the file, one with no line in the revision shown, or one on a
+  thread on the right side written on an earlier revision, as one written
+  on r2 in `r2 → r3`, or an outdated one in a diff to the latest push,
+  goes on the lines its code is on in the right side: dejadiff follows
+  them from the commit it was written on through the diff to that
+  revision, and through a rename of the file. Its card says where it was
+  written, as *Written on r2, line 40*; when the lines changed since, it
+  goes under the nearest ones and quotes the lines it was written on;
+  when they are all gone, it stays at the top of the file and says so.
+  A thread on the file, one with no line in the revision shown, or one on a
   line the diff does not draw, is listed at the top of its file instead,
   in every diff that shows the file. A card's head says *Open thread* or
   *Resolved thread*, the lines it is drawn on, `+21` on the right side

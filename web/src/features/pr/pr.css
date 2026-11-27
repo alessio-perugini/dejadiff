@@ -1785,6 +1785,10 @@ html:has(.pr-page) { scroll-padding-top: calc(var(--topbar-h) + var(--bar-stick)
 :where(.pr-page, .pr-pop) .thread .lref.add { color: var(--o-add-fg); }
 :where(.pr-page, .pr-pop) .thread .lref.del { color: var(--o-del-fg); }
 :where(.pr-page, .pr-pop) .thread .thread-rev { color: var(--o-muted); font: 500 var(--fs-sm) var(--mono); }
+/* A thread written on an earlier revision says where, over its comments,
+   and the lines it was written on when they changed since. */
+:where(.pr-page, .pr-pop) .thread-moved { margin: 0 10px 8px; color: var(--o-muted); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .thread-moved.warn.why { margin: 0 10px 8px; color: var(--o-fg); }
 :where(.pr-page, .pr-pop) .thread .outdated,
 :where(.pr-page, .pr-pop) .tc-head .bot { padding: 0 6px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-pill); color: var(--o-muted); font-size: var(--fs-xs); font-weight: 500; line-height: 16px; }
 :where(.pr-page, .pr-pop) .thread-head .excerpt { display: none; }

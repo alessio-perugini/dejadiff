@@ -103,3 +103,78 @@ func TestMarkTouched(t *testing.T) {
 		})
 	}
 }
+
+// TestThreadSpots follows a thread written on line 10 of f at r1 to r2:
+// under the lines its code is on there, with the lines it was written on
+// when they changed, and with no line when they are gone. A thread on the
+// file is left out.
+func TestThreadSpots(t *testing.T) {
+	var twenty []string
+	for i := 1; i <= 20; i++ {
+		twenty = append(twenty, strconv.Itoa(i))
+	}
+	orig := strings.Join(twenty, "\n") + "\n"
+	ed := func(s string, from, to int, repl ...string) string {
+		lines := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+		out := append(append(append([]string{}, lines[:from-1]...), repl...), lines[to:]...)
+		return strings.Join(out, "\n") + "\n"
+	}
+	line10 := Thread{ID: "t", Path: "f", OrigLine: 10, Side: "RIGHT"}
+	tests := []struct {
+		name     string
+		upstream map[string]string // the base branch moved on and r2 is on it; nil for r2 on r1
+		r2       map[string]string
+		thread   Thread
+		want     ThreadSpot
+	}{
+		{name: "left alone", r2: map[string]string{"f": ed(orig, 20, 20, "x")}, thread: line10, want: ThreadSpot{Path: "f", Line: 10}},
+		{name: "lines added above", r2: map[string]string{"f": ed(orig, 2, 1, "a", "b")}, thread: line10, want: ThreadSpot{Path: "f", Line: 12}},
+		{
+			name: "a range moved", r2: map[string]string{"f": ed(orig, 2, 2)},
+			thread: Thread{ID: "t", Path: "f", OrigStartLine: 8, OrigLine: 10}, want: ThreadSpot{Path: "f", StartLine: 7, Line: 9},
+		},
+		{
+			name: "its line changed", r2: map[string]string{"f": ed(orig, 10, 10, "x")}, thread: line10,
+			want: ThreadSpot{Path: "f", Line: 10, Changed: &LineChange{Old: []string{"10"}, Line: 10}},
+		},
+		{
+			name: "a line of its range deleted", r2: map[string]string{"f": ed(orig, 9, 9)},
+			thread: Thread{ID: "t", Path: "f", OrigStartLine: 8, OrigLine: 10},
+			want:   ThreadSpot{Path: "f", StartLine: 8, Line: 9, Changed: &LineChange{Old: []string{"8", "9", "10"}, Line: 10, StartLine: 8}},
+		},
+		{
+			name: "its lines deleted", r2: map[string]string{"f": ed(orig, 9, 11)}, thread: Thread{ID: "t", Path: "f", OrigStartLine: 9, OrigLine: 10},
+			want: ThreadSpot{Path: "f", Changed: &LineChange{Old: []string{"9", "10"}, Line: 10, StartLine: 9, Gone: true}},
+		},
+		{
+			name: "its file deleted", r2: map[string]string{"f": ""}, thread: line10,
+			want: ThreadSpot{Path: "f", Changed: &LineChange{Old: []string{"10"}, Line: 10, Gone: true}},
+		},
+		{name: "its file renamed", r2: map[string]string{"f": "", "h": ed(orig, 1, 0, "a")}, thread: line10, want: ThreadSpot{Path: "h", Line: 11}},
+		{
+			name: "the base branch moved its lines", upstream: map[string]string{"f": ed(orig, 1, 0, "u1", "u2", "u3")},
+			r2: map[string]string{"g": "g2\n"}, thread: line10, want: ThreadSpot{Path: "f", Line: 13},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newTestRepo(t)
+			base := g.commit(map[string]string{"f": orig, "g": "g\n"})
+			r1 := g.commit(map[string]string{"g": "g1\n"})
+			if tt.upstream != nil {
+				g.checkout(base)
+				g.commit(tt.upstream)
+			}
+			r2 := g.commit(tt.r2)
+			th := tt.thread
+			th.Commit = r1
+			spots, err := threadSpots(context.Background(), g.repo, r2, []Thread{th, {ID: "file", Path: "f", File: true, Commit: r1}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(spots, map[string]ThreadSpot{"t": tt.want}) {
+				t.Errorf("spots = %+v, want %+v", spots, tt.want)
+			}
+		})
+	}
+}

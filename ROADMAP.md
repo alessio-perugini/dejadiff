@@ -25,22 +25,22 @@ Sizes: S a few hours, M a day or two, L about a week.
 | [#1](https://github.com/alessio-perugini/dejadiff/issues/1) | [Take the reviewed mark from my latest GitHub review](#1-take-the-reviewed-mark-from-my-latest-github-review) | now | S | done |
 | [#2](https://github.com/alessio-perugini/dejadiff/issues/2) | [Add review requests, review decision, checks and conflicts to the inbox](#2-add-review-requests-review-decision-checks-and-conflicts-to-the-inbox) | now | M | done |
 | [#3](https://github.com/alessio-perugini/dejadiff/issues/3) | [Add keyboard shortcuts and a link to the line on GitHub](#3-add-keyboard-shortcuts-and-a-link-to-the-line-on-github) | now | S | done |
-| — | [Merge, update the branch and re-run failed jobs from dejadiff](#35-merge-update-the-branch-and-re-run-failed-jobs-from-dejadiff) | now | M | open |
-| — | [Run actions and jump to files from the command palette](#37-run-actions-and-jump-to-files-from-the-command-palette) | now | S | open |
+| — | [Merge, update the branch and re-run failed jobs from dejadiff](#35-merge-update-the-branch-and-re-run-failed-jobs-from-dejadiff) | now | M | done |
+| — | [Run actions and jump to files from the command palette](#37-run-actions-and-jump-to-files-from-the-command-palette) | now | S | done |
 | [#4](https://github.com/alessio-perugini/dejadiff/issues/4) | [Show GitHub review threads on the diff (read only)](#4-show-github-review-threads-on-the-diff-read-only) | next | M | done |
 | [#5](https://github.com/alessio-perugini/dejadiff/issues/5) | [Keep per-file Viewed across pushes and browsers](#5-keep-per-file-viewed-across-pushes-and-browsers) | next | M | done |
 | [#6](https://github.com/alessio-perugini/dejadiff/issues/6) | [Search the diff and filter its files by path](#6-search-the-diff-and-filter-its-files-by-path) | next | M | done |
 | [#7](https://github.com/alessio-perugini/dejadiff/issues/7) | [Expand the context around hunks](#7-expand-the-context-around-hunks) | next | M | done |
-| — | [Show review threads on the lines their code moved to](#33-show-review-threads-on-the-lines-their-code-moved-to) | next | M | open |
-| — | [Say what blocks each of my own pull requests](#34-say-what-blocks-each-of-my-own-pull-requests) | next | M | open |
+| — | [Show review threads on the lines their code moved to](#33-show-review-threads-on-the-lines-their-code-moved-to) | next | M | done |
+| — | [Say what blocks each of my own pull requests](#34-say-what-blocks-each-of-my-own-pull-requests) | next | M | done |
 | [#8](https://github.com/alessio-perugini/dejadiff/issues/8) | [Write review comments and submit a review from dejadiff](#8-write-review-comments-and-submit-a-review-from-dejadiff) | later | L | done |
 | [#9](https://github.com/alessio-perugini/dejadiff/issues/9) | [One review inbox across all watched repositories](#9-one-review-inbox-across-all-watched-repositories) | later | M | open |
 | [#10](https://github.com/alessio-perugini/dejadiff/issues/10) | [Show what came in from the base when a revision is rebased](#10-show-what-came-in-from-the-base-when-a-revision-is-rebased) | later | S | done |
 | [#11](https://github.com/alessio-perugini/dejadiff/issues/11) | [Notify on pushes and review requests](#11-notify-on-pushes-and-review-requests) | later | S | done |
 | [#12](https://github.com/alessio-perugini/dejadiff/issues/12) | [Dim moved code](#12-dim-moved-code) | later | M | done |
 | [#13](https://github.com/alessio-perugini/dejadiff/issues/13) | [Distribute dejadiff as a binary](#13-distribute-dejadiff-as-a-binary) | later | S | open |
-| — | [Read dependency updates at a glance](#36-read-dependency-updates-at-a-glance) | later | M | open |
-| — | [Show images, Markdown and notebooks as they look](#38-show-images-markdown-and-notebooks-as-they-look) | later | M | open |
+| — | [Read dependency updates at a glance](#36-read-dependency-updates-at-a-glance) | later | M | done |
+| — | [Show images and Markdown as they look](#38-show-images-and-markdown-as-they-look) | later | M | done |
 | [#14](https://github.com/alessio-perugini/dejadiff/issues/14) | [Summarize an interdiff with AI](#14-summarize-an-interdiff-with-ai) | bet | M | open |
 | [#15](https://github.com/alessio-perugini/dejadiff/issues/15) | [Shared multi-user deployment with GitHub OAuth](#15-shared-multi-user-deployment-with-github-oauth) | bet | L | open |
 | [#16](https://github.com/alessio-perugini/dejadiff/issues/16) | [GitLab and Bitbucket support](#16-gitlab-and-bitbucket-support) | bet | L | open |
@@ -548,7 +548,7 @@ Renovate and Dependabot open many pull requests whose diff is mostly a lock file
 - [x] A changed lock file shows its version changes as a table above the raw diff.
 - [x] Several selected pull requests can be approved at once, skipping those with failing checks.
 
-### 38 Show images, Markdown and notebooks as they look
+### 38 Show images and Markdown as they look
 
 Issue to open · size M
 

@@ -15,8 +15,8 @@ import {
 } from '@/components/ui/sidebar';
 import { useRepos } from '@/lib/repos';
 import { useHash } from '@/lib/router';
+import { openPalette } from './palette';
 import { useSidebarValue, useViewer } from './slots';
-import { openPalette } from './CommandPalette';
 
 // AppSidebar is the left column of every page: the brand, what the page
 // puts in it (a repository's inbox and saved views), the watched

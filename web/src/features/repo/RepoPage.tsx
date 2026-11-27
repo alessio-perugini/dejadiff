@@ -21,7 +21,7 @@ import { logins, viewerOf } from '@/lib/viewer';
 import type { Route } from '@/lib/router';
 import { lastRepoPage } from '../home/last';
 import { useKeyActions, say } from '../keys/registry';
-import { paletteItems } from '../shell/CommandPalette';
+import { usePaletteItems } from '../shell/palette';
 import { pollUpdates } from '../shell/updates';
 import { setPageTitle, useCrumbs, useSidebarContent } from '../shell/slots';
 import { ClosedTable, Pager, PagerCompact } from './Closed';
@@ -638,18 +638,14 @@ export function RepoPage({ route }: { route: Extract<Route, { name: 'repo' }> })
   useEffect(() => setPageTitle(`${key} · dejadiff`), [key]);
 
   // The palette offers the pull requests of the page.
-  useEffect(() => {
-    if (!data) return;
-    paletteItems.set(data.prs.map((p) => ({
-      id: `${key}#${p.number}`,
-      label: p.title,
-      hint: `#${p.number}`,
-      href: `#/pr/${owner}/${repo}/${p.number}`,
-      group: `Open pull requests of ${key}`,
-      keywords: [p.author, String(p.number)],
-    })));
-  }, [data, key, owner, repo]);
-  useEffect(() => () => paletteItems.set([]), []);
+  usePaletteItems(() => (data?.prs || []).map((p) => ({
+    id: `${key}#${p.number}`,
+    label: p.title,
+    hint: `#${p.number}`,
+    href: `#/pr/${owner}/${repo}/${p.number}`,
+    group: `Open pull requests of ${key}`,
+    keywords: [p.author, String(p.number), `#${p.number}`],
+  })));
 
   // :set idle=N lists the page again, since the server marks the idle rows
   // and is:stale keeps them by it.

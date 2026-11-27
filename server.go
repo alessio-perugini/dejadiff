@@ -74,6 +74,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/viewed", s.markViewed)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/viewed/sync", s.syncViewed)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/threads", s.reviewThreads)
+	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/threads/lines", s.threadLines)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/threads/{id}/resolve", s.resolveThread(true))
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/threads/{id}/unresolve", s.resolveThread(false))
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/checks", s.checks)
@@ -1396,6 +1397,53 @@ func (s *Server) reviewThreads(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string][]Thread{"threads": threads})
+}
+
+// maxThreadSpots bounds the review threads one ask for their lines takes.
+const maxThreadSpots = 1000
+
+// threadLines tells where the lines of review threads written on a commit
+// of the pull request are at the head of one of its revisions, to: the
+// right side of a diff that shows them under those lines (threadSpots). The
+// page sends the threads it read, the fields threadSpots reads of them, so
+// that nothing is asked of GitHub again; one on a commit no revision holds
+// is left out.
+func (s *Server) threadLines(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		To      string   `json:"to"`
+		Threads []Thread `json:"threads"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if !slices.ContainsFunc(pr.Revisions, func(rev Revision) bool { return !rev.Missing && rev.SHA == req.To }) {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("%q is not the head of a revision of %s", req.To, pr.Key()))
+		return
+	}
+	if len(req.Threads) > maxThreadSpots {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("expected at most %d threads", maxThreadSpots))
+		return
+	}
+	threads := slices.DeleteFunc(req.Threads, func(t Thread) bool {
+		_, ok := revisionOf(pr.Revisions, t.Commit)
+		return !ok
+	})
+	repo, err := s.tracker.Repo(r.Context(), pr.PRRef)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	spots, err := threadSpots(r.Context(), repo, req.To, threads)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]map[string]ThreadSpot{"spots": spots})
 }
 
 // resolveThread resolves a review thread of the pull request on GitHub, by

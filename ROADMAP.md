@@ -521,12 +521,13 @@ Renovate and Dependabot open many pull requests whose diff is mostly a lock file
 - `go.mod` and `package.json` stay as they are: they read well enough.
 - A lock file dejadiff can read opens on its table, the updated packages first, then the added and the removed; its raw diff stays closed under it until *Load diff*. `go.work.sum` and `npm-shrinkwrap.json` are read too, as `go.sum` and `package-lock.json`.
 - Major means the major number changes. A minor bump under 1.0 is not marked: `golang.org/x` modules bump theirs every month.
-- The server reads both blobs and compares the packages; the page asks once the file comes near the screen.
+- The server reads both blobs and compares the packages; the page asks once the file comes near the screen. GitHub's listing names an app without "[bot]", so the inbox rows say `bot` from the author's type.
+- Bulk *Approve* takes only rows synced at their head, as the review submit needs, and posts no draft comments.
 
 #### Done when
 
 - [x] A changed lock file shows its version changes as a table above the raw diff.
-- [ ] Several selected pull requests can be approved at once, skipping those with failing checks.
+- [x] Several selected pull requests can be approved at once, skipping those with failing checks.
 
 ### 38 Show images, Markdown and notebooks as they look
 

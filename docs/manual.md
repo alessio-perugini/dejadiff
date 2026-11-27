@@ -107,11 +107,15 @@ builder that keeps multi-platform images.
   every row shown, or none. A bar over the list then counts them and has
   *Snooze*, with the choices of a row's, *Unsnooze*, *Mark seen*, which
   marks each seen at its latest push as opening it does, so it leaves
-  *Updated since you looked* or *Not opened yet*, and *Clear*; `Esc` clears
-  too. An action that does not apply to some of the rows, as *Until its
-  checks pass* to one whose checks pass, *Unsnooze* to one not snoozed or
-  *Mark seen* to one seen already, leaves those out: the bar says *2 of 5*
-  next to it, and the message after it how many it skipped. The selection
+  *Updated since you looked* or *Not opened yet*, *Approve*, and *Clear*;
+  `Esc` clears too. *Approve* posts an approving review on GitHub for each
+  pull request a bot opened (Dependabot, Renovate or another app) whose
+  checks pass, at the push dejadiff synced; it asks first, saying how many,
+  and never takes one a person opened, yours included. An action that does
+  not apply to some of the rows, as *Until its checks pass* to one whose
+  checks pass, *Unsnooze* to one not snoozed, *Mark seen* to one seen
+  already or *Approve* to one with failing checks, leaves those out: the
+  bar says *2 of 5* next to it, and the message after it how many it skipped. The selection
   stays while the rows do, through a sort, a filter or a fold, and keeps
   only the ones still shown.
   The nav on the left lists the sections, and a click on one shows it

@@ -1516,6 +1516,41 @@ func (g *GitHub) restIfChanged(ctx context.Context, etag string, out any, elems 
 	return resp.Header.Get("ETag"), nil
 }
 
+// Markdown is text rendered as HTML by GitHub, in its gfm mode with the
+// repository as context, so references to its issues and commits link. It
+// changes nothing, though it is a POST: GitHub takes the text in the body.
+func (g *GitHub) Markdown(ctx context.Context, owner, repo, text string) (string, error) {
+	body, err := json.Marshal(map[string]string{"text": text, "mode": "gfm", "context": owner + "/" + repo})
+	if err != nil {
+		return "", err
+	}
+	u, err := url.JoinPath(g.restEndpoint, "markdown")
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body)) //nolint:gosec // G704: the host is GitHub's API
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "bearer "+g.token)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := g.client.Do(req) //nolint:gosec // G704: see the request above
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return "", &statusError{code: resp.StatusCode, msg: fmt.Sprintf("github: %s: %s", resp.Status, bytes.TrimSpace(msg))}
+	}
+	html, err := io.ReadAll(io.LimitReader(resp.Body, maxMarkdownHTML))
+	return string(html), err
+}
+
+// maxMarkdownHTML caps the HTML of a rendered file that dejadiff reads.
+const maxMarkdownHTML = 16 << 20
+
 // PRChange is what GitHub has of a pull request now, by the ETag of an
 // earlier answer: Changed is false when GitHub answered that nothing changed
 // since, and then Head and UpdatedAt are not read.

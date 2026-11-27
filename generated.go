@@ -170,6 +170,7 @@ func (r *Repo) ChangesMarked(ctx context.Context, from, to string, o DiffOptions
 	}
 	for i, f := range files {
 		files[i].Generated = generated[[2]string{f.Old, f.New}]
+		files[i].Deps = !f.Binary && lockParser(gitPath(f.New)) != nil
 	}
 	if err := r.markMoved(ctx, from, to, o, files); err != nil {
 		return nil, err

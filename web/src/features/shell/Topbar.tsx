@@ -7,8 +7,8 @@ import { Kbd } from '@/components/ui/kbd';
 import { Separator } from '@/components/ui/separator';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { cn } from '@/lib/utils';
-import { openPalette } from './CommandPalette';
 import { openHelp } from './help';
+import { openPalette } from './palette';
 import { type Crumb, useCrumbsValue, useHeaderActionsValue } from './slots';
 import { ThemeMenu } from './ThemeMenu';
 import { UpdatesMenu } from './UpdatesMenu';
@@ -42,13 +42,13 @@ export function Topbar() {
           className="hidden h-8 w-64 items-center gap-2 rounded-md border bg-muted/40 px-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent md:inline-flex"
         >
           <Search className="size-4" />
-          <span>Open or jump to</span>
+          <span>Run, open or jump to</span>
           <span className="ml-auto flex gap-1">
             <Kbd>⌘</Kbd>
             <Kbd>K</Kbd>
           </span>
         </button>
-        <Button variant="ghost" size="icon-sm" className="md:hidden" aria-label="Open or jump to" onClick={openPalette}>
+        <Button variant="ghost" size="icon-sm" className="md:hidden" aria-label="Run, open or jump to" onClick={openPalette}>
           <Search />
         </Button>
         <Button variant="ghost" size="icon-sm" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onClick={openHelp}>

@@ -1019,6 +1019,9 @@ builder that keeps multi-platform images.
   diff of a stack has no links: GitHub has no diff of it.
 - **Keys, as in vim**: every page works from the keyboard. `?` lists the
   keys, or the button in the top bar does.
+- **Command palette**: `Ctrl-K` (`Cmd-K` on a Mac) or the box in the
+  top bar runs what the page offers, goes to a file or a revision, and
+  opens a pull request or a repository (see *Keys*).
 
 ## Keys
 
@@ -1032,6 +1035,31 @@ screen, leaves them out, and the *Keys* button and the keys spelled under
 the *Compare* menu too.
 While the command line asks for a command or a search it turns into a text
 box, and after `:` it names the usual commands until you type.
+
+The command palette, `Ctrl-K` (`Cmd-K` on a Mac) or the box in the top
+bar, finds what the keys do without knowing them: one list in groups,
+filtered by what you type, with no prefix to learn.
+
+- *Actions*: every key `?` lists that works on the page shown, with the key
+  at the right, so the palette teaches the keys, and `:w`, `:wq` and `:q`.
+  On a pull request, the actions of the ⋯ menus too: *Sync with GitHub*
+  (`:e!`), *Copy checkout command*, *Local clone…*, the *Snooze* choices or
+  *Unsnooze*, and *Ask … for a review again* for each reviewer the header
+  offers it for. `go`, in the list, opens the file in view in your editor.
+  Picking one runs it as its key does, once the palette has closed.
+- *Files*: on a pull request, the files of the diff shown, by their path:
+  the letters typed in order are enough, `srvgo` finds `server.go`, a
+  match in the file's name comes before one in its folders, and the files
+  not ticked *Viewed* before the others. Picking one opens it and puts it
+  under the bars, from *Conversations* too.
+- *Revisions*: the comparisons of the *Compare* menu that apply, as *Since
+  your review*, then each revision, the latest first, as what its push
+  changed.
+- Then the open pull requests of the list, by title, number or author, and
+  the watched repositories; a pull request or a repository typed as
+  `owner/repo#123`, `owner/repo` or a GitHub URL opens directly.
+
+A key typed matches its action first, in its case: `K` is not `k`.
 
 - **Moving**: `j`/`k` go to the next or previous item: a pull request of the
   list or the header of a folded section, a file of the diff, a commit of

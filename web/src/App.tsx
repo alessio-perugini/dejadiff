@@ -8,7 +8,7 @@ import { takeArrival } from './features/repo/queue';
 import { AppShell } from './features/shell/AppShell';
 import { onKey, resetKeys } from './features/keys/keys';
 import { say } from './features/keys/registry';
-import { paletteOpen } from './features/shell/CommandPalette';
+import { paletteOpen } from './features/shell/palette';
 
 export function App() {
   useThemeSync();

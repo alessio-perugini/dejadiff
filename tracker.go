@@ -122,6 +122,10 @@ type PR struct {
 	NodeID string `json:"nodeId,omitempty"`
 	// Review is the review the user is writing, kept until it is posted to GitHub.
 	Review Review `json:"review,omitzero"`
+	// CodeOwners are the code owners of the files of its whole diff, as
+	// CODEOWNERS names them, when the page of the pull request last read
+	// them: the list names them first among the reviewers it waits for.
+	CodeOwners []string `json:"codeOwners,omitempty"`
 }
 
 // Review is a review of a pull request being written: its own text and its

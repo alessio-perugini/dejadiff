@@ -107,6 +107,8 @@ export interface PR {
   viewedCommits?: string[];
   nodeId?: string;
   review?: { body?: string; drafts?: Draft[] };
+  // codeOwners are the code owners of its files, as the page last read them.
+  codeOwners?: string[];
   [key: string]: unknown;
 }
 
@@ -136,6 +138,8 @@ export interface PRSummary {
   // last 20, and waitingAt is when the latest of their last comments came.
   waiting?: number;
   waitingAt?: string;
+  // changesBy are the reviewers whose verdict asks for changes.
+  changesBy?: string[];
 }
 
 // JiraLink is a Jira ticket a pull request names and its page, when

@@ -1024,3 +1024,30 @@ func TestCannotWrite(t *testing.T) {
 		})
 	}
 }
+
+func TestChangesBy(t *testing.T) {
+	tests := []struct {
+		name   string
+		answer string
+		want   []string
+	}{
+		{name: "no verdict", answer: `{"nodes":[]}`},
+		{
+			name: "only those asking for changes",
+			answer: `{"nodes":[{"author":{"login":"alice"},"state":"APPROVED"},{"author":{"login":"bob"},"state":"CHANGES_REQUESTED"},` +
+				`{"author":null,"state":"CHANGES_REQUESTED"},{"author":{"login":"carol"},"state":"CHANGES_REQUESTED"}]}`,
+			want: []string{"bob", "carol"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var v gqlVerdicts
+			if err := json.Unmarshal([]byte(tt.answer), &v); err != nil {
+				t.Fatal(err)
+			}
+			if got := v.changesBy(); !slices.Equal(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

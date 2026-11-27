@@ -287,6 +287,9 @@ type openRow struct {
 	Stale bool `json:"stale,omitempty"`
 	// Jira are the Jira tickets its title and head branch name.
 	Jira []JiraLink `json:"jira,omitempty"`
+	// Blocker is what comes next for a pull request of the viewer's own, in
+	// a listing GitHub gave: dejadiff's own summaries lack who is asked.
+	Blocker *Blocker `json:"blocker,omitempty"`
 }
 
 // listed is a tracked pull request as the list sends it: its revisions
@@ -738,6 +741,14 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 		row.AskedAt = askedAt(sum, row.Asks, filter.me)
 		row.Status = prStatus(sum, row.Tracked, filter.me, row.Asks)
 		row.Stale = filter.idle(sum, row.Status == "snoozed", time.Now())
+		if row.Status == "mine" && listed {
+			var owners []string
+			if row.Tracked != nil {
+				owners = row.Tracked.CodeOwners
+			}
+			b := blocker(sum, owners)
+			row.Blocker = &b
+		}
 		row.Jira = s.jira.Links(sum.Title, sum.HeadRef)
 		// The counts leave out the pull requests waiting for an effort
 		// estimate, as the rows do, until a sync sizes them.
@@ -766,6 +777,10 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resp.Unestimated = append(resp.Unestimated, sortRows(rows, q.Get("sort"), filter.sinceReview)...)
+	// Unless sorted otherwise, Your pull requests go by what blocks them.
+	if q.Get("sort") == "" {
+		sortMine(rows)
+	}
 	resp.Total = len(rows)
 	if filter.grouped {
 		// Grouped, one page has the first SectionRows of each status, in
@@ -1262,7 +1277,30 @@ func (s *Server) reviewers(w http.ResponseWriter, r *http.Request) {
 			resp.Owners = ownerApprovals(r.Context(), s.tracker.gh, repo, pr, reviewers)
 		}
 	}
+	s.keepCodeOwners(pr, resp.Owners)
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// keepCodeOwners stores the code owners of the pull request's files, as
+// owners tells them, for the list to name them first among the reviewers
+// it waits for: only the files tell them, which only the page reads. It
+// keeps what it had when they could not be read.
+func (s *Server) keepCodeOwners(pr PR, owners *OwnerApprovals) {
+	if owners != nil && owners.Error != "" {
+		return
+	}
+	var names []string
+	if owners != nil {
+		for _, set := range owners.Sets {
+			names = union(names, set.Names)
+		}
+	}
+	if slices.Equal(names, pr.CodeOwners) {
+		return
+	}
+	if _, err := s.store.Update(pr.Key(), func(p *PR) { p.CodeOwners = names }); err != nil {
+		log.Printf("store %s code owners: %v", pr.Key(), err)
+	}
 }
 
 // requestReview asks GitHub for the review of a reviewer again, by login, a

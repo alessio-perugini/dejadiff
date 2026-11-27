@@ -101,6 +101,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/lines", s.fileLines)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/blob", s.blob)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/markdown", s.markdown)
+	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/deps", s.lockChanges)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/search", s.searchDiff)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/rangediff", s.rangeDiff)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/base", s.base)
@@ -2341,6 +2342,33 @@ func (s *Server) fileLines(w http.ResponseWriter, r *http.Request) {
 		Total int      `json:"total"`
 		Lines []string `json:"lines"`
 	}{total, lines})
+}
+
+// lockChanges lists the packages whose versions a lock file changes, from
+// its blob old to its blob new, as the diff listed them, for the table over
+// its raw diff. The path says which format it is.
+func (s *Server) lockChanges(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	p := gitPath(q.Get("path"))
+	if !shaRe.MatchString(q.Get("old")) || !shaRe.MatchString(q.Get("new")) || lockParser(p) == nil {
+		writeError(w, http.StatusBadRequest, errors.New("expected the path of a lock file dejadiff reads, and its old and new blobs"))
+		return
+	}
+	repo, err := s.tracker.Repo(r.Context(), pr.PRRef)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	changes, err := repo.LockChanges(r.Context(), p, q.Get("old"), q.Get("new"))
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"changes": changes})
 }
 
 // patches diffs the asked files the way the file list paired them: a renamed

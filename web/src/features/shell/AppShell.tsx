@@ -8,6 +8,7 @@ import { HelpDialog } from '../keys/HelpDialog';
 import { AppSidebar } from './AppSidebar';
 import { CloneDialog } from './CloneDialog';
 import { CommandPalette } from './CommandPalette';
+import { LandingDialog } from './LandingDialog';
 import { Topbar } from './Topbar';
 
 // AppShell lays out every page: the sidebar, the top bar and the page. The
@@ -28,6 +29,7 @@ export function AppShell({ pr, children }: { pr: boolean; children: ReactNode })
         <CommandPalette />
         <HelpDialog />
         <CloneDialog />
+        <LandingDialog />
         <Toaster position="bottom-right" />
       </SidebarProvider>
     </TooltipProvider>

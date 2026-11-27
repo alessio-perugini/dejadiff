@@ -1547,11 +1547,13 @@ func (g *GitHub) restIfChanged(ctx context.Context, etag string, out any, elems 
 	return resp.Header.Get("ETag"), nil
 }
 
-// Markdown is text rendered as HTML by GitHub, in its gfm mode with the
-// repository as context, so references to its issues and commits link. It
-// changes nothing, though it is a POST: GitHub takes the text in the body.
-func (g *GitHub) Markdown(ctx context.Context, owner, repo, text string) (string, error) {
-	body, err := json.Marshal(map[string]string{"text": text, "mode": "gfm", "context": owner + "/" + repo})
+// Markdown is the text of a file rendered as HTML by GitHub, in its markdown
+// mode, as its file view renders one: the gfm mode is for comments and makes
+// every line break a <br>, which breaks the paragraphs of a hard-wrapped
+// document. It changes nothing, though it is a POST: GitHub takes the text in
+// the body.
+func (g *GitHub) Markdown(ctx context.Context, text string) (string, error) {
+	body, err := json.Marshal(map[string]string{"text": text, "mode": "markdown"})
 	if err != nil {
 		return "", err
 	}

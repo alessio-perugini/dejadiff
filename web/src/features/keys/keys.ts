@@ -1,11 +1,12 @@
 import { escaped } from '@/lib/format';
+import { brief, keysOn } from '@/lib/palette';
 import { prefs, setPref } from '@/lib/prefs';
 import { targetHash } from '@/lib/router';
 import { ALGORITHMS, ENGINE_COMMANDS, ENGINES, enginesStore } from '@/lib/server-info';
 import { Store } from '@/lib/store';
 import { DIFF_THEMES, THEMES } from '@/lib/theme';
 import { walkQueue } from '../repo/queue';
-import { paletteOpen } from '../shell/CommandPalette';
+import { addPaletteItems, paletteOpen } from '../shell/palette';
 import { helpOpen } from '../shell/help';
 import { ask, type KeyActions, pageActions, say } from './registry';
 
@@ -97,8 +98,21 @@ export const NATIVE: [string, string][] = [
   ['Tab', 'Every other control, Shift-Tab back; Space and Enter use it'],
   ['Esc', 'Leave a text box or a list box, close a picker, drop a count; on the list, select none'],
   ['C-Enter', 'In the box of a review comment, save the draft (Cmd-Enter on a Mac)'],
-  ['C-k', 'Open or jump to a pull request or a repository (Cmd-K on a Mac)'],
+  ['C-k', 'The command palette: run an action, go to a file or a revision, open a pull request or a repository (Cmd-K on a Mac)'],
 ];
+
+// The palette lists under Actions the keys that work on the page shown, and
+// the commands that act with no argument, each with its key: picking one
+// runs it as typing it does.
+const PALETTE_COMMANDS = new Set([':w', ':wq', ':q']);
+addPaletteItems(() => [
+  ...keysOn(KEYS, onWhat()).map(([keys, , what, run]) => ({
+    id: `key ${keys}`, group: 'Actions', label: brief(what), title: what, keywords: [what], key: keys, run: () => run(1, false),
+  })),
+  ...COMMANDS.filter(([c]) => PALETTE_COMMANDS.has(c)).map(([c, what]) => ({
+    id: `command ${c}`, group: 'Actions', label: brief(what), title: what, keywords: [what], key: c, run: () => command(c.slice(1)),
+  })),
+]);
 
 const CTRL_KEYS = new Set(['C-d', 'C-u', 'C-o', 'C-i']);
 const PREFIXES = new Set(['g', 'z', '[', ']']);

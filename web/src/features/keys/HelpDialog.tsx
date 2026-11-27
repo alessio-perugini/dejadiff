@@ -1,11 +1,10 @@
 import { Fragment } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Kbd } from '@/components/ui/kbd';
+import { keyLabel } from '@/lib/palette';
 import { useStore } from '@/lib/store';
 import { helpOpen } from '../shell/help';
 import { COMMANDS, COMPARE_KEYS, KEYS, NATIVE } from './keys';
-
-const keyLabel = (k: string) => k.replace(/^C-/, 'Ctrl-');
 
 function Rows({ title, rows, command = false }: { title: string; rows: [string, string][]; command?: boolean }) {
   return (

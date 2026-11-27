@@ -1468,6 +1468,24 @@
 :where(.pr-page, .pr-pop) .gen-divider::after { content: ""; flex: 1; border-top: 1px solid var(--o-hairline); }
 :where(.pr-page, .pr-pop) .gen-divider[hidden] { display: none; }
 
+/* A lock file's packages: a table over its raw diff, old versions in the
+   deletion's colour and new ones in the addition's, a major bump tinted as
+   a warning. A long one scrolls in a box of its own, its head kept. */
+:where(.pr-page, .pr-pop) .file-deps { padding: 8px var(--row-px) 10px; border-bottom: 1px solid var(--o-hairline); font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .file.collapsed .file-deps { display: none; }
+:where(.pr-page, .pr-pop) .file-deps .file-note { padding: 0; }
+:where(.pr-page, .pr-pop) .dep-count { margin-bottom: 4px; color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .dep-scroll { max-height: 24em; overflow: auto; }
+:where(.pr-page, .pr-pop) table.deps { border-collapse: collapse; font-family: var(--mono); }
+:where(.pr-page, .pr-pop) table.deps th { position: sticky; top: 0; padding: 0 16px 2px 0; background: var(--o-bg); color: var(--o-muted); font: 600 var(--fs-xs)/1.6 var(--sans); text-align: left; }
+:where(.pr-page, .pr-pop) table.deps td { padding: 1px 16px 1px 0; white-space: nowrap; vertical-align: baseline; }
+:where(.pr-page, .pr-pop) table.deps .dep-old { color: var(--o-del-fg); }
+:where(.pr-page, .pr-pop) table.deps .dep-new { color: var(--o-add-fg); }
+:where(.pr-page, .pr-pop) table.deps .dep-arrow { padding-right: 8px; color: var(--o-muted); }
+:where(.pr-page, .pr-pop) table.deps .dep-none { color: var(--o-muted); }
+:where(.pr-page, .pr-pop) table.deps .tag { font-family: var(--sans); }
+:where(.pr-page, .pr-pop) .tag.major { margin-left: 6px; border-color: color-mix(in srgb, var(--o-warn-fg) 35%, transparent); background: color-mix(in srgb, var(--o-warn-fg) 12%, var(--o-bg)); color: var(--o-fg); }
+
 /* ---------- code owners ----------
 
    A file's code owners are a run of text in its header, yours lit: you or

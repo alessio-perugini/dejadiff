@@ -11,6 +11,7 @@
 import syntax from '@/lib/syntax.js';
 import { EDITOR_NOTE, editorLink } from '@/lib/editor';
 import { mineWhy } from '@/lib/owners';
+import { depsCount } from '@/lib/deps';
 import {
   again,
   api,
@@ -338,12 +339,13 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   let budget = AUTO_OPEN_TOTAL;
   const sections = files.map((f) => {
     const lines = f.add + f.del;
-    // Generated files start closed and are fetched once opened, like GitHub's "Load diff".
-    const autoOpen = !f.generated && lines <= AUTO_OPEN_FILE && budget > 0;
-    if (autoOpen) budget -= lines;
+    // Generated files start closed and are fetched once opened, like GitHub's
+    // "Load diff"; a lock file whose packages can be listed opens on them.
+    const autoOpen = f.generated ? Boolean(f.deps) : lines <= AUTO_OPEN_FILE && budget > 0;
+    if (autoOpen && !f.generated) budget -= lines;
     const conflict = (conflicted.has(f.new) && 'Did not replay cleanly onto the new base: the left side holds conflict markers')
       || (replayed.has(f.new) && 'Did not replay cleanly onto the pull request below: the right side holds conflict markers, or the side git kept');
-    const section = fileSection(f, { viewed, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves, owners, inGroup: Boolean(groups), lines: lineSource(page, d), onViewed: countViewed, comments, most, gitHub,
+    const section = fileSection(f, { viewed, autoOpen, conflict, near, loader, previous: previous.get(fileKey(f)), prTag, moves, owners, inGroup: Boolean(groups), lines: lineSource(page, d), deps: depsSource(page), onViewed: countViewed, comments, most, gitHub,
       again: !viewed.has(f) && Boolean(viewed.before?.(f)), baseTouched: touched.has(f.new) });
     section.triage = () => triage(f);
     sectionOf.set(f, section);
@@ -936,12 +938,14 @@ const BASE_TOUCHED = 'The base branch changed this file too between the two revi
 // fileSection is one file of a diff. Its header and body are built when it
 // first comes near the screen or is jumped to: until then a file costs one
 // empty element, however many files the diff has.
-function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previous, prTag, moves, owners, inGroup, lines, onViewed, comments, most = 1, again = false, baseTouched = false, gitHub }) {
+function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previous, prTag, moves, owners, inGroup, lines, deps, onViewed, comments, most = 1, again = false, baseTouched = false, gitHub }) {
   const wasViewed = marks.has(f);
   // What the file stands for before it is drawn: its height when this diff
   // was last drawn, else a guess from its line counts.
+  // A generated lock file shows its packages, not its lines, until asked.
   const estimate = previous?.open && previous.height > 60 ? previous.height - sizes.closedFile
-    : Math.min(sizes.line * Math.ceil((f.add + f.del) * 1.3 + 4), 200000);
+    : f.deps && f.generated ? sizes.line * 12
+      : Math.min(sizes.line * Math.ceil((f.add + f.del) * 1.3 + 4), 200000);
   const name = f.old !== f.new ? `${f.old} → ${f.new}` : f.new;
   // The keys put the focus on the file, so Enter opens and closes it.
   const section = el('section', { class: f.generated ? 'file collapsed generated' : 'file collapsed', tabindex: '-1' });
@@ -975,17 +979,42 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
   };
   let body = null;
   let notes = null; // the review threads on the file and your drafts for it
+  // A lock file's packages, listed over its raw diff, which a generated one
+  // loads only when asked (rawWanted).
+  let depsBox = null;
+  let rawWanted = !f.generated;
   let li = null;
   let ticked = wasViewed; // Viewed as its box shows it, before the server answers
   let loadHint = null;
   let fold = null;
-  let state = 'idle'; // idle, loading, shown
+  let state = 'idle'; // idle, loading, shown, or held: a lock file's raw diff waits for Load diff
   let isNear = false;
   let onShown = null; // a jump to a line, waiting for the patch to be drawn
   const isOpen = () => !section.classList.contains('collapsed');
   const show = async () => {
     if (!body || state !== 'idle' || !isOpen()) return;
     loadHint?.remove();
+    if (depsBox && !depsBox.dataset.asked) {
+      depsBox.dataset.asked = '1';
+      drawDeps(depsBox, f, deps);
+    }
+    if (depsBox && !rawWanted) {
+      state = 'held';
+      body.style.minHeight = '';
+      body.drawsLine = () => false;
+      body.replaceChildren(el('div', { class: 'file-note' }, el('button', {
+        class: 'linkish load-diff',
+        type: 'button',
+        'data-key': `raw:${f.new}`,
+        onclick: () => {
+          rawWanted = true;
+          state = 'idle';
+          show();
+        },
+      }, 'Load diff'), ' · the raw diff of the lock file'));
+      drawComments();
+      return;
+    }
     // Until the diff is drawn, a thread on a line waits for it; a file that
     // draws no line lists it over the file.
     if (f.binary) {
@@ -1124,7 +1153,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     const big = !f.generated && f.add + f.del > AUTO_OPEN_FILE && el('span', { class: 'tag', title: 'Big diffs start closed; open it to load it' }, 'large');
     // A click anywhere on the header opens the file; the button says so, and
     // the chevron is a button for the keyboard.
-    loadHint = f.generated ? el('button', { class: 'linkish load-diff', type: 'button' }, 'Load diff') : null;
+    loadHint = f.generated && !f.deps ? el('button', { class: 'linkish load-diff', type: 'button' }, 'Load diff') : null;
     fold = el('button', { class: 'fold', type: 'button', title: 'Open or close the file (za)', 'aria-label': `Open or close ${name}`,
       'aria-expanded': String(isOpen()) }, el('span', { class: 'chevron' }));
     // Comment writes a comment on the whole file; its click opens no file.
@@ -1199,7 +1228,8 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
         if (!threadAct(comments.page, button)) draftAct(comments.page, button.closest('[data-draft]')?.dataset.draft, button.dataset.act);
       },
     });
-    section.append(head, notes, body);
+    depsBox = f.deps ? el('div', { class: 'file-deps' }) : null;
+    section.append(head, notes, ...(depsBox ? [depsBox] : []), body);
     drawComments();
   };
   // drawComments lists, between the header and the body, the review threads
@@ -1864,6 +1894,39 @@ function chunkTable(model, chunk) {
   const cols = model.split ? '<col class="c-ln"><col><col class="c-ln"><col>' : '<col class="c-ln"><col class="c-ln"><col>';
   const layout = model.split ? 'split' : model.whole ? `unified whole-side ${model.whole}` : 'unified';
   return `<table class="diff ${layout}"><colgroup>${cols}</colgroup><tbody>${rows.join('')}</tbody></table>`;
+}
+
+// depsSource is how the package changes of a lock file are fetched, by its
+// blobs on both sides, so any diff of the pull request's mirror can ask.
+function depsSource(page) {
+  return (f) => api(`${prPath(page.pr)}/deps?${new URLSearchParams({ path: f.new, old: f.oldBlob, new: f.blob })}`);
+}
+
+// drawDeps lists in box the packages whose versions a lock file changes, as
+// a table: name, old version and new one, the major bumps marked.
+async function drawDeps(box, f, fetchDeps) {
+  box.replaceChildren(el('div', { class: 'file-note' }, 'Reading its packages…'));
+  let changes;
+  try {
+    ({ changes } = await fetchDeps(f));
+  } catch (err) {
+    box.replaceChildren(el('div', { class: 'file-note error' }, `Could not read its packages: ${err.message}`));
+    return;
+  }
+  // A lock file may keep several versions of a package: one of them may go
+  // or come while the others stay, which a dash says.
+  const versions = (vs) => (vs?.length ? vs.join(', ')
+    : el('span', { class: 'dep-none', title: 'Its other versions stay in the lock file' }, '—'));
+  const rows = changes.map((c) => el('tr', { class: `dep-${c.change}` },
+    el('td', { class: 'dep-name' }, c.name),
+    el('td', { class: 'dep-old' }, c.change === 'added' ? el('span', { class: 'tag' }, 'added') : versions(c.old)),
+    el('td', { class: 'dep-arrow', 'aria-hidden': 'true' }, '→'),
+    el('td', { class: 'dep-new' }, c.change === 'removed' ? el('span', { class: 'tag' }, 'removed') : versions(c.new),
+      c.major && el('span', { class: 'tag major', title: 'The major version changes: it may break compatibility' }, 'major'))));
+  box.replaceChildren(el('div', { class: 'dep-count' }, depsCount(changes)),
+    ...(rows.length ? [el('div', { class: 'dep-scroll' }, el('table', { class: 'deps' },
+      el('thead', {}, el('tr', {}, el('th', {}, 'Package'), el('th', {}, 'From'), el('th', { 'aria-hidden': 'true' }), el('th', {}, 'To'))),
+      el('tbody', {}, rows)))] : []));
 }
 
 // lineSource is how the lines of a file are fetched for its expanders: from

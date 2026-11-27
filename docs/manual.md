@@ -770,6 +770,16 @@ builder that keeps multi-platform images.
   the file tree counts every file, as the tab does, and only the lines
   written by hand, its title the generated ones'. The *View*
   menu's row is off on a diff with no generated files.
+- **Dependency updates**: a changed lock file that keeps one entry per
+  package version (`go.sum`, `package-lock.json`, `yarn.lock`,
+  `pnpm-lock.yaml`, `Cargo.lock`, `uv.lock`, `poetry.lock`) opens on a
+  table of the packages it changes: name, old version → new version, or
+  *added* and *removed*, the updated ones first, a major bump marked. Its
+  raw diff stays closed under the table until *Load diff*. A dash stands
+  for a side with no version of its own, when the lock file keeps several
+  versions of a package and only one of them goes or comes. Other lock
+  files keep their raw diff alone, and `go.mod` and `package.json` read
+  well enough as they are.
 - **Code owners**: the files of a diff come by code owner, after the
   CODEOWNERS file GitHub reads (`.github/CODEOWNERS`, else `CODEOWNERS`,
   else `docs/CODEOWNERS`) on the base branch as it was at the latest push,

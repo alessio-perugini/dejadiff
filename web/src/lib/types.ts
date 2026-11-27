@@ -136,6 +136,8 @@ export interface PRSummary {
   // last 20, and waitingAt is when the latest of their last comments came.
   waiting?: number;
   waitingAt?: string;
+  // bot is set when an app opened it, as Dependabot or Renovate.
+  bot?: boolean;
 }
 
 // JiraLink is a Jira ticket a pull request names and its page, when

@@ -148,6 +148,9 @@ type PRSummary struct {
 	// WaitingAt is when the latest of their last comments came.
 	Waiting   int       `json:"waiting,omitempty"`
 	WaitingAt time.Time `json:"waitingAt,omitzero"`
+	// Bot is set when an app opened it, as Dependabot or Renovate: GitHub
+	// names it without the "[bot]" its REST API adds.
+	Bot bool `json:"bot,omitempty"`
 }
 
 // reviewsField selects the latest reviews that approved or requested changes,
@@ -201,7 +204,7 @@ var pullRequestQuery = `query($owner: String!, $repo: String!, $number: Int!, $c
 // summaryFragment selects a row of the pull request lists.
 const summaryFragment = `
 fragment Summary on PullRequest {
-  number title url state isDraft updatedAt author { login } baseRefName headRefName headRefOid isCrossRepository
+  number title url state isDraft updatedAt author { login __typename } baseRefName headRefName headRefOid isCrossRepository
   labels(first: 50) { nodes { name color } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   reviewDecision mergeable
@@ -276,7 +279,7 @@ type gqlSummary struct {
 func (n gqlSummary) summary(trunk string) PRSummary {
 	sum := PRSummary{
 		Number: n.Number, Title: n.Title, URL: n.URL, State: n.State, Draft: n.IsDraft,
-		Author: login(n.Author), UpdatedAt: n.UpdatedAt, BaseRef: n.BaseRefName, HeadRef: n.HeadRefName, HeadOID: n.HeadRefOid,
+		Author: login(n.Author), Bot: n.Author != nil && n.Author.Typename == "Bot", UpdatedAt: n.UpdatedAt, BaseRef: n.BaseRefName, HeadRef: n.HeadRefName, HeadOID: n.HeadRefOid,
 		Labels: n.Labels.Nodes, CI: n.Commits.checks(), ForcePushes: n.TimelineItems.FilteredCount,
 		ReviewDecision: n.ReviewDecision, Mergeable: n.Mergeable,
 		CrossRepo: n.IsCrossRepository, DefaultHead: !n.IsCrossRepository && n.HeadRefName == trunk,
@@ -287,7 +290,12 @@ func (n gqlSummary) summary(trunk string) PRSummary {
 	return sum
 }
 
-type gqlLogin struct{ Login string }
+// gqlLogin is an actor by its login; Typename is "Bot" for an app, when
+// the query asks for it.
+type gqlLogin struct {
+	Login    string
+	Typename string `json:"__typename"`
+}
 
 // reviewRequestsField selects who GitHub waits for a review from.
 const reviewRequestsField = `reviewRequests(first: 100) { nodes { requestedReviewer {

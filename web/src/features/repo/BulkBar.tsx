@@ -1,9 +1,10 @@
-import { AlarmClock, AlarmClockOff, ChevronDown, Eye, X } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, Check, ChevronDown, Eye, X } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { api, prPath } from '@/lib/api';
+import { approvals } from '@/lib/deps';
 import { num, plural } from '@/lib/format';
 import { choices, skipped, split } from '@/lib/selection';
 import { snooze, snoozes } from '@/lib/snooze';
@@ -61,6 +62,7 @@ export function BulkBar({ owner, repo, rows, onClear, onDone }: {
   const sleeping = split(rows, (row) => row.sum.status === 'snoozed');
   const seeing = split(rows, (row) => synced(row) && unseen(row));
   const notSynced = seeing.skip.filter((row) => !synced(row)).length;
+  const approving = approvals(rows, (row) => row.sum, synced);
   const of = (n: number) => (n < rows.length ? `${num(n)} of ${num(rows.length)}` : '');
 
   return (
@@ -125,6 +127,28 @@ export function BulkBar({ owner, repo, rows, onClear, onDone }: {
         <Eye />
         Mark seen
         {seeing.apply.length > 0 && seeing.skip.length > 0 && <span className="text-xs text-muted-foreground tabular-nums">{of(seeing.apply.length)}</span>}
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        data-key="bulk-approve"
+        disabled={busy || !approving.apply.length}
+        title={approving.apply.length ? 'Approve on GitHub the ones a bot opened whose checks pass'
+          : 'None of them was opened by a bot with its checks passing and synced at its head'}
+        onClick={() => {
+          const n = approving.apply.length;
+          const them = n === 1 ? ['It was', 'its'] : ['They were', 'their'];
+          if (!confirm(`Approve ${plural(n, 'pull request')} on GitHub? ${them[0]} opened by a bot and ${them[1]} checks pass.`
+            + (approving.skips ? `\n\nThe others are left out${approving.skips}.` : ''))) return;
+          run(approving.apply, 'Approved', approving.skips, (row) => api(`${prPath(ref(row))}/review/submit`, {
+            method: 'POST',
+            body: { event: 'APPROVE', body: '', drafts: [], head: row.sum.headOid },
+          }));
+        }}
+      >
+        <Check />
+        Approve
+        {approving.apply.length > 0 && approving.skip.length > 0 && <span className="text-xs text-muted-foreground tabular-nums">{of(approving.apply.length)}</span>}
       </Button>
       <Button variant="ghost" size="sm" data-key="bulk-clear" className="ml-auto text-muted-foreground" title="Select none (Esc)" onClick={onClear}>
         <X />

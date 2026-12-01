@@ -33,6 +33,17 @@ func TestIgnoreComments(t *testing.T) {
 		{path: "slash/deref.c", old: "void f() {\n  *p = 1;\n}\n", new: "void f() {\n  *p = 2;\n}\n", want: &[2]int{1, 1}},
 		{path: "slash/include.h", old: "#include <a.h>\n#define X 1\n", new: "#include <b.h>\n#define X 2\n", want: &[2]int{2, 2}},
 		{path: "slash/attr.rs", old: "#[derive(Debug)]\nstruct A;\n", new: "#[derive(Clone)]\nstruct A;\n", want: &[2]int{1, 1}},
+		// Go: the // lines Go and its tools read are code.
+		{path: "go/doc.go", old: "// a\nfunc A() {}\n", new: "//\n// b\n//TODO c\n///\n//\tC\nfunc A() {}\n"},
+		{path: "go/build.go", old: "//go:build linux\n\npackage a\n", new: "//go:build darwin\n\npackage a\n", want: &[2]int{1, 1}},
+		{path: "go/embed.go", old: "//go:embed a.txt\nvar a string\n", new: "//go:embed b.txt\nvar a string\n", want: &[2]int{1, 1}},
+		{path: "go/plus.go", old: "// +build linux\n", new: "// +build darwin\n", want: &[2]int{1, 1}},
+		{path: "go/lint.go", old: "//nolint:errcheck\nf()\n", new: "//nolint\nf()\n", want: &[2]int{1, 1}},
+		{path: "go/cgo.go", old: "// #include <a.h>\nimport \"C\"\n", new: "// #include <b.h>\nimport \"C\"\n", want: &[2]int{1, 1}},
+		// A Dockerfile's parser directives are code.
+		{path: "docker/Dockerfile", old: "# syntax=docker/dockerfile:1.4\nFROM x\n", new: "# syntax=docker/dockerfile:1.7-labs\nFROM x\n", want: &[2]int{1, 1}},
+		{path: "docker/b.dockerfile", old: "# escape = \\\nFROM x\n", new: "# escape = `\nFROM x\n", want: &[2]int{1, 1}},
+		{path: "docker/Containerfile", old: "# a\nFROM x\n", new: "# b c\n#\n# 1\n#Syntax\nFROM x\n"},
 		// A comment and code in one change: the change stays whole.
 		{path: "slash/mixed.go", old: "func A() int {\n\treturn 1\n}\n", new: "func A() int {\n\t// Two now.\n\treturn 2\n}\n", want: &[2]int{2, 1}},
 		// A comment changed next to code changed: the hunk shows both, and counts both.
@@ -301,13 +312,13 @@ func TestCommentStyleOf(t *testing.T) {
 		path string
 		want *commentStyle
 	}{
-		{"main.go", slashComments},
+		{"main.go", goComments},
 		{"web/src/App.TSX", slashComments},
 		{"lib/a.c++", slashComments},
 		{"build/Makefile", hashComments},
-		{"Dockerfile", hashComments},
-		{"docker/Containerfile.ci", hashComments},
-		{"x/app.dockerfile", hashComments},
+		{"Dockerfile", dockerComments},
+		{"docker/Containerfile.ci", dockerComments},
+		{"x/app.dockerfile", dockerComments},
 		{"infra/main.tf", hashComments},
 		{"q.sql", dashComments},
 		{"init.el", semiComments},
@@ -321,7 +332,7 @@ func TestCommentStyleOf(t *testing.T) {
 			t.Errorf("commentStyleOf(%q) = %v, want %v", tt.path, got, tt.want)
 		}
 	}
-	if pairStyle("a.py", "a.go") != nil || pairStyle("a.go", "b.go") != slashComments || pairStyle("a.md", "a.md") != nil {
+	if pairStyle("a.py", "a.go") != nil || pairStyle("a.go", "b.go") != goComments || pairStyle("a.go", "a.c") != nil || pairStyle("a.md", "a.md") != nil {
 		t.Error("pairStyle takes a style only when both paths have it")
 	}
 }

@@ -9,7 +9,7 @@
    HTML too. Its colours are the diff's own (.diff-scope, styles/diff.css). */
 
 import syntax from '@/lib/syntax.js';
-import { commentOnly, hidesComments } from '@/lib/comments';
+import { commentOnly, directiveOf, hidesComments } from '@/lib/comments';
 import { EDITOR_NOTE, editorLink } from '@/lib/editor';
 import { mineWhy } from '@/lib/owners';
 import { bytes, changedBlocks, inRepo, previewKind, previewQuery } from '@/lib/preview';
@@ -1549,6 +1549,7 @@ function renderBody(body, f, res, near, moves, fetchLines, comments, gitHubLine)
   // The server says which files it left the comment changes out of: the
   // comment lines of the hunks it kept are dimmed in them alone.
   model.comments = Boolean(f.comments && hidesComments(prefs));
+  model.directive = directiveOf(f.new);
   // The lines an expander shows, by their number on the new side; a deleted file has no new side to show.
   model.texts = new Map();
   model.gaps = f.status === 'D' ? new Map() : gapsOf(model.lines);
@@ -1889,7 +1890,7 @@ function chunkTable(model, chunk) {
   const note = notesUnder(model);
   const flush = () => {
     // While Hide comments is on, a changed line that is all comment is dimmed.
-    if (model.comments) for (const l of run) l.cm = l.t !== ' ' && commentOnly(l.s, l.tk);
+    if (model.comments) for (const l of run) l.cm = l.t !== ' ' && commentOnly(l.s, l.tk, model.directive);
     for (const b of blocks(run)) rows.push(model.split ? splitRows(b, note) : unifiedRows(b, note));
     run = [];
   };

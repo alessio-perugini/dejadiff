@@ -25,8 +25,9 @@ const (
 	// lead is the indentation before a comment.
 	lead = `^[[:space:]]*`
 	// lowerLetters are spelled out rather than as a range, which some locales
-	// stretch over the capitals.
+	// stretch over the capitals, and so are letters.
 	lowerLetters = "abcdefghijklmnopqrstuvwxyz"
+	letters      = lowerLetters + "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 	// blockBody is the text of a block comment that does not close it: no */.
 	blockBody = `([^*]|\*+[^*/])*`
 )
@@ -37,16 +38,37 @@ const (
 // one character, the newline or the last blank, before the end.
 var blankLine = `^[[:blank:]]*[[:space:]]$`
 
+// blockComments are the lines of a /* … */ comment: one with nothing after
+// it, one that opens a block left open, and the lines of a block that start
+// with a star, as in a doc comment, up to the */ that may close it. A
+// block's lines that start otherwise are not told from code.
+var blockComments = []string{
+	lead + `/\*` + blockBody + `(\*+/|\**)[[:space:]]*$`,
+	lead + `\*+(/|[[:space:]]` + blockBody + `(\*+/)?)?[[:space:]]*$`,
+}
+
 var (
-	// slashComments are the C family's: a // line, a /* … */ one with
-	// nothing after it, one that opens a block left open, and the lines of
-	// a block that start with a star, as in a doc comment, up to the */ that
-	// may close it. A block's lines that start otherwise are not told from
-	// code.
-	slashComments = &commentStyle{name: "slash", lines: []string{
-		lead + `//`,
-		lead + `/\*` + blockBody + `(\*+/|\**)[[:space:]]*$`,
-		lead + `\*+(/|[[:space:]]` + blockBody + `(\*+/)?)?[[:space:]]*$`,
+	// slashComments are the C family's: a // line and a block's.
+	slashComments = &commentStyle{name: "slash", lines: slices.Concat([]string{lead + `//`}, blockComments, []string{blankLine})}
+	// goComments are slashComments but for the // lines that Go and its
+	// tools read, which change how the code builds or is checked: a
+	// directive, // and a word right after it (//go:build, //go:embed,
+	// //go:generate, //export, //nolint), a // +build constraint and the
+	// // # lines of a cgo preamble (// #include). Those are code, and so is
+	// any // line with a lower-case letter or a digit right after the
+	// slashes, which is how a directive is told: a comment has a space there.
+	goComments = &commentStyle{name: "go", lines: slices.Concat([]string{
+		lead + `//([[:space:]]*$|[^` + lowerLetters + `[:digit:]#+[:space:]]|[[:blank:]]+[^#+[:space:]])`,
+	}, blockComments, []string{blankLine})}
+	// dockerComments are a Dockerfile's: # lines, but for the parser
+	// directives, # name=value (# syntax=docker/dockerfile:1, # escape=`),
+	// which choose how the file is read and which builder reads it. A # line
+	// in that form is code, wherever it is, and so is a #! line, as in
+	// hashComments.
+	dockerComments = &commentStyle{name: "docker", lines: []string{
+		lead + `#[[:space:]]*$`,
+		lead + `#[[:blank:]]*[^` + letters + `![:space:]]`,
+		lead + `#[[:blank:]]*[` + letters + `]+([^` + letters + `=[:space:]]|[[:space:]]*$|[[:blank:]]+[^=[:space:]])`,
 		blankLine,
 	}}
 	// hashComments start with #, but for a #! line, a Rust or PHP
@@ -114,10 +136,12 @@ func otherWord(words []string) string {
 var commentStyles = func() map[string]*commentStyle {
 	styles := map[string]*commentStyle{}
 	for style, exts := range map[*commentStyle]string{
-		slashComments: "c h cc cpp cxx c++ hpp hh hxx h++ go rs java kt kts swift js jsx mjs cjs ts tsx mts cts cs scala sc php dart",
-		hashComments:  "py pyi pyw sh bash zsh ksh rb rake gemspec pl pm yaml yml toml mk dockerfile r nix hcl tf tfvars",
-		dashComments:  "sql lua hs",
-		semiComments:  "lisp lsp el clj cljs cljc edn scm rkt fnl ini",
+		slashComments:  "c h cc cpp cxx c++ hpp hh hxx h++ rs java kt kts swift js jsx mjs cjs ts tsx mts cts cs scala sc php dart",
+		goComments:     "go",
+		hashComments:   "py pyi pyw sh bash zsh ksh rb rake gemspec pl pm yaml yml toml mk r nix hcl tf tfvars",
+		dockerComments: "dockerfile",
+		dashComments:   "sql lua hs",
+		semiComments:   "lisp lsp el clj cljs cljc edn scm rkt fnl ini",
 	} {
 		for ext := range strings.FieldsSeq(exts) {
 			styles["."+ext] = style
@@ -131,9 +155,11 @@ var commentStyles = func() map[string]*commentStyle {
 func commentStyleOf(p string) *commentStyle {
 	name := strings.ToLower(path.Base(gitPath(p)))
 	switch {
-	case name == "makefile" || name == "gnumakefile" || name == "dockerfile" || name == "containerfile",
-		strings.HasPrefix(name, "dockerfile.") || strings.HasPrefix(name, "containerfile."):
+	case name == "makefile" || name == "gnumakefile":
 		return hashComments
+	case name == "dockerfile" || name == "containerfile",
+		strings.HasPrefix(name, "dockerfile.") || strings.HasPrefix(name, "containerfile."):
+		return dockerComments
 	}
 	return commentStyles[path.Ext(name)]
 }

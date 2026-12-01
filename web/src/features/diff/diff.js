@@ -439,6 +439,10 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     value: page.treeQuery || null,
   });
   page.treeFilter = filter;
+  // The files the box filters, which hiddenBy counts: set here with the box,
+  // as page.diffFind is only once the diff is drawn, so that the head and
+  // the menu count this diff's files and not those of the one before.
+  page.treeFiles = d.files;
   filter.addEventListener('input', () => setTreeQuery(page, filter.value));
   filter.addEventListener('keydown', (e) => {
     if (escaped(e)) {
@@ -509,9 +513,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     const saved = list && filterInUse(list, page.treeQuery || '');
     page.filterInUse = saved || null;
     if (saved) {
-      const keep = pathFilter(saved.query);
-      const hidden = d.files.filter((f) => !keep([f.old, f.new])).length;
-      filterFact.textContent = hidesText(saved.name, hidden, d.files.length);
+      filterFact.textContent = hidesText(saved.name, hiddenBy(page, saved.query), d.files.length);
       filterFact.title = `The saved file filter “${saved.name}”, ${scopeWords(page.pr, saved.scope)}: ${saved.query}`;
     }
     savedMenu.draw();
@@ -1025,27 +1027,37 @@ function filterCommand(page, name) {
     say(`No saved file filter named “${name.trim()}”${list.length ? `: ${list.map((x) => x.name).join(', ')}` : ''}`, true);
     return;
   }
-  setTreeQuery(page, f.query);
-  say(hidesText(f.name, hiddenBy(page, f.query), page.diffFind.d.files.length));
+  applyFilter(page, f);
 }
 
-// hiddenBy counts the files of the diff shown that a filter text hides.
+// applyFilter puts a saved file filter in the box and says how many files
+// of the diff it hides.
+function applyFilter(page, f) {
+  setTreeQuery(page, f.query);
+  say(hidesText(f.name, hiddenBy(page, f.query), page.treeFiles?.length || 0));
+}
+
+// hiddenBy counts the files of the diff whose tree the box filters that a
+// filter text hides: none for a text that keeps every file, as ! alone.
 function hiddenBy(page, query) {
   const keep = pathFilter(query);
-  return keep ? page.diffFind.d.files.filter((f) => !keep([f.old, f.new])).length : 0;
+  return keep ? (page.treeFiles || []).filter((f) => !keep([f.old, f.new])).length : 0;
 }
 
 // fileFilterItems are what the command palette offers of the saved file
-// filters on a diff of files: each one, its text as the hint, and the
-// clearing of the box while it holds a text.
+// filters on a diff of files: each one, its scope in its label and its text
+// as the hint, and the clearing of the box while it holds a text. An entry
+// applies its own filter, not the one its name finds: a global filter may
+// share the name of one of the repository, which :filter takes first.
 function fileFilterItems(page) {
   const list = page?.treeFilter?.isConnected && fileFiltersOf(page);
   if (!list) return [];
+  const { pr } = page;
   const action = (id, label, run, more) => ({ id: `pr filter ${id}`, group: 'Actions', label, run: () => current === page && run(), ...more });
   return [
-    ...list.map((f) => action(`${f.scope} ${f.name}`, `Filter files: ${f.name}`, () => filterCommand(page, f.name), {
+    ...list.map((f) => action(`${f.scope} ${f.name}`, `Filter files: ${f.name} · ${f.scope === 'repo' ? `${pr.owner}/${pr.repo}` : 'every repository'}`, () => page.treeFilter?.isConnected && applyFilter(page, f), {
       hint: f.query,
-      title: `Shows the files “${f.query}” keeps, in the tree and the diff: the saved file filter ${scopeWords(page.pr, f.scope)} (:filter ${f.name})`,
+      title: `Shows the files “${f.query}” keeps, in the tree and the diff: the saved file filter ${scopeWords(pr, f.scope)}${filterNamed(list, f.name) === f ? ` (:filter ${f.name})` : ''}`,
       keywords: ['file filter', f.query],
     })),
     page.treeQuery?.trim() && action('clear', 'Clear the file filter', () => filterCommand(page, ''), {
@@ -1083,7 +1095,7 @@ function fileFilterMenu(page) {
     const using = page.filterInUse;
     const button = box.querySelector(':scope > summary');
     button.classList.toggle('on', Boolean(using));
-    button.title = using ? `${hidesText(using.name, hiddenBy(page, using.query), page.diffFind?.d.files.length || 0)}: the saved file filter ${scopeWords(pr, using.scope)}`
+    button.title = using ? `${hidesText(using.name, hiddenBy(page, using.query), page.treeFiles?.length || 0)}: the saved file filter ${scopeWords(pr, using.scope)}`
       : 'Saved file filters: apply one, save the text of the filter box, pick the default';
     button.setAttribute('aria-label', using ? `Saved file filters, “${using.name}” in use` : 'Saved file filters');
     if (box.open) drawPanel(focus);
@@ -1100,12 +1112,13 @@ function fileFilterMenu(page) {
       rows.push(el('div', { class: 'menu-head' }, scope === 'repo' ? `${pr.owner}/${pr.repo}` : 'Every repository'),
         el('ul', { class: 'picker-list ff-list' }, fs.map((f) => row(f, Boolean(using) && idOf(f) === idOf(using)))));
     }
+    // A text that keeps every file, as ! alone, is no filter to save.
     if (list) rows.push(el('hr'), saving ? saveBox() : el('button', {
       type: 'button',
       class: 'menu-item',
       'data-key': 'ff-save',
-      disabled: !page.treeQuery?.trim(),
-      title: page.treeQuery?.trim() ? `Name “${page.treeQuery.trim()}”, to apply it again here or on any pull request` : 'Type a filter in the box first',
+      disabled: !pathFilter(page.treeQuery),
+      title: pathFilter(page.treeQuery) ? `Name “${page.treeQuery.trim()}”, to apply it again here or on any pull request` : 'Type a filter in the box first',
       onclick: () => {
         saving = { name: '', scope: 'repo' };
         error = '';
@@ -1247,7 +1260,7 @@ function fileFilterMenu(page) {
   };
   const save = async (name) => {
     const [text, scope] = [page.treeQuery?.trim() || '', saving.scope];
-    error = !name.trim() ? 'Name the filter first' : !text ? 'The filter box is empty' : '';
+    error = !name.trim() ? 'Name the filter first' : !text ? 'The filter box is empty' : !pathFilter(text) ? `“${text}” keeps every file` : '';
     if (error || !(await change(scope, (l) => savedAs(l, name, text)))) {
       draw('ff-name');
       return;

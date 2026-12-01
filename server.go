@@ -976,14 +976,15 @@ func (s *Server) saveFileFilters(inRepo bool) http.HandlerFunc {
 
 // checkFileFilters tells what is wrong with a list of saved file filters, if
 // anything: a filter without a name or a text, two of one name, case aside,
-// or more than one default.
+// or more than one default. A text whose every word is a lone !, which the
+// page reads as no filter at all (pathFilter), filters nothing either.
 func checkFileFilters(saved []SavedFilter, where string) error {
 	defaults := 0
 	for i, f := range saved {
 		if strings.TrimSpace(f.Name) == "" {
 			return fmt.Errorf("a file filter for %s has no name", where)
 		}
-		if strings.TrimSpace(f.Query) == "" {
+		if !slices.ContainsFunc(strings.Fields(f.Query), func(w string) bool { return w != "!" }) {
 			return fmt.Errorf("the file filter %q for %s filters nothing", f.Name, where)
 		}
 		if slices.ContainsFunc(saved[:i], func(g SavedFilter) bool { return strings.EqualFold(g.Name, f.Name) }) {

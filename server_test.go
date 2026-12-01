@@ -727,6 +727,11 @@ func TestFileFilters(t *testing.T) {
 		},
 		{name: "no name", method: http.MethodPut, path: "file-filters", body: `[{"name":"  ","query":"*.go"}]`, wantCode: http.StatusBadRequest, wantRepo: repoSeed, wantGlobal: globalSeed},
 		{name: "no text", method: http.MethodPut, path: "repos/o/r/file-filters", body: `[{"name":"All","query":" "}]`, wantCode: http.StatusBadRequest, wantRepo: repoSeed, wantGlobal: globalSeed},
+		{name: "a text of lone !s", method: http.MethodPut, path: "repos/o/r/file-filters", body: `[{"name":"Bang","query":" ! ! "}]`, wantCode: http.StatusBadRequest, wantRepo: repoSeed, wantGlobal: globalSeed},
+		{
+			name: "a ! before a word", method: http.MethodPut, path: "file-filters", body: `[{"name":"Not docs","query":"! !*.md"}]`,
+			wantCode: http.StatusOK, wantRepo: repoSeed, wantGlobal: `[{"name":"Not docs","query":"! !*.md"}]`,
+		},
 		{name: "not a list", method: http.MethodPut, path: "file-filters", body: `{"name":"Go"}`, wantCode: http.StatusBadRequest, wantRepo: repoSeed, wantGlobal: globalSeed},
 		{name: "invalid repository", method: http.MethodPut, path: "repos/o/r%20s/file-filters", body: `[]`, wantCode: http.StatusBadRequest, wantRepo: repoSeed, wantGlobal: globalSeed},
 		{

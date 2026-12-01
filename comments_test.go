@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"reflect"
 	"slices"
@@ -209,6 +210,82 @@ func TestIgnoreCommentsRenames(t *testing.T) {
 	}
 	if lines := changedLines(sectionsByPaths(diff)[[2]string{"r/x.py", "r/x.go"}]); len(lines) != 1 {
 		t.Errorf("x.py → x.go changed lines %q, want its # line", lines)
+	}
+}
+
+// TestIgnoreCommentsBigDiff checks that Hide comments takes a diff whose
+// paths would not fit on git's command line, as the diff of a vendoring or
+// a reformat does: the list, its counts and the search for moves all come.
+func TestIgnoreCommentsBigDiff(t *testing.T) {
+	g := newTestRepo(t)
+	blob := func(content string) string { return g.gitIn(content, "hash-object", "-w", "--stdin") }
+	codeOld, codeNew := blob("package a\n// one\nvar x = 1\n"), blob("package a\n// two\nvar x = 2\n")
+	docOld, docNew := blob("// one\npackage a\n"), blob("// two\npackage a\n")
+	// 2×4000 paths of some 330 bytes each are 2.6MB, over the 1MB macOS
+	// takes and the 2MB Linux takes by default.
+	const n = 4000
+	prefix := "big/" + strings.Repeat("d", 200) + "/" + strings.Repeat("f", 100)
+	var before, after strings.Builder
+	for i := range n {
+		code, doc := fmt.Sprintf("%s%05d_code.go", prefix, i), fmt.Sprintf("%s%05d_doc.go", prefix, i)
+		fmt.Fprintf(&before, "100644 %s\t%s\x00100644 %s\t%s\x00", codeOld, code, docOld, doc)
+		fmt.Fprintf(&after, "100644 %s\t%s\x00100644 %s\t%s\x00", codeNew, code, docNew, doc)
+	}
+	g.gitIn(before.String(), "update-index", "--add", "-z", "--index-info")
+	from := g.commit(nil)
+	g.gitIn(after.String(), "update-index", "--add", "-z", "--index-info")
+	to := g.commit(nil)
+	files, left, err := g.repo.ChangesMarked(context.Background(), from, to, DiffOptions{IgnoreComments: true})
+	if err != nil {
+		t.Fatalf("%.300v", err)
+	}
+	if len(files) != n || len(left) != n {
+		t.Fatalf("%d files listed and %d left out, want %d of each", len(files), len(left), n)
+	}
+	if f := files[0]; !strings.HasSuffix(f.New, "_code.go") || f.Additions != 2 || f.Deletions != 2 || !f.Comments {
+		t.Errorf("first file %+v, want a code file +2 -2", f)
+	}
+}
+
+// TestIgnoreCommentsFileToDirectory checks that a file that became a
+// directory shows once, from its own run, and a file of comments alone
+// under it does not come back by its directory's name: a path given to git
+// names the files under a directory of that name too.
+func TestIgnoreCommentsFileToDirectory(t *testing.T) {
+	for _, tt := range []struct {
+		bar  string
+		want []string
+	}{
+		{bar: "// only\npackage x\n", want: []string{"foo", "foo/bar.go"}},
+		{bar: "// only\n", want: []string{"foo"}},
+	} {
+		g := newTestRepo(t)
+		from := g.commit(map[string]string{"foo": "x\n", "a.go": "package a\n"})
+		to := g.commit(map[string]string{"foo": "", "foo/bar.go": tt.bar, "a.go": "// c\npackage a\n"})
+		ctx := context.Background()
+		diff, err := g.repo.Diff(ctx, from, to, DiffOptions{Context: 3, IgnoreComments: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, section := range diffSections(diff) {
+			_, newPath := sectionPaths(section)
+			got = append(got, newPath)
+		}
+		if !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("foo/bar.go %q: the patches are of %q, want %q", tt.bar, got, tt.want)
+		}
+		files, err := g.repo.Changes(ctx, from, to, DiffOptions{IgnoreComments: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var listed []string
+		for _, f := range files {
+			listed = append(listed, f.New)
+		}
+		if !reflect.DeepEqual(listed, tt.want) {
+			t.Errorf("foo/bar.go %q: listed %q, want %q", tt.bar, listed, tt.want)
+		}
 	}
 }
 

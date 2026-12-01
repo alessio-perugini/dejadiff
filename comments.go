@@ -213,32 +213,21 @@ func styleGroups(files []FileChange) []styleGroup {
 	return groups
 }
 
-// groupPaths are the paths of some files of a diff as git spells them, a
-// renamed file by both, so that git pairs it again.
-func groupPaths(files []FileChange, at []int) []string {
-	paths := make([]string, 0, len(at))
-	for _, i := range at {
-		paths = append(paths, gitPath(files[i].Old))
-		if files[i].New != files[i].Old {
-			paths = append(paths, gitPath(files[i].New))
-		}
-	}
-	return paths
-}
-
 // leaveOutComments counts the lines of the files of a diff again, as Changes
 // listed them by o without IgnoreComments, leaving out the changes made only
 // to comments and blank lines. Git's -I takes the same regexes for every file
-// of a diff, while each language writes its comments its own way, so the
-// files are split by the comment style of their extension and git counts
-// each style's files on their own, by their paths, with the style's regexes:
-// a git run per style in the diff, side by side. A renamed file goes with
-// both of its paths, so git pairs it again. A file of no style keeps its
-// counts, as does one git pairs otherwise among the fewer files of its
-// style. Git leaves out a file whose every change it ignores, unless its
-// mode changed too; an added or deleted file it keeps without a line, which
-// goes too, as all it adds or deletes is comments. The files left out come
-// back apart.
+// of a diff, while each language writes its comments its own way, so git
+// counts the diff again for each comment style in it, side by side, with
+// the style's regexes, and each file takes its counts from the run of its
+// own style. Each run counts the whole diff, the files of other styles too,
+// rather than the files of its style by their paths: the paths of a big
+// diff would not fit on git's command line, and a path given to git names
+// the files under a directory of that name too. So git pairs the renamed
+// files as Changes did, and a run costs about what that listing did. A file
+// of no style keeps its counts. Git leaves out a file whose every change it
+// ignores, unless its mode changed too; an added or deleted file it keeps
+// without a line, which goes too, as all it adds or deletes is comments.
+// The files left out come back apart.
 func (r *Repo) leaveOutComments(ctx context.Context, from, to string, o DiffOptions, files []FileChange) (kept, left []FileChange, err error) {
 	groups := slices.DeleteFunc(styleGroups(files), func(g styleGroup) bool { return g.style == nil })
 	counted := make([][]FileChange, len(groups))
@@ -248,9 +237,7 @@ func (r *Repo) leaveOutComments(ctx context.Context, from, to string, o DiffOpti
 		wg.Go(func() {
 			run := o
 			run.IgnoreComments, run.comments = false, g.style
-			specs, _ := pathspecs(groupPaths(files, g.files))
-			args := append(append(changesArgs(run, "--numstat"), from, to, "--"), specs...)
-			out, err := r.run(ctx, []string{"GIT_LITERAL_PATHSPECS=0"}, nil, args...)
+			out, err := r.run(ctx, nil, nil, append(changesArgs(run, "--numstat"), from, to)...)
 			if err == nil {
 				counted[k], err = parseChanges(string(out))
 			}
@@ -264,17 +251,12 @@ func (r *Repo) leaveOutComments(ctx context.Context, from, to string, o DiffOpti
 			return nil, nil, errs[k]
 		}
 		byPair := map[[2]string]FileChange{}
-		listed := map[string]bool{}
 		for _, c := range counted[k] {
 			byPair[[2]string{c.Old, c.New}] = c
-			listed[c.Old], listed[c.New] = true, true
 		}
 		for _, i := range g.files {
 			f := &files[i]
 			c, ok := byPair[[2]string{f.Old, f.New}]
-			if !ok && (listed[f.Old] || listed[f.New]) {
-				continue // paired otherwise: kept as it is
-			}
 			emptied := (f.Status == "A" || f.Status == "D") && c.Additions+c.Deletions == 0 && f.Additions+f.Deletions > 0
 			if !ok || emptied {
 				gone[i] = true
@@ -295,10 +277,15 @@ func (r *Repo) leaveOutComments(ctx context.Context, from, to string, o DiffOpti
 }
 
 // diffPathsByStyle is DiffPaths with IgnoreComments: it lists the files the
-// paths name as DiffPaths pairs them, diffs the files of each comment style
-// on their own with the style's -I flags, as leaveOutComments counts them,
-// and puts the files back in the order git lists them. An added or deleted
-// file that is not empty and keeps no hunk goes, as it leaves the list.
+// paths name as DiffPaths pairs them, diffs the paths again for each comment
+// style among those files with the style's -I flags, as leaveOutComments
+// counts them, and keeps from each run the patches of the files of its
+// style, in the order git lists the files. Each run takes the paths it was
+// given, not the files of its style alone, for the reasons leaveOutComments
+// gives: so git pairs the files as it listed them, and a path that is a file
+// on one side and a directory on the other does not bring the files under
+// it twice. An added or deleted file that is not empty and keeps no hunk
+// goes, as it leaves the list.
 func (r *Repo) diffPathsByStyle(ctx context.Context, from, to string, paths []string, o DiffOptions) (string, error) {
 	o.IgnoreComments = false
 	files, err := r.diffFiles(ctx, from, to, paths, o)
@@ -310,26 +297,32 @@ func (r *Repo) diffPathsByStyle(ctx context.Context, from, to string, paths []st
 		return r.DiffPaths(ctx, from, to, paths, o)
 	}
 	order := make(map[[2]string]int, len(files))
-	for i, f := range files {
-		order[[2]string{gitPath(f.Old), gitPath(f.New)}] = i
+	owner := make([]int, len(files)+1) // the run that draws each file
+	for k, g := range groups {
+		for _, i := range g.files {
+			order[[2]string{gitPath(files[i].Old), gitPath(files[i].New)}] = i
+			owner[i] = k
+		}
 	}
+	// A patch of no file listed, which the same paths and options should
+	// not give, is kept from the first run, last.
 	at := func(section string) int {
 		oldPath, newPath := sectionPaths(section)
 		if i, ok := order[[2]string{oldPath, newPath}]; ok {
 			return i
 		}
-		return len(files) // paired otherwise among fewer files: last
+		return len(files)
 	}
 	var sections []string
-	for _, g := range groups {
+	for k, g := range groups {
 		run := o
 		run.comments = g.style
-		out, err := r.DiffPaths(ctx, from, to, groupPaths(files, g.files), run)
+		out, err := r.DiffPaths(ctx, from, to, paths, run)
 		if err != nil {
 			return "", err
 		}
 		for _, section := range diffSections(out) {
-			if i := at(section); g.style == nil || i == len(files) || !emptied(files[i], section) {
+			if i := at(section); owner[i] == k && (g.style == nil || i == len(files) || !emptied(files[i], section)) {
 				sections = append(sections, section)
 			}
 		}

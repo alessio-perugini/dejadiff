@@ -913,6 +913,32 @@ builder that keeps multi-platform images.
   it leaves out in the tree and the diff, and the search keeps to the
   files it leaves. A second `Ctrl-F`, in the search, is the browser's own
   find.
+- **Saved file filters**: the bookmark beside the file tree's filter box
+  opens the filters you saved, each a text of the box under a name (*No
+  tests* for `!*_test.go`), the repository's first, under its name, then
+  the ones for every repository, under *Every repository*. A click puts one
+  in the box. *Save…* names the box's text, for the repository shown or
+  for every one; a name in use there takes the new text, as its button
+  says (*Replace*). Next to each, ☆ makes it the default of its list, and
+  ★ makes none the default; ✎ renames it in place, `Enter` keeping the new
+  name and `Esc` the old one; × deletes it once you confirm, in place too.
+  On a touch screen each keeps its ☆, ✎ and ×. They live on the server,
+  in `file-filters.json`, so every browser sees them, and names are unique
+  within a list, case aside. The default fills the box when a diff of the
+  repository opens with the box empty: a pull request, a commit, a
+  comparison or a stack; the repository's default wins over the one for
+  every repository. Empty the box and the default stays out of that pull
+  request, whichever of its diffs you open, until you reload the page. A
+  saved filter in use is never silent: while the box holds its text, the
+  bookmark is lit and the head of the tree names it and says how much it
+  hides, *No tests hides 12 of 40 files* (with *Mine* on, after your
+  files). `:filter No tests` puts one in the box, the repository's before
+  the one for every repository of that name, `:filter` alone empties the
+  box, and the command palette offers each, as *Filter files: No tests ·
+  owner/repo* or *Filter files: No tests · every repository*, so the one
+  for every repository can be picked there even when the repository has
+  one of its name, with *Clear the file filter* while the box holds a
+  text. A text that keeps every file, as `!` alone, is no filter to save.
 - **Moved code**: lines removed in one place and added in another, within a
   file or across files, are dimmed in the built-in view. They are found
   much as `git diff --color-moved` finds them: runs with 20 letters or
@@ -1060,7 +1086,9 @@ filtered by what you type, with no prefix to learn.
   (`:e!`), *Copy checkout command*, *Local clone…*, the *Snooze* choices or
   *Unsnooze*, *Ask … for a review again* for each reviewer the header
   offers it for, and *Merge…*, *Enable auto-merge…* or *Update branch…*
-  when the menu offers them. `go`, in the list, opens the file in view in your editor.
+  when the menu offers them. On a diff of files, *Filter files: …* for
+  each saved file filter, and *Clear the file filter* (`:filter`) while
+  the filter box holds a text (see *Saved file filters*). `go`, in the list, opens the file in view in your editor.
   Picking one runs it as its key does, once the palette has closed.
 - *Files*: on a pull request, the files of the diff shown, by their path:
   the letters typed in order are enough, `srvgo` finds `server.go`, a
@@ -1168,7 +1196,9 @@ A key typed matches its action first, in its case: `K` is not `k`.
   name) and `:w` alone updates the view picked. `:wq`
   (or `:x`) marks and goes up, `:q` goes up. `:e owner/repo#123` opens a
   pull request or a repository, `:e` alone syncs this one, `:e!` rebuilds
-  every revision. `:12` goes to item 12. `:set split`, `nosplit`, `ws`
+  every revision. `:filter name` puts a saved file filter in the file
+  tree's filter box, and `:filter` alone empties it (see *Saved file
+  filters*). `:12` goes to item 12. `:set split`, `nosplit`, `ws`
   (`iwhite`), `nows`, `threads=all` (or `open`, `none`), `nobots`,
   `nogroupowners`, `nogroupgen`, `mine`, `autonext`, `idle=14`, `engine=delta`, `algo=histogram`, `theme=dark`, `difftheme=dracula`
   change the options, `:set` alone lists them, and
@@ -1177,7 +1207,7 @@ A key typed matches its action first, in its case: `K` is not `k`.
   it. In an author or label picker, `↓` or `Enter` goes from its box to the
   entries, `j`/`k` move among them and `/` goes back to the box; a picker
   closes when the focus leaves it. In the *Effort*, *Pushes*, *Review*, *Sort*, *View*,
-  ⋯ and theme menus `j`/`k` move and `Enter` or `Space` ticks; `Esc` closes them.
+  ⋯, theme and saved file filters menus `j`/`k` move and `Enter` or `Space` ticks; `Esc` closes them.
   In the box of a review comment, `Ctrl-Enter` (`Cmd-Enter` on a Mac) saves
   the draft, and on lines of the right side `Ctrl-G` suggests a change to
   them.

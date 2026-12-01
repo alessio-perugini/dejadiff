@@ -39,8 +39,13 @@ import {
   RD_HOW,
   diffView,
   ICON,
+  fileFilterItems,
+  fileFiltersCame,
+  fileFiltersOf,
   fileKey,
+  filterCommand,
   glyph,
+  loadFileFilters,
   nonl,
   pathLabel,
   rangeDiffCounts,
@@ -1292,6 +1297,9 @@ async function openPR(owner, repo, number) {
     if (current === page && page.reviewers) renderHeader(page);
     if (current === page && page.blind) load(page, true);
   });
+  // The saved file filters are asked for along with the pull request, for
+  // the default to fill the file tree's filter box as the first diff opens.
+  page.fileFilters = loadFileFilters(owner, repo).then(() => current === page && fileFiltersCame(page));
   const last = lastRepoStore.get() || '';
   const listHash = last.startsWith(`#/r/${owner}/${repo}?`) ? last : `#/r/${owner}/${repo}`;
   page.listHash = listHash;
@@ -2472,8 +2480,10 @@ function barMenu(page, box) {
 // its button, so that it stays inside the window and scrolls within: placed
 // from the button as it opens, at its left edge or its right (align), kept
 // 16px inside the window, and placed again while it is open as the window
-// scrolls or resizes. Drawing the diff again scrolls the window, and the
-// View menu stays open through it. before builds what the panel shows.
+// scrolls or resizes, or a box around it does, as the left column does under
+// the menu of the saved file filters. Drawing the diff again scrolls the
+// window, and the View menu stays open through it. before builds what the
+// panel shows.
 function fixedPanel(box, align, before) {
   const summary = box.querySelector(':scope > summary');
   const panel = box.querySelector(':scope > .picker-panel');
@@ -2504,10 +2514,11 @@ function fixedPanel(box, align, before) {
     if (box.open) box.open = false;
     else box.show();
   });
+  // A scroll does not bubble: the window hears the boxes' as they go down.
   box.addEventListener('toggle', () => {
     for (const type of ['scroll', 'resize']) {
-      if (box.open) window.addEventListener(type, place, { passive: true });
-      else window.removeEventListener(type, place);
+      if (box.open) window.addEventListener(type, place, { passive: true, capture: true });
+      else window.removeEventListener(type, place, { capture: true });
     }
   });
   return box;
@@ -3351,6 +3362,14 @@ async function load(page, rerender = false) {
   // out of reach, while the diff is all on this machine.
   if (data.codeowners && !page.me) {
     await Promise.race([page.viewer, new Promise((resolve) => setTimeout(resolve, 1000))]);
+    if (seq !== loadSeq || current !== page) return;
+  }
+  // It waits as long for the saved file filters while none are known, as
+  // their default may fill the file tree's filter box: they are the
+  // server's, which seldom takes that long, and ones that come later fill
+  // it then (fileFiltersCame).
+  if (data.files && !fileFiltersOf(page)) {
+    await Promise.race([page.fileFilters, new Promise((resolve) => setTimeout(resolve, 1000))]);
     if (seq !== loadSeq || current !== page) return;
   }
   page.blind = Boolean(data.codeowners && !page.me);
@@ -7521,9 +7540,10 @@ function openInEditor() {
 }
 
 // paletteItemsOf are what the command palette offers on a pull request
-// besides the keys: the actions of its ⋯ menus, which have none, its files,
-// the ones not viewed first, then the Compare menu's presets and its
-// revisions, the latest first, each as what its push changed.
+// besides the keys: the actions of its ⋯ menus, which have none, and its
+// saved file filters (fileFilterItems), its files, the ones not viewed
+// first, then the Compare menu's presets and its revisions, the latest
+// first, each as what its push changed.
 function paletteItemsOf(page) {
   if (!page?.pr) return [];
   const { pr, sel } = page;
@@ -7541,6 +7561,8 @@ function paletteItemsOf(page) {
     ...(page.reviewers?.list || []).filter((r) => reRequestable(page, r)).map((r) => action(`rerequest ${r.login}`, `Ask ${r.login} for a review again`,
       () => reRequest(page, r.login), { title: 'GitHub notifies them and waits for them', keywords: ['re-request'] })),
     ...landings(page).map((l) => action(l.key, l.text, l.run, { title: l.title, keywords: ['land'] })),
+    // The saved file filters, and the clearing of the filter box.
+    ...fileFilterItems(page),
   ].filter(Boolean);
   const files = page.content ? [...page.content.querySelectorAll('section.file:not([hidden])')] : [];
   const fileItems = files.map((f, i) => {
@@ -7587,6 +7609,9 @@ export const keyActions = {
     else setMine(current, !prefs.mine);
   }),
   talk: () => current?.room && setRoom(current, !current.roomOpen),
+  // :filter name puts a saved file filter in the file tree's filter box,
+  // :filter alone empties it.
+  filter: codeOnly((name) => filterCommand(current, name)),
   // Ctrl-F searches the text of a diff shown, and leaves the rest to the
   // browser's find, as a second Ctrl-F in the search does.
   findText: () => {
@@ -7660,6 +7685,7 @@ export {
   escaped,
   fetchView,
   find,
+  fixedPanel,
   focusItem,
   fold,
   groupNote,

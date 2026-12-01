@@ -16,26 +16,38 @@ import (
 
 var errNotFound = errors.New("pull request is not tracked")
 
-// Store keeps the tracked pull requests in a JSON file, and the saved filters
-// and the local clone of each repository in others next to it.
+// Store keeps the tracked pull requests in a JSON file, and the saved filters,
+// the saved file filters and the local clone of each repository in others
+// next to it.
 type Store struct {
-	path        string
-	filtersPath string // filters.json, next to path
-	clonesPath  string // clones.json, next to path
-	mu          sync.Mutex
-	prs         map[string]PR
-	filters     map[string][]SavedFilter // by owner/repo
-	clones      map[string]string        // the work tree of the user's own clone, by owner/repo
+	path            string
+	filtersPath     string // filters.json, next to path
+	fileFiltersPath string // file-filters.json, next to path
+	clonesPath      string // clones.json, next to path
+	mu              sync.Mutex
+	prs             map[string]PR
+	filters         map[string][]SavedFilter // by owner/repo
+	fileFilters     FileFilters
+	clones          map[string]string // the work tree of the user's own clone, by owner/repo
 }
 
 // SavedFilter is a combination of filters of a repository's open pull
 // request list that the user named: Query is the list's query as the page
 // writes it, without the page. The Default one applies when the repository
-// is opened.
+// is opened. A saved file filter is one too, whose Query is the text of the
+// file tree's filter box, and whose Default one fills that box when a diff
+// opens.
 type SavedFilter struct {
 	Name    string `json:"name"`
 	Query   string `json:"query"`
 	Default bool   `json:"default,omitempty"`
+}
+
+// FileFilters are the saved file filters, as file-filters.json holds them:
+// the ones for every repository, and each repository's own, by owner/repo.
+type FileFilters struct {
+	Global []SavedFilter            `json:"global,omitempty"`
+	Repos  map[string][]SavedFilter `json:"repos,omitempty"`
 }
 
 func LoadStore(path string) (*Store, error) {
@@ -43,12 +55,13 @@ func LoadStore(path string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{
-		path:        path,
-		filtersPath: filepath.Join(filepath.Dir(path), "filters.json"),
-		clonesPath:  filepath.Join(filepath.Dir(path), "clones.json"),
-		prs:         map[string]PR{},
-		filters:     map[string][]SavedFilter{},
-		clones:      map[string]string{},
+		path:            path,
+		filtersPath:     filepath.Join(filepath.Dir(path), "filters.json"),
+		fileFiltersPath: filepath.Join(filepath.Dir(path), "file-filters.json"),
+		clonesPath:      filepath.Join(filepath.Dir(path), "clones.json"),
+		prs:             map[string]PR{},
+		filters:         map[string][]SavedFilter{},
+		clones:          map[string]string{},
 	}
 	var prs []PR
 	if err := readJSONFile(path, &prs); err != nil {
@@ -58,6 +71,9 @@ func LoadStore(path string) (*Store, error) {
 		s.prs[pr.Key()] = pr
 	}
 	if err := readJSONFile(s.filtersPath, &s.filters); err != nil {
+		return nil, err
+	}
+	if err := readJSONFile(s.fileFiltersPath, &s.fileFilters); err != nil {
 		return nil, err
 	}
 	if err := readJSONFile(s.clonesPath, &s.clones); err != nil {
@@ -188,6 +204,36 @@ func (s *Store) SaveFilters(r RepoRef, saved []SavedFilter) error {
 		s.filters[key] = saved
 	}
 	return writeJSONFile(s.filtersPath, s.filters)
+}
+
+// FileFilters returns the saved file filters of a repository, or the ones
+// for every repository when r is the zero RepoRef, in the order saved.
+func (s *Store) FileFilters(r RepoRef) []SavedFilter {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r == (RepoRef{}) {
+		return append([]SavedFilter{}, s.fileFilters.Global...)
+	}
+	return append([]SavedFilter{}, s.fileFilters.Repos[r.Owner+"/"+r.Repo]...)
+}
+
+// SaveFileFilters replaces the saved file filters of a repository, or the
+// ones for every repository when r is the zero RepoRef, and persists them.
+func (s *Store) SaveFileFilters(r RepoRef, saved []SavedFilter) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch key := r.Owner + "/" + r.Repo; {
+	case r == (RepoRef{}):
+		s.fileFilters.Global = saved
+	case len(saved) == 0:
+		delete(s.fileFilters.Repos, key)
+	default:
+		if s.fileFilters.Repos == nil {
+			s.fileFilters.Repos = map[string][]SavedFilter{}
+		}
+		s.fileFilters.Repos[key] = saved
+	}
+	return writeJSONFile(s.fileFiltersPath, s.fileFilters)
 }
 
 // Clone returns the path of the user's clone of a repository, "" when unset.

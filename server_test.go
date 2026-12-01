@@ -678,6 +678,109 @@ func TestSavedFilters(t *testing.T) {
 	}
 }
 
+func TestFileFilters(t *testing.T) {
+	// o/r has one saved file filter, and so do all repositories; o/s none.
+	const (
+		repoSeed   = `[{"name":"No tests","query":"!*_test.go","default":true}]`
+		globalSeed = `[{"name":"Go","query":"*.go"}]`
+	)
+	tests := []struct {
+		name        string
+		method      string
+		path        string
+		contentType string
+		body        string
+		wantCode    int
+		// wantRepo and wantGlobal are what o/r and every repository have
+		// saved after a fresh load of the files.
+		wantRepo   string
+		wantGlobal string
+	}{
+		{name: "lists a repository's", method: http.MethodGet, path: "repos/o/r/file-filters", wantCode: http.StatusOK, wantRepo: repoSeed, wantGlobal: globalSeed},
+		{name: "lists the global ones", method: http.MethodGet, path: "file-filters", wantCode: http.StatusOK, wantRepo: repoSeed, wantGlobal: globalSeed},
+		{
+			name: "replaces a repository's", method: http.MethodPut, path: "repos/o/r/file-filters",
+			body:     `[{"name":"No tests","query":"!*_test.go"},{"name":"No mocks","query":"!mock_*","default":true}]`,
+			wantCode: http.StatusOK, wantRepo: `[{"name":"No tests","query":"!*_test.go"},{"name":"No mocks","query":"!mock_*","default":true}]`, wantGlobal: globalSeed,
+		},
+		{
+			name: "replaces the global ones, a default in each scope", method: http.MethodPut, path: "file-filters", body: `[{"name":"Go","query":"*.go","default":true}]`,
+			wantCode: http.StatusOK, wantRepo: repoSeed, wantGlobal: `[{"name":"Go","query":"*.go","default":true}]`,
+		},
+		{
+			name: "a name of the other scope is free", method: http.MethodPut, path: "file-filters", body: `[{"name":"no TESTS","query":"!*_test.*"}]`,
+			wantCode: http.StatusOK, wantRepo: repoSeed, wantGlobal: `[{"name":"no TESTS","query":"!*_test.*"}]`,
+		},
+		{
+			name: "repository in another case", method: http.MethodPut, path: "repos/O/R/file-filters", body: `[{"name":"Docs","query":"*.md"}]`,
+			wantCode: http.StatusOK, wantRepo: `[{"name":"Docs","query":"*.md"}]`, wantGlobal: globalSeed,
+		},
+		{name: "empty list forgets a repository's", method: http.MethodPut, path: "repos/o/r/file-filters", body: `[]`, wantCode: http.StatusOK, wantRepo: `[]`, wantGlobal: globalSeed},
+		{name: "empty list forgets the global ones", method: http.MethodPut, path: "file-filters", body: `[]`, wantCode: http.StatusOK, wantRepo: repoSeed, wantGlobal: `[]`},
+		{
+			name: "same name in another case", method: http.MethodPut, path: "repos/o/r/file-filters",
+			body: `[{"name":"No tests","query":"!*_test.go"},{"name":"no tests","query":"!test/"}]`, wantCode: http.StatusBadRequest, wantRepo: repoSeed, wantGlobal: globalSeed,
+		},
+		{
+			name: "two defaults", method: http.MethodPut, path: "file-filters",
+			body: `[{"name":"Go","query":"*.go","default":true},{"name":"Docs","query":"*.md","default":true}]`, wantCode: http.StatusBadRequest, wantRepo: repoSeed, wantGlobal: globalSeed,
+		},
+		{name: "no name", method: http.MethodPut, path: "file-filters", body: `[{"name":"  ","query":"*.go"}]`, wantCode: http.StatusBadRequest, wantRepo: repoSeed, wantGlobal: globalSeed},
+		{name: "no text", method: http.MethodPut, path: "repos/o/r/file-filters", body: `[{"name":"All","query":" "}]`, wantCode: http.StatusBadRequest, wantRepo: repoSeed, wantGlobal: globalSeed},
+		{name: "a text of lone !s", method: http.MethodPut, path: "repos/o/r/file-filters", body: `[{"name":"Bang","query":" ! ! "}]`, wantCode: http.StatusBadRequest, wantRepo: repoSeed, wantGlobal: globalSeed},
+		{
+			name: "a ! before a word", method: http.MethodPut, path: "file-filters", body: `[{"name":"Not docs","query":"! !*.md"}]`,
+			wantCode: http.StatusOK, wantRepo: repoSeed, wantGlobal: `[{"name":"Not docs","query":"! !*.md"}]`,
+		},
+		{name: "not a list", method: http.MethodPut, path: "file-filters", body: `{"name":"Go"}`, wantCode: http.StatusBadRequest, wantRepo: repoSeed, wantGlobal: globalSeed},
+		{name: "invalid repository", method: http.MethodPut, path: "repos/o/r%20s/file-filters", body: `[]`, wantCode: http.StatusBadRequest, wantRepo: repoSeed, wantGlobal: globalSeed},
+		{
+			name: "cross-site form post", method: http.MethodPut, path: "file-filters", contentType: "text/plain", body: `[]`,
+			wantCode: http.StatusUnsupportedMediaType, wantRepo: repoSeed, wantGlobal: globalSeed,
+		},
+		{
+			name: "another repository's stay apart", method: http.MethodPut, path: "repos/o/s/file-filters", body: `[{"name":"Other","query":"api/"}]`,
+			wantCode: http.StatusOK, wantRepo: repoSeed, wantGlobal: globalSeed,
+		},
+		{name: "the views stay apart", method: http.MethodPut, path: "repos/o/r/filters", body: `[]`, wantCode: http.StatusOK, wantRepo: repoSeed, wantGlobal: globalSeed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "state.json")
+			store, err := LoadStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SaveFileFilters(RepoRef{Owner: "o", Repo: "r"}, []SavedFilter{{Name: "No tests", Query: "!*_test.go", Default: true}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SaveFileFilters(RepoRef{}, []SavedFilter{{Name: "Go", Query: "*.go"}}); err != nil {
+				t.Fatal(err)
+			}
+
+			req := httptest.NewRequest(tt.method, "http://localhost/api/"+tt.path, strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", cmp.Or(tt.contentType, "application/json"))
+			rec := httptest.NewRecorder()
+			NewServer(&Tracker{store: store}, store).Handler().ServeHTTP(rec, req)
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tt.wantCode, rec.Body)
+			}
+
+			reloaded, err := LoadStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range []struct{ path, want string }{{"repos/o/r/file-filters", tt.wantRepo}, {"file-filters", tt.wantGlobal}} {
+				rec = httptest.NewRecorder()
+				NewServer(&Tracker{store: reloaded}, reloaded).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost/api/"+c.path, nil))
+				if got := strings.TrimSpace(rec.Body.String()); got != c.want {
+					t.Errorf("%s saved %s, want %s", c.path, got, c.want)
+				}
+			}
+		})
+	}
+}
+
 func TestOpenPRsOffline(t *testing.T) {
 	at := func(minute int) time.Time { return time.Date(2026, 10, 24, 10, minute, 0, 0, time.UTC) }
 	store, err := LoadStore(filepath.Join(t.TempDir(), "state.json"))

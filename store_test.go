@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -121,6 +124,77 @@ func TestStoreRepos(t *testing.T) {
 			}
 			if string(got) != tt.want {
 				t.Errorf("got %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestStoreFileFilters(t *testing.T) {
+	repo := RepoRef{Owner: "o", Repo: "r"}
+	noTests := []SavedFilter{{Name: "No tests", Query: "!*_test.go", Default: true}}
+	goFiles := []SavedFilter{{Name: "Go", Query: "*.go"}}
+	tests := []struct {
+		name   string
+		change func(s *Store) error
+		// want is file-filters.json as written, without its spaces; "" when
+		// nothing was written.
+		want string
+	}{
+		{name: "nothing saved writes nothing", change: func(*Store) error { return nil }},
+		{
+			name: "the global ones and a repository's, apart",
+			change: func(s *Store) error {
+				return errors.Join(s.SaveFileFilters(repo, noTests), s.SaveFileFilters(RepoRef{}, goFiles))
+			},
+			want: `{"global":[{"name":"Go","query":"*.go"}],"repos":{"o/r":[{"name":"No tests","query":"!*_test.go","default":true}]}}`,
+		},
+		{
+			name: "a repository emptied leaves the file",
+			change: func(s *Store) error {
+				return errors.Join(s.SaveFileFilters(repo, noTests), s.SaveFileFilters(RepoRef{}, goFiles), s.SaveFileFilters(repo, nil))
+			},
+			want: `{"global":[{"name":"Go","query":"*.go"}]}`,
+		},
+		{
+			name: "the global ones emptied",
+			change: func(s *Store) error {
+				return errors.Join(s.SaveFileFilters(RepoRef{}, goFiles), s.SaveFileFilters(repo, noTests), s.SaveFileFilters(RepoRef{}, []SavedFilter{}))
+			},
+			want: `{"repos":{"o/r":[{"name":"No tests","query":"!*_test.go","default":true}]}}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			store, err := LoadStore(filepath.Join(dir, "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.change(store); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join(dir, "file-filters.json"))
+			if errors.Is(err, fs.ErrNotExist) {
+				data = nil
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			var got bytes.Buffer
+			if len(data) > 0 {
+				if err := json.Compact(&got, data); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got.String() != tt.want {
+				t.Errorf("wrote %s, want %s", got.String(), tt.want)
+			}
+			// A fresh load finds what was saved.
+			loaded, err := LoadStore(filepath.Join(dir, "state.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(loaded.FileFilters(repo), store.FileFilters(repo)) || !reflect.DeepEqual(loaded.FileFilters(RepoRef{}), store.FileFilters(RepoRef{})) {
+				t.Errorf("loaded %v and %v, saved %v and %v", loaded.FileFilters(repo), loaded.FileFilters(RepoRef{}), store.FileFilters(repo), store.FileFilters(RepoRef{}))
 			}
 		})
 	}

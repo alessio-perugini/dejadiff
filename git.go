@@ -87,6 +87,13 @@ type DiffOptions struct {
 	// them: in a revision's diff from its base, which is the one GitHub has,
 	// review threads, line comments and Viewed go by GitHub's paths.
 	Unpaired bool
+	// IgnoreComments leaves out the changes made only to comments and blank
+	// lines, by the comment style of each file's extension (commentStyleOf):
+	// Changes and DiffPaths run git for each style apart.
+	IgnoreComments bool
+	// comments is the style whose comment lines one such run of git leaves
+	// out, the files it is given all of that style.
+	comments *commentStyle
 }
 
 // DiffAlgorithms are the line diff algorithms a diff can be asked in, by
@@ -105,7 +112,7 @@ func lineFlags(o DiffOptions) []string {
 	if o.Algorithm != "" {
 		flags = append(flags, "--diff-algorithm="+o.Algorithm)
 	}
-	return flags
+	return append(flags, commentFlags(o.comments)...)
 }
 
 // renameFlag is how git diff finds renames by o: half the same, or any.
@@ -424,6 +431,10 @@ type FileChange struct {
 	// Moved are, as ChangesMarked found them, the runs of lines of the file
 	// that moved within the diff.
 	Moved []Move `json:"moved,omitempty"`
+	// Comments is set, with IgnoreComments, on a file of a comment style
+	// dejadiff knows, whose changes to comments alone the diff leaves out:
+	// the page dims the comment lines of the hunks it keeps.
+	Comments bool `json:"comments,omitempty"`
 	// PRs are, in the diff of a stack, the pull requests of the stack whose
 	// own changes touch the file.
 	PRs []int `json:"prs,omitempty"`
@@ -440,11 +451,25 @@ type FileChange struct {
 // Changes lists the files that differ between from and to with their line
 // counts. It is cheap however big the diff is: the patches are left out.
 func (r *Repo) Changes(ctx context.Context, from, to string, o DiffOptions) ([]FileChange, error) {
-	out, err := r.run(ctx, nil, nil, append(changesArgs(o, "--numstat"), from, to)...)
+	files, _, err := r.changes(ctx, from, to, o)
+	return files, err
+}
+
+// changes is Changes, which with IgnoreComments also returns the files it
+// left out for changing nothing but comments: it lists the files without
+// IgnoreComments first, which tells their comment styles and those files.
+func (r *Repo) changes(ctx context.Context, from, to string, o DiffOptions) (files, left []FileChange, err error) {
+	all := o
+	all.IgnoreComments = false
+	out, err := r.run(ctx, nil, nil, append(changesArgs(all, "--numstat"), from, to)...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return parseChanges(string(out))
+	files, err = parseChanges(string(out))
+	if err != nil || !o.IgnoreComments {
+		return files, nil, err
+	}
+	return r.leaveOutComments(ctx, from, to, all, files)
 }
 
 // Blobs maps the files that differ between from and to, by their path on
@@ -550,6 +575,9 @@ func parseRaw(fields []string) ([]FileChange, int, error) {
 // DiffPaths is Diff limited to the given paths, taken literally. Both paths
 // of a renamed file must be given for the rename to show.
 func (r *Repo) DiffPaths(ctx context.Context, from, to string, paths []string, o DiffOptions) (string, error) {
+	if o.IgnoreComments {
+		return r.diffPathsByStyle(ctx, from, to, paths, o)
+	}
 	args := []string{"diff", "--no-color", "--no-ext-diff", "--no-textconv",
 		"--src-prefix=a/", "--dst-prefix=b/", fmt.Sprintf("--unified=%d", o.Context)}
 	if o.NoRenames {

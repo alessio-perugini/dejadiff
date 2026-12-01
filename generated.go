@@ -143,8 +143,9 @@ func linguist(value string) (on, off bool) {
 // marked. Telling generated files apart reads every file, much like counting
 // their lines does, so it runs while git counts the lines, off a diff of its
 // own without the counts. Moves are searched for in the files that are not
-// generated, once they are known.
-func (r *Repo) ChangesMarked(ctx context.Context, from, to string, o DiffOptions) ([]FileChange, error) {
+// generated, once they are known. With IgnoreComments, left are the files
+// left out for changing nothing but comments, as Changes listed them.
+func (r *Repo) ChangesMarked(ctx context.Context, from, to string, o DiffOptions) (files, left []FileChange, err error) {
 	var marked []FileChange
 	done := make(chan error, 1)
 	go func() {
@@ -157,12 +158,12 @@ func (r *Repo) ChangesMarked(ctx context.Context, from, to string, o DiffOptions
 		}
 		done <- err
 	}()
-	files, err := r.Changes(ctx, from, to, o)
+	files, left, err = r.changes(ctx, from, to, o)
 	if markErr := <-done; err == nil {
 		err = markErr
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	generated := map[[2]string]*Generated{}
 	for _, f := range marked {
@@ -173,12 +174,14 @@ func (r *Repo) ChangesMarked(ctx context.Context, from, to string, o DiffOptions
 		files[i].Deps = !f.Binary && lockParser(gitPath(f.New)) != nil
 	}
 	if err := r.markMoved(ctx, from, to, o, files); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if o.Unpaired {
-		return files, nil
+	if !o.Unpaired {
+		if files, err = r.pairMoved(ctx, from, to, o, files); err != nil {
+			return nil, nil, err
+		}
 	}
-	return r.pairMoved(ctx, from, to, o, files)
+	return files, left, nil
 }
 
 // markGenerated sets Generated on the files of a diff that are generated. It

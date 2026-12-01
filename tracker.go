@@ -1425,7 +1425,7 @@ func buildRevisions(ctx context.Context, repo *Repo, bases []string, seeds []rev
 		if rev.Commits, err = repo.Log(ctx, base, s.SHA); err != nil {
 			return nil, err
 		}
-		files, err := repo.ChangesMarked(ctx, base, s.SHA, DiffOptions{Unpaired: true})
+		files, _, err := repo.ChangesMarked(ctx, base, s.SHA, DiffOptions{Unpaired: true})
 		if err != nil {
 			return nil, err
 		}

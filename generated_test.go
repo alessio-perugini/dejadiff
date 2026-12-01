@@ -143,7 +143,7 @@ func TestChangesMarked(t *testing.T) {
 		"keep.go":          "package x\n\nfunc F() {}\n",
 		"gone.go":          "",
 	})
-	files, err := g.repo.ChangesMarked(context.Background(), base, head, DiffOptions{})
+	files, _, err := g.repo.ChangesMarked(context.Background(), base, head, DiffOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

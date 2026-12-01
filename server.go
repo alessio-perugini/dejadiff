@@ -1908,7 +1908,10 @@ type diffResponse struct {
 	// have moved under it.
 	BaseFiles   int      `json:"baseFiles,omitempty"`
 	BaseTouched []string `json:"baseTouched,omitempty"`
-	Effort      Effort   `json:"effort"`
+	// CommentOnly, with IgnoreComments, is how many files the diff leaves
+	// out because they change nothing but comments and blank lines.
+	CommentOnly int    `json:"commentOnly,omitempty"`
+	Effort      Effort `json:"effort"`
 	// Codeowners is the CODEOWNERS file the owners of the files come from,
 	// none when the base of the pull request has none.
 	Codeowners *Codeowners `json:"codeowners,omitempty"`
@@ -1976,11 +1979,11 @@ func compare(ctx context.Context, repo *Repo, from *Revision, to Revision, o Dif
 			resp.Conflicts = append(resp.Conflicts, jsonPath(c))
 		}
 	}
-	files, err := repo.ChangesMarked(ctx, resp.From, resp.To, o)
+	files, left, err := repo.ChangesMarked(ctx, resp.From, resp.To, o)
 	if err != nil {
 		return diffResponse{}, err
 	}
-	resp.Files, resp.Effort = files, EstimateEffort(files)
+	resp.Files, resp.CommentOnly, resp.Effort = files, len(left), EstimateEffort(files)
 	return resp, nil
 }
 
@@ -2141,7 +2144,9 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) {
 		CommitDetail
 		diffResponse
 	}{CommitDetail: c, diffResponse: diffResponse{From: parent, To: sha, Conflicts: []string{}}}
-	if resp.Files, err = repo.ChangesMarked(r.Context(), parent, sha, opts); err == nil {
+	var left []FileChange
+	if resp.Files, left, err = repo.ChangesMarked(r.Context(), parent, sha, opts); err == nil {
+		resp.CommentOnly = len(left)
 		err = markOwners(r.Context(), repo, pr.ownersBase(), &resp.diffResponse)
 	}
 	if err != nil {
@@ -2174,16 +2179,17 @@ func (s *Server) engines(w http.ResponseWriter, _ *http.Request) {
 // fileDiffsRequest asks for the patches of some files of a diff, and how to
 // render them.
 type fileDiffsRequest struct {
-	From        string     `json:"from"`
-	To          string     `json:"to"`
-	Files       []filePair `json:"files"`
-	IgnoreSpace bool       `json:"ws"`
-	Algorithm   string     `json:"algo"` // one of DiffAlgorithms, "" for myers
-	Engine      string     `json:"engine"`
-	Split       bool       `json:"split"`
-	Width       int        `json:"width"`
-	Dark        bool       `json:"dark"`
-	Syntax      string     `json:"syntax"` // delta's syntax theme, for the diff theme of the page
+	From           string     `json:"from"`
+	To             string     `json:"to"`
+	Files          []filePair `json:"files"`
+	IgnoreSpace    bool       `json:"ws"`
+	IgnoreComments bool       `json:"nocom"` // leave out the changes made only to comments
+	Algorithm      string     `json:"algo"`  // one of DiffAlgorithms, "" for myers
+	Engine         string     `json:"engine"`
+	Split          bool       `json:"split"`
+	Width          int        `json:"width"`
+	Dark           bool       `json:"dark"`
+	Syntax         string     `json:"syntax"` // delta's syntax theme, for the diff theme of the page
 }
 
 // filePair is a file of a diff by its paths on both sides.
@@ -2402,7 +2408,7 @@ func patches(ctx context.Context, repo *Repo, req fileDiffsRequest) (string, err
 		if len(run.paths) == 0 {
 			continue
 		}
-		run.opts.Context, run.opts.IgnoreSpace, run.opts.Algorithm = 3, req.IgnoreSpace, req.Algorithm
+		run.opts.Context, run.opts.IgnoreSpace, run.opts.IgnoreComments, run.opts.Algorithm = 3, req.IgnoreSpace, req.IgnoreComments, req.Algorithm
 		out, err := repo.DiffPaths(ctx, req.From, req.To, run.paths, run.opts)
 		if err != nil {
 			return "", err
@@ -2416,7 +2422,8 @@ func patches(ctx context.Context, repo *Repo, req fileDiffsRequest) (string, err
 		if _, ok := got[[2]string{renamed[i], renamed[i+1]}]; ok {
 			continue
 		}
-		out, err := repo.DiffPaths(ctx, req.From, req.To, renamed[i:i+2], DiffOptions{Context: 3, IgnoreSpace: req.IgnoreSpace, Algorithm: req.Algorithm, AnyRename: true})
+		out, err := repo.DiffPaths(ctx, req.From, req.To, renamed[i:i+2],
+			DiffOptions{Context: 3, IgnoreSpace: req.IgnoreSpace, IgnoreComments: req.IgnoreComments, Algorithm: req.Algorithm, AnyRename: true})
 		if err != nil {
 			return "", err
 		}
@@ -2479,7 +2486,7 @@ func diffOptions(q url.Values) (DiffOptions, error) {
 	if err != nil {
 		return DiffOptions{}, err
 	}
-	o := DiffOptions{Context: 3, IgnoreSpace: q.Get("ws") == "1", Algorithm: algorithm}
+	o := DiffOptions{Context: 3, IgnoreSpace: q.Get("ws") == "1", IgnoreComments: q.Get("nocom") == "1", Algorithm: algorithm}
 	if c := q.Get("context"); c != "" {
 		n, err := strconv.Atoi(c)
 		if err != nil || n < 0 || n > 10000 {

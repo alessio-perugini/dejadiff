@@ -332,7 +332,9 @@ builder that keeps multi-platform images.
   onto what), and the files that did not replay
   cleanly. The title of each line says it too. It is computed when the
   *Revisions* tab or the *Compare* menu asks for it, without whitespace
-  changes when the diff hides them, and never stored.
+  or comment changes when the diff hides them, and never stored: with
+  *Hide comments* a push that changed nothing but comments says *comments
+  only*, and the title of one that changed more counts the files left out.
 - **Diff between any two revisions** (`r2 → r5`) or of a revision against its
   merge base (`base → r5`), picked in the *Compare* menu at the left of the
   bar, which names the two revisions compared (`c` opens it). Its presets
@@ -940,8 +942,8 @@ builder that keeps multi-platform images.
   `:set nocomments` (`:set comments` shows them again), leaves out the
   changes made only to comments, as `git diff -I` does: a change whose
   every removed and added line is a comment or blank goes, from the file
-  list, the line counts, the review effort, moved code and the search, so
-  they agree with what is drawn. A comment is told by the file's
+  list, the line counts, the review effort, moved code, the search and
+  what each push changed, so they agree with what is drawn. A comment is told by the file's
   extension: `//` and `/* … */` lines, with the ` * ` lines of a block,
   in the C family, Go, Rust, Java, Kotlin, Swift, JavaScript and
   TypeScript, C#, Scala, PHP and Dart; `#` in Python, shell, Ruby, Perl,
@@ -950,12 +952,19 @@ builder that keeps multi-platform images.
   and text files above all, is left whole, as is one renamed from one
   kind to another. A line with code before its comment is code, as are a
   `#!` line, a C preprocessor line (`#include`, `#define`) and a Rust
-  attribute (`#[…]`); a Python docstring is a string. A comment changed
+  attribute (`#[…]`); a Python docstring is a string. The comments a
+  build reads are code too: in Go a `//` with a word right after it
+  (`//go:build`, `//go:embed`, `//nolint`), a `// +build` line and a cgo
+  `// #include`, and in a Dockerfile a parser directive, `# name=value`
+  (`# syntax=…`, `# escape=…`). A comment changed
   next to code changed stays, in the hunk with it, and its lines are
   dimmed as moved code is. A file whose only changes are to comments
-  leaves the list, a renamed one stays as a rename, and the foot of the
-  file tree says how many files it left out (*3 comment-only files
-  hidden*). difftastic diffs the files on its own, so with it the box is
+  leaves the list, and the foot of the file tree says how many files it
+  left out (*3 comment-only files hidden*). A renamed one stays as a
+  rename, as does one whose mode changed: with no line left, it says
+  that its comment changes are hidden, and the foot counts it apart. A
+  range that only rebased and changed comments says so over the diff,
+  rather than that nothing changed. difftastic diffs the files on its own, so with it the box is
   off and the comments show. The browser remembers it.
 - **Images and Markdown as they look**: a changed PNG, JPEG, GIF or WebP
   shows its old and new versions side by side, each with its size in

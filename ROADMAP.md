@@ -41,6 +41,7 @@ Sizes: S a few hours, M a day or two, L about a week.
 | [#13](https://github.com/alessio-perugini/dejadiff/issues/13) | [Distribute dejadiff as a binary](#13-distribute-dejadiff-as-a-binary) | later | S | open |
 | — | [Read dependency updates at a glance](#36-read-dependency-updates-at-a-glance) | later | M | done |
 | — | [Show images and Markdown as they look](#38-show-images-and-markdown-as-they-look) | later | M | done |
+| — | [Save file filters and hide comment changes](#39-save-file-filters-and-hide-comment-changes) | later | M | open |
 | [#14](https://github.com/alessio-perugini/dejadiff/issues/14) | [Summarize an interdiff with AI](#14-summarize-an-interdiff-with-ai) | bet | M | open |
 | [#15](https://github.com/alessio-perugini/dejadiff/issues/15) | [Shared multi-user deployment with GitHub OAuth](#15-shared-multi-user-deployment-with-github-oauth) | bet | L | open |
 | [#16](https://github.com/alessio-perugini/dejadiff/issues/16) | [GitLab and Bitbucket support](#16-gitlab-and-bitbucket-support) | bet | L | open |
@@ -577,6 +578,40 @@ A binary file shows only "Binary file changed." (`web/src/features/diff/diff.js`
 - [x] A changed image shows old and new.
 - [x] A Markdown file can be read rendered, sanitized.
 - [x] Nothing served from the mirror runs a script.
+
+### 39 Save file filters and hide comment changes
+
+Issue to open · size M
+
+#### Problem
+
+The filter box of the file tree (`pathFilter` in `web/src/features/diff/diff.js`) takes words, globs and `!`, but its text lives in `page.treeQuery` alone: it is gone at the next pull request, and the same `!*_test.go !*.pb.go` is typed again for every review. A change that rewrites comments, doc comments or license headers shows as much as one that changes code, and counts as much in the effort estimate, when a reviewer often wants the code first.
+
+#### Proposal
+
+- **Saved file filters**: a menu beside the filter box lists named filters, each a text of the box (*No tests* = `!*_test.go`). A click applies one, *Save…* names the box's text, ✎ renames, × deletes, ☆ makes one the default. A filter is saved for every repository or for the one shown.
+- **Hide comments**: a toggle like *Hide whitespace* that leaves out the changes made only to comments, on the server, so the file list, the counts, the effort, the moves and the search agree with what is drawn; the comment lines of a hunk that changes code too are dimmed.
+
+#### Settled
+
+- Saved file filters live on the server in `<data>/file-filters.json`, as `{"global": [...], "repos": {"owner/repo": [...]}}`, each `{name, query, default}`, like the list's saved views (`SavedFilter` in `store.go`). `GET`/`PUT /api/file-filters` read and write the global ones, `GET`/`PUT /api/repos/{owner}/{repo}/file-filters` a repository's. Names are unique within a scope, case aside.
+- At most one default per scope. A repository's default wins over the global one. The default fills the filter box when a diff of that repository opens (pull request, commit, comparison, stack) and the box is empty; it does not come back on a diff where it was cleared until the page is reloaded.
+- A filter in use is never silent: the tree's head names it and says how much it hides (*No tests hides 12 of 40 files*), and the menu's button is lit while the box holds a saved filter's text.
+- The menu lists the repository's filters, then the global ones, marked as such. `:filter name` applies one, `:filter` alone clears the box; the command palette offers them too.
+- Hide comments is the pref `hideComments` (`dejadiff:hide-comments`), sent as `nocom=1` with `ws` and `algo` (`diffParams` in `web/src/lib/prefs.ts`), `:set nocomments` / `:set comments`, and a toggle next to *Hide whitespace*. On the server it is `DiffOptions.IgnoreComments`, which reaches every place `IgnoreSpace` does: the file list, the patches, the moves, the effort and the search.
+- The server leaves out a change whose every added and removed line is a comment or blank, as git's `-I<regex>` (`--ignore-matching-lines`) does, with the comment style of the file's extension: `//` and `/* … */` lines (including ` * ` continuations) for the C family, Go, Rust, Java, Kotlin, Swift, JS/TS, C#, Scala, PHP, Dart; `#` for Python, shell, Ruby, Perl, YAML, TOML, Makefiles, Dockerfiles, R, Nix, HCL; `--` for SQL, Lua, Haskell; `;` for Lisps and INI. A file of no known style, Markdown and text files above all, is left whole. A `#!` line, a C preprocessor line (`#include`, `#define`) and a Rust attribute (`#[…]`) are code.
+- A line that holds code and a trailing comment is code. Python docstrings are strings, not comments, and stay.
+- In a hunk the server keeps, a line whose tokens are all comments (`com` in `lib/syntax.js`) is dimmed, as moved lines are, while Hide comments is on.
+- The tree's foot says how many files Hide comments left out entirely, like the moved lines it dims; a file whose only changes were comments leaves the list.
+- With difftastic the toggle is off and its tooltip says why: difftastic diffs on its own.
+
+#### Done when
+
+- [ ] A file filter can be saved for every repository or for one, applied from the menu, `:filter` and the palette, renamed and deleted.
+- [ ] A default filter applies when a diff opens, and the tree says what it hides.
+- [ ] Hide comments leaves out comment-only changes from the file list, the patches, the counts, the effort, the moves and the search, by the file's comment style.
+- [ ] Comment lines in a hunk that changes code too are dimmed.
+- [ ] The manual and the keys dialog describe both.
 
 ## Bets: ideas kept, not planned
 

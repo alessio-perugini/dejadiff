@@ -249,6 +249,40 @@ func TestIgnoreCommentsReachesTheDiff(t *testing.T) {
 	}
 }
 
+// TestIgnoreCommentsMoves checks that moved code is found in the patches
+// Hide comments leaves, by the files it lists: a block that moved with its
+// doc comment edited still moved, and a file of comments alone takes no part.
+func TestIgnoreCommentsMoves(t *testing.T) {
+	const block = "func moved() {\n\tx := compute(1)\n\treturn x + 1\n}\n"
+	g := newTestRepo(t)
+	base := g.commit(map[string]string{
+		"a.go":   "package x\n// moved is moved.\n" + block + "func a() {}\n",
+		"b.go":   "package x\nfunc b() {}\n",
+		"doc.go": "// Package x.\npackage x\n",
+	})
+	head := g.commit(map[string]string{
+		"a.go":   "package x\nfunc a() {}\n",
+		"b.go":   "package x\nfunc b() {}\n// moved is moved, still.\n" + block,
+		"doc.go": "// Package x does.\npackage x\n",
+	})
+	files, left, err := g.repo.ChangesMarked(context.Background(), base, head, DiffOptions{IgnoreComments: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range files {
+		for _, m := range f.Moved {
+			got = append(got, f.New+" "+m.Side+" "+files[m.File].New)
+		}
+	}
+	if want := []string{"a.go - b.go", "b.go + a.go"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("moves %q, want %q", got, want)
+	}
+	if len(files) != 2 || len(left) != 1 || left[0].New != "doc.go" {
+		t.Errorf("files %+v, left out %+v; want a.go and b.go, doc.go left out", files, left)
+	}
+}
+
 func TestIgnoreCommentsOption(t *testing.T) {
 	for query, want := range map[string]bool{"": false, "nocom=1": true, "nocom=0": false, "ws=1": false} {
 		q, _ := url.ParseQuery(query)

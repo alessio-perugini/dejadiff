@@ -332,7 +332,9 @@ builder that keeps multi-platform images.
   onto what), and the files that did not replay
   cleanly. The title of each line says it too. It is computed when the
   *Revisions* tab or the *Compare* menu asks for it, without whitespace
-  changes when the diff hides them, and never stored.
+  or comment changes when the diff hides them, and never stored: with
+  *Hide comments* a push that changed nothing but comments says *comments
+  only*, and the title of one that changed more counts the files left out.
 - **Diff between any two revisions** (`r2 → r5`) or of a revision against its
   merge base (`base → r5`), picked in the *Compare* menu at the left of the
   bar, which names the two revisions compared (`c` opens it). Its presets
@@ -896,7 +898,7 @@ builder that keeps multi-platform images.
   scrolls through a 120k-line file without stalling. The browser's own find
   sees only the lines drawn, so `/` (or `Ctrl-F`, `Cmd-F` on a Mac) searches
   the text of the whole diff on the server instead, in the patches the diff
-  shows, with its whitespace and algorithm options, whatever the engine:
+  shows, with its whitespace, comment and algorithm options, whatever the engine:
   open files and closed ones, lines drawn or not. The search is plain text,
   in either case unless it holds an upper-case letter. `Enter` goes to the
   first hit at the file on screen or after it, opening the file, drawing
@@ -962,6 +964,34 @@ builder that keeps multi-platform images.
   every kept line marked moved. The diff of a revision from its base keeps
   them apart, as GitHub lists them, so that review threads, line comments
   and *Viewed* go by GitHub's paths there.
+- **Hide comments**: *Hide comment changes* in the *View* menu, or
+  `:set nocomments` (`:set comments` shows them again), leaves out the
+  changes made only to comments, as `git diff -I` does: a change whose
+  every removed and added line is a comment or blank goes, from the file
+  list, the line counts, the review effort, moved code, the search and
+  what each push changed, so they agree with what is drawn. A comment is told by the file's
+  extension: `//` and `/* … */` lines, with the ` * ` lines of a block,
+  in the C family, Go, Rust, Java, Kotlin, Swift, JavaScript and
+  TypeScript, C#, Scala, PHP and Dart; `#` in Python, shell, Ruby, Perl,
+  YAML, TOML, Makefiles, Dockerfiles, R, Nix and HCL; `--` in SQL, Lua
+  and Haskell; `;` in Lisps and INI. A file of any other kind, Markdown
+  and text files above all, is left whole, as is one renamed from one
+  kind to another. A line with code before its comment is code, as are a
+  `#!` line, a C preprocessor line (`#include`, `#define`) and a Rust
+  attribute (`#[…]`); a Python docstring is a string. The comments a
+  build reads are code too: in Go a `//` with a word right after it
+  (`//go:build`, `//go:embed`, `//nolint`), a `// +build` line and a cgo
+  `// #include`, and in a Dockerfile a parser directive, `# name=value`
+  (`# syntax=…`, `# escape=…`). A comment changed
+  next to code changed stays, in the hunk with it, and its lines are
+  dimmed as moved code is. A file whose only changes are to comments
+  leaves the list, and the foot of the file tree says how many files it
+  left out (*3 comment-only files hidden*). A renamed one stays as a
+  rename, as does one whose mode changed: with no line left, it says
+  that its comment changes are hidden, and the foot counts it apart. A
+  range that only rebased and changed comments says so over the diff,
+  rather than that nothing changed. difftastic diffs the files on its own, so with it the box is
+  off and the comments show. The browser remembers it.
 - **Images and Markdown as they look**: a changed PNG, JPEG, GIF or WebP
   shows its old and new versions side by side, each with its size in
   pixels and bytes, on a checkerboard that shows what is transparent;
@@ -1015,7 +1045,7 @@ builder that keeps multi-platform images.
   more; other files stay plain. Each side of a hunk is coloured from its
   first line on, so a comment or string that opened above the hunk is not
   known. Moved code stays dimmed.
-- Unified/split view and hide whitespace, in the *View* menu, which the
+- Unified/split view, hide whitespace and hide comments, in the *View* menu, which the
   browser remembers, each of its rows naming the `:set` that does the
   same; word-level highlights. An added or deleted file shows
   its one side in either view, without the empty half.
@@ -1199,7 +1229,8 @@ A key typed matches its action first, in its case: `K` is not `k`.
   every revision. `:filter name` puts a saved file filter in the file
   tree's filter box, and `:filter` alone empties it (see *Saved file
   filters*). `:12` goes to item 12. `:set split`, `nosplit`, `ws`
-  (`iwhite`), `nows`, `threads=all` (or `open`, `none`), `nobots`,
+  (`iwhite`), `nows`, `nocomments`, `comments`, `threads=all` (or `open`,
+  `none`), `nobots`,
   `nogroupowners`, `nogroupgen`, `mine`, `autonext`, `idle=14`, `engine=delta`, `algo=histogram`, `theme=dark`, `difftheme=dracula`
   change the options, `:set` alone lists them, and
   `:colo dracula` sets the diff theme.

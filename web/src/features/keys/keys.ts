@@ -89,7 +89,7 @@ export const COMMANDS: [string, string][] = [
   [':e owner/repo#123', 'Open a pull request or a repository; :e alone syncs this one, :e! rebuilds every revision'],
   [':filter name', 'Put a saved file filter in the file tree\'s filter box, the repository\'s before the global one of that name; :filter alone empties the box'],
   [':12', 'Item 12'],
-  [':set', 'split, nosplit, ws, nows (hide whitespace), threads=all|open|none, nobots, nogroupowners, nogroupgen (leave the files in place), mine (only the files you own as code owner), autonext (Viewed goes on to the next file not viewed), idle=7 (days without activity that make a pull request idle on the list, 0 for never), engine=delta, algo=histogram, theme=dark, difftheme=dracula; alone, list them'],
+  [':set', 'split, nosplit, ws, nows (hide whitespace), nocomments, comments (hide the changes made only to comments), threads=all|open|none, nobots, nogroupowners, nogroupgen (leave the files in place), mine (only the files you own as code owner), autonext (Viewed goes on to the next file not viewed), idle=7 (days without activity that make a pull request idle on the list, 0 for never), engine=delta, algo=histogram, theme=dark, difftheme=dracula; alone, list them'],
   [':colo dracula', 'The diff theme'],
   [':h', 'These keys'],
 ];
@@ -442,13 +442,15 @@ export async function command(text: string) {
 }
 
 // OPTIONS are what :set changes: on and off ones, and ones that take a value
-// from a list. iwhite is vim's own name for hiding whitespace. A page that
-// wants more than the preference changed handles it in its set action.
+// from a list. iwhite is vim's own name for hiding whitespace; comments is
+// on while the comment changes show. A page that wants more than the
+// preference changed handles it in its set action.
 type Option = { list?: readonly (readonly [string, string])[]; num?: true; get: () => string | boolean; set: (v: string | boolean) => void };
 const THREAD_MODES = [['open', 'Open'], ['all', 'All'], ['none', 'None']] as const;
 const OPTIONS: Record<string, Option> = {
   split: { get: () => prefs.get().split, set: (on) => setPref('split', Boolean(on)) },
   ws: { get: () => prefs.get().ws, set: (on) => setPref('ws', Boolean(on)) },
+  comments: { get: () => !prefs.get().hideComments, set: (on) => setPref('hideComments', !on) },
   threads: { list: THREAD_MODES, get: () => prefs.get().threads, set: (v) => setPref('threads', v as 'open') },
   bots: { get: () => !prefs.get().botsHidden, set: (on) => setPref('botsHidden', !on) },
   groupowners: { get: () => !prefs.get().ownersInPlace, set: (on) => setPref('ownersInPlace', !on) },

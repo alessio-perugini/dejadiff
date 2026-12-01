@@ -16,12 +16,13 @@ import (
 // searchRequest asks for the lines of some files of a diff that hold a text,
 // with the diff's own options, so the patches searched are the ones drawn.
 type searchRequest struct {
-	From        string       `json:"from"`
-	To          string       `json:"to"`
-	Files       []searchFile `json:"files"`
-	IgnoreSpace bool         `json:"ws"`
-	Algorithm   string       `json:"algo"`
-	Query       string       `json:"q"`
+	From           string       `json:"from"`
+	To             string       `json:"to"`
+	Files          []searchFile `json:"files"`
+	IgnoreSpace    bool         `json:"ws"`
+	IgnoreComments bool         `json:"nocom"` // leave out the changes made only to comments
+	Algorithm      string       `json:"algo"`
+	Query          string       `json:"q"`
 }
 
 // searchFile is a file of the diff searched; a generated one's hits come
@@ -100,7 +101,8 @@ func (s *Server) searchDiff(w http.ResponseWriter, r *http.Request) {
 		for k, i := range batch {
 			pairs[k] = filePair{Old: gitPath(req.Files[i].Old), New: gitPath(req.Files[i].New)}
 		}
-		text, err := patches(r.Context(), repo, fileDiffsRequest{From: req.From, To: req.To, Files: pairs, IgnoreSpace: req.IgnoreSpace, Algorithm: req.Algorithm})
+		text, err := patches(r.Context(), repo, fileDiffsRequest{From: req.From, To: req.To, Files: pairs, IgnoreSpace: req.IgnoreSpace,
+			IgnoreComments: req.IgnoreComments, Algorithm: req.Algorithm})
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err)
 			return

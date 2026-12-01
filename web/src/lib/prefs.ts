@@ -1,3 +1,4 @@
+import { hidesComments } from './comments';
 import { local, Store, useStore } from './store';
 
 // Prefs are the reader's choices that stick, in localStorage under the keys
@@ -6,6 +7,9 @@ export interface Prefs {
   notify: boolean;
   split: boolean;
   ws: boolean;
+  // Hide comments: the server leaves out the changes made only to comments
+  // (lib/comments.ts), unless difftastic draws the files.
+  hideComments: boolean;
   algo: 'myers' | 'histogram';
   engine: 'builtin' | 'difftastic' | 'delta';
   theme: 'system' | 'light' | 'dark';
@@ -44,6 +48,7 @@ const KEYS: Record<keyof Prefs, [string, unknown]> = {
   notify: ['dejadiff:notify', false],
   split: ['dejadiff:split', false],
   ws: ['dejadiff:ws', false],
+  hideComments: ['dejadiff:hide-comments', false],
   algo: ['dejadiff:algo', 'myers'],
   engine: ['dejadiff:engine', 'builtin'],
   theme: ['dejadiff:theme', 'system'],
@@ -96,6 +101,7 @@ export function diffParams() {
   const p = prefs.get();
   const params = new URLSearchParams();
   if (p.ws) params.set('ws', '1');
+  if (hidesComments(p)) params.set('nocom', '1');
   if (p.algo !== 'myers') params.set('algo', p.algo);
   return params;
 }

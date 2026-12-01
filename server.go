@@ -2017,8 +2017,12 @@ type pushStat struct {
 	Rebased   bool `json:"rebased,omitempty"`
 	Conflicts int  `json:"conflicts,omitempty"`
 	Stat
-	Effort Effort `json:"effort,omitzero"`
-	Error  string `json:"error,omitempty"` // why the pair could not be compared
+	// CommentOnly, with IgnoreComments, is how many files the push changed
+	// that the stat leaves out, as they change nothing but comments: a push
+	// that changed comments alone is no rebase that changed nothing.
+	CommentOnly int    `json:"commentOnly,omitempty"`
+	Effort      Effort `json:"effort,omitzero"`
+	Error       string `json:"error,omitempty"` // why the pair could not be compared
 }
 
 // pushStats compares each revision with the one before it, as the list of
@@ -2049,7 +2053,7 @@ func pushStats(ctx context.Context, repo *Repo, revs []Revision, o DiffOptions) 
 			stats = append(stats, s)
 			continue
 		}
-		s.Rebased, s.Conflicts, s.Stat, s.Effort = d.Rebased, len(d.Conflicts), statOf(d.Files), d.Effort
+		s.Rebased, s.Conflicts, s.Stat, s.CommentOnly, s.Effort = d.Rebased, len(d.Conflicts), statOf(d.Files), d.CommentOnly, d.Effort
 		stats = append(stats, s)
 		prev = &revs[i]
 	}

@@ -262,6 +262,7 @@ func (r *Repo) leaveOutComments(ctx context.Context, from, to string, o DiffOpti
 				gone[i] = true
 				continue
 			}
+			f.CommentLines = max(0, f.Additions+f.Deletions-c.Additions-c.Deletions)
 			f.Additions, f.Deletions, f.Comments = c.Additions, c.Deletions, true
 		}
 	}

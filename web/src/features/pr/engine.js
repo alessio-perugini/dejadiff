@@ -2379,8 +2379,8 @@ function revItem(page, r, prev) {
 // GitHub still has, the first one against its base, as the Revisions tab
 // pairs them: so a push that only rebased the branch changes no file. The
 // server computes it when asked and keeps nothing. pushStatsOf asks for it
-// once for each view of the page, since hiding whitespace changes counts
-// other lines: fetchView keeps the answer with the diffs, and a sync that
+// once for each view of the page, since hiding whitespace or comments
+// counts other lines: fetchView keeps the answer with the diffs, and a sync that
 // brings new revisions drops it.
 const pushStatsOf = (page) => {
   const query = diffParams().toString();
@@ -2431,23 +2431,30 @@ function fillPushes(page, stats, err) {
 // pushSummary says what push p changed: "+186 −84 · 4 files", and how many
 // files did not replay cleanly onto a new base; or, when it changed no file,
 // that it changed no content: the push's kind beside it says it rebased, and
-// onto what is in the title.
+// onto what is in the title. With Hide comments, a push whose files all
+// changed nothing but comments says so instead, and the title of one with
+// other changes counts the files left out.
 function pushSummary(pr, p) {
   const what = p.from ? `what changed from r${p.from} to r${p.n}` : `r${p.n} against its base`;
+  const comments = p.commentOnly > 0 && `Hide comments leaves out ${plural(p.commentOnly, 'file')} that change nothing but comments: :set comments shows them`;
+  if (p.files === 0 && comments) {
+    return el('span', { class: 'push-none', title: `${p.from ? `From r${p.from} to r${p.n}` : `r${p.n} against its base`} changed comments alone.\n${comments}` },
+      'comments only');
+  }
   if (p.files === 0) {
     const title = p.rebased ? `Only rebased onto ${short(revByN(pr, p.n)?.base)}: going from r${p.from} to r${p.n} changed no content`
       : `No file differs between ${p.from ? `r${p.from}` : 'the base'} and r${p.n}`;
     return el('span', { class: 'push-none', title }, p.rebased ? 'no change in content' : 'no file changes');
   }
   const conflicts = p.conflicts > 0 && `${plural(p.conflicts, 'file')} did not replay cleanly onto the new base`;
-  return el('span', { title: [p.effort?.level && effortTitle(p.effort, what), conflicts].filter(Boolean).join('\n') },
+  return el('span', { title: [p.effort?.level && effortTitle(p.effort, what), conflicts, comments].filter(Boolean).join('\n') },
     el('span', { class: 'add' }, `+${num(p.additions)}`), ' ', el('span', { class: 'del' }, `−${num(p.deletions)}`), ' · ', plural(p.files, 'file'),
     conflicts && [' · ', el('span', { class: 'push-conflicts' }, plural(p.conflicts, 'conflict'))]);
 }
 
 // pushSize is how big push p is, for the Latest push preset: "4 files · M ~45 min".
 function pushSize(p) {
-  if (p.files === 0) return p.rebased ? 'only rebased' : 'no file changes';
+  if (p.files === 0) return p.commentOnly > 0 ? 'comments only' : p.rebased ? 'only rebased' : 'no file changes';
   return [plural(p.files, 'file'), effortBrief(p.effort)].filter(Boolean).join(' · ');
 }
 
@@ -3506,8 +3513,11 @@ document.addEventListener('pointerdown', (e) => {
 // nothing to say it shows nothing (style.css): the diff starts at once. A
 // file that did not replay cleanly says so in its own header.
 function diffNote(page, from, to, d, takes) {
-  const rebasedOnly = from && d.rebased && !d.files?.length
-    && el('span', {}, 'Only rebased onto ', el('code', {}, short(to.base)), ', no change in content');
+  // A rebase that changed comments alone, which Hide comments left out, did
+  // change content: the note says what, as the body under it does.
+  const rebasedOnly = from && d.rebased && !d.files?.length && (d.commentOnly > 0
+    ? el('span', {}, 'Rebased onto ', el('code', {}, short(to.base)), `, changing nothing but comments in ${plural(d.commentOnly, 'file')}`)
+    : el('span', {}, 'Only rebased onto ', el('code', {}, short(to.base)), ', no change in content'));
   // A rebase with changes says what the replay left out: the files the base
   // changed in between, and which of them the diff has too.
   const touched = d.baseTouched?.length || 0;

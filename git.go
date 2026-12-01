@@ -435,6 +435,10 @@ type FileChange struct {
 	// dejadiff knows, whose changes to comments alone the diff leaves out:
 	// the page dims the comment lines of the hunks it keeps.
 	Comments bool `json:"comments,omitempty"`
+	// CommentLines are, on such a file, the changed lines the diff left out
+	// for changing nothing but comments: the page says so where a renamed
+	// file, or one whose mode changed, has no line left to show.
+	CommentLines int `json:"commentLines,omitempty"`
 	// PRs are, in the diff of a stack, the pull requests of the stack whose
 	// own changes touch the file.
 	PRs []int `json:"prs,omitempty"`

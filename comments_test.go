@@ -176,18 +176,20 @@ func TestIgnoreCommentsRenames(t *testing.T) {
 			t.Fatal(err)
 		}
 		type row struct {
-			Status, Old, New string
-			Add, Del         int
-			Comments         bool
+			Status, Old, New       string
+			Add, Del, CommentLines int
+			Comments               bool
 		}
 		var got []row
 		for _, f := range files {
-			got = append(got, row{f.Status, f.Old, f.New, f.Additions, f.Deletions, f.Comments})
+			got = append(got, row{f.Status, f.Old, f.New, f.Additions, f.Deletions, f.CommentLines, f.Comments})
 		}
+		// The page tells by CommentLines that old.go → new.go, without a
+		// line left, changed a comment.
 		want := []row{
-			{"R", "r/a.go", "r/b.go", 1, 1, true},
-			{"R", "r/old.go", "r/new.go", 0, 0, true},
-			{"R", "r/x.py", "r/x.go", 1, 0, false},
+			{"R", "r/a.go", "r/b.go", 1, 1, 1, true},
+			{"R", "r/old.go", "r/new.go", 0, 0, 1, true},
+			{"R", "r/x.py", "r/x.go", 1, 0, 0, false},
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%+v: files %+v\nwant %+v", o, got, want)
@@ -334,6 +336,53 @@ func TestIgnoreCommentsReachesTheDiff(t *testing.T) {
 	}
 	if len(plain.Files) != 2 || plain.CommentOnly != 0 || plain.Files[0].Comments {
 		t.Errorf("without Hide comments: files %+v, %d left out", plain.Files, plain.CommentOnly)
+	}
+}
+
+// TestIgnoreCommentsRenamed checks the counts of a pair pairMoved makes:
+// without the comment lines Hide comments leaves out, which it counts apart.
+func TestIgnoreCommentsRenamed(t *testing.T) {
+	// The comment is far from the code changed, or the hunk would keep it.
+	const body = "\nfunc A() {}\nfunc B() {}\nfunc C() {}\nfunc D() {}\nfunc E() {}\nfunc F() {}\nfunc G() {}\n"
+	g := newTestRepo(t)
+	from := g.commit(map[string]string{"old/a.go": "package a\n" + body})
+	to := g.commit(map[string]string{"old/a.go": "", "new/a.go": "package b\n" + body + "// The end.\n"})
+	f, ok, err := g.repo.renamed(context.Background(), from, to, DiffOptions{IgnoreComments: true}, "old/a.go", "new/a.go")
+	if err != nil || !ok {
+		t.Fatalf("not paired: %v", err)
+	}
+	if f.Additions != 1 || f.Deletions != 1 || f.CommentLines != 1 || !f.Comments {
+		t.Errorf("%+v, want +1 -1 with 1 comment line left out", f)
+	}
+}
+
+// TestIgnoreCommentsPushes checks that what a push changed counts the files
+// Hide comments leaves out, so that a rebase that also changed a comment is
+// not told apart from one that changed nothing by its stat alone.
+func TestIgnoreCommentsPushes(t *testing.T) {
+	g := newTestRepo(t)
+	base := g.commit(map[string]string{"a.go": "// A.\npackage a\n"})
+	r1 := g.commit(map[string]string{"b.go": "package a\n"})
+	g.checkout(base)
+	up := g.commit(map[string]string{"c.txt": "up\n"})
+	r2 := g.commit(map[string]string{"a.go": "// A does.\npackage a\n", "b.go": "package a\n"})
+	revs := []Revision{{N: 1, SHA: r1, Base: base}, {N: 2, SHA: r2, Base: up}}
+	for _, tt := range []struct {
+		o    DiffOptions
+		want pushStat
+	}{
+		{DiffOptions{IgnoreComments: true}, pushStat{N: 2, From: 1, Rebased: true, CommentOnly: 1}},
+		{DiffOptions{}, pushStat{N: 2, From: 1, Rebased: true, Stat: Stat{Files: 1, Additions: 1, Deletions: 1}}},
+	} {
+		stats, err := pushStats(context.Background(), g.repo, revs, tt.o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := stats[1]
+		got.Effort = Effort{}
+		if got != tt.want {
+			t.Errorf("%+v: got  %+v\nwant %+v", tt.o, got, tt.want)
+		}
 	}
 }
 

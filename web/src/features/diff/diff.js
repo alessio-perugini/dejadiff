@@ -447,11 +447,15 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   // count them.
   const moved = d.files.reduce((n, f) => n + movedCount(f), 0);
   // The foot says what the diff dims and what Hide comments left out: the
-  // files that change nothing but comments, which the list does not have.
+  // files that change nothing but comments, which the list does not have,
+  // and the ones it keeps for a rename or a mode alone, without a line.
+  const bare = d.files.filter((f) => f.commentLines > 0 && f.additions + f.deletions === 0).length;
   const foot = [
     moved > 0 && el('div', {}, `${num(moved)} moved ${moved === 1 ? 'line' : 'lines'} dimmed`),
     d.commentOnly > 0 && el('div', { title: 'Hide comments leaves out the files that change nothing but comments and blank lines: :set comments, or the View menu, shows them' },
       `${num(d.commentOnly)} comment-only ${d.commentOnly === 1 ? 'file' : 'files'} hidden`),
+    bare > 0 && el('div', { title: 'These files are listed for their rename or their mode; Hide comments leaves out the rest of what they changed, comments alone: :set comments shows it' },
+      `${num(bare)} more ${bare === 1 ? 'file changes' : 'files change'} only comments besides a rename or mode`),
   ].filter(Boolean);
   // The DOM's replaceChildren, unlike el, writes a false or undefined child
   // out as text: the children that may be missing are filtered.
@@ -1532,9 +1536,14 @@ function renderBody(body, f, res, near, moves, fetchLines, comments, gitHubLine)
     model.notes.length && `File ${model.notes.join(', ')}.`,
   ].filter(Boolean).map((n) => `<div class="file-note">${esc(n)}</div>`).join('');
   if (!model.chunks.length) {
+    // A renamed file, or one whose mode changed, that Hide comments left no
+    // line of did change its comments: it says so, beside its other notes.
+    const hidden = !model.binary && f.commentLines > 0 && hidesComments(prefs)
+      && `Hide comments left out the ${plural(f.commentLines, 'line')} this file changed in its comments: :set comments shows them.`;
     const what = model.binary ? 'Binary file changed.'
-      : { R: 'File renamed without changes.', A: 'Empty file added.', D: 'Empty file deleted.' }[f.status] || 'No textual changes.';
-    body.innerHTML = notes || `<div class="file-note">${what}</div>`;
+      : hidden ? (f.status === 'R' ? 'File renamed, with changes to comments alone.' : 'No change but to comments.')
+        : { R: 'File renamed without changes.', A: 'Empty file added.', D: 'Empty file deleted.' }[f.status] || 'No textual changes.';
+    body.innerHTML = (notes || `<div class="file-note">${what}</div>`) + (hidden ? `<div class="file-note">${esc(hidden)}</div>` : '');
     body.onLines?.();
     return;
   }

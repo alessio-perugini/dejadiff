@@ -934,8 +934,11 @@ builder that keeps multi-platform images.
   hides, *No tests hides 12 of 40 files* (with *Mine* on, after your
   files). `:filter No tests` puts one in the box, the repository's before
   the one for every repository of that name, `:filter` alone empties the
-  box, and the command palette offers each, as *Filter files: No tests*,
-  with *Clear the file filter* while the box holds a text.
+  box, and the command palette offers each, as *Filter files: No tests ·
+  owner/repo* or *Filter files: No tests · every repository*, so the one
+  for every repository can be picked there even when the repository has
+  one of its name, with *Clear the file filter* while the box holds a
+  text. A text that keeps every file, as `!` alone, is no filter to save.
 - **Moved code**: lines removed in one place and added in another, within a
   file or across files, are dimmed in the built-in view. They are found
   much as `git diff --color-moved` finds them: runs with 20 letters or

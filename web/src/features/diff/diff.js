@@ -1107,7 +1107,7 @@ function fileFilterMenu(page) {
       disabled: !page.treeQuery?.trim(),
       title: page.treeQuery?.trim() ? `Name “${page.treeQuery.trim()}”, to apply it again here or on any pull request` : 'Type a filter in the box first',
       onclick: () => {
-        saving = { name: using?.name || '', scope: using?.scope || 'repo' };
+        saving = { name: '', scope: 'repo' };
         error = '';
         draw('ff-name');
       },

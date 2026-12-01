@@ -9,6 +9,7 @@
    HTML too. Its colours are the diff's own (.diff-scope, styles/diff.css). */
 
 import syntax from '@/lib/syntax.js';
+import { commentOnly, hidesComments } from '@/lib/comments';
 import { EDITOR_NOTE, editorLink } from '@/lib/editor';
 import { mineWhy } from '@/lib/owners';
 import { bytes, changedBlocks, inRepo, previewKind, previewQuery } from '@/lib/preview';
@@ -286,8 +287,11 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   if (!d.files?.length) {
     page.groupable = null;
     updateView(page);
-    page.tree.replaceChildren(el('div', { class: 'empty' }, 'No changes.'));
-    return el('div', { class: 'empty' }, empty);
+    // Hide comments may have left out every file: it says so, rather than
+    // that nothing changed.
+    const why = d.commentOnly > 0 ? `No changes but to comments: Hide comments left out ${plural(d.commentOnly, 'file')} (:set comments shows them).` : null;
+    page.tree.replaceChildren(el('div', { class: 'empty' }, why ? 'No changes but to comments.' : 'No changes.'));
+    return el('div', { class: 'empty' }, why || empty);
   }
   const loader = bodyLoader(page, d);
   const gitHub = gitHubOf(page.pr, d);
@@ -442,6 +446,13 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   // The lines dimmed as moved, both ends of each move, as the files' headers
   // count them.
   const moved = d.files.reduce((n, f) => n + movedCount(f), 0);
+  // The foot says what the diff dims and what Hide comments left out: the
+  // files that change nothing but comments, which the list does not have.
+  const foot = [
+    moved > 0 && el('div', {}, `${num(moved)} moved ${moved === 1 ? 'line' : 'lines'} dimmed`),
+    d.commentOnly > 0 && el('div', { title: 'Hide comments leaves out the files that change nothing but comments and blank lines: :set comments, or the View menu, shows them' },
+      `${num(d.commentOnly)} comment-only ${d.commentOnly === 1 ? 'file' : 'files'} hidden`),
+  ].filter(Boolean);
   // The DOM's replaceChildren, unlike el, writes a false or undefined child
   // out as text: the children that may be missing are filtered.
   // The head's facts, each kept whole by style.css. A separator ends a fact
@@ -514,7 +525,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     notice && el('div', { class: 'tree-notice' }, notice),
     ul,
     el('p', { class: 'tree-none', hidden: true }, 'No file matches the filter.'),
-    moved > 0 && el('div', { class: 'tree-foot' }, `${num(moved)} moved ${moved === 1 ? 'line' : 'lines'} dimmed`),
+    foot.length > 0 && el('div', { class: 'tree-foot' }, foot),
   ].filter(Boolean));
   // A long tree is built a slice per task, so the page shows at once. The
   // files of each list hang under their folders, which folderRows lays out.
@@ -897,7 +908,10 @@ async function searchText(page, q) {
   if (!left.length) return { hits: [], capped: false };
   const res = await api(`${prPath(page.pr)}/search`, {
     method: 'POST',
-    body: { from: d.from, to: d.to, files: left.map((f) => ({ old: f.old, new: f.new, gen: Boolean(f.generated) })), ws: prefs.ws, algo: prefs.algo, q },
+    body: {
+      from: d.from, to: d.to, files: left.map((f) => ({ old: f.old, new: f.new, gen: Boolean(f.generated) })),
+      ws: prefs.ws, nocom: hidesComments(prefs), algo: prefs.algo, q,
+    },
   });
   return { hits: res.hits.map((h) => ({ ...h, section: sectionOf.get(left[h.file]) })), capped: res.capped };
 }
@@ -1430,7 +1444,8 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
 function bodyLoader(page, d) {
   const engine = engineOptions(page);
   const { ws, algo } = prefs;
-  const prefix = `${d.from}..${d.to}|${ws ? 'ws' : ''}|${algo}|${engine ? JSON.stringify(engine) : 'builtin'}`;
+  const nocom = hidesComments(prefs);
+  const prefix = `${d.from}..${d.to}|${ws ? 'ws' : ''}|${nocom ? 'nocom' : ''}|${algo}|${engine ? JSON.stringify(engine) : 'builtin'}`;
   page.bodies ||= new Map();
   page.bodiesSize ||= 0;
   const size = (res) => res.diff.length + (res.html?.length || 0);
@@ -1476,7 +1491,7 @@ function bodyLoader(page, d) {
       inFlight++;
       api(`${prPath(page.pr)}/files`, {
         method: 'POST',
-        body: { from: d.from, to: d.to, files: batch.map(({ f }) => ({ old: f.old, new: f.new })), ws, algo, ...engine },
+        body: { from: d.from, to: d.to, files: batch.map(({ f }) => ({ old: f.old, new: f.new })), ws, nocom, algo, ...engine },
       }).then((res) => batch.forEach((item, i) => {
         remember(item.key, res.files[i]);
         item.resolve(res.files[i]);
@@ -1531,6 +1546,9 @@ function renderBody(body, f, res, near, moves, fetchLines, comments, gitHubLine)
   model.moved = movedLines(f);
   model.moveLabel = (m) => moves.label(f, m);
   model.lang = syntax.languageOf(f.new);
+  // The server says which files it left the comment changes out of: the
+  // comment lines of the hunks it kept are dimmed in them alone.
+  model.comments = Boolean(f.comments && hidesComments(prefs));
   // The lines an expander shows, by their number on the new side; a deleted file has no new side to show.
   model.texts = new Map();
   model.gaps = f.status === 'D' ? new Map() : gapsOf(model.lines);
@@ -1870,6 +1888,8 @@ function chunkTable(model, chunk) {
   let run = [];
   const note = notesUnder(model);
   const flush = () => {
+    // While Hide comments is on, a changed line that is all comment is dimmed.
+    if (model.comments) for (const l of run) l.cm = l.t !== ' ' && commentOnly(l.s, l.tk);
     for (const b of blocks(run)) rows.push(model.split ? splitRows(b, note) : unifiedRows(b, note));
     run = [];
   };
@@ -2254,12 +2274,14 @@ const nonl = (l) => (l.nonl ? '<span class="nonl" title="No newline at end of fi
 
 // codeCell is the code of a removed or added line. A moved line is dimmed, and
 // the first line of a move links to its other end; the style draws the link's
-// text, so that a copy of the code leaves it out.
+// text, so that a copy of the code leaves it out. A line all comment is
+// dimmed too while Hide comments is on.
 function codeCell(l, html) {
   const start = l.mv?.label;
   const at = start ? ` data-mv="${l.t}${l.t === '-' ? l.o : l.n}"` : '';
   const link = start ? `<a class="mv-link" href="#" data-label="${esc(start)}" aria-label="${esc(start)}" title="Go to the other end of the move"></a>` : '';
-  return `<td class="code ${l.t === '-' ? 'del' : 'add'}${l.mv ? ' moved' : ''}" data-s="${l.t}"${at}>${link}${html}${nonl(l)}</td>`;
+  const dim = l.mv ? ' moved' : l.cm ? ' comment-only' : '';
+  return `<td class="code ${l.t === '-' ? 'del' : 'add'}${dim}" data-s="${l.t}"${at}>${link}${html}${nonl(l)}</td>`;
 }
 
 // unifiedRows and splitRows draw a block of lines, and note the rows under

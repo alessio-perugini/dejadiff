@@ -674,8 +674,9 @@
 /* Moved code, removed in one place and added in another, is dimmed: its text
    is muted, on its side's colours, which every theme keeps readable. Its
    first line links to the other end, with the text drawn here so that a copy
-   of the code leaves it out. */
-:where(.pr-page, .pr-pop, .diff-scope) table.diff td.code.moved { color: var(--o-muted); }
+   of the code leaves it out. While Hide comments is on, a changed line that
+   is all comment, in a hunk that changes code too, is dimmed the same way. */
+:where(.pr-page, .pr-pop, .diff-scope) table.diff td.code:is(.moved, .comment-only) { color: var(--o-muted); }
 :where(.pr-page, .pr-pop, .diff-scope) .mv-link {
   float: right;
   max-width: 45%;
@@ -708,7 +709,7 @@
 :where(.pr-page, .pr-pop, .diff-scope) .t-head { color: var(--syn-constant); font-weight: 600; }
 :where(.pr-page, .pr-pop, .diff-scope) .t-b { font-weight: 600; }
 :where(.pr-page, .pr-pop, .diff-scope) .t-i { font-style: italic; }
-:where(.pr-page, .pr-pop, .diff-scope) table.diff td.code.moved [class^="t-"],
+:where(.pr-page, .pr-pop, .diff-scope) table.diff td.code:is(.moved, .comment-only) [class^="t-"],
 :root:is([data-diff-theme$="-hc"], [data-diff-theme="dracula"]) .diff-scope table.diff .x [class^="t-"] { color: inherit; }
 
 /* ---------- range-diff ---------- */

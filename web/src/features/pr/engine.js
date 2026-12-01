@@ -11,6 +11,7 @@
 
 import syntax from '@/lib/syntax.js';
 import { prefs as prefStore, setPref } from '@/lib/prefs';
+import { hidesComments } from '@/lib/comments';
 import { local } from '@/lib/store';
 import { enginesStore, emojiStore } from '@/lib/server-info';
 import { viewerOf, logins } from '@/lib/viewer';
@@ -180,6 +181,7 @@ const ALGORITHMS = [['myers', 'Myers'], ['histogram', 'Histogram']];
 function diffParams() {
   const params = new URLSearchParams();
   if (prefs.ws) params.set('ws', '1');
+  if (hidesComments(prefStore.get())) params.set('nocom', '1');
   if (prefs.algo !== 'myers') params.set('algo', prefs.algo);
   return params;
 }
@@ -2856,6 +2858,7 @@ function viewMenu(page) {
   const seg = (buttons) => el('div', { class: 'seg' }, buttons.map(([key, text, onclick]) => el('button', { class: 'btn small', type: 'button', 'data-key': key, onclick }, text)));
   const layout = seg([['unified', 'Unified', () => setSplit(page, false)], ['split', 'Split', () => setSplit(page, true)]]);
   const ws = el('input', { type: 'checkbox', 'data-key': 'ws', onchange: (e) => setWs(page, e.target.checked) });
+  const comments = el('input', { type: 'checkbox', 'data-key': 'nocomments', onchange: (e) => setHideComments(page, e.target.checked) });
   const algo = seg(ALGORITHMS.map(([name, text]) => [`algo:${name}`, text, () => setAlgo(page, name)]));
   const engine = seg(ENGINES.map(([name, text]) => [`engine:${name}`, text, () => setEngine(page, name)]));
   const threads = seg(THREAD_MODES.map(([mode, text]) => [`threads:${mode}`, text, () => setThreads(page, mode)]));
@@ -2884,6 +2887,7 @@ function viewMenu(page) {
   // read; what the row means beyond its label is in its title.
   const row = (tag, label, set, control, title) => el(tag, { class: 'view-row', title },
     el('span', { class: 'view-label' }, label, set && el('code', { class: 'ex' }, `:set ${set}`)), control);
+  const commentsRow = row('label', 'Hide comment changes', 'nocomments', comments);
   const ownersRow = row('label', 'Group files by code owner', 'nogroupowners', owners);
   const generatedRow = row('label', 'Group generated files last', 'nogroupgen', generated);
   const templateRow = row('label', 'Custom link', null, template, 'The link that opens a line: {path} is the file in your clone, {line} the line');
@@ -2891,10 +2895,11 @@ function viewMenu(page) {
   const box = fixedPanel(barMenu(page, menu({
     cls: 'view',
     key: 'view',
-    title: 'Layout, whitespace, review threads, grouping of the files, diff engine and algorithm, editor',
+    title: 'Layout, whitespace, comments, review threads, grouping of the files, diff engine and algorithm, editor',
     summary: [el('span', { class: 'sliders', 'aria-hidden': 'true' }), 'View', dot],
     panel: [row('div', 'Layout', 'split', layout),
       row('label', 'Hide whitespace changes', 'ws', ws),
+      commentsRow,
       row('div', 'Review threads', 'threads=all', threads, 'Open shows the open threads, each file counting the resolved ones it leaves out; All shows the resolved ones too, folded to a line; None hides them'),
       row('label', 'Show threads by bots', 'nobots', bots, 'Off, the files leave out the threads only apps wrote, as Copilot’s reviewer'),
       ownersRow,
@@ -2914,6 +2919,14 @@ function viewMenu(page) {
       b.setAttribute('aria-pressed', String(on));
     }
     ws.checked = prefs.ws;
+    // difftastic diffs the files on its own: the comments stay, and the box
+    // shows off while it draws them.
+    const difft = prefs.engine === 'difftastic';
+    comments.checked = hidesComments(prefStore.get());
+    comments.disabled = difft;
+    commentsRow.title = difft ? 'difftastic diffs the files on its own, comments and all: pick another engine to hide them'
+      : 'Leaves out the changes made only to comments and blank lines, by the comment style of each file’s extension, from the files, their counts, the effort, moved code and the search; '
+        + 'the comment lines of a hunk that changes code too are dimmed';
     for (const b of threads.children) {
       const on = b.dataset.key === `threads:${prefs.threads}`;
       b.classList.toggle('on', on);
@@ -2950,7 +2963,7 @@ function viewMenu(page) {
       b.setAttribute('aria-pressed', String(on));
     }
     templateRow.hidden = prefs.editor !== 'custom';
-    dot.hidden = !prefs.split && !prefs.ws && prefs.algo === 'myers' && prefs.engine === 'builtin' && prefs.threads === 'open' && prefs.bots
+    dot.hidden = !prefs.split && !prefs.ws && !prefs.hideComments && prefs.algo === 'myers' && prefs.engine === 'builtin' && prefs.threads === 'open' && prefs.bots
       && !prefs.ownersInPlace && !prefs.genInPlace && !prefs.autonext;
   };
   box.update();
@@ -3190,6 +3203,20 @@ function setWs(page, ws) {
   updateView(page);
   load(page);
   // What each push changed is counted without whitespace too.
+  showPushes(page);
+}
+
+// setHideComments leaves out the changes made only to comments, or brings
+// them back: the list's counts, effort and moves change with them, so the
+// diff is asked for again, and what each push changed. difftastic diffs the
+// files on its own, so the pref waits for another engine, as :set says.
+function setHideComments(page, on) {
+  if (on && prefs.engine === 'difftastic') say('difftastic diffs the files on its own: comments show until another engine draws them');
+  if (prefs.hideComments === on) return;
+  prefs.hideComments = on;
+  if (!page?.sel) return;
+  updateView(page);
+  load(page);
   showPushes(page);
 }
 
@@ -7348,10 +7375,12 @@ async function write(page) {
 }
 
 // OPTIONS are what :set changes: on and off ones, and ones that take a value
-// from a list. iwhite is vim's own name for hiding whitespace.
+// from a list. iwhite is vim's own name for hiding whitespace. comments is
+// on while the comment changes show: :set nocomments hides them.
 const OPTIONS = {
   split: { get: () => prefs.split, set: (on) => setSplit(current, on) },
   ws: { get: () => prefs.ws, set: (on) => setWs(current, on) },
+  comments: { get: () => !prefs.hideComments, set: (on) => setHideComments(current, !on) },
   threads: { list: THREAD_MODES, get: () => prefs.threads, set: (v) => setThreads(current, v) },
   bots: { get: () => prefs.bots, set: (on) => setBots(current, on) },
   groupowners: { get: () => !prefs.ownersInPlace, set: (on) => setOwnersInPlace(current, !on) },

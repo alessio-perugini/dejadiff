@@ -36,6 +36,7 @@ import {
   sameOn,
   savedAs,
   toggled,
+  triageChips,
 } from '@/lib/filefilters';
 import {
   again,
@@ -569,16 +570,24 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   };
   page.drawFilter();
   page.drawMine();
-  // The triage: a chip for each place a file can stand that some file does,
-  // with how many do; one pressed shows only those files in the tree, and
-  // pressed again, all. A file viewed meanwhile moves to Viewed.
+  // The triage: a chip for each place a file can stand that some file the
+  // file filters and Mine keep (kept) does, with how many do (triageChips);
+  // one pressed shows only those files in the tree, and pressed again, all.
+  // A file viewed meanwhile moves to Viewed. filterTree draws the chips
+  // again as the filters change. The chips are drawn only when what they
+  // say changes, so that one in focus keeps it as the tree fills.
   const triageRow = el('div', { class: 'tree-triage', role: 'group', 'aria-label': 'Show the files by where they stand in the review' });
+  let triageDrawn = '';
   const drawTriage = () => {
-    const n = {};
-    for (const f of d.files) n[triage(f)] = (n[triage(f)] || 0) + 1;
-    if (page.treeStatus && !n[page.treeStatus]) page.treeStatus = null;
-    const shown = TRIAGE.filter(([k]) => n[k]);
-    triageRow.hidden = shown.length < 2;
+    const keep = fileKeep(page);
+    const { n, pressed, shown: places } = triageChips(sections, (s) => s.triage(), (s) => kept(page, s, keep), TRIAGE.map(([k]) => k), page.treeStatus);
+    page.treeStatus = pressed;
+    const drawn = JSON.stringify([n, pressed]);
+    if (drawn === triageDrawn) return;
+    triageDrawn = drawn;
+    const shown = TRIAGE.filter(([k]) => places.includes(k));
+    // A row of one chip is no choice, unless it is pressed, to press off.
+    triageRow.hidden = shown.length < 2 && !pressed;
     triageRow.replaceChildren(...shown.map(([k, label, title]) => el('button', {
       type: 'button',
       class: `triage t-${k}`,
@@ -586,12 +595,12 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
       title,
       onclick: () => {
         page.treeStatus = page.treeStatus === k ? null : k;
-        drawTriage();
         filterTree(page);
       },
-    }, label, el('span', { class: 'n' }, num(n[k])))));
+    }, label, el('span', { class: 'n' }, num(n[k] || 0)))));
   };
   drawTriage();
+  page.drawTriage = drawTriage;
   onTriage = () => {
     drawTriage();
     if (page.treeStatus) filterTree(page);
@@ -919,15 +928,17 @@ function kept(page, section, keep = fileKeep(page)) {
 // filterTree shows the files of the tree its file filters and Mine keep
 // (kept); the others hide, and so do the folder rows and the groups they
 // leave empty. The diff hides them too, and the dividers of the groups they
-// leave empty. The triage chips filter the tree alone.
+// leave empty. The triage chips filter the tree alone, and count the files
+// kept, so they are drawn again first (drawTriage).
 function filterTree(page) {
   const keep = fileKeep(page);
   const narrowed = Boolean(keep) || mineOn(page);
   for (const section of page.diffFind?.sections || []) section.hidden = !kept(page, section, keep);
   for (const divider of page.diffFind?.box.querySelectorAll('.gen-divider') || []) divider.hidden = Boolean(divider.parts?.every((s) => s.hidden));
-  const status = page.treeStatus;
   const list = page.tree.querySelector('.tree-list');
   if (!list) return;
+  page.drawTriage?.();
+  const status = page.treeStatus;
   let any = false;
   for (const ul of [list, ...list.querySelectorAll('ul')]) {
     const rows = [...ul.children];

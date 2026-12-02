@@ -174,3 +174,22 @@ export const defaulted = (list: SavedFilter[], name: string, on: boolean): Saved
 // hides 12 of 40 files", "No tests + No generated hide 30 of 40 files".
 export const hidesText = (names: string[], hidden: number, total: number) =>
   `${names.join(' + ')} ${names.length === 1 ? 'hides' : 'hide'} ${hidden ? num(hidden) : 'none'} of ${plural(total, 'file')}`;
+
+// triageChips decides the tree's triage chips from where each file stands
+// in the review (place) and whether the file filters and Mine keep it
+// (keep): how many files kept stand at each place, the places that get a
+// chip, in the order given, and the one pressed. A place gets a chip while
+// a file kept stands there, and the one pressed while any file of the diff
+// does, though the filters leave none of them, so that it can be pressed
+// off; one no file stands at any more is let go.
+export function triageChips<T>(files: readonly T[], place: (f: T) => string, keep: (f: T) => boolean, order: readonly string[], pressed: string | null | undefined) {
+  const all: Record<string, number> = {};
+  const n: Record<string, number> = {};
+  for (const f of files) {
+    const k = place(f);
+    all[k] = (all[k] || 0) + 1;
+    if (keep(f)) n[k] = (n[k] || 0) + 1;
+  }
+  const at = pressed && all[pressed] ? pressed : null;
+  return { n, pressed: at, shown: order.filter((k) => n[k] || k === at) };
+}

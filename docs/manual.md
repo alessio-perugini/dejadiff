@@ -925,8 +925,9 @@ builder that keeps multi-platform images.
   and the box's own text does too. Each filter's words read as the box
   reads them, so `api/ web/` keeps a file under either, while *API*
   (`api/`) on with *Web* (`web/`) on keeps only a file under both. They hide what they
-  leave out everywhere the box does: in the tree, the diff, *Mine*, `]u`
-  and `[u`, and the search. Turning one on leaves the box's text alone,
+  leave out everywhere the box does: in the tree, the diff, *Mine*, the
+  counts of the triage chips, `]u` and `[u`, and the search. Turning one
+  on leaves the box's text alone,
   and the filters on, like the box's text, stay as they are across the
   diffs of a pull request. *Save…* names the box's text, for the
   repository shown or for every one, and turns that filter on in its

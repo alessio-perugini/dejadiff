@@ -22,6 +22,7 @@ import {
   sameOn,
   savedAs,
   toggled,
+  triageChips,
   type FilterOn,
 } from './filefilters.ts';
 
@@ -191,4 +192,22 @@ test('hidesText', async (t) => {
     { name: 'two together', names: ['No tests', 'No generated'], hidden: 30, total: 40, want: 'No tests + No generated hide 30 of 40 files' },
   ];
   for (const c of cases) await t.test(c.name, () => assert.equal(hidesText(c.names, c.hidden, c.total), c.want));
+});
+
+test('triageChips', async (t) => {
+  // Five files not viewed, all tests, and one viewed, with No tests on.
+  const files = [...['a_test.go', 'b_test.go', 'c_test.go', 'd_test.go', 'e_test.go'].map((path) => ({ path, place: 'new' })), { path: 'main.go', place: 'viewed' }];
+  const noTests = chainFilter(['!*_test.go'])!;
+  const order = ['again', 'new', 'viewed', 'generated'];
+  const chips = (keep: (f: { path: string }) => boolean, pressed: string | null) => triageChips(files, (f) => f.place, keep, order, pressed);
+  const cases = [
+    { name: 'no filter counts every file', keep: () => true, pressed: null, want: { n: { new: 5, viewed: 1 }, pressed: null, shown: ['new', 'viewed'] } },
+    { name: 'the filters on leave out what they hide', keep: (f: { path: string }) => noTests([f.path]), pressed: null, want: { n: { viewed: 1 }, pressed: null, shown: ['viewed'] } },
+    {
+      name: 'a place pressed stays, with none kept, to press off', keep: (f: { path: string }) => noTests([f.path]), pressed: 'new',
+      want: { n: { viewed: 1 }, pressed: 'new', shown: ['new', 'viewed'] },
+    },
+    { name: 'a place pressed that no file stands at is let go', keep: () => true, pressed: 'again', want: { n: { new: 5, viewed: 1 }, pressed: null, shown: ['new', 'viewed'] } },
+  ];
+  for (const c of cases) await t.test(c.name, () => assert.deepEqual(chips(c.keep, c.pressed), c.want));
 });

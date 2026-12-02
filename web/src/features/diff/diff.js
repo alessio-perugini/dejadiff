@@ -456,8 +456,9 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   });
   page.treeFilter = filter;
   // The files the box filters, which hiddenBy counts: set here with the box,
-  // as page.diffFind is only once the diff is drawn, so that the head and
-  // the menu count this diff's files and not those of the one before.
+  // as page.diffFind is only once the diff's box is built, after the head,
+  // so that the head and the menu count this diff's files and not those of
+  // the one before.
   page.treeFiles = d.files;
   filter.addEventListener('input', () => setTreeQuery(page, filter.value));
   filter.addEventListener('keydown', (e) => {
@@ -652,7 +653,6 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     }
     if (next < sections.length) setTimeout(fill, 0);
   };
-  fill();
   let body = sections;
   if (groups) {
     let at = 0;
@@ -670,7 +670,12 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   }
   const box = el('div', { class: 'diff-box' }, body);
   // The search of the text (searchText) goes through the files in this order.
+  // It is set before the tree fills, as filterTree hides the files the
+  // filters leave out in this diff through it: set after, the first pass
+  // would hide them in the diff before, or in none, and the defaults turned
+  // on as the diff opens would hide its files in the tree alone.
   page.diffFind = { d, files, sections, sectionOf, box };
+  fill();
   map = diffMap(box, files, sections, viewed);
   box.append(map.strip);
   pinKeeper.disconnect();

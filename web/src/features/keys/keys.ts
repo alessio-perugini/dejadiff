@@ -87,7 +87,7 @@ export const COMMANDS: [string, string][] = [
   [':wq', 'Mark it reviewed and go up; also :x'],
   [':q', 'Go up, as -'],
   [':e owner/repo#123', 'Open a pull request or a repository; :e alone syncs this one, :e! rebuilds every revision'],
-  [':filter name', 'Put a saved file filter in the file tree\'s filter box, the repository\'s before the global one of that name; :filter alone empties the box'],
+  [':filter name, name', 'Turn those saved file filters on, the repository\'s before the global one of that name: a file shows only when every filter on and the filter box keep it; :filter alone turns every one off'],
   [':12', 'Item 12'],
   [':set', 'split, nosplit, ws, nows (hide whitespace), nocomments, comments (hide the changes made only to comments), threads=all|open|none, nobots, nogroupowners, nogroupgen (leave the files in place), mine (only the files you own as code owner), autonext (Viewed goes on to the next file not viewed), idle=7 (days without activity that make a pull request idle on the list, 0 for never), engine=delta, algo=histogram, theme=dark, difftheme=dracula; alone, list them'],
   [':colo dracula', 'The diff theme'],
@@ -381,8 +381,8 @@ const defaults: Partial<KeyActions> = {
 
 // command runs what the command line got: :w marks reviewed, or saves the
 // filters of the list; :q goes up and :wq does both; :e opens a pull request
-// or a repository, or syncs the one shown; :filter puts a saved file filter
-// in the file tree's filter box, or empties it; :12 goes to item 12; :set
+// or a repository, or syncs the one shown; :filter turns saved file filters
+// on, or every one off; :12 goes to item 12; :set
 // changes the options and :colo the diff theme; :h shows the keys.
 export async function command(text: string) {
   const t = text.trim();

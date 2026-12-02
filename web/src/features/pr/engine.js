@@ -41,6 +41,7 @@ import {
   diffView,
   ICON,
   fileFilterItems,
+  fileFilterKey,
   fileFiltersCame,
   fileFiltersOf,
   fileKey,
@@ -1300,7 +1301,7 @@ async function openPR(owner, repo, number) {
     if (current === page && page.blind) load(page, true);
   });
   // The saved file filters are asked for along with the pull request, for
-  // the default to fill the file tree's filter box as the first diff opens.
+  // the defaults to turn on as the first diff opens.
   page.fileFilters = loadFileFilters(owner, repo).then(() => current === page && fileFiltersCame(page));
   const last = lastRepoStore.get() || '';
   const listHash = last.startsWith(`#/r/${owner}/${repo}?`) ? last : `#/r/${owner}/${repo}`;
@@ -3399,9 +3400,8 @@ async function load(page, rerender = false) {
     if (seq !== loadSeq || current !== page) return;
   }
   // It waits as long for the saved file filters while none are known, as
-  // their default may fill the file tree's filter box: they are the
-  // server's, which seldom takes that long, and ones that come later fill
-  // it then (fileFiltersCame).
+  // their defaults may turn on: they are the server's, which seldom takes
+  // that long, and ones that come later turn on then (fileFiltersCame).
   if (data.files && !fileFiltersOf(page)) {
     await Promise.race([page.fileFilters, new Promise((resolve) => setTimeout(resolve, 1000))]);
     if (seq !== loadSeq || current !== page) return;
@@ -7274,8 +7274,9 @@ function searchDiff() {
 }
 
 // fresh tells whether the hits of a search are still those of the diff
-// shown: the same diff, drawn the same way, through the same filter.
-const fresh = (s) => s.box === current?.diffFind?.box && s.filter === (current.treeQuery || '');
+// shown: the same diff, drawn the same way, through the same file filters,
+// the box's text and the saved filters on (fileFilterKey).
+const fresh = (s) => s.box === current?.diffFind?.box && s.filter === fileFilterKey(current);
 
 // runText searches the text of the diff for q, and goes to the first hit at
 // the file on screen or after it, the last one before it when dir is -1.
@@ -7291,7 +7292,7 @@ async function runText(page, q, dir) {
     return;
   }
   if (seq !== textSeq || current !== page || !textShown(page)) return;
-  textSearch = { q, ...res, at: -1, box: page.diffFind.box, filter: page.treeQuery || '' };
+  textSearch = { q, ...res, at: -1, box: page.diffFind.box, filter: fileFilterKey(page) };
   if (!res.hits.length) {
     say(`Pattern not found: ${q}`, true);
     return;
@@ -7600,7 +7601,7 @@ function paletteItemsOf(page) {
     ...(page.reviewers?.list || []).filter((r) => reRequestable(page, r)).map((r) => action(`rerequest ${r.login}`, `Ask ${r.login} for a review again`,
       () => reRequest(page, r.login), { title: 'GitHub notifies them and waits for them', keywords: ['re-request'] })),
     ...landings(page).map((l) => action(l.key, l.text, l.run, { title: l.title, keywords: ['land'] })),
-    // The saved file filters, and the clearing of the filter box.
+    // The saved file filters, each turned on or off, and all turned off.
     ...fileFilterItems(page),
   ].filter(Boolean);
   const files = page.content ? [...page.content.querySelectorAll('section.file:not([hidden])')] : [];
@@ -7648,8 +7649,8 @@ export const keyActions = {
     else setMine(current, !prefs.mine);
   }),
   talk: () => current?.room && setRoom(current, !current.roomOpen),
-  // :filter name puts a saved file filter in the file tree's filter box,
-  // :filter alone empties it.
+  // :filter name, name turns those saved file filters on, :filter alone
+  // turns every one off.
   filter: codeOnly((name) => filterCommand(current, name)),
   // Ctrl-F searches the text of a diff shown, and leaves the rest to the
   // browser's find, as a second Ctrl-F in the search does.

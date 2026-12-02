@@ -53,8 +53,9 @@ export interface KeyActions {
   unviewed(n: number): void;
   // gm: Mine, only the files you own as code owner, or all again.
   mine(): void;
-  // :filter name: a saved file filter in the file tree's filter box; with
-  // no name, the box emptied.
+  // :filter name, name: those saved file filters turned on, chained with
+  // the others on and the file tree's filter box; with no name, every one
+  // turned off.
   filter(name: string): void;
   // gx: the current file on GitHub, at the line in view.
   gitHub(): void;

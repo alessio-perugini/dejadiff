@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -722,8 +723,9 @@ func TestFileFilters(t *testing.T) {
 			body: `[{"name":"No tests","query":"!*_test.go"},{"name":"no tests","query":"!test/"}]`, wantCode: http.StatusBadRequest, wantRepo: repoSeed, wantGlobal: globalSeed,
 		},
 		{
-			name: "two defaults", method: http.MethodPut, path: "file-filters",
-			body: `[{"name":"Go","query":"*.go","default":true},{"name":"Docs","query":"*.md","default":true}]`, wantCode: http.StatusBadRequest, wantRepo: repoSeed, wantGlobal: globalSeed,
+			name: "several defaults", method: http.MethodPut, path: "file-filters",
+			body:     `[{"name":"Go","query":"*.go","default":true},{"name":"Docs","query":"*.md","default":true}]`,
+			wantCode: http.StatusOK, wantRepo: repoSeed, wantGlobal: `[{"name":"Go","query":"*.go","default":true},{"name":"Docs","query":"*.md","default":true}]`,
 		},
 		{name: "no name", method: http.MethodPut, path: "file-filters", body: `[{"name":"  ","query":"*.go"}]`, wantCode: http.StatusBadRequest, wantRepo: repoSeed, wantGlobal: globalSeed},
 		{name: "no text", method: http.MethodPut, path: "repos/o/r/file-filters", body: `[{"name":"All","query":" "}]`, wantCode: http.StatusBadRequest, wantRepo: repoSeed, wantGlobal: globalSeed},
@@ -771,6 +773,98 @@ func TestFileFilters(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, c := range []struct{ path, want string }{{"repos/o/r/file-filters", tt.wantRepo}, {"file-filters", tt.wantGlobal}} {
+				rec = httptest.NewRecorder()
+				NewServer(&Tracker{store: reloaded}, reloaded).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost/api/"+c.path, nil))
+				if got := strings.TrimSpace(rec.Body.String()); got != c.want {
+					t.Errorf("%s saved %s, want %s", c.path, got, c.want)
+				}
+			}
+		})
+	}
+}
+
+func TestFileFiltersOff(t *testing.T) {
+	// Go and Docs are saved for every repository, and o/r keeps Go off.
+	const (
+		globalSeed = `[{"name":"Go","query":"*.go","default":true},{"name":"Docs","query":"*.md","default":true}]`
+		offSeed    = `{"o/r":["Go"]}`
+	)
+	tests := []struct {
+		name        string
+		method      string
+		path        string
+		contentType string
+		body        string
+		wantCode    int
+		// wantOff and wantGlobal are what the repositories keep off and
+		// every repository has saved after a fresh load of the file.
+		wantOff    string
+		wantGlobal string
+	}{
+		{name: "lists them", method: http.MethodGet, path: "file-filters/off", wantCode: http.StatusOK, wantOff: offSeed, wantGlobal: globalSeed},
+		{
+			name: "replaces them", method: http.MethodPut, path: "file-filters/off", body: `{"o/r":["Docs","Go"],"o/s":["Go"]}`,
+			wantCode: http.StatusOK, wantOff: `{"o/r":["Docs","Go"],"o/s":["Go"]}`, wantGlobal: globalSeed,
+		},
+		{
+			name: "a repository in another case", method: http.MethodPut, path: "file-filters/off", body: `{"O/R":["docs"]}`,
+			wantCode: http.StatusOK, wantOff: `{"o/r":["docs"]}`, wantGlobal: globalSeed,
+		},
+		{
+			name: "a name of no global filter is left out", method: http.MethodPut, path: "file-filters/off", body: `{"o/r":["Go","Gone"],"o/s":["Gone"]}`,
+			wantCode: http.StatusOK, wantOff: `{"o/r":["Go"]}`, wantGlobal: globalSeed,
+		},
+		{name: "an empty map forgets them", method: http.MethodPut, path: "file-filters/off", body: `{}`, wantCode: http.StatusOK, wantOff: `{}`, wantGlobal: globalSeed},
+		{name: "an empty list forgets a repository's", method: http.MethodPut, path: "file-filters/off", body: `{"o/r":[]}`, wantCode: http.StatusOK, wantOff: `{}`, wantGlobal: globalSeed},
+		{
+			name: "a global filter deleted is forgotten", method: http.MethodPut, path: "file-filters", body: `[{"name":"Docs","query":"*.md","default":true}]`,
+			wantCode: http.StatusOK, wantOff: `{}`, wantGlobal: `[{"name":"Docs","query":"*.md","default":true}]`,
+		},
+		{
+			name: "a global filter renamed is forgotten until the map is saved again", method: http.MethodPut, path: "file-filters",
+			body:     `[{"name":"Golang","query":"*.go","default":true},{"name":"Docs","query":"*.md","default":true}]`,
+			wantCode: http.StatusOK, wantOff: `{}`, wantGlobal: `[{"name":"Golang","query":"*.go","default":true},{"name":"Docs","query":"*.md","default":true}]`,
+		},
+		{
+			name: "a repository's filters leave them alone", method: http.MethodPut, path: "repos/o/r/file-filters", body: `[{"name":"Go","query":"*.go"}]`,
+			wantCode: http.StatusOK, wantOff: offSeed, wantGlobal: globalSeed,
+		},
+		{name: "not a repository", method: http.MethodPut, path: "file-filters/off", body: `{"o":["Go"]}`, wantCode: http.StatusBadRequest, wantOff: offSeed, wantGlobal: globalSeed},
+		{name: "an invalid repository", method: http.MethodPut, path: "file-filters/off", body: `{"o/r s":["Go"]}`, wantCode: http.StatusBadRequest, wantOff: offSeed, wantGlobal: globalSeed},
+		{name: "a repository twice", method: http.MethodPut, path: "file-filters/off", body: `{"o/r":["Go"],"O/r":["Docs"]}`, wantCode: http.StatusBadRequest, wantOff: offSeed, wantGlobal: globalSeed},
+		{name: "a name twice", method: http.MethodPut, path: "file-filters/off", body: `{"o/r":["Go","go"]}`, wantCode: http.StatusBadRequest, wantOff: offSeed, wantGlobal: globalSeed},
+		{name: "no name", method: http.MethodPut, path: "file-filters/off", body: `{"o/r":[" "]}`, wantCode: http.StatusBadRequest, wantOff: offSeed, wantGlobal: globalSeed},
+		{name: "not a map", method: http.MethodPut, path: "file-filters/off", body: `["Go"]`, wantCode: http.StatusBadRequest, wantOff: offSeed, wantGlobal: globalSeed},
+		{
+			name: "cross-site form post", method: http.MethodPut, path: "file-filters/off", contentType: "text/plain", body: `{}`,
+			wantCode: http.StatusUnsupportedMediaType, wantOff: offSeed, wantGlobal: globalSeed,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "state.json")
+			store, err := LoadStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			global := []SavedFilter{{Name: "Go", Query: "*.go", Default: true}, {Name: "Docs", Query: "*.md", Default: true}}
+			if err := errors.Join(store.SaveFileFilters(RepoRef{}, global), store.SaveFileFiltersOff(map[string][]string{"o/r": {"Go"}})); err != nil {
+				t.Fatal(err)
+			}
+
+			req := httptest.NewRequest(tt.method, "http://localhost/api/"+tt.path, strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", cmp.Or(tt.contentType, "application/json"))
+			rec := httptest.NewRecorder()
+			NewServer(&Tracker{store: store}, store).Handler().ServeHTTP(rec, req)
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tt.wantCode, rec.Body)
+			}
+
+			reloaded, err := LoadStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range []struct{ path, want string }{{"file-filters/off", tt.wantOff}, {"file-filters", tt.wantGlobal}} {
 				rec = httptest.NewRecorder()
 				NewServer(&Tracker{store: reloaded}, reloaded).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost/api/"+c.path, nil))
 				if got := strings.TrimSpace(rec.Body.String()); got != c.want {

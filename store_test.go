@@ -162,6 +162,20 @@ func TestStoreFileFilters(t *testing.T) {
 			},
 			want: `{"repos":{"o/r":[{"name":"No tests","query":"!*_test.go","default":true}]}}`,
 		},
+		{
+			name: "a global default kept off in a repository",
+			change: func(s *Store) error {
+				return errors.Join(s.SaveFileFilters(RepoRef{}, goFiles), s.SaveFileFiltersOff(map[string][]string{"o/r": {"go"}, "o/s": {"Docs"}}))
+			},
+			want: `{"global":[{"name":"Go","query":"*.go"}],"off":{"o/r":["go"]}}`,
+		},
+		{
+			name: "the global ones emptied forget what was kept off",
+			change: func(s *Store) error {
+				return errors.Join(s.SaveFileFilters(RepoRef{}, goFiles), s.SaveFileFiltersOff(map[string][]string{"o/r": {"Go"}}), s.SaveFileFilters(RepoRef{}, nil))
+			},
+			want: `{}`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -196,6 +210,32 @@ func TestStoreFileFilters(t *testing.T) {
 			if !reflect.DeepEqual(loaded.FileFilters(repo), store.FileFilters(repo)) || !reflect.DeepEqual(loaded.FileFilters(RepoRef{}), store.FileFilters(RepoRef{})) {
 				t.Errorf("loaded %v and %v, saved %v and %v", loaded.FileFilters(repo), loaded.FileFilters(RepoRef{}), store.FileFilters(repo), store.FileFilters(RepoRef{}))
 			}
+			if !reflect.DeepEqual(loaded.FileFiltersOff(), store.FileFiltersOff()) {
+				t.Errorf("loaded %v kept off, saved %v", loaded.FileFiltersOff(), store.FileFiltersOff())
+			}
 		})
+	}
+}
+
+// A file-filters.json written before a repository could keep a global
+// default off loads as it was, with none kept off.
+func TestStoreFileFiltersBeforeOff(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"global":[{"name":"Go","query":"*.go","default":true}],"repos":{"o/r":[{"name":"No tests","query":"!*_test.go","default":true}]}}`
+	if err := os.WriteFile(filepath.Join(dir, "file-filters.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := LoadStore(filepath.Join(dir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := store.FileFilters(RepoRef{}), []SavedFilter{{Name: "Go", Query: "*.go", Default: true}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("global %v, want %v", got, want)
+	}
+	if got, want := store.FileFilters(RepoRef{Owner: "o", Repo: "r"}), []SavedFilter{{Name: "No tests", Query: "!*_test.go", Default: true}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("o/r %v, want %v", got, want)
+	}
+	if got := store.FileFiltersOff(); len(got) != 0 {
+		t.Errorf("kept off %v, want none", got)
 	}
 }

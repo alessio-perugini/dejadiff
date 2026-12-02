@@ -57,6 +57,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/repos/{owner}/{repo}/filters", s.saveFilters)
 	mux.HandleFunc("GET /api/file-filters", s.fileFilters(false))
 	mux.HandleFunc("PUT /api/file-filters", s.saveFileFilters(false))
+	mux.HandleFunc("GET /api/file-filters/off", s.fileFiltersOff)
+	mux.HandleFunc("PUT /api/file-filters/off", s.saveFileFiltersOff)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/file-filters", s.fileFilters(true))
 	mux.HandleFunc("PUT /api/repos/{owner}/{repo}/file-filters", s.saveFileFilters(true))
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/clone", s.clone)
@@ -945,7 +947,7 @@ func (s *Server) fileFilters(inRepo bool) http.HandlerFunc {
 // inRepo false the ones for every repository, with the list in the body. As
 // for the saved views, the page reads them right before it changes them.
 // Each has a name, which tells it apart from the others of its list in any
-// case, and one of a list at most is the default.
+// case, and any number of them are defaults.
 func (s *Server) saveFileFilters(inRepo bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var repo RepoRef
@@ -975,11 +977,10 @@ func (s *Server) saveFileFilters(inRepo bool) http.HandlerFunc {
 }
 
 // checkFileFilters tells what is wrong with a list of saved file filters, if
-// anything: a filter without a name or a text, two of one name, case aside,
-// or more than one default. A text whose every word is a lone !, which the
-// page reads as no filter at all (pathFilter), filters nothing either.
+// anything: a filter without a name or a text, or two of one name, case
+// aside. A text whose every word is a lone !, which the page reads as no
+// filter at all (pathFilter), filters nothing either.
 func checkFileFilters(saved []SavedFilter, where string) error {
-	defaults := 0
 	for i, f := range saved {
 		if strings.TrimSpace(f.Name) == "" {
 			return fmt.Errorf("a file filter for %s has no name", where)
@@ -990,14 +991,61 @@ func checkFileFilters(saved []SavedFilter, where string) error {
 		if slices.ContainsFunc(saved[:i], func(g SavedFilter) bool { return strings.EqualFold(g.Name, f.Name) }) {
 			return fmt.Errorf("%s already has a file filter named %q", where, f.Name)
 		}
-		if f.Default {
-			defaults++
-		}
-	}
-	if defaults > 1 {
-		return fmt.Errorf("%s can have one default file filter, not %d", where, defaults)
 	}
 	return nil
+}
+
+// fileFiltersOff lists the global default file filters each repository
+// keeps off, as {"owner/repo": ["name"]}. They have endpoints of their own,
+// apart from the lists of filters, so that those keep their shape, and as
+// one map of every repository, so that the page renaming a global filter
+// renames it in each repository that keeps it off: it reads the map, saves
+// the global list, which forgets the old name, then saves the map renamed.
+func (s *Server) fileFiltersOff(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.store.FileFiltersOff())
+}
+
+// saveFileFiltersOff replaces the global default file filters each
+// repository keeps off with the map in the body, as fileFiltersOff lists
+// them, and answers with the map as stored. A repository is spelled as
+// repoFromPath reads one, and a name it keeps off is that of a global
+// filter: one of none, as of a filter deleted meanwhile, is left out.
+func (s *Server) saveFileFiltersOff(w http.ResponseWriter, r *http.Request) {
+	var off map[string][]string
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&off); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	stored := make(map[string][]string, len(off))
+	for key, names := range off {
+		owner, repo, ok := strings.Cut(key, "/")
+		owner, repo = canonical(owner), canonical(repo)
+		if !ok || !validName(owner) || !validName(repo) {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("%q is not a repository", key))
+			return
+		}
+		key = owner + "/" + repo
+		if _, dup := stored[key]; dup {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("%s is given twice", key))
+			return
+		}
+		for i, name := range names {
+			if strings.TrimSpace(name) == "" {
+				writeError(w, http.StatusBadRequest, fmt.Errorf("%s keeps off a file filter with no name", key))
+				return
+			}
+			if slices.ContainsFunc(names[:i], func(n string) bool { return strings.EqualFold(n, name) }) {
+				writeError(w, http.StatusBadRequest, fmt.Errorf("%s keeps %q off twice", key, name))
+				return
+			}
+		}
+		stored[key] = names
+	}
+	if err := s.store.SaveFileFiltersOff(stored); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.store.FileFiltersOff())
 }
 
 // cloneInfo is the user's clone of a repository, "" when unset, for the page

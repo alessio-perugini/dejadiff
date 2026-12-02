@@ -589,15 +589,16 @@ The filter box of the file tree (`pathFilter` in `web/src/features/diff/diff.js`
 
 #### Proposal
 
-- **Saved file filters**: a menu beside the filter box lists named filters, each a text of the box (*No tests* = `!*_test.go`). A click applies one, *Save…* names the box's text, ✎ renames, × deletes, ☆ makes one the default. A filter is saved for every repository or for the one shown.
+- **Saved file filters**: a menu beside the filter box lists named filters, each a text of the box (*No tests* = `!*_test.go`). A click turns one on or off, and several chain: a file shows only when every filter on keeps it, and the box's own text too. *Save…* names the box's text, ✎ renames, × deletes, ☆ makes one a default. A filter is saved for every repository or for the one shown.
 - **Hide comments**: a toggle like *Hide whitespace* that leaves out the changes made only to comments, on the server, so the file list, the counts, the effort, the moves and the search agree with what is drawn; the comment lines of a hunk that changes code too are dimmed.
 
 #### Settled
 
 - Saved file filters live on the server in `<data>/file-filters.json`, as `{"global": [...], "repos": {"owner/repo": [...]}}`, each `{name, query, default}`, like the list's saved views (`SavedFilter` in `store.go`). `GET`/`PUT /api/file-filters` read and write the global ones, `GET`/`PUT /api/repos/{owner}/{repo}/file-filters` a repository's. Names are unique within a scope, case aside.
-- At most one default per scope. A repository's default wins over the global one. The default fills the filter box when a diff of that repository opens (pull request, commit, comparison, stack) and the box is empty; it does not come back on a diff where it was cleared until the page is reloaded.
-- A filter in use is never silent: the tree's head names it and says how much it hides (*No tests hides 12 of 40 files*), and the menu's button is lit while the box holds a saved filter's text.
-- The menu lists the repository's filters, then the global ones, marked as such. `:filter name` applies one, `:filter` alone clears the box; the command palette offers them too.
+- Saved filters chain: the ones on show as chips above the box, each with × to turn it off, and a file shows only when every chip's filter keeps it and the box's text does (each filter's own words read as the box reads them: plain words keep a file that matches any, a `!` word drops one). The chips apply everywhere the box does: the tree, the diff, Mine, the triage counts, `]u`/`[u` and the search. Turning a filter on leaves the box's text alone; the filters on, like the box's text, carry across the diffs of a pull request.
+- Any number of filters are defaults, in both scopes. When a diff of a repository opens (pull request, commit, comparison, stack), every default of that repository and every global one turn on, unless the filters on were changed on that pull request since the page loaded. A global default can be turned off for one repository from its ☆ in that repository's menu (*Not by default here*), kept as `"off": {"owner/repo": ["name"]}` in `file-filters.json`.
+- Filters on are never silent: the tree's head names them and says how much they hide together (*No tests + No generated hide 30 of 40 files*), and the menu's button is lit with how many are on.
+- The menu lists the repository's filters, then the global ones, marked as such, each ticked while on. `:filter name, name` turns those on, `:filter` alone turns every one off; the command palette toggles each.
 - Hide comments is the pref `hideComments` (`dejadiff:hide-comments`), sent as `nocom=1` with `ws` and `algo` (`diffParams` in `web/src/lib/prefs.ts`), `:set nocomments` / `:set comments`, and a toggle next to *Hide whitespace*. On the server it is `DiffOptions.IgnoreComments`, which reaches every place `IgnoreSpace` does: the file list, the patches, the moves, the effort and the search.
 - The server leaves out a change whose every added and removed line is a comment or blank, as git's `-I<regex>` (`--ignore-matching-lines`) does, with the comment style of the file's extension: `//` and `/* … */` lines (including ` * ` continuations) for the C family, Go, Rust, Java, Kotlin, Swift, JS/TS, C#, Scala, PHP, Dart; `#` for Python, shell, Ruby, Perl, YAML, TOML, Makefiles, Dockerfiles, R, Nix, HCL; `--` for SQL, Lua, Haskell; `;` for Lisps and INI. A file of no known style, Markdown and text files above all, is left whole. A `#!` line, a C preprocessor line (`#include`, `#define`) and a Rust attribute (`#[…]`) are code.
 - A line that holds code and a trailing comment is code. Python docstrings are strings, not comments, and stay.
@@ -607,8 +608,9 @@ The filter box of the file tree (`pathFilter` in `web/src/features/diff/diff.js`
 
 #### Done when
 
-- [ ] A file filter can be saved for every repository or for one, applied from the menu, `:filter` and the palette, renamed and deleted.
-- [ ] A default filter applies when a diff opens, and the tree says what it hides.
+- [ ] A file filter can be saved for every repository or for one, turned on and off from the menu, `:filter` and the palette, renamed and deleted.
+- [ ] Several filters chain, each narrowing what the others and the box leave, and the tree says what they hide together.
+- [ ] Every default filter turns on when a diff opens, and a global one can be kept off in one repository.
 - [ ] Hide comments leaves out comment-only changes from the file list, the patches, the counts, the effort, the moves and the search, by the file's comment style.
 - [ ] Comment lines in a hunk that changes code too are dimmed.
 - [ ] The manual and the keys dialog describe both.

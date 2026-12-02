@@ -133,6 +133,7 @@ func TestStoreFileFilters(t *testing.T) {
 	repo := RepoRef{Owner: "o", Repo: "r"}
 	noTests := []SavedFilter{{Name: "No tests", Query: "!*_test.go", Default: true}}
 	goFiles := []SavedFilter{{Name: "Go", Query: "*.go"}}
+	goDefault := []SavedFilter{{Name: "Go", Query: "*.go", Default: true}}
 	tests := []struct {
 		name   string
 		change func(s *Store) error
@@ -165,14 +166,28 @@ func TestStoreFileFilters(t *testing.T) {
 		{
 			name: "a global default kept off in a repository",
 			change: func(s *Store) error {
-				return errors.Join(s.SaveFileFilters(RepoRef{}, goFiles), s.SaveFileFiltersOff(map[string][]string{"o/r": {"go"}, "o/s": {"Docs"}}))
+				return errors.Join(s.SaveFileFilters(RepoRef{}, goDefault), s.SaveFileFiltersOff(map[string][]string{"o/r": {"go"}, "o/s": {"Docs"}}))
 			},
-			want: `{"global":[{"name":"Go","query":"*.go"}],"off":{"o/r":["go"]}}`,
+			want: `{"global":[{"name":"Go","query":"*.go","default":true}],"off":{"o/r":["go"]}}`,
+		},
+		{
+			name: "a global filter that is no default is not kept off",
+			change: func(s *Store) error {
+				return errors.Join(s.SaveFileFilters(RepoRef{}, goFiles), s.SaveFileFiltersOff(map[string][]string{"o/r": {"Go"}}))
+			},
+			want: `{"global":[{"name":"Go","query":"*.go"}]}`,
+		},
+		{
+			name: "a global default made none forgets what was kept off",
+			change: func(s *Store) error {
+				return errors.Join(s.SaveFileFilters(RepoRef{}, goDefault), s.SaveFileFiltersOff(map[string][]string{"o/r": {"Go"}}), s.SaveFileFilters(RepoRef{}, goFiles))
+			},
+			want: `{"global":[{"name":"Go","query":"*.go"}]}`,
 		},
 		{
 			name: "the global ones emptied forget what was kept off",
 			change: func(s *Store) error {
-				return errors.Join(s.SaveFileFilters(RepoRef{}, goFiles), s.SaveFileFiltersOff(map[string][]string{"o/r": {"Go"}}), s.SaveFileFilters(RepoRef{}, nil))
+				return errors.Join(s.SaveFileFilters(RepoRef{}, goDefault), s.SaveFileFiltersOff(map[string][]string{"o/r": {"Go"}}), s.SaveFileFilters(RepoRef{}, nil))
 			},
 			want: `{}`,
 		},

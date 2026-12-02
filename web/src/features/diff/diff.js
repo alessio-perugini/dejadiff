@@ -1383,7 +1383,8 @@ function fileFilterMenu(page) {
   };
   // change changes the list of a scope as the server has it now. The global
   // one changed, what each repository keeps off of it is read again: the
-  // server forgets a name kept off that names no global filter any more.
+  // server forgets a name kept off that names no global default any more,
+  // so a filter made a default again turns on in every repository.
   const change = async (scope, edit, then) => {
     const ok = await stored(scopePath(pr, scope), edit, [], then);
     if (ok && scope === 'global') await api(OFF_FILTERS).then((off) => fileFilterStore.set(OFF_FILTERS, off || {}), () => {});

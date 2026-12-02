@@ -936,7 +936,8 @@ builder that keeps multi-platform images.
   every repository, ★ asks first: *Not by default here* keeps it a
   default everywhere but in the repository shown, where its ★ shows
   struck through and a click makes it a default there again, and *Not a
-  default* makes it none anywhere. ✎ renames a filter in place, `Enter`
+  default* makes it none anywhere, forgetting where it was kept off: made
+  a default again, it turns on in every repository. ✎ renames a filter in place, `Enter`
   keeping the new name and `Esc` the old one, and × deletes it once you
   confirm, in place too; one that is on stays on under its new name, or
   turns off as it goes. On a touch screen each keeps its ☆, ✎ and ×. They

@@ -1009,7 +1009,8 @@ func (s *Server) fileFiltersOff(w http.ResponseWriter, _ *http.Request) {
 // repository keeps off with the map in the body, as fileFiltersOff lists
 // them, and answers with the map as stored. A repository is spelled as
 // repoFromPath reads one, and a name it keeps off is that of a global
-// filter: one of none, as of a filter deleted meanwhile, is left out.
+// default: one of none, as of a filter deleted or made no default
+// meanwhile, is left out.
 func (s *Server) saveFileFiltersOff(w http.ResponseWriter, r *http.Request) {
 	var off map[string][]string
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&off); err != nil {

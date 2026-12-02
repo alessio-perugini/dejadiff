@@ -826,6 +826,11 @@ func TestFileFiltersOff(t *testing.T) {
 			wantCode: http.StatusOK, wantOff: `{}`, wantGlobal: `[{"name":"Golang","query":"*.go","default":true},{"name":"Docs","query":"*.md","default":true}]`,
 		},
 		{
+			name: "a global default made none is forgotten", method: http.MethodPut, path: "file-filters",
+			body:     `[{"name":"Go","query":"*.go"},{"name":"Docs","query":"*.md","default":true}]`,
+			wantCode: http.StatusOK, wantOff: `{}`, wantGlobal: `[{"name":"Go","query":"*.go"},{"name":"Docs","query":"*.md","default":true}]`,
+		},
+		{
 			name: "a repository's filters leave them alone", method: http.MethodPut, path: "repos/o/r/file-filters", body: `[{"name":"Go","query":"*.go"}]`,
 			wantCode: http.StatusOK, wantOff: offSeed, wantGlobal: globalSeed,
 		},

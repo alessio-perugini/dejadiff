@@ -918,29 +918,52 @@ builder that keeps multi-platform images.
 - **Saved file filters**: the bookmark beside the file tree's filter box
   opens the filters you saved, each a text of the box under a name (*No
   tests* for `!*_test.go`), the repository's first, under its name, then
-  the ones for every repository, under *Every repository*. A click puts one
-  in the box. *Save…* names the box's text, for the repository shown or
-  for every one; a name in use there takes the new text, as its button
-  says (*Replace*). Next to each, ☆ makes it the default of its list, and
-  ★ makes none the default; ✎ renames it in place, `Enter` keeping the new
-  name and `Esc` the old one; × deletes it once you confirm, in place too.
-  On a touch screen each keeps its ☆, ✎ and ×. They live on the server,
-  in `file-filters.json`, so every browser sees them, and names are unique
-  within a list, case aside. The default fills the box when a diff of the
-  repository opens with the box empty: a pull request, a commit, a
-  comparison or a stack; the repository's default wins over the one for
-  every repository. Empty the box and the default stays out of that pull
-  request, whichever of its diffs you open, until you reload the page. A
-  saved filter in use is never silent: while the box holds its text, the
-  bookmark is lit and the head of the tree names it and says how much it
-  hides, *No tests hides 12 of 40 files* (with *Mine* on, after your
-  files). `:filter No tests` puts one in the box, the repository's before
-  the one for every repository of that name, `:filter` alone empties the
-  box, and the command palette offers each, as *Filter files: No tests ·
-  owner/repo* or *Filter files: No tests · every repository*, so the one
-  for every repository can be picked there even when the repository has
-  one of its name, with *Clear the file filter* while the box holds a
-  text. A text that keeps every file, as `!` alone, is no filter to save.
+  the ones for every repository, under *Every repository*. A click turns
+  one on, ticked, or off again, and the menu stays open to turn on
+  another. The filters on chain: each shows as a chip above the box, with
+  × to turn it off, and a file shows only when every filter on keeps it
+  and the box's own text does too. Each filter's words read as the box
+  reads them, so `api/ web/` keeps a file under either, while *API*
+  (`api/`) on with *Web* (`web/`) on keeps only a file under both. They hide what they
+  leave out everywhere the box does: in the tree, the diff, *Mine*, the
+  counts of the triage chips, `]u` and `[u`, and the search. Turning one
+  on leaves the box's text alone,
+  and the filters on, like the box's text, stay as they are across the
+  diffs of a pull request. *Save…* names the box's text, for the
+  repository shown or for every one, and turns that filter on in its
+  place, emptying the box; a name in use there takes the new text, as its
+  button says (*Replace*). Next to each, ☆ makes it a default and ★ makes
+  it none; any number of filters of either list are defaults. On one for
+  every repository, ★ asks first: *Not by default here* keeps it a
+  default everywhere but in the repository shown, where its ★ shows
+  struck through and a click makes it a default there again, and *Not a
+  default* makes it none anywhere, forgetting where it was kept off: made
+  a default again, it turns on in every repository. ✎ renames a filter in place, `Enter`
+  keeping the new name and `Esc` the old one, and × deletes it once you
+  confirm, in place too; one that is on stays on under its new name, or
+  turns off as it goes. On a touch screen each keeps its ☆, ✎ and ×. They
+  live on the server, in `file-filters.json`, so every browser sees them,
+  and names are unique within a list, case aside. When a diff of the
+  repository opens (a pull request, a commit, a comparison or a stack),
+  every default of the repository turns on, and every default for every
+  repository that it does not keep off. Turn a filter on or off on a pull
+  request and its defaults stop turning on there: the filters you chose
+  stay on, whichever of its diffs you open, until you reload the page.
+  Filters on are never silent: the bookmark is lit with how many are on,
+  and the head of the tree names them and says how much they hide
+  together, *No tests hides 12 of 40 files* or *No tests + No generated
+  hide 30 of 40 files* (with *Mine* on, after your files); that count
+  leaves out what the box's own text hides. `:filter No tests` turns one
+  on, the repository's before the one for every repository of that name,
+  and `:filter No tests, No generated` turns on several, a comma between
+  two names, as names may hold spaces; the others on stay on. `:filter`
+  alone turns every one off, and leaves the box's text. The command
+  palette turns each on or off, as *Turn on file filter: No tests ·
+  owner/repo* or *Turn off file filter: No tests · every repository*, its
+  hint saying whether it is on, so the one for every repository can be
+  picked there even when the repository has one of its name, with *Turn
+  off every file filter* while any is on. A text that keeps every file, as
+  `!` alone, is no filter to save.
 - **Moved code**: lines removed in one place and added in another, within a
   file or across files, are dimmed in the built-in view. They are found
   much as `git diff --color-moved` finds them: runs with 20 letters or
@@ -1116,9 +1139,10 @@ filtered by what you type, with no prefix to learn.
   (`:e!`), *Copy checkout command*, *Local clone…*, the *Snooze* choices or
   *Unsnooze*, *Ask … for a review again* for each reviewer the header
   offers it for, and *Merge…*, *Enable auto-merge…* or *Update branch…*
-  when the menu offers them. On a diff of files, *Filter files: …* for
-  each saved file filter, and *Clear the file filter* (`:filter`) while
-  the filter box holds a text (see *Saved file filters*). `go`, in the list, opens the file in view in your editor.
+  when the menu offers them. On a diff of files, *Turn on file filter: …*
+  or *Turn off file filter: …* for each saved file filter, and *Turn off
+  every file filter* (`:filter`) while any is on (see *Saved file
+  filters*). `go`, in the list, opens the file in view in your editor.
   Picking one runs it as its key does, once the palette has closed.
 - *Files*: on a pull request, the files of the diff shown, by their path:
   the letters typed in order are enough, `srvgo` finds `server.go`, a
@@ -1226,9 +1250,9 @@ A key typed matches its action first, in its case: `K` is not `k`.
   name) and `:w` alone updates the view picked. `:wq`
   (or `:x`) marks and goes up, `:q` goes up. `:e owner/repo#123` opens a
   pull request or a repository, `:e` alone syncs this one, `:e!` rebuilds
-  every revision. `:filter name` puts a saved file filter in the file
-  tree's filter box, and `:filter` alone empties it (see *Saved file
-  filters*). `:12` goes to item 12. `:set split`, `nosplit`, `ws`
+  every revision. `:filter name, name` turns those saved file filters on,
+  chained with the others on and the file tree's filter box, and
+  `:filter` alone turns every one off (see *Saved file filters*). `:12` goes to item 12. `:set split`, `nosplit`, `ws`
   (`iwhite`), `nows`, `nocomments`, `comments`, `threads=all` (or `open`,
   `none`), `nobots`,
   `nogroupowners`, `nogroupgen`, `mine`, `autonext`, `idle=14`, `engine=delta`, `algo=histogram`, `theme=dark`, `difftheme=dracula`

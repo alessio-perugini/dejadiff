@@ -51,7 +51,8 @@ It is a small local web app, a single Go binary, in the spirit of
   old and new (side by side, swipe or onion skin), Markdown can be read
   rendered with its changed blocks marked, and big diffs load lazily (2,000
   files open in under half a second). The file tree's filter can be saved
-  by name, for one repository or for all, and one made the default.
+  by name, for one repository or for all; saved filters turn on and off
+  and chain, and any of them can be defaults.
 - **Diff engines and themes.** The built-in view with syntax colours,
   [difftastic](https://difftastic.wilfred.me.uk/) or
   [delta](https://dandavison.github.io/delta/), several themes, and split or
@@ -139,7 +140,8 @@ Everything lives in the data directory:
   under `refs/dejadiff/pull/<n>/`
 - `state.json`: tracked pull requests and draft reviews
 - `filters.json`: saved views
-- `file-filters.json`: saved file filters, for every repository and for each one
+- `file-filters.json`: saved file filters, for every repository and for each
+  one, and the global defaults each repository keeps off
 - `clones.json`: the local clone of each repository, for *Open in editor*
 
 A sync only fetches what is new, so nothing is downloaded twice.

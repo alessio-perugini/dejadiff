@@ -194,7 +194,7 @@ func TestMarkMoved(t *testing.T) {
 			base := g.commit(tt.base)
 			head := g.commit(tt.head)
 			ctx := context.Background()
-			files, err := g.repo.ChangesMarked(ctx, base, head, DiffOptions{IgnoreSpace: tt.ws})
+			files, _, err := g.repo.ChangesMarked(ctx, base, head, DiffOptions{IgnoreSpace: tt.ws})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -348,7 +348,7 @@ func TestPairMoved(t *testing.T) {
 			g := newTestRepo(t)
 			base := g.commit(tt.base)
 			head := g.commit(tt.head)
-			files, err := g.repo.ChangesMarked(context.Background(), base, head, DiffOptions{Unpaired: tt.unpaired})
+			files, _, err := g.repo.ChangesMarked(context.Background(), base, head, DiffOptions{Unpaired: tt.unpaired})
 			if err != nil {
 				t.Fatal(err)
 			}

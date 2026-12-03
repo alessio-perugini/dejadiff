@@ -80,7 +80,7 @@ func (r *Repo) markMoved(ctx context.Context, from, to string, o DiffOptions, fi
 	if total > maxMovedDiff || adds < minMovedLines || dels < minMovedLines {
 		return nil
 	}
-	diff, err := r.DiffPaths(ctx, from, to, nil, DiffOptions{IgnoreSpace: o.IgnoreSpace, Algorithm: o.Algorithm})
+	diff, err := r.DiffPaths(ctx, from, to, nil, DiffOptions{IgnoreSpace: o.IgnoreSpace, Algorithm: o.Algorithm, IgnoreComments: o.IgnoreComments})
 	if err != nil {
 		return err
 	}
@@ -344,8 +344,32 @@ func (r *Repo) pairMoved(ctx context.Context, from, to string, o DiffOptions, fi
 
 // renamed reads the file deleted at old and the one added at new as one
 // renamed file, with its counts; ok is false when git does not pair them.
+// With IgnoreComments the counts leave out the comment changes of the pair's
+// style, if both paths have the same, and git counts the pair once more
+// with them to tell how many lines that left out.
 func (r *Repo) renamed(ctx context.Context, from, to string, o DiffOptions, old, new string) (f FileChange, ok bool, err error) {
-	args := append(changesArgs(DiffOptions{IgnoreSpace: o.IgnoreSpace, Algorithm: o.Algorithm, AnyRename: true}, "--numstat"), from, to, "--")
+	run := DiffOptions{IgnoreSpace: o.IgnoreSpace, Algorithm: o.Algorithm, AnyRename: true}
+	if o.IgnoreComments {
+		run.comments = pairStyle(old, new)
+	}
+	if f, ok, err = r.renamedBy(ctx, from, to, run, old, new); !ok || run.comments == nil {
+		return f, ok, err
+	}
+	run.comments = nil
+	whole, ok, err := r.renamedBy(ctx, from, to, run, old, new)
+	if err != nil {
+		return f, false, err
+	}
+	if ok {
+		f.CommentLines = max(0, whole.Additions+whole.Deletions-f.Additions-f.Deletions)
+	}
+	f.Comments = true
+	return f, true, nil
+}
+
+// renamedBy is renamed by the options of one run of git.
+func (r *Repo) renamedBy(ctx context.Context, from, to string, run DiffOptions, old, new string) (f FileChange, ok bool, err error) {
+	args := append(changesArgs(run, "--numstat"), from, to, "--")
 	paths := []string{gitPath(old), gitPath(new)}
 	specs, loose := pathspecs(paths)
 	out, err := r.run(ctx, []string{"GIT_LITERAL_PATHSPECS=0"}, nil, append(args, specs...)...)

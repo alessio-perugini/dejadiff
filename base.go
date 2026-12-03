@@ -73,13 +73,14 @@ func baseChanges(ctx context.Context, repo *Repo, from, to Revision, o DiffOptio
 			paths[p] = true
 		}
 	}
-	files, err := repo.ChangesMarked(ctx, from.Base, to.Base, o)
+	files, left, err := repo.ChangesMarked(ctx, from.Base, to.Base, o)
 	if err != nil {
 		return baseResponse{}, err
 	}
 	resp := baseResponse{
-		diffResponse: diffResponse{From: from.Base, To: to.Base, Files: keepFiles(files, paths), Conflicts: []string{}},
-		Commits:      []Commit{},
+		diffResponse: diffResponse{From: from.Base, To: to.Base, Files: keepFiles(files, paths), Conflicts: []string{},
+			CommentOnly: len(keepFiles(left, paths))},
+		Commits: []Commit{},
 	}
 	resp.Effort = EstimateEffort(resp.Files)
 	if len(resp.Files) == 0 {

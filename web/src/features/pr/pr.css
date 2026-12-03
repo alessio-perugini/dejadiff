@@ -459,6 +459,47 @@
 :where(.pr-page, .pr-pop) .tree .tree-filter { display: block; flex: 1; width: 100%; min-width: 0; height: var(--ctl); }
 :where(.pr-page, .pr-pop) button.triage.t-mine { flex: none; height: var(--ctl); }
 :where(.pr-page, .pr-pop) button.triage.t-mine:disabled { opacity: 0.5; cursor: default; background: none; color: var(--o-muted); }
+/* The saved file filters on, as chips above the box, each with × to turn
+   it off; they wrap, and a long name ends in an ellipsis. */
+:where(.pr-page, .pr-pop) .tree-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+:where(.pr-page, .pr-pop) .tree-chips[hidden] { display: none; }
+:where(.pr-page, .pr-pop) .ff-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; height: var(--ctl-sm); padding: 0 2px 0 8px; border: 1px solid var(--o-border); border-radius: var(--o-radius-pill); background: var(--o-selected-bg); color: var(--o-fg); font: var(--fs-xs) var(--sans); }
+:where(.pr-page, .pr-pop) .ff-chip .label-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.pr-page, .pr-pop) .ff-chip-off { flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--o-muted); font: var(--fs-sm) var(--sans); line-height: 1; cursor: pointer; }
+:where(.pr-page, .pr-pop) .ff-chip-off:hover { background: var(--o-hover-bg); color: var(--o-fg); }
+/* The menu of the saved file filters, between them: its button as tall as
+   the box, lit as a chip pressed with how many are on. A row is the filter,
+   ticked while on, its text faint after its name, then ☆ (★ a default, in
+   the colour of a mark, struck and faint for a global one kept off here),
+   ✎ and ×, which show where a pointer can hover only on the row under it
+   or with the focus: see-through, not hidden, so that k reaches them from
+   the row below. */
+:where(.pr-page, .pr-pop) .file-filter-menu { flex: none; }
+:where(.pr-page, .pr-pop) .file-filter-menu > summary { height: var(--ctl); padding: 0 6px; color: var(--o-muted); }
+:where(.pr-page, .pr-pop) .file-filter-menu > summary.on { border-color: var(--o-border); background: var(--o-selected-bg); color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .file-filter-menu .ficon { display: inline-flex; }
+:where(.pr-page, .pr-pop) .file-filters { width: min(320px, 100vw - 32px); }
+:where(.pr-page, .pr-pop) .ff-list { margin: 0; }
+:where(.pr-page, .pr-pop) .ff-list li > :is(.menu-item, .filter-text) { flex: 1; min-width: 0; }
+:where(.pr-page, .pr-pop) .ff-list li.on .ff-apply .label-name { font-weight: 600; }
+:where(.pr-page, .pr-pop) .ff-tick { flex: none; width: 1em; color: var(--o-accent); text-align: center; }
+:where(.pr-page, .pr-pop) .ff-query { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--o-muted); font: var(--fs-xs) var(--mono); text-overflow: ellipsis; }
+:where(.pr-page, .pr-pop) .ff-act { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--o-radius-md); background: none; color: var(--o-muted); font: var(--fs-md) var(--sans); cursor: pointer; }
+:where(.pr-page, .pr-pop) .ff-act:hover { background: var(--o-hover-bg); color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .ff-act.ff-default.on { color: var(--o-warn-fg); }
+:where(.pr-page, .pr-pop) .ff-act.ff-default.off-here { text-decoration: line-through; }
+@media (hover: hover) {
+  :where(.pr-page, .pr-pop) .ff-list li:not(:hover, :focus-within) > .ff-act:not(.ff-default:is(.on, .off-here)) { opacity: 0; }
+}
+:where(.pr-page, .pr-pop) .ff-confirm { padding: 2px 0 2px 8px; font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .ff-list li.ff-unset { flex-wrap: wrap; row-gap: 4px; }
+:where(.pr-page, .pr-pop) .ff-unset .label-name { flex-basis: 100%; }
+:where(.pr-page, .pr-pop) .ff-confirm .btn.danger { color: var(--o-del-fg); }
+:where(.pr-page, .pr-pop) .ff-save { display: grid; gap: 4px; }
+:where(.pr-page, .pr-pop) .ff-save .menu-note { white-space: normal; }
+:where(.pr-page, .pr-pop) .ff-save code { font: var(--fs-xs) var(--mono); color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .ff-buttons { display: flex; justify-content: flex-end; gap: 6px; margin-top: 2px; }
+:where(.pr-page, .pr-pop) .file-filters .menu-note.error { color: var(--o-del-fg); white-space: normal; }
 :where(.pr-page, .pr-pop) .tree-progress { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--o-muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 :where(.pr-page, .pr-pop) .tree-progress .meter { flex: 1; min-width: 0; height: 4px; overflow: hidden; border-radius: var(--o-radius-pill); background: var(--o-hairline); }
 :where(.pr-page, .pr-pop) .tree-progress .meter i { display: block; height: 100%; background: var(--o-muted); }

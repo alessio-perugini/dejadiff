@@ -162,10 +162,11 @@ func compareStack(ctx context.Context, repo *Repo, from, to []stackRev, o DiffOp
 			return stackDiffResponse{}, err
 		}
 	}
-	files, err := repo.ChangesMarked(ctx, resp.From, right, o)
+	files, left, err := repo.ChangesMarked(ctx, resp.From, right, o)
 	if err != nil {
 		return stackDiffResponse{}, err
 	}
+	resp.CommentOnly = len(left)
 	for i := range files {
 		f := &files[i]
 		f.PRs = slices.Compact(slices.Sorted(slices.Values(slices.Concat(owners[f.Old], owners[f.New]))))

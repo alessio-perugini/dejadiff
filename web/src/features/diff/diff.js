@@ -9,10 +9,35 @@
    HTML too. Its colours are the diff's own (.diff-scope, styles/diff.css). */
 
 import syntax from '@/lib/syntax.js';
+import { commentOnly, directiveOf, hidesComments } from '@/lib/comments';
 import { EDITOR_NOTE, editorLink } from '@/lib/editor';
 import { mineWhy } from '@/lib/owners';
 import { bytes, changedBlocks, inRepo, previewKind, previewQuery } from '@/lib/preview';
 import { depsCount } from '@/lib/deps';
+import {
+  chainFilter,
+  defaulted,
+  defaultsOn,
+  dropped,
+  fileFilterList,
+  filterNamed,
+  filtersNamed,
+  filtersOn,
+  hidesText,
+  isOn,
+  keptOff,
+  nameTaken,
+  offRenamed,
+  offToggled,
+  onDropped,
+  onRenamed,
+  pathFilter,
+  renamed,
+  sameOn,
+  savedAs,
+  toggled,
+  triageChips,
+} from '@/lib/filefilters';
 import {
   again,
   api,
@@ -31,6 +56,7 @@ import {
   escaped,
   fetchView,
   find,
+  fixedPanel,
   focusItem,
   fold,
   groupNote,
@@ -286,8 +312,11 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   if (!d.files?.length) {
     page.groupable = null;
     updateView(page);
-    page.tree.replaceChildren(el('div', { class: 'empty' }, 'No changes.'));
-    return el('div', { class: 'empty' }, empty);
+    // Hide comments may have left out every file: it says so, rather than
+    // that nothing changed.
+    const why = d.commentOnly > 0 ? `No changes but to comments: Hide comments left out ${plural(d.commentOnly, 'file')} (:set comments shows them).` : null;
+    page.tree.replaceChildren(el('div', { class: 'empty' }, why ? 'No changes but to comments.' : 'No changes.'));
+    return el('div', { class: 'empty' }, why || empty);
   }
   const loader = bodyLoader(page, d);
   const gitHub = gitHubOf(page.pr, d);
@@ -411,8 +440,12 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   const mineButton = el('button', { type: 'button', class: 'triage t-mine', 'data-key': 'tree:mine', onclick: () => setMine(page, !prefs.mine) },
     'Mine', el('span', { class: 'n' }, num(yours.length)));
   // The filter box hides the files its words leave out (pathFilter), in the
-  // tree and the diff; Enter or the down arrow goes on to the first file
-  // left, and Escape back to the file the keys were on, keeping the text.
+  // tree and the diff, and so does each saved file filter on, whose chip
+  // stands above it (fileKeep); Enter or the down arrow goes on to the first
+  // file left, and Escape back to the file the keys were on, keeping the
+  // text. The default saved filters turn on as the diff opens, when the
+  // saved ones are known (turnDefaultsOn).
+  turnDefaultsOn(page);
   const filter = el('input', {
     type: 'search',
     class: 'filter-text tree-filter',
@@ -422,10 +455,13 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     'data-key': 'tree:filter',
     value: page.treeQuery || null,
   });
-  filter.addEventListener('input', () => {
-    page.treeQuery = filter.value;
-    filterTree(page);
-  });
+  page.treeFilter = filter;
+  // The files the box filters, which hiddenBy counts: set here with the box,
+  // as page.diffFind is only once the diff's box is built, after the head,
+  // so that the head and the menu count this diff's files and not those of
+  // the one before.
+  page.treeFiles = d.files;
+  filter.addEventListener('input', () => setTreeQuery(page, filter.value));
   filter.addEventListener('keydown', (e) => {
     if (escaped(e)) {
       const back = [ul.querySelector('a[tabindex="0"]'), sideLit(page.side)].find((a) => a && shown(a));
@@ -442,6 +478,17 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   // The lines dimmed as moved, both ends of each move, as the files' headers
   // count them.
   const moved = d.files.reduce((n, f) => n + movedCount(f), 0);
+  // The foot says what the diff dims and what Hide comments left out: the
+  // files that change nothing but comments, which the list does not have,
+  // and the ones it keeps for a rename or a mode alone, without a line.
+  const bare = d.files.filter((f) => f.commentLines > 0 && f.additions + f.deletions === 0).length;
+  const foot = [
+    moved > 0 && el('div', {}, `${num(moved)} moved ${moved === 1 ? 'line' : 'lines'} dimmed`),
+    d.commentOnly > 0 && el('div', { title: 'Hide comments leaves out the files that change nothing but comments and blank lines: :set comments, or the View menu, shows them' },
+      `${num(d.commentOnly)} comment-only ${d.commentOnly === 1 ? 'file' : 'files'} hidden`),
+    bare > 0 && el('div', { title: 'These files are listed for their rename or their mode; Hide comments leaves out the rest of what they changed, comments alone: :set comments shows it' },
+      `${num(bare)} more ${bare === 1 ? 'file changes' : 'files change'} only comments besides a rename or mode`),
+  ].filter(Boolean);
   // The DOM's replaceChildren, unlike el, writes a false or undefined child
   // out as text: the children that may be missing are filtered.
   // The head's facts, each kept whole by style.css. A separator ends a fact
@@ -466,28 +513,81 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   ].filter(Boolean);
   facts.slice(0, -1).forEach((f) => f.append(el('span', { class: 'muted' }, ' · ')));
   // With Mine on, the head counts your files out of all of them instead.
-  const mineFact = el('span', { class: 'muted', title: owners?.me ? groupNote(owners, { yours: true }) : null },
-    `${num(yours.length)} of ${plural(d.files.length, 'file')} ${yours.length === 1 ? 'is' : 'are'} yours`);
-  const head = el('div', { class: 'tree-head' }, facts, mineFact);
+  const mineText = `${num(yours.length)} of ${plural(d.files.length, 'file')} ${yours.length === 1 ? 'is' : 'are'} yours`;
+  const mineSep = el('span', {}, ' · ');
+  const mineFact = el('span', { class: 'muted', title: owners?.me ? groupNote(owners, { yours: true }) : null }, mineText, mineSep);
+  // The saved file filters on are never silent: the head names them and
+  // says how many files of the diff they hide together, after your files
+  // with Mine on. It leaves out what the box's own text hides, as it always
+  // has: the text is in sight, and the count is of the filters alone.
+  const filterFact = el('span', { class: 'muted' });
+  const head = el('div', { class: 'tree-head' }, facts, mineFact, filterFact);
+  const drawHead = () => {
+    const [mine, saved] = [mineOn(page), shownOn(page).length > 0];
+    mineFact.hidden = !mine;
+    mineSep.hidden = !saved;
+    filterFact.hidden = !saved;
+    for (const f of facts.slice(1)) f.hidden = mine || saved;
+  };
   page.drawMine = () => {
     const on = mineOn(page);
     mineButton.disabled = Boolean(page.mine.why);
     mineButton.setAttribute('aria-pressed', String(on));
-    mineButton.title = page.mine.why || `${mineFact.textContent}: ${on ? 'show them all again' : 'show only those, in the tree and the diff'} (gm, :set mine)`;
-    mineFact.hidden = !on;
-    for (const f of facts.slice(1)) f.hidden = on;
+    mineButton.title = page.mine.why || `${mineText}: ${on ? 'show them all again' : 'show only those, in the tree and the diff'} (gm, :set mine)`;
+    drawHead();
   };
+  const savedMenu = fileFilterMenu(page);
+  // A chip for each saved file filter on, above the box: its name, its text
+  // in its title, and × to turn it off.
+  const chips = el('div', { class: 'tree-chips', role: 'group', 'aria-label': 'Saved file filters on', hidden: true });
+  const chip = (f, i) => el('span', { class: 'ff-chip', title: `${f.query}: the saved file filter ${scopeWords(page.pr, f.scope)}` },
+    el('span', { class: 'label-name' }, f.name),
+    el('button', {
+      type: 'button',
+      class: 'ff-chip-off',
+      'data-key': `tree:filter-off:${f.scope}:${f.name}`,
+      title: `Turn off “${f.name}”`,
+      'aria-label': `Turn off the file filter ${f.name}`,
+      onclick: () => {
+        setFiltersOn(page, toggled(page.filtersOn || [], f));
+        // The focus goes on to the chip after, or the one before, or the box.
+        const left = chips.querySelectorAll('.ff-chip-off');
+        (left[Math.min(i, left.length - 1)] || filter).focus();
+      },
+    }, '×'));
+  // drawFilter shows the saved file filters on: their chips, the menu's
+  // button lit with how many, and the head; the menu open shows the change.
+  page.drawFilter = () => {
+    const on = shownOn(page);
+    if (on.length) {
+      filterFact.textContent = hidesText(on.map((f) => f.name), hiddenBy(page, on.map((f) => f.query)), d.files.length);
+      filterFact.title = `The saved file filters on, which a file must each pass: ${on.map((f) => `${f.name}, ${f.query}`).join('; ')}. The count leaves out what the filter box's own text hides`;
+    }
+    chips.hidden = !on.length;
+    chips.replaceChildren(...on.map(chip));
+    savedMenu.draw();
+    drawHead();
+  };
+  page.drawFilter();
   page.drawMine();
-  // The triage: a chip for each place a file can stand that some file does,
-  // with how many do; one pressed shows only those files in the tree, and
-  // pressed again, all. A file viewed meanwhile moves to Viewed.
+  // The triage: a chip for each place a file can stand that some file the
+  // file filters and Mine keep (kept) does, with how many do (triageChips);
+  // one pressed shows only those files in the tree, and pressed again, all.
+  // A file viewed meanwhile moves to Viewed. filterTree draws the chips
+  // again as the filters change. The chips are drawn only when what they
+  // say changes, so that one in focus keeps it as the tree fills.
   const triageRow = el('div', { class: 'tree-triage', role: 'group', 'aria-label': 'Show the files by where they stand in the review' });
+  let triageDrawn = '';
   const drawTriage = () => {
-    const n = {};
-    for (const f of d.files) n[triage(f)] = (n[triage(f)] || 0) + 1;
-    if (page.treeStatus && !n[page.treeStatus]) page.treeStatus = null;
-    const shown = TRIAGE.filter(([k]) => n[k]);
-    triageRow.hidden = shown.length < 2;
+    const keep = fileKeep(page);
+    const { n, pressed, shown: places } = triageChips(sections, (s) => s.triage(), (s) => kept(page, s, keep), TRIAGE.map(([k]) => k), page.treeStatus);
+    page.treeStatus = pressed;
+    const drawn = JSON.stringify([n, pressed]);
+    if (drawn === triageDrawn) return;
+    triageDrawn = drawn;
+    const shown = TRIAGE.filter(([k]) => places.includes(k));
+    // A row of one chip is no choice, unless it is pressed, to press off.
+    triageRow.hidden = shown.length < 2 && !pressed;
     triageRow.replaceChildren(...shown.map(([k, label, title]) => el('button', {
       type: 'button',
       class: `triage t-${k}`,
@@ -495,26 +595,27 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
       title,
       onclick: () => {
         page.treeStatus = page.treeStatus === k ? null : k;
-        drawTriage();
         filterTree(page);
       },
-    }, label, el('span', { class: 'n' }, num(n[k])))));
+    }, label, el('span', { class: 'n' }, num(n[k] || 0)))));
   };
   drawTriage();
+  page.drawTriage = drawTriage;
   onTriage = () => {
     drawTriage();
     if (page.treeStatus) filterTree(page);
   };
   page.tree.replaceChildren(...[
     head,
-    el('div', { class: 'tree-filter-row' }, filter, mineButton),
+    chips,
+    el('div', { class: 'tree-filter-row' }, filter, savedMenu.box, mineButton),
     el('div', { class: 'tree-progress' }, viewedText, el('span', { class: 'meter', 'aria-hidden': 'true' }, meter),
       d.effort?.level && effortChip(d.effort, what)),
     triageRow,
     notice && el('div', { class: 'tree-notice' }, notice),
     ul,
     el('p', { class: 'tree-none', hidden: true }, 'No file matches the filter.'),
-    moved > 0 && el('div', { class: 'tree-foot' }, `${num(moved)} moved ${moved === 1 ? 'line' : 'lines'} dimmed`),
+    foot.length > 0 && el('div', { class: 'tree-foot' }, foot),
   ].filter(Boolean));
   // A long tree is built a slice per task, so the page shows at once. The
   // files of each list hang under their folders, which folderRows lays out.
@@ -545,7 +646,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     }
     if (first) roveStop(page.tree);
     markFile();
-    if (page.treeQuery || page.treeStatus || mineOn(page)) filterTree(page);
+    if (fileKeep(page) || page.treeStatus || mineOn(page)) filterTree(page);
     // The tree drawn again puts the focus back once the file is there, and
     // the scroll once the tree is that long.
     if (keep?.key) {
@@ -561,7 +662,6 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
     }
     if (next < sections.length) setTimeout(fill, 0);
   };
-  fill();
   let body = sections;
   if (groups) {
     let at = 0;
@@ -579,7 +679,12 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   }
   const box = el('div', { class: 'diff-box' }, body);
   // The search of the text (searchText) goes through the files in this order.
+  // It is set before the tree fills, as filterTree hides the files the
+  // filters leave out in this diff through it: set after, the first pass
+  // would hide them in the diff before, or in none, and the defaults turned
+  // on as the diff opens would hide its files in the tree alone.
   page.diffFind = { d, files, sections, sectionOf, box };
+  fill();
   map = diffMap(box, files, sections, viewed);
   box.append(map.strip);
   pinKeeper.disconnect();
@@ -776,7 +881,8 @@ function folderItem(page, r) {
 // ICON holds the tree's glyphs, drawn in the colour of their text.
 const glyph = (d) => `<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor">${d}</svg>`;
 const ICON = {
-  folder: glyph('<path d="M1.75 2.5h3.9c.5 0 .97.24 1.25.65l.6.85h6.75c.97 0 1.75.78 1.75 1.75v6.5c0 .97-.78 1.75-1.75 1.75H1.75C.78 14 0 13.22 0 12.25v-8C0 3.28.78 2.5 1.75 2.5Z"/>'),
+  bookmark: glyph('<path d="M3 2.75C3 1.78 3.78 1 4.75 1h6.5c.97 0 1.75.78 1.75 1.75v11.5a.75.75 0 0 1-1.23.58L8 11.72l-3.77 3.11A.75.75 0 0 1 3 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v9.91l3.02-2.49a.75.75 0 0 1 .96 0l3.02 2.49V2.75a.25.25 0 0 0-.25-.25Z"/>'),
+  folder:glyph('<path d="M1.75 2.5h3.9c.5 0 .97.24 1.25.65l.6.85h6.75c.97 0 1.75.78 1.75 1.75v6.5c0 .97-.78 1.75-1.75 1.75H1.75C.78 14 0 13.22 0 12.25v-8C0 3.28.78 2.5 1.75 2.5Z"/>'),
   file: glyph('<path d="M3.75 1.5a.25.25 0 0 0-.25.25v12.5c0 .14.11.25.25.25h8.5a.25.25 0 0 0 .25-.25V5.5H9.75A1.75 1.75 0 0 1 8 3.75V1.5Zm5.75.56v1.69c0 .14.11.25.25.25h1.69ZM2 1.75C2 .78 2.78 0 3.75 0h5.09c.46 0 .9.18 1.23.51l3.42 3.42c.33.33.51.77.51 1.23v9.09A1.75 1.75 0 0 1 12.25 16h-8.5A1.75 1.75 0 0 1 2 14.25Z"/>'),
 };
 const SQUARE = '<path d="M2.75 1h10.5c.97 0 1.75.78 1.75 1.75v10.5A1.75 1.75 0 0 1 13.25 15H2.75A1.75 1.75 0 0 1 1 13.25V2.75C1 1.78 1.78 1 2.75 1Zm0 1.5a.25.25 0 0 0-.25.25v10.5c0 .14.11.25.25.25h10.5a.25.25 0 0 0 .25-.25V2.75a.25.25 0 0 0-.25-.25Z"/>';
@@ -788,38 +894,6 @@ const STATUS_ICON = {
 };
 STATUS_ICON.C = STATUS_ICON.R;
 STATUS_ICON.T = STATUS_ICON.M;
-
-// pathFilter reads the words of the file filter: a file stays when a path of
-// it, old or new, holds a word or matches it as a glob, and leaves when it
-// matches a word after a !. A glob has *, which stops at a slash, ** and ?,
-// and matches the file or a folder it is in, as in .gitignore: *_test.go
-// the tests, api/*.go the Go files right in a folder api, vendor/ or
-// *vendor* everything under one, /api/* under the top one. Case does not
-// count. It is null when the filter keeps every file.
-function pathFilter(query) {
-  const keep = [];
-  const drop = [];
-  for (const word of (query || '').trim().toLowerCase().split(/\s+/)) {
-    const not = word.startsWith('!');
-    const term = not ? word.slice(1) : word;
-    if (term) (not ? drop : keep).push(pathTest(term));
-  }
-  if (!keep.length && !drop.length) return null;
-  return (paths) => {
-    const lower = paths.map((p) => p.toLowerCase());
-    const any = (test) => lower.some(test);
-    return (!keep.length || keep.some(any)) && !drop.some(any);
-  };
-}
-
-// pathTest tests a path, in lower case, against one word of the filter.
-const GLOB = new Map([['**/', '(?:.*/)?'], ['**', '.*'], ['*', '[^/]*'], ['?', '[^/]']]);
-function pathTest(term) {
-  if (!/[*?]/.test(term)) return (p) => p.includes(term);
-  const source = term.replace(/^\//, '').split(/(\*\*\/?|\*|\?)/).map((part) => GLOB.get(part) ?? part.replace(/[.+^${}()|[\]\\]/g, '\\$&')).join('');
-  const re = new RegExp(`${term.startsWith('/') ? '^' : '(?:^|/)'}${source}(?:/|$)`);
-  return (p) => re.test(p);
-}
 
 // mineOn tells whether Mine keeps only your files: on, and some file of the
 // diff shown is yours.
@@ -835,29 +909,42 @@ function setMine(page, on) {
   filterTree(page);
 }
 
-// kept tells whether the filter box and Mine keep a section of the diff.
-function kept(page, section) {
-  const keep = pathFilter(page.treeQuery);
+// fileKeep is what the file filters keep of the diff: each saved filter on
+// and the filter box's text, chained (chainFilter); null when they keep
+// every file.
+const fileKeep = (page) => chainFilter([...queriesOn(page), page.treeQuery]);
+
+// fileFilterKey says what the file filters keep, for a search to tell its
+// hits are of the files they keep still: the box's text and the text of
+// each saved filter on.
+const fileFilterKey = (page) => [page.treeQuery || '', ...queriesOn(page)].join('\n');
+
+// kept tells whether the file filters and Mine keep a section of the diff;
+// a caller that asks of many passes fileKeep, read once.
+function kept(page, section, keep = fileKeep(page)) {
   return (!keep || keep(section.paths)) && (!mineOn(page) || section.mine);
 }
 
-// filterTree shows the files of the tree its filter box and Mine keep
+// filterTree shows the files of the tree its file filters and Mine keep
 // (kept); the others hide, and so do the folder rows and the groups they
 // leave empty. The diff hides them too, and the dividers of the groups they
-// leave empty. The triage chips filter the tree alone.
+// leave empty. The triage chips filter the tree alone, and count the files
+// kept, so they are drawn again first (drawTriage).
 function filterTree(page) {
-  const narrowed = Boolean(pathFilter(page.treeQuery)) || mineOn(page);
-  for (const section of page.diffFind?.sections || []) section.hidden = !kept(page, section);
+  const keep = fileKeep(page);
+  const narrowed = Boolean(keep) || mineOn(page);
+  for (const section of page.diffFind?.sections || []) section.hidden = !kept(page, section, keep);
   for (const divider of page.diffFind?.box.querySelectorAll('.gen-divider') || []) divider.hidden = Boolean(divider.parts?.every((s) => s.hidden));
-  const status = page.treeStatus;
   const list = page.tree.querySelector('.tree-list');
   if (!list) return;
+  page.drawTriage?.();
+  const status = page.treeStatus;
   let any = false;
   for (const ul of [list, ...list.querySelectorAll('ul')]) {
     const rows = [...ul.children];
     for (const li of rows) {
       if (!li.firstChild?.section) continue;
-      li.hidden = !kept(page, li.firstChild.section)
+      li.hidden = !kept(page, li.firstChild.section, keep)
         || (Boolean(status) && li.firstChild.section.triage?.() !== status);
       any ||= !li.hidden;
     }
@@ -885,6 +972,518 @@ function filterTree(page) {
   page.tree.querySelector('.tree-none').hidden = any || !(narrowed || status);
 }
 
+// ---------- saved file filters ----------
+//
+// A text of the filter box can be saved under a name, for every repository
+// or for the one shown (lib/filefilters.ts), on the server. The menu beside
+// the box turns each on or off, saves the box's text, renames, deletes and
+// makes any of them defaults, which turn on as a diff opens; :filter and
+// the command palette turn them on and off too. The filters on chain with
+// each other and with the box (fileKeep).
+
+// fileFilterStore holds the saved file filters as the server last gave
+// them, by the path of their list: GLOBAL_FILTERS for the ones of every
+// repository, repoFilters for a repository's, and OFF_FILTERS for the
+// global defaults each repository keeps off, by repoKey.
+const fileFilterStore = new Map();
+const GLOBAL_FILTERS = '/file-filters';
+const OFF_FILTERS = '/file-filters/off';
+const repoFilters = (owner, repo) => `/repos/${owner.toLowerCase()}/${repo.toLowerCase()}/file-filters`;
+const repoKey = (pr) => `${pr.owner.toLowerCase()}/${pr.repo.toLowerCase()}`;
+const scopePath = (pr, scope) => (scope === 'repo' ? repoFilters(pr.owner, pr.repo) : GLOBAL_FILTERS);
+const scopeWords = (pr, scope) => (scope === 'repo' ? `for ${pr.owner}/${pr.repo}` : 'for every repository');
+
+// offOf lists the global defaults the pull request's repository keeps off.
+const offOf = (page) => fileFilterStore.get(OFF_FILTERS)?.[repoKey(page.pr)] || [];
+
+// chosenOn are the saved file filters on, by pull request, as last turned
+// on or off there: the defaults do not turn on again on one of them,
+// whatever diff of theirs opens, until the page is reloaded, and these
+// stay on instead.
+const chosenOn = new Map();
+
+// loadFileFilters asks the server for the saved file filters of a
+// repository, for the global ones and for the global defaults each
+// repository keeps off, each time a pull request opens, so that what
+// another page saved shows; the lists known meanwhile stay in use. It
+// resolves once all three are known, as empty ones when the server could
+// not say.
+function loadFileFilters(owner, repo) {
+  const none = (path) => (path === OFF_FILTERS ? {} : []);
+  return Promise.all([repoFilters(owner, repo), GLOBAL_FILTERS, OFF_FILTERS].map((path) => api(path).then(
+    (got) => fileFilterStore.set(path, got || none(path)),
+    () => fileFilterStore.has(path) || fileFilterStore.set(path, none(path)),
+  )));
+}
+
+// fileFiltersOf lists the saved file filters of the pull request's
+// repository as the menu does, its own first, or is null while they are
+// not known.
+function fileFiltersOf(page) {
+  if (!page?.pr) return null;
+  const [repo, global] = ['repo', 'global'].map((scope) => fileFilterStore.get(scopePath(page.pr, scope)));
+  return repo && global ? fileFilterList(repo, global) : null;
+}
+
+// shownOn are the saved file filters on, in the menu's order, as far as the
+// saved ones are known: none while they are not.
+function shownOn(page) {
+  const list = fileFiltersOf(page);
+  return list ? filtersOn(list, page.filtersOn || []) : [];
+}
+
+// queriesOn are the texts of the saved file filters on.
+const queriesOn = (page) => shownOn(page).map((f) => f.query);
+
+// turnDefaultsOn turns the default saved file filters on as a diff opens,
+// once the saved ones are known: every default of the repository and every
+// global one it does not keep off. On a pull request whose filters on were
+// changed since the page loaded, those stay on instead (chosenOn). It tells
+// whether the filters on changed.
+function turnDefaultsOn(page) {
+  const list = fileFiltersOf(page);
+  if (!list || !fileFilterStore.has(OFF_FILTERS)) return false;
+  const on = chosenOn.get(page.key) || defaultsOn(list, offOf(page));
+  if (sameOn(on, page.filtersOn || [])) return false;
+  page.filtersOn = on;
+  return true;
+}
+
+// fileFiltersCame shows the saved file filters once the server has said
+// them: the defaults turn on in a diff drawn meanwhile, the tree and the
+// diff are filtered by the texts the filters on now have, and the chips,
+// the menu and the head show them.
+function fileFiltersCame(page) {
+  if (!page.treeFilter?.isConnected) return;
+  turnDefaultsOn(page);
+  filterTree(page);
+  page.drawFilter?.();
+}
+
+// setTreeQuery puts a text in the filter box, and filters the tree and the
+// diff by it, with the saved filters on.
+function setTreeQuery(page, text) {
+  page.treeQuery = text;
+  if (page.treeFilter && page.treeFilter.value !== text) page.treeFilter.value = text;
+  filterTree(page);
+  page.drawFilter?.();
+}
+
+// setFiltersOn turns on the saved file filters of on and the others off,
+// filters the tree and the diff by them, and shows them. They stay as
+// chosen on the pull request (chosenOn).
+function setFiltersOn(page, on) {
+  page.filtersOn = on;
+  chosenOn.set(page.key, on);
+  filterTree(page);
+  page.drawFilter?.();
+}
+
+// everyOn changes the saved file filters on as a filter of a scope changes,
+// renamed or deleted: on the page, and as chosen on each pull request the
+// filter can be on in, any for a global filter, the repository's own for
+// one of the repository. The caller filters the tree and the diff again.
+function everyOn(page, scope, edit) {
+  const repo = repoKey(page.pr);
+  for (const [key, on] of chosenOn) {
+    if (scope === 'global' || key.slice(0, key.lastIndexOf('#')).toLowerCase() === repo) chosenOn.set(key, edit(on));
+  }
+  page.filtersOn = edit(page.filtersOn || []);
+}
+
+// toggleFilter turns a saved file filter on, or off while it is on; with
+// tell, it says what the filters on hide then, or that it is off.
+function toggleFilter(page, f, tell = false) {
+  const on = !isOn(page.filtersOn || [], f);
+  setFiltersOn(page, toggled(page.filtersOn || [], f));
+  if (tell) sayOn(page, on ? '' : `“${f.name}” off`);
+}
+
+// sayOn says what the saved file filters on hide together, after lead.
+function sayOn(page, lead = '') {
+  const on = shownOn(page);
+  const what = on.length ? hidesText(on.map((f) => f.name), hiddenBy(page, on.map((f) => f.query)), page.treeFiles?.length || 0) : 'no saved file filter is on';
+  say(lead ? `${lead}: ${what}` : what.charAt(0).toUpperCase() + what.slice(1));
+}
+
+// filterCommand runs :filter: with names, a comma apart, it turns on those
+// saved file filters, the repository's before a global one of the same
+// name, leaving the others on; alone it turns every one off. The text of
+// the box stays as it is.
+function filterCommand(page, names) {
+  if (!page?.treeFilter?.isConnected) {
+    say(':filter works on the files of a diff', true);
+    return;
+  }
+  if (!names.trim()) {
+    const had = shownOn(page).length;
+    if (had) setFiltersOn(page, []);
+    say(had ? `${plural(had, 'saved file filter')} turned off` : 'No saved file filter is on');
+    return;
+  }
+  const list = fileFiltersOf(page);
+  if (!list) {
+    say('The saved file filters are not known yet', true);
+    return;
+  }
+  const { found, missing } = filtersNamed(list, names);
+  if (missing.length || !found.length) {
+    const what = missing.length ? `No saved file filter named ${missing.map((n) => `“${n}”`).join(', ')}` : 'Name a saved file filter';
+    say(`${what}${list.length ? `: ${list.map((x) => x.name).join(', ')}` : ''}`, true);
+    return;
+  }
+  const on = found.reduce((all, f) => (isOn(all, f) ? all : [...all, { scope: f.scope, name: f.name }]), page.filtersOn || []);
+  if (!sameOn(on, page.filtersOn || [])) setFiltersOn(page, on);
+  sayOn(page);
+}
+
+// hiddenBy counts the files of the diff whose tree the box filters that
+// filter texts hide together: none for texts that keep every file, as !
+// alone.
+function hiddenBy(page, queries) {
+  const keep = chainFilter(queries);
+  return keep ? (page.treeFiles || []).filter((f) => !keep([f.old, f.new])).length : 0;
+}
+
+// fileFilterItems are what the command palette offers of the saved file
+// filters on a diff of files: each one, which it turns on or off, its
+// scope in its label and whether it is on as the hint, and the turning off
+// of all while any is on. An entry turns its own filter on or off, not the
+// one its name finds: a global filter may share the name of one of the
+// repository, which :filter takes first.
+function fileFilterItems(page) {
+  const list = page?.treeFilter?.isConnected && fileFiltersOf(page);
+  if (!list) return [];
+  const { pr } = page;
+  const action = (id, label, run, more) => ({ id: `pr filter ${id}`, group: 'Actions', label, run: () => current === page && run(), ...more });
+  return [
+    ...list.map((f) => {
+      const on = isOn(page.filtersOn || [], f);
+      return action(`${f.scope} ${f.name}`, `${on ? 'Turn off' : 'Turn on'} file filter: ${f.name} · ${f.scope === 'repo' ? `${pr.owner}/${pr.repo}` : 'every repository'}`,
+        () => page.treeFilter?.isConnected && toggleFilter(page, f, true), {
+          hint: on ? 'on' : 'off',
+          title: `${on ? 'Shows again the files' : 'Hides the files'} “${f.query}” leaves out, in the tree and the diff: the saved file filter ${scopeWords(pr, f.scope)}${filterNamed(list, f.name) === f && !on ? ` (:filter ${f.name})` : ''}`,
+          keywords: ['file filter', f.query],
+        });
+    }),
+    shownOn(page).length > 0 && action('off', 'Turn off every file filter', () => filterCommand(page, ''), {
+      key: ':filter',
+      title: 'Turns off every saved file filter on: the files the filter box keeps show again',
+    }),
+  ].filter(Boolean);
+}
+
+// fileFilterMenu is the menu of the saved file filters beside the filter
+// box: the repository's, then the global ones, under their headings, each
+// ticked while on. A click on one turns it on or off; ☆ makes it a default
+// of its scope and ★ makes it none, while ★ on a global one asks first
+// whether it is no default at all or Not by default here, in this
+// repository alone, whose struck ★ makes it one here again; ✎ renames it
+// in place, Enter keeping the new name and Esc the old one; × deletes it
+// once confirmed, in place too. Save… names the box's text, for this
+// repository or for every one, and turns it on in place of the text; a
+// name in use in that scope takes the new text, as the button says. Its
+// button is lit with how many are on. Each change reads what it changes
+// from the server first, so that what another page saved meanwhile stays,
+// and one that fails says why in the menu.
+function fileFilterMenu(page) {
+  const { pr } = page;
+  const panel = el('div', { class: 'file-filters' });
+  const count = el('span', { class: 'count', hidden: true });
+  const summary = [el('span', { class: 'ficon', 'aria-hidden': 'true', html: ICON.bookmark }), count];
+  let box = null;
+  // What the menu shows besides the list: a row being renamed, with the
+  // name typed, deleted, or asked whether it is no default or Not by
+  // default here (by scope and name), the box that names the text to save,
+  // an error.
+  let editing = null;
+  let saving = null;
+  let error = '';
+  const idOf = (f) => `${f.scope}:${f.name}`;
+  // draw shows how many filters are on on the button, and the list in the
+  // panel while it is open, the focus on the control of the key focus.
+  const draw = (focus) => {
+    const on = shownOn(page);
+    const button = box.querySelector(':scope > summary');
+    button.classList.toggle('on', on.length > 0);
+    count.hidden = !on.length;
+    count.textContent = num(on.length);
+    button.title = on.length ? `${hidesText(on.map((f) => f.name), hiddenBy(page, on.map((f) => f.query)), page.treeFiles?.length || 0)}: the saved file filters, to turn on and off`
+      : 'Saved file filters: turn them on and off, save the text of the filter box, pick the defaults';
+    button.setAttribute('aria-label', on.length ? `Saved file filters, ${num(on.length)} on` : 'Saved file filters');
+    if (box.open) drawPanel(focus);
+  };
+  const drawPanel = (focus) => {
+    const list = fileFiltersOf(page);
+    const rows = [];
+    if (!list) rows.push(el('p', { class: 'menu-note' }, 'Asking for the saved file filters…'));
+    else if (!list.length) rows.push(el('p', { class: 'menu-note' }, 'None saved yet: type a filter in the box, then Save…'));
+    for (const scope of ['repo', 'global']) {
+      const fs = (list || []).filter((f) => f.scope === scope);
+      if (!fs.length) continue;
+      rows.push(el('div', { class: 'menu-head' }, scope === 'repo' ? `${pr.owner}/${pr.repo}` : 'Every repository'),
+        el('ul', { class: 'picker-list ff-list' }, fs.map((f) => row(f, isOn(page.filtersOn || [], f)))));
+    }
+    // A text that keeps every file, as ! alone, is no filter to save.
+    if (list) rows.push(el('hr'), saving ? saveBox() : el('button', {
+      type: 'button',
+      class: 'menu-item',
+      'data-key': 'ff-save',
+      disabled: !pathFilter(page.treeQuery),
+      title: pathFilter(page.treeQuery) ? `Name “${page.treeQuery.trim()}”, to turn it on again here or on any pull request` : 'Type a filter in the box first',
+      onclick: () => {
+        saving = { name: '', scope: 'repo' };
+        error = '';
+        draw('ff-name');
+      },
+    }, 'Save…'));
+    if (error) rows.push(el('p', { class: 'menu-note error', role: 'alert' }, error));
+    panel.replaceChildren(...rows);
+    const at = focus && panel.querySelector(`[data-key="${CSS.escape(focus)}"]`);
+    if (focus) (at && !at.disabled ? at : panel.querySelector('button:not(:disabled), input'))?.focus();
+  };
+  // A row: the filter, ticked while on, which a click turns on or off, its
+  // text faint after its name, and its ☆, ✎ and ×; or the box that renames
+  // it, or the question that deletes it, or the one that asks how it stops
+  // being a default.
+  const row = (f, on) => {
+    const id = idOf(f);
+    if (editing?.id === id && editing.kind === 'rename') {
+      const input = el('input', { type: 'text', class: 'filter-text', value: editing.name ?? f.name, 'aria-label': `New name of ${f.name}`, 'data-key': `ff-rename:${id}` });
+      // The name typed stays through a redraw, as one that says it is taken.
+      input.addEventListener('input', () => {
+        editing.name = input.value;
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.isComposing) return;
+        if (escaped(e)) {
+          stop(e);
+          editing = null;
+          error = '';
+          draw(`ff:${id}`);
+        } else if (e.key === 'Enter') {
+          stop(e);
+          rename(f, input.value);
+        }
+      });
+      return el('li', {}, input);
+    }
+    if (editing?.id === id && editing.kind === 'delete') {
+      return el('li', { class: 'ff-confirm' }, el('span', { class: 'label-name' }, `Delete “${f.name}”?`),
+        el('button', { type: 'button', class: 'btn small danger', 'data-key': `ff-delete:${id}`, onclick: () => remove(f) }, 'Delete'),
+        el('button', { type: 'button', class: 'btn small', onclick: () => {
+          editing = null;
+          draw(`ff:${id}`);
+        } }, 'Keep'));
+    }
+    if (editing?.id === id && editing.kind === 'default') {
+      return el('li', { class: 'ff-confirm ff-unset' }, el('span', { class: 'label-name' }, `“${f.name}” by default:`),
+        el('button', { type: 'button', class: 'btn small', 'data-key': `ff-not-here:${id}`, title: `It stays a default of every other repository, and no longer turns on by itself in ${pr.owner}/${pr.repo}`, onclick: () => keepOff(f, true) },
+          'Not by default here'),
+        el('button', { type: 'button', class: 'btn small', title: 'It no longer turns on by itself in any repository', onclick: () => setDefault(f, false) }, 'Not a default'),
+        el('button', { type: 'button', class: 'btn small', onclick: () => {
+          editing = null;
+          draw(`ff-default:${id}`);
+        } }, 'Keep'));
+    }
+    const act = (key, label, text, run, cls = '') => el('button', { type: 'button', class: `ff-act ${cls}`, 'data-key': `${key}:${id}`, title: label, 'aria-label': `${label}: ${f.name}`, onclick: run }, text);
+    const offHere = f.scope === 'global' && f.default && keptOff(offOf(page), f.name);
+    const note = !f.default ? '' : offHere ? ' · a default, but not here' : ' · a default';
+    return el('li', { class: on ? 'on' : null },
+      el('button', {
+        type: 'button',
+        class: 'menu-item ff-apply',
+        'data-key': `ff:${id}`,
+        'aria-pressed': String(on),
+        title: `${f.query}: ${on ? 'on, a click turns it off' : 'a click turns it on, with the others on'}${note}`,
+        onclick: () => {
+          toggleFilter(page, f);
+          draw(`ff:${id}`);
+        },
+      }, el('span', { class: 'ff-tick', 'aria-hidden': 'true' }, on ? '✓' : ''), el('span', { class: 'label-name' }, f.name), el('span', { class: 'ff-query' }, f.query)),
+      star(f, offHere, act),
+      act('ff-rename', 'Rename', '✎', () => {
+        editing = { id, kind: 'rename' };
+        error = '';
+        draw(`ff-rename:${id}`);
+      }),
+      act('ff-drop', 'Delete', '×', () => {
+        editing = { id, kind: 'delete' };
+        error = '';
+        draw(`ff-delete:${id}`);
+      }));
+  };
+  // star is the ☆ of a row: it makes a filter a default, or ★ makes it none.
+  // A global default asks first whether it is Not by default here, and one
+  // this repository keeps off shows a struck ★, which makes it a default
+  // here again.
+  const star = (f, offHere, act) => {
+    const id = idOf(f);
+    if (!f.default) return act('ff-default', `Make it a default ${scopeWords(pr, f.scope)}: it turns on as a diff opens`, '☆', () => setDefault(f, true), 'ff-default');
+    if (offHere) return act('ff-default', `A default for every repository but ${pr.owner}/${pr.repo}: make it a default here again`, '★', () => keepOff(f, false), 'ff-default off-here');
+    if (f.scope === 'repo') return act('ff-default', `A default ${scopeWords(pr, f.scope)}, which turns on as a diff opens: make it not a default`, '★', () => setDefault(f, false), 'ff-default on');
+    return act('ff-default', 'A default for every repository, which turns on as a diff opens: make it not a default here, or nowhere', '★', () => {
+      editing = { id, kind: 'default' };
+      error = '';
+      draw(`ff-not-here:${id}`);
+    }, 'ff-default on');
+  };
+  // saveBox names the text of the filter box, for this repository or for
+  // every one; Enter saves, Esc goes back to the list.
+  const saveBox = () => {
+    const name = el('input', { type: 'text', class: 'filter-text', placeholder: 'Name, as No tests', 'aria-label': 'Name of the filter', 'data-key': 'ff-name', value: saving.name });
+    const submit = el('button', { type: 'button', class: 'btn small primary', 'data-key': 'ff-submit', onclick: () => save(name.value) });
+    const label = () => {
+      const taken = nameTaken(fileFilterStore.get(scopePath(pr, saving.scope)) || [], name.value);
+      submit.textContent = taken ? 'Replace' : 'Save';
+      submit.title = taken ? `A filter of this name is saved ${scopeWords(pr, saving.scope)}: it takes this text` : `Save ${scopeWords(pr, saving.scope)}`;
+    };
+    label();
+    name.addEventListener('input', () => {
+      saving.name = name.value;
+      label();
+    });
+    name.addEventListener('keydown', (e) => {
+      if (e.isComposing) return;
+      if (escaped(e)) {
+        stop(e);
+        saving = null;
+        error = '';
+        draw('ff-save');
+      } else if (e.key === 'Enter') {
+        stop(e);
+        save(name.value);
+      }
+    });
+    const scope = (value, text) => el('label', { class: 'menu-item' }, el('input', {
+      type: 'radio',
+      name: 'ff-scope',
+      value,
+      checked: saving.scope === value,
+      onchange: () => {
+        saving.scope = value;
+        label();
+      },
+    }), el('span', {}, text));
+    return el('div', { class: 'ff-save' },
+      el('p', { class: 'menu-note' }, 'Save ', el('code', {}, page.treeQuery.trim()), ' as'),
+      name,
+      scope('repo', `For ${pr.owner}/${pr.repo}`),
+      scope('global', 'For every repository'),
+      el('div', { class: 'ff-buttons' }, submit, el('button', { type: 'button', class: 'btn small', onclick: () => {
+        saving = null;
+        error = '';
+        draw('ff-save');
+      } }, 'Cancel')));
+  };
+  // stored puts what the server answered for a path in the store, then
+  // runs then, and tells whether it did, the error, if any, in the menu.
+  // The tree, the diff, the button and the head show the filters then, as a
+  // filter on may have a new text or name; the caller draws the panel,
+  // where the focus goes.
+  const stored = async (path, edit, init, then) => {
+    try {
+      fileFilterStore.set(path, await api(path, { method: 'PUT', body: edit((await api(path)) || init) }));
+      then?.();
+      error = '';
+      return true;
+    } catch (err) {
+      error = `Could not change the saved file filters: ${err.message}`;
+      return false;
+    } finally {
+      if (current === page && page.treeFilter?.isConnected) {
+        filterTree(page);
+        page.drawFilter?.();
+      }
+    }
+  };
+  // change changes the list of a scope as the server has it now. The global
+  // one changed, what each repository keeps off of it is read again: the
+  // server forgets a name kept off that names no global default any more,
+  // so a filter made a default again turns on in every repository.
+  const change = async (scope, edit, then) => {
+    const ok = await stored(scopePath(pr, scope), edit, [], then);
+    if (ok && scope === 'global') await api(OFF_FILTERS).then((off) => fileFilterStore.set(OFF_FILTERS, off || {}), () => {});
+    return ok;
+  };
+  // changeOff changes what each repository keeps off of the global
+  // defaults, as the server has it now.
+  const changeOff = (edit) => stored(OFF_FILTERS, edit, {});
+  const setDefault = async (f, on) => {
+    editing = null;
+    await change(f.scope, (l) => defaulted(l, f.name, on));
+    draw(`ff-default:${idOf(f)}`);
+  };
+  // keepOff keeps a global default off in this repository, or with keep
+  // false makes it a default here again. It changes what turns on as a diff
+  // opens, not what is on now.
+  const keepOff = async (f, keep) => {
+    editing = null;
+    const repo = repoKey(pr);
+    await changeOff((off) => ({ ...off, [repo]: offToggled(off[repo] || [], f.name, keep) }));
+    draw(`ff-default:${idOf(f)}`);
+  };
+  // save saves the box's text under a name and turns that filter on in its
+  // place: the box empties, as the filter now does its work.
+  const save = async (name) => {
+    const [text, scope] = [page.treeQuery?.trim() || '', saving.scope];
+    error = !name.trim() ? 'Name the filter first' : !text ? 'The filter box is empty' : !pathFilter(text) ? `“${text}” keeps every file` : '';
+    if (error || !(await change(scope, (l) => savedAs(l, name, text)))) {
+      draw('ff-name');
+      return;
+    }
+    saving = null;
+    const f = { scope, name: name.trim() };
+    if (current === page) {
+      if (!isOn(page.filtersOn || [], f)) setFiltersOn(page, [...(page.filtersOn || []), f]);
+      setTreeQuery(page, '');
+    }
+    draw(`ff:${scope}:${f.name}`);
+    say(`Saved “${f.name}” ${scopeWords(pr, scope)}, and turned it on`);
+  };
+  const rename = async (f, to) => {
+    if (to.trim() === f.name) {
+      editing = null;
+      draw(`ff:${idOf(f)}`);
+      return;
+    }
+    error = !to.trim() ? 'A filter needs a name'
+      : nameTaken(fileFilterStore.get(scopePath(pr, f.scope)) || [], to, f.name) ? `“${to.trim()}” is saved ${scopeWords(pr, f.scope)} already` : '';
+    // A global filter renamed keeps the repositories that keep it off: the
+    // server forgets the old name as the list is saved, so what they keep
+    // off is read before and saved after, renamed.
+    const off = !error && f.scope === 'global' ? await api(OFF_FILTERS).catch(() => null) : null;
+    // It stays on where it was on, under its new name.
+    const onToo = () => everyOn(page, f.scope, (on) => onRenamed(on, f.scope, f.name, to));
+    if (error || !(await change(f.scope, (l) => renamed(l, f.name, to), onToo))) {
+      draw(`ff-rename:${idOf(f)}`);
+      return;
+    }
+    if (off && Object.values(off).some((names) => keptOff(names, f.name))) await changeOff(() => offRenamed(off, f.name, to));
+    editing = null;
+    draw(`ff:${f.scope}:${to.trim()}`);
+  };
+  const remove = async (f) => {
+    editing = null;
+    await change(f.scope, (l) => dropped(l, f.name), () => everyOn(page, f.scope, (on) => onDropped(on, f.scope, f.name)));
+    draw('ff-save');
+  };
+  // It opens on the list, which menu then puts the focus in.
+  box = fixedPanel(menu({ cls: 'file-filter-menu', key: 'tree:filters', title: 'Saved file filters', label: 'Saved file filters', summary, panel }), 'right', () => {
+    editing = null;
+    saving = null;
+    error = '';
+    drawPanel();
+  });
+  return { box, draw: () => draw() };
+}
+
+// stop keeps a key a box of a menu used from the menu and the vim keys.
+const stop = (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+};
+
 // ---------- the search of the text ----------
 
 // searchText asks the server for the lines of the diff shown that hold q, in
@@ -893,11 +1492,15 @@ function filterTree(page) {
 // section, and whether the server stopped short of them all.
 async function searchText(page, q) {
   const { d, files, sectionOf } = page.diffFind;
-  const left = files.filter((f) => kept(page, sectionOf.get(f)));
+  const keep = fileKeep(page);
+  const left = files.filter((f) => kept(page, sectionOf.get(f), keep));
   if (!left.length) return { hits: [], capped: false };
   const res = await api(`${prPath(page.pr)}/search`, {
     method: 'POST',
-    body: { from: d.from, to: d.to, files: left.map((f) => ({ old: f.old, new: f.new, gen: Boolean(f.generated) })), ws: prefs.ws, algo: prefs.algo, q },
+    body: {
+      from: d.from, to: d.to, files: left.map((f) => ({ old: f.old, new: f.new, gen: Boolean(f.generated) })),
+      ws: prefs.ws, nocom: hidesComments(prefs), algo: prefs.algo, q,
+    },
   });
   return { hits: res.hits.map((h) => ({ ...h, section: sectionOf.get(left[h.file]) })), capped: res.capped };
 }
@@ -1430,7 +2033,8 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
 function bodyLoader(page, d) {
   const engine = engineOptions(page);
   const { ws, algo } = prefs;
-  const prefix = `${d.from}..${d.to}|${ws ? 'ws' : ''}|${algo}|${engine ? JSON.stringify(engine) : 'builtin'}`;
+  const nocom = hidesComments(prefs);
+  const prefix = `${d.from}..${d.to}|${ws ? 'ws' : ''}|${nocom ? 'nocom' : ''}|${algo}|${engine ? JSON.stringify(engine) : 'builtin'}`;
   page.bodies ||= new Map();
   page.bodiesSize ||= 0;
   const size = (res) => res.diff.length + (res.html?.length || 0);
@@ -1476,7 +2080,7 @@ function bodyLoader(page, d) {
       inFlight++;
       api(`${prPath(page.pr)}/files`, {
         method: 'POST',
-        body: { from: d.from, to: d.to, files: batch.map(({ f }) => ({ old: f.old, new: f.new })), ws, algo, ...engine },
+        body: { from: d.from, to: d.to, files: batch.map(({ f }) => ({ old: f.old, new: f.new })), ws, nocom, algo, ...engine },
       }).then((res) => batch.forEach((item, i) => {
         remember(item.key, res.files[i]);
         item.resolve(res.files[i]);
@@ -1517,9 +2121,14 @@ function renderBody(body, f, res, near, moves, fetchLines, comments, gitHubLine)
     model.notes.length && `File ${model.notes.join(', ')}.`,
   ].filter(Boolean).map((n) => `<div class="file-note">${esc(n)}</div>`).join('');
   if (!model.chunks.length) {
+    // A renamed file, or one whose mode changed, that Hide comments left no
+    // line of did change its comments: it says so, beside its other notes.
+    const hidden = !model.binary && f.commentLines > 0 && hidesComments(prefs)
+      && `Hide comments left out the ${plural(f.commentLines, 'line')} this file changed in its comments: :set comments shows them.`;
     const what = model.binary ? 'Binary file changed.'
-      : { R: 'File renamed without changes.', A: 'Empty file added.', D: 'Empty file deleted.' }[f.status] || 'No textual changes.';
-    body.innerHTML = notes || `<div class="file-note">${what}</div>`;
+      : hidden ? (f.status === 'R' ? 'File renamed, with changes to comments alone.' : 'No change but to comments.')
+        : { R: 'File renamed without changes.', A: 'Empty file added.', D: 'Empty file deleted.' }[f.status] || 'No textual changes.';
+    body.innerHTML = (notes || `<div class="file-note">${what}</div>`) + (hidden ? `<div class="file-note">${esc(hidden)}</div>` : '');
     body.onLines?.();
     return;
   }
@@ -1531,6 +2140,10 @@ function renderBody(body, f, res, near, moves, fetchLines, comments, gitHubLine)
   model.moved = movedLines(f);
   model.moveLabel = (m) => moves.label(f, m);
   model.lang = syntax.languageOf(f.new);
+  // The server says which files it left the comment changes out of: the
+  // comment lines of the hunks it kept are dimmed in them alone.
+  model.comments = Boolean(f.comments && hidesComments(prefs));
+  model.directive = directiveOf(f.new);
   // The lines an expander shows, by their number on the new side; a deleted file has no new side to show.
   model.texts = new Map();
   model.gaps = f.status === 'D' ? new Map() : gapsOf(model.lines);
@@ -1870,6 +2483,8 @@ function chunkTable(model, chunk) {
   let run = [];
   const note = notesUnder(model);
   const flush = () => {
+    // While Hide comments is on, a changed line that is all comment is dimmed.
+    if (model.comments) for (const l of run) l.cm = l.t !== ' ' && commentOnly(l.s, l.tk, model.directive);
     for (const b of blocks(run)) rows.push(model.split ? splitRows(b, note) : unifiedRows(b, note));
     run = [];
   };
@@ -2254,12 +2869,14 @@ const nonl = (l) => (l.nonl ? '<span class="nonl" title="No newline at end of fi
 
 // codeCell is the code of a removed or added line. A moved line is dimmed, and
 // the first line of a move links to its other end; the style draws the link's
-// text, so that a copy of the code leaves it out.
+// text, so that a copy of the code leaves it out. A line all comment is
+// dimmed too while Hide comments is on.
 function codeCell(l, html) {
   const start = l.mv?.label;
   const at = start ? ` data-mv="${l.t}${l.t === '-' ? l.o : l.n}"` : '';
   const link = start ? `<a class="mv-link" href="#" data-label="${esc(start)}" aria-label="${esc(start)}" title="Go to the other end of the move"></a>` : '';
-  return `<td class="code ${l.t === '-' ? 'del' : 'add'}${l.mv ? ' moved' : ''}" data-s="${l.t}"${at}>${link}${html}${nonl(l)}</td>`;
+  const dim = l.mv ? ' moved' : l.cm ? ' comment-only' : '';
+  return `<td class="code ${l.t === '-' ? 'del' : 'add'}${dim}" data-s="${l.t}"${at}>${link}${html}${nonl(l)}</td>`;
 }
 
 // unifiedRows and splitRows draw a block of lines, and note the rows under
@@ -2542,6 +3159,12 @@ export {
   byteOrder,
   chunkOf,
   pathFilter,
+  fileFilterItems,
+  fileFilterKey,
+  fileFiltersCame,
+  fileFiltersOf,
+  filterCommand,
+  loadFileFilters,
   searchText,
   showHit,
   chunkRows,

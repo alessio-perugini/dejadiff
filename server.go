@@ -55,6 +55,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/viewer", s.viewer)
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/filters", s.savedFilters)
 	mux.HandleFunc("PUT /api/repos/{owner}/{repo}/filters", s.saveFilters)
+	mux.HandleFunc("GET /api/file-filters", s.fileFilters(false))
+	mux.HandleFunc("PUT /api/file-filters", s.saveFileFilters(false))
+	mux.HandleFunc("GET /api/file-filters/off", s.fileFiltersOff)
+	mux.HandleFunc("PUT /api/file-filters/off", s.saveFileFiltersOff)
+	mux.HandleFunc("GET /api/repos/{owner}/{repo}/file-filters", s.fileFilters(true))
+	mux.HandleFunc("PUT /api/repos/{owner}/{repo}/file-filters", s.saveFileFilters(true))
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/clone", s.clone)
 	mux.HandleFunc("PUT /api/repos/{owner}/{repo}/clone", s.setClone)
 	mux.HandleFunc("POST /api/repos/{owner}/{repo}/sync", s.syncNumbers)
@@ -920,6 +926,127 @@ func (s *Server) saveFilters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.store.SavedFilters(repo))
+}
+
+// fileFilters lists the saved file filters of a repository, or with inRepo
+// false the ones for every repository, in the order saved.
+func (s *Server) fileFilters(inRepo bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var repo RepoRef
+		if inRepo {
+			var ok bool
+			if repo, ok = repoFromPath(w, r); !ok {
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, s.store.FileFilters(repo))
+	}
+}
+
+// saveFileFilters replaces the saved file filters of a repository, or with
+// inRepo false the ones for every repository, with the list in the body. As
+// for the saved views, the page reads them right before it changes them.
+// Each has a name, which tells it apart from the others of its list in any
+// case, and any number of them are defaults.
+func (s *Server) saveFileFilters(inRepo bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var repo RepoRef
+		where := "every repository"
+		if inRepo {
+			var ok bool
+			if repo, ok = repoFromPath(w, r); !ok {
+				return
+			}
+			where = repo.Owner + "/" + repo.Repo
+		}
+		var saved []SavedFilter
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&saved); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		if err := checkFileFilters(saved, where); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		if err := s.store.SaveFileFilters(repo, saved); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, s.store.FileFilters(repo))
+	}
+}
+
+// checkFileFilters tells what is wrong with a list of saved file filters, if
+// anything: a filter without a name or a text, or two of one name, case
+// aside. A text whose every word is a lone !, which the page reads as no
+// filter at all (pathFilter), filters nothing either.
+func checkFileFilters(saved []SavedFilter, where string) error {
+	for i, f := range saved {
+		if strings.TrimSpace(f.Name) == "" {
+			return fmt.Errorf("a file filter for %s has no name", where)
+		}
+		if !slices.ContainsFunc(strings.Fields(f.Query), func(w string) bool { return w != "!" }) {
+			return fmt.Errorf("the file filter %q for %s filters nothing", f.Name, where)
+		}
+		if slices.ContainsFunc(saved[:i], func(g SavedFilter) bool { return strings.EqualFold(g.Name, f.Name) }) {
+			return fmt.Errorf("%s already has a file filter named %q", where, f.Name)
+		}
+	}
+	return nil
+}
+
+// fileFiltersOff lists the global default file filters each repository
+// keeps off, as {"owner/repo": ["name"]}. They have endpoints of their own,
+// apart from the lists of filters, so that those keep their shape, and as
+// one map of every repository, so that the page renaming a global filter
+// renames it in each repository that keeps it off: it reads the map, saves
+// the global list, which forgets the old name, then saves the map renamed.
+func (s *Server) fileFiltersOff(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.store.FileFiltersOff())
+}
+
+// saveFileFiltersOff replaces the global default file filters each
+// repository keeps off with the map in the body, as fileFiltersOff lists
+// them, and answers with the map as stored. A repository is spelled as
+// repoFromPath reads one, and a name it keeps off is that of a global
+// default: one of none, as of a filter deleted or made no default
+// meanwhile, is left out.
+func (s *Server) saveFileFiltersOff(w http.ResponseWriter, r *http.Request) {
+	var off map[string][]string
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&off); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	stored := make(map[string][]string, len(off))
+	for key, names := range off {
+		owner, repo, ok := strings.Cut(key, "/")
+		owner, repo = canonical(owner), canonical(repo)
+		if !ok || !validName(owner) || !validName(repo) {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("%q is not a repository", key))
+			return
+		}
+		key = owner + "/" + repo
+		if _, dup := stored[key]; dup {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("%s is given twice", key))
+			return
+		}
+		for i, name := range names {
+			if strings.TrimSpace(name) == "" {
+				writeError(w, http.StatusBadRequest, fmt.Errorf("%s keeps off a file filter with no name", key))
+				return
+			}
+			if slices.ContainsFunc(names[:i], func(n string) bool { return strings.EqualFold(n, name) }) {
+				writeError(w, http.StatusBadRequest, fmt.Errorf("%s keeps %q off twice", key, name))
+				return
+			}
+		}
+		stored[key] = names
+	}
+	if err := s.store.SaveFileFiltersOff(stored); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.store.FileFiltersOff())
 }
 
 // cloneInfo is the user's clone of a repository, "" when unset, for the page
@@ -1908,7 +2035,10 @@ type diffResponse struct {
 	// have moved under it.
 	BaseFiles   int      `json:"baseFiles,omitempty"`
 	BaseTouched []string `json:"baseTouched,omitempty"`
-	Effort      Effort   `json:"effort"`
+	// CommentOnly, with IgnoreComments, is how many files the diff leaves
+	// out because they change nothing but comments and blank lines.
+	CommentOnly int    `json:"commentOnly,omitempty"`
+	Effort      Effort `json:"effort"`
 	// Codeowners is the CODEOWNERS file the owners of the files come from,
 	// none when the base of the pull request has none.
 	Codeowners *Codeowners `json:"codeowners,omitempty"`
@@ -1976,11 +2106,11 @@ func compare(ctx context.Context, repo *Repo, from *Revision, to Revision, o Dif
 			resp.Conflicts = append(resp.Conflicts, jsonPath(c))
 		}
 	}
-	files, err := repo.ChangesMarked(ctx, resp.From, resp.To, o)
+	files, left, err := repo.ChangesMarked(ctx, resp.From, resp.To, o)
 	if err != nil {
 		return diffResponse{}, err
 	}
-	resp.Files, resp.Effort = files, EstimateEffort(files)
+	resp.Files, resp.CommentOnly, resp.Effort = files, len(left), EstimateEffort(files)
 	return resp, nil
 }
 
@@ -2014,8 +2144,12 @@ type pushStat struct {
 	Rebased   bool `json:"rebased,omitempty"`
 	Conflicts int  `json:"conflicts,omitempty"`
 	Stat
-	Effort Effort `json:"effort,omitzero"`
-	Error  string `json:"error,omitempty"` // why the pair could not be compared
+	// CommentOnly, with IgnoreComments, is how many files the push changed
+	// that the stat leaves out, as they change nothing but comments: a push
+	// that changed comments alone is no rebase that changed nothing.
+	CommentOnly int    `json:"commentOnly,omitempty"`
+	Effort      Effort `json:"effort,omitzero"`
+	Error       string `json:"error,omitempty"` // why the pair could not be compared
 }
 
 // pushStats compares each revision with the one before it, as the list of
@@ -2046,7 +2180,7 @@ func pushStats(ctx context.Context, repo *Repo, revs []Revision, o DiffOptions) 
 			stats = append(stats, s)
 			continue
 		}
-		s.Rebased, s.Conflicts, s.Stat, s.Effort = d.Rebased, len(d.Conflicts), statOf(d.Files), d.Effort
+		s.Rebased, s.Conflicts, s.Stat, s.CommentOnly, s.Effort = d.Rebased, len(d.Conflicts), statOf(d.Files), d.CommentOnly, d.Effort
 		stats = append(stats, s)
 		prev = &revs[i]
 	}
@@ -2141,7 +2275,9 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) {
 		CommitDetail
 		diffResponse
 	}{CommitDetail: c, diffResponse: diffResponse{From: parent, To: sha, Conflicts: []string{}}}
-	if resp.Files, err = repo.ChangesMarked(r.Context(), parent, sha, opts); err == nil {
+	var left []FileChange
+	if resp.Files, left, err = repo.ChangesMarked(r.Context(), parent, sha, opts); err == nil {
+		resp.CommentOnly = len(left)
 		err = markOwners(r.Context(), repo, pr.ownersBase(), &resp.diffResponse)
 	}
 	if err != nil {
@@ -2174,16 +2310,17 @@ func (s *Server) engines(w http.ResponseWriter, _ *http.Request) {
 // fileDiffsRequest asks for the patches of some files of a diff, and how to
 // render them.
 type fileDiffsRequest struct {
-	From        string     `json:"from"`
-	To          string     `json:"to"`
-	Files       []filePair `json:"files"`
-	IgnoreSpace bool       `json:"ws"`
-	Algorithm   string     `json:"algo"` // one of DiffAlgorithms, "" for myers
-	Engine      string     `json:"engine"`
-	Split       bool       `json:"split"`
-	Width       int        `json:"width"`
-	Dark        bool       `json:"dark"`
-	Syntax      string     `json:"syntax"` // delta's syntax theme, for the diff theme of the page
+	From           string     `json:"from"`
+	To             string     `json:"to"`
+	Files          []filePair `json:"files"`
+	IgnoreSpace    bool       `json:"ws"`
+	IgnoreComments bool       `json:"nocom"` // leave out the changes made only to comments
+	Algorithm      string     `json:"algo"`  // one of DiffAlgorithms, "" for myers
+	Engine         string     `json:"engine"`
+	Split          bool       `json:"split"`
+	Width          int        `json:"width"`
+	Dark           bool       `json:"dark"`
+	Syntax         string     `json:"syntax"` // delta's syntax theme, for the diff theme of the page
 }
 
 // filePair is a file of a diff by its paths on both sides.
@@ -2402,7 +2539,7 @@ func patches(ctx context.Context, repo *Repo, req fileDiffsRequest) (string, err
 		if len(run.paths) == 0 {
 			continue
 		}
-		run.opts.Context, run.opts.IgnoreSpace, run.opts.Algorithm = 3, req.IgnoreSpace, req.Algorithm
+		run.opts.Context, run.opts.IgnoreSpace, run.opts.IgnoreComments, run.opts.Algorithm = 3, req.IgnoreSpace, req.IgnoreComments, req.Algorithm
 		out, err := repo.DiffPaths(ctx, req.From, req.To, run.paths, run.opts)
 		if err != nil {
 			return "", err
@@ -2416,7 +2553,8 @@ func patches(ctx context.Context, repo *Repo, req fileDiffsRequest) (string, err
 		if _, ok := got[[2]string{renamed[i], renamed[i+1]}]; ok {
 			continue
 		}
-		out, err := repo.DiffPaths(ctx, req.From, req.To, renamed[i:i+2], DiffOptions{Context: 3, IgnoreSpace: req.IgnoreSpace, Algorithm: req.Algorithm, AnyRename: true})
+		out, err := repo.DiffPaths(ctx, req.From, req.To, renamed[i:i+2],
+			DiffOptions{Context: 3, IgnoreSpace: req.IgnoreSpace, IgnoreComments: req.IgnoreComments, Algorithm: req.Algorithm, AnyRename: true})
 		if err != nil {
 			return "", err
 		}
@@ -2479,7 +2617,7 @@ func diffOptions(q url.Values) (DiffOptions, error) {
 	if err != nil {
 		return DiffOptions{}, err
 	}
-	o := DiffOptions{Context: 3, IgnoreSpace: q.Get("ws") == "1", Algorithm: algorithm}
+	o := DiffOptions{Context: 3, IgnoreSpace: q.Get("ws") == "1", IgnoreComments: q.Get("nocom") == "1", Algorithm: algorithm}
 	if c := q.Get("context"); c != "" {
 		n, err := strconv.Atoi(c)
 		if err != nil || n < 0 || n > 10000 {

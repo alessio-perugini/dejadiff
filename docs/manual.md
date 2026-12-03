@@ -332,7 +332,9 @@ builder that keeps multi-platform images.
   onto what), and the files that did not replay
   cleanly. The title of each line says it too. It is computed when the
   *Revisions* tab or the *Compare* menu asks for it, without whitespace
-  changes when the diff hides them, and never stored.
+  or comment changes when the diff hides them, and never stored: with
+  *Hide comments* a push that changed nothing but comments says *comments
+  only*, and the title of one that changed more counts the files left out.
 - **Diff between any two revisions** (`r2 → r5`) or of a revision against its
   merge base (`base → r5`), picked in the *Compare* menu at the left of the
   bar, which names the two revisions compared (`c` opens it). Its presets
@@ -896,7 +898,7 @@ builder that keeps multi-platform images.
   scrolls through a 120k-line file without stalling. The browser's own find
   sees only the lines drawn, so `/` (or `Ctrl-F`, `Cmd-F` on a Mac) searches
   the text of the whole diff on the server instead, in the patches the diff
-  shows, with its whitespace and algorithm options, whatever the engine:
+  shows, with its whitespace, comment and algorithm options, whatever the engine:
   open files and closed ones, lines drawn or not. The search is plain text,
   in either case unless it holds an upper-case letter. `Enter` goes to the
   first hit at the file on screen or after it, opening the file, drawing
@@ -913,6 +915,55 @@ builder that keeps multi-platform images.
   it leaves out in the tree and the diff, and the search keeps to the
   files it leaves. A second `Ctrl-F`, in the search, is the browser's own
   find.
+- **Saved file filters**: the bookmark beside the file tree's filter box
+  opens the filters you saved, each a text of the box under a name (*No
+  tests* for `!*_test.go`), the repository's first, under its name, then
+  the ones for every repository, under *Every repository*. A click turns
+  one on, ticked, or off again, and the menu stays open to turn on
+  another. The filters on chain: each shows as a chip above the box, with
+  × to turn it off, and a file shows only when every filter on keeps it
+  and the box's own text does too. Each filter's words read as the box
+  reads them, so `api/ web/` keeps a file under either, while *API*
+  (`api/`) on with *Web* (`web/`) on keeps only a file under both. They hide what they
+  leave out everywhere the box does: in the tree, the diff, *Mine*, the
+  counts of the triage chips, `]u` and `[u`, and the search. Turning one
+  on leaves the box's text alone,
+  and the filters on, like the box's text, stay as they are across the
+  diffs of a pull request. *Save…* names the box's text, for the
+  repository shown or for every one, and turns that filter on in its
+  place, emptying the box; a name in use there takes the new text, as its
+  button says (*Replace*). Next to each, ☆ makes it a default and ★ makes
+  it none; any number of filters of either list are defaults. On one for
+  every repository, ★ asks first: *Not by default here* keeps it a
+  default everywhere but in the repository shown, where its ★ shows
+  struck through and a click makes it a default there again, and *Not a
+  default* makes it none anywhere, forgetting where it was kept off: made
+  a default again, it turns on in every repository. ✎ renames a filter in place, `Enter`
+  keeping the new name and `Esc` the old one, and × deletes it once you
+  confirm, in place too; one that is on stays on under its new name, or
+  turns off as it goes. On a touch screen each keeps its ☆, ✎ and ×. They
+  live on the server, in `file-filters.json`, so every browser sees them,
+  and names are unique within a list, case aside. When a diff of the
+  repository opens (a pull request, a commit, a comparison or a stack),
+  every default of the repository turns on, and every default for every
+  repository that it does not keep off. Turn a filter on or off on a pull
+  request and its defaults stop turning on there: the filters you chose
+  stay on, whichever of its diffs you open, until you reload the page.
+  Filters on are never silent: the bookmark is lit with how many are on,
+  and the head of the tree names them and says how much they hide
+  together, *No tests hides 12 of 40 files* or *No tests + No generated
+  hide 30 of 40 files* (with *Mine* on, after your files); that count
+  leaves out what the box's own text hides. `:filter No tests` turns one
+  on, the repository's before the one for every repository of that name,
+  and `:filter No tests, No generated` turns on several, a comma between
+  two names, as names may hold spaces; the others on stay on. `:filter`
+  alone turns every one off, and leaves the box's text. The command
+  palette turns each on or off, as *Turn on file filter: No tests ·
+  owner/repo* or *Turn off file filter: No tests · every repository*, its
+  hint saying whether it is on, so the one for every repository can be
+  picked there even when the repository has one of its name, with *Turn
+  off every file filter* while any is on. A text that keeps every file, as
+  `!` alone, is no filter to save.
 - **Moved code**: lines removed in one place and added in another, within a
   file or across files, are dimmed in the built-in view. They are found
   much as `git diff --color-moved` finds them: runs with 20 letters or
@@ -936,6 +987,34 @@ builder that keeps multi-platform images.
   every kept line marked moved. The diff of a revision from its base keeps
   them apart, as GitHub lists them, so that review threads, line comments
   and *Viewed* go by GitHub's paths there.
+- **Hide comments**: *Hide comment changes* in the *View* menu, or
+  `:set nocomments` (`:set comments` shows them again), leaves out the
+  changes made only to comments, as `git diff -I` does: a change whose
+  every removed and added line is a comment or blank goes, from the file
+  list, the line counts, the review effort, moved code, the search and
+  what each push changed, so they agree with what is drawn. A comment is told by the file's
+  extension: `//` and `/* … */` lines, with the ` * ` lines of a block,
+  in the C family, Go, Rust, Java, Kotlin, Swift, JavaScript and
+  TypeScript, C#, Scala, PHP and Dart; `#` in Python, shell, Ruby, Perl,
+  YAML, TOML, Makefiles, Dockerfiles, R, Nix and HCL; `--` in SQL, Lua
+  and Haskell; `;` in Lisps and INI. A file of any other kind, Markdown
+  and text files above all, is left whole, as is one renamed from one
+  kind to another. A line with code before its comment is code, as are a
+  `#!` line, a C preprocessor line (`#include`, `#define`) and a Rust
+  attribute (`#[…]`); a Python docstring is a string. The comments a
+  build reads are code too: in Go a `//` with a word right after it
+  (`//go:build`, `//go:embed`, `//nolint`), a `// +build` line and a cgo
+  `// #include`, and in a Dockerfile a parser directive, `# name=value`
+  (`# syntax=…`, `# escape=…`). A comment changed
+  next to code changed stays, in the hunk with it, and its lines are
+  dimmed as moved code is. A file whose only changes are to comments
+  leaves the list, and the foot of the file tree says how many files it
+  left out (*3 comment-only files hidden*). A renamed one stays as a
+  rename, as does one whose mode changed: with no line left, it says
+  that its comment changes are hidden, and the foot counts it apart. A
+  range that only rebased and changed comments says so over the diff,
+  rather than that nothing changed. difftastic diffs the files on its own, so with it the box is
+  off and the comments show. The browser remembers it.
 - **Images and Markdown as they look**: a changed PNG, JPEG, GIF or WebP
   shows its old and new versions side by side, each with its size in
   pixels and bytes, on a checkerboard that shows what is transparent;
@@ -989,7 +1068,7 @@ builder that keeps multi-platform images.
   more; other files stay plain. Each side of a hunk is coloured from its
   first line on, so a comment or string that opened above the hunk is not
   known. Moved code stays dimmed.
-- Unified/split view and hide whitespace, in the *View* menu, which the
+- Unified/split view, hide whitespace and hide comments, in the *View* menu, which the
   browser remembers, each of its rows naming the `:set` that does the
   same; word-level highlights. An added or deleted file shows
   its one side in either view, without the empty half.
@@ -1060,7 +1139,10 @@ filtered by what you type, with no prefix to learn.
   (`:e!`), *Copy checkout command*, *Local clone…*, the *Snooze* choices or
   *Unsnooze*, *Ask … for a review again* for each reviewer the header
   offers it for, and *Merge…*, *Enable auto-merge…* or *Update branch…*
-  when the menu offers them. `go`, in the list, opens the file in view in your editor.
+  when the menu offers them. On a diff of files, *Turn on file filter: …*
+  or *Turn off file filter: …* for each saved file filter, and *Turn off
+  every file filter* (`:filter`) while any is on (see *Saved file
+  filters*). `go`, in the list, opens the file in view in your editor.
   Picking one runs it as its key does, once the palette has closed.
 - *Files*: on a pull request, the files of the diff shown, by their path:
   the letters typed in order are enough, `srvgo` finds `server.go`, a
@@ -1168,8 +1250,11 @@ A key typed matches its action first, in its case: `K` is not `k`.
   name) and `:w` alone updates the view picked. `:wq`
   (or `:x`) marks and goes up, `:q` goes up. `:e owner/repo#123` opens a
   pull request or a repository, `:e` alone syncs this one, `:e!` rebuilds
-  every revision. `:12` goes to item 12. `:set split`, `nosplit`, `ws`
-  (`iwhite`), `nows`, `threads=all` (or `open`, `none`), `nobots`,
+  every revision. `:filter name, name` turns those saved file filters on,
+  chained with the others on and the file tree's filter box, and
+  `:filter` alone turns every one off (see *Saved file filters*). `:12` goes to item 12. `:set split`, `nosplit`, `ws`
+  (`iwhite`), `nows`, `nocomments`, `comments`, `threads=all` (or `open`,
+  `none`), `nobots`,
   `nogroupowners`, `nogroupgen`, `mine`, `autonext`, `idle=14`, `engine=delta`, `algo=histogram`, `theme=dark`, `difftheme=dracula`
   change the options, `:set` alone lists them, and
   `:colo dracula` sets the diff theme.
@@ -1177,7 +1262,7 @@ A key typed matches its action first, in its case: `K` is not `k`.
   it. In an author or label picker, `↓` or `Enter` goes from its box to the
   entries, `j`/`k` move among them and `/` goes back to the box; a picker
   closes when the focus leaves it. In the *Effort*, *Pushes*, *Review*, *Sort*, *View*,
-  ⋯ and theme menus `j`/`k` move and `Enter` or `Space` ticks; `Esc` closes them.
+  ⋯, theme and saved file filters menus `j`/`k` move and `Enter` or `Space` ticks; `Esc` closes them.
   In the box of a review comment, `Ctrl-Enter` (`Cmd-Enter` on a Mac) saves
   the draft, and on lines of the right side `Ctrl-G` suggests a change to
   them.

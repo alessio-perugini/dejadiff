@@ -11,6 +11,7 @@
 
 import syntax from '@/lib/syntax.js';
 import { prefs as prefStore, setPref } from '@/lib/prefs';
+import { hidesComments } from '@/lib/comments';
 import { local } from '@/lib/store';
 import { enginesStore, emojiStore } from '@/lib/server-info';
 import { viewerOf, logins } from '@/lib/viewer';
@@ -39,8 +40,14 @@ import {
   RD_HOW,
   diffView,
   ICON,
+  fileFilterItems,
+  fileFilterKey,
+  fileFiltersCame,
+  fileFiltersOf,
   fileKey,
+  filterCommand,
   glyph,
+  loadFileFilters,
   nonl,
   pathLabel,
   rangeDiffCounts,
@@ -180,6 +187,7 @@ const ALGORITHMS = [['myers', 'Myers'], ['histogram', 'Histogram']];
 function diffParams() {
   const params = new URLSearchParams();
   if (prefs.ws) params.set('ws', '1');
+  if (hidesComments(prefStore.get())) params.set('nocom', '1');
   if (prefs.algo !== 'myers') params.set('algo', prefs.algo);
   return params;
 }
@@ -1292,6 +1300,9 @@ async function openPR(owner, repo, number) {
     if (current === page && page.reviewers) renderHeader(page);
     if (current === page && page.blind) load(page, true);
   });
+  // The saved file filters are asked for along with the pull request, for
+  // the defaults to turn on as the first diff opens.
+  page.fileFilters = loadFileFilters(owner, repo).then(() => current === page && fileFiltersCame(page));
   const last = lastRepoStore.get() || '';
   const listHash = last.startsWith(`#/r/${owner}/${repo}?`) ? last : `#/r/${owner}/${repo}`;
   page.listHash = listHash;
@@ -2377,8 +2388,8 @@ function revItem(page, r, prev) {
 // GitHub still has, the first one against its base, as the Revisions tab
 // pairs them: so a push that only rebased the branch changes no file. The
 // server computes it when asked and keeps nothing. pushStatsOf asks for it
-// once for each view of the page, since hiding whitespace changes counts
-// other lines: fetchView keeps the answer with the diffs, and a sync that
+// once for each view of the page, since hiding whitespace or comments
+// counts other lines: fetchView keeps the answer with the diffs, and a sync that
 // brings new revisions drops it.
 const pushStatsOf = (page) => {
   const query = diffParams().toString();
@@ -2429,23 +2440,30 @@ function fillPushes(page, stats, err) {
 // pushSummary says what push p changed: "+186 −84 · 4 files", and how many
 // files did not replay cleanly onto a new base; or, when it changed no file,
 // that it changed no content: the push's kind beside it says it rebased, and
-// onto what is in the title.
+// onto what is in the title. With Hide comments, a push whose files all
+// changed nothing but comments says so instead, and the title of one with
+// other changes counts the files left out.
 function pushSummary(pr, p) {
   const what = p.from ? `what changed from r${p.from} to r${p.n}` : `r${p.n} against its base`;
+  const comments = p.commentOnly > 0 && `Hide comments leaves out ${plural(p.commentOnly, 'file')} that change nothing but comments: :set comments shows them`;
+  if (p.files === 0 && comments) {
+    return el('span', { class: 'push-none', title: `${p.from ? `From r${p.from} to r${p.n}` : `r${p.n} against its base`} changed comments alone.\n${comments}` },
+      'comments only');
+  }
   if (p.files === 0) {
     const title = p.rebased ? `Only rebased onto ${short(revByN(pr, p.n)?.base)}: going from r${p.from} to r${p.n} changed no content`
       : `No file differs between ${p.from ? `r${p.from}` : 'the base'} and r${p.n}`;
     return el('span', { class: 'push-none', title }, p.rebased ? 'no change in content' : 'no file changes');
   }
   const conflicts = p.conflicts > 0 && `${plural(p.conflicts, 'file')} did not replay cleanly onto the new base`;
-  return el('span', { title: [p.effort?.level && effortTitle(p.effort, what), conflicts].filter(Boolean).join('\n') },
+  return el('span', { title: [p.effort?.level && effortTitle(p.effort, what), conflicts, comments].filter(Boolean).join('\n') },
     el('span', { class: 'add' }, `+${num(p.additions)}`), ' ', el('span', { class: 'del' }, `−${num(p.deletions)}`), ' · ', plural(p.files, 'file'),
     conflicts && [' · ', el('span', { class: 'push-conflicts' }, plural(p.conflicts, 'conflict'))]);
 }
 
 // pushSize is how big push p is, for the Latest push preset: "4 files · M ~45 min".
 function pushSize(p) {
-  if (p.files === 0) return p.rebased ? 'only rebased' : 'no file changes';
+  if (p.files === 0) return p.commentOnly > 0 ? 'comments only' : p.rebased ? 'only rebased' : 'no file changes';
   return [plural(p.files, 'file'), effortBrief(p.effort)].filter(Boolean).join(' · ');
 }
 
@@ -2472,8 +2490,10 @@ function barMenu(page, box) {
 // its button, so that it stays inside the window and scrolls within: placed
 // from the button as it opens, at its left edge or its right (align), kept
 // 16px inside the window, and placed again while it is open as the window
-// scrolls or resizes. Drawing the diff again scrolls the window, and the
-// View menu stays open through it. before builds what the panel shows.
+// scrolls or resizes, or a box around it does, as the left column does under
+// the menu of the saved file filters. Drawing the diff again scrolls the
+// window, and the View menu stays open through it. before builds what the
+// panel shows.
 function fixedPanel(box, align, before) {
   const summary = box.querySelector(':scope > summary');
   const panel = box.querySelector(':scope > .picker-panel');
@@ -2504,10 +2524,11 @@ function fixedPanel(box, align, before) {
     if (box.open) box.open = false;
     else box.show();
   });
+  // A scroll does not bubble: the window hears the boxes' as they go down.
   box.addEventListener('toggle', () => {
     for (const type of ['scroll', 'resize']) {
-      if (box.open) window.addEventListener(type, place, { passive: true });
-      else window.removeEventListener(type, place);
+      if (box.open) window.addEventListener(type, place, { passive: true, capture: true });
+      else window.removeEventListener(type, place, { capture: true });
     }
   });
   return box;
@@ -2856,6 +2877,7 @@ function viewMenu(page) {
   const seg = (buttons) => el('div', { class: 'seg' }, buttons.map(([key, text, onclick]) => el('button', { class: 'btn small', type: 'button', 'data-key': key, onclick }, text)));
   const layout = seg([['unified', 'Unified', () => setSplit(page, false)], ['split', 'Split', () => setSplit(page, true)]]);
   const ws = el('input', { type: 'checkbox', 'data-key': 'ws', onchange: (e) => setWs(page, e.target.checked) });
+  const comments = el('input', { type: 'checkbox', 'data-key': 'nocomments', onchange: (e) => setHideComments(page, e.target.checked) });
   const algo = seg(ALGORITHMS.map(([name, text]) => [`algo:${name}`, text, () => setAlgo(page, name)]));
   const engine = seg(ENGINES.map(([name, text]) => [`engine:${name}`, text, () => setEngine(page, name)]));
   const threads = seg(THREAD_MODES.map(([mode, text]) => [`threads:${mode}`, text, () => setThreads(page, mode)]));
@@ -2884,6 +2906,7 @@ function viewMenu(page) {
   // read; what the row means beyond its label is in its title.
   const row = (tag, label, set, control, title) => el(tag, { class: 'view-row', title },
     el('span', { class: 'view-label' }, label, set && el('code', { class: 'ex' }, `:set ${set}`)), control);
+  const commentsRow = row('label', 'Hide comment changes', 'nocomments', comments);
   const ownersRow = row('label', 'Group files by code owner', 'nogroupowners', owners);
   const generatedRow = row('label', 'Group generated files last', 'nogroupgen', generated);
   const templateRow = row('label', 'Custom link', null, template, 'The link that opens a line: {path} is the file in your clone, {line} the line');
@@ -2891,10 +2914,11 @@ function viewMenu(page) {
   const box = fixedPanel(barMenu(page, menu({
     cls: 'view',
     key: 'view',
-    title: 'Layout, whitespace, review threads, grouping of the files, diff engine and algorithm, editor',
+    title: 'Layout, whitespace, comments, review threads, grouping of the files, diff engine and algorithm, editor',
     summary: [el('span', { class: 'sliders', 'aria-hidden': 'true' }), 'View', dot],
     panel: [row('div', 'Layout', 'split', layout),
       row('label', 'Hide whitespace changes', 'ws', ws),
+      commentsRow,
       row('div', 'Review threads', 'threads=all', threads, 'Open shows the open threads, each file counting the resolved ones it leaves out; All shows the resolved ones too, folded to a line; None hides them'),
       row('label', 'Show threads by bots', 'nobots', bots, 'Off, the files leave out the threads only apps wrote, as Copilot’s reviewer'),
       ownersRow,
@@ -2914,6 +2938,14 @@ function viewMenu(page) {
       b.setAttribute('aria-pressed', String(on));
     }
     ws.checked = prefs.ws;
+    // difftastic diffs the files on its own: the comments stay, and the box
+    // shows off while it draws them.
+    const difft = prefs.engine === 'difftastic';
+    comments.checked = hidesComments(prefStore.get());
+    comments.disabled = difft;
+    commentsRow.title = difft ? 'difftastic diffs the files on its own, comments and all: pick another engine to hide them'
+      : 'Leaves out the changes made only to comments and blank lines, by the comment style of each file’s extension, from the files, their counts, the effort, moved code and the search; '
+        + 'the comment lines of a hunk that changes code too are dimmed';
     for (const b of threads.children) {
       const on = b.dataset.key === `threads:${prefs.threads}`;
       b.classList.toggle('on', on);
@@ -2950,7 +2982,7 @@ function viewMenu(page) {
       b.setAttribute('aria-pressed', String(on));
     }
     templateRow.hidden = prefs.editor !== 'custom';
-    dot.hidden = !prefs.split && !prefs.ws && prefs.algo === 'myers' && prefs.engine === 'builtin' && prefs.threads === 'open' && prefs.bots
+    dot.hidden = !prefs.split && !prefs.ws && !prefs.hideComments && prefs.algo === 'myers' && prefs.engine === 'builtin' && prefs.threads === 'open' && prefs.bots
       && !prefs.ownersInPlace && !prefs.genInPlace && !prefs.autonext;
   };
   box.update();
@@ -3193,6 +3225,20 @@ function setWs(page, ws) {
   showPushes(page);
 }
 
+// setHideComments leaves out the changes made only to comments, or brings
+// them back: the list's counts, effort and moves change with them, so the
+// diff is asked for again, and what each push changed. difftastic diffs the
+// files on its own, so the pref waits for another engine, as :set says.
+function setHideComments(page, on) {
+  if (on && prefs.engine === 'difftastic') say('difftastic diffs the files on its own: comments show until another engine draws them');
+  if (prefs.hideComments === on) return;
+  prefs.hideComments = on;
+  if (!page?.sel) return;
+  updateView(page);
+  load(page);
+  showPushes(page);
+}
+
 // setAlgo picks how git pairs lines: the list's counts and moves change
 // with it, so the diff is asked for again, and what each push changed.
 function setAlgo(page, algo) {
@@ -3353,6 +3399,13 @@ async function load(page, rerender = false) {
     await Promise.race([page.viewer, new Promise((resolve) => setTimeout(resolve, 1000))]);
     if (seq !== loadSeq || current !== page) return;
   }
+  // It waits as long for the saved file filters while none are known, as
+  // their defaults may turn on: they are the server's, which seldom takes
+  // that long, and ones that come later turn on then (fileFiltersCame).
+  if (data.files && !fileFiltersOf(page)) {
+    await Promise.race([page.fileFilters, new Promise((resolve) => setTimeout(resolve, 1000))]);
+    if (seq !== loadSeq || current !== page) return;
+  }
   page.blind = Boolean(data.codeowners && !page.me);
   page.observer?.disconnect(); // the previous diff's lazy loading stops with it
   page.reviewNote = null; // a view that takes comments says so again
@@ -3479,8 +3532,11 @@ document.addEventListener('pointerdown', (e) => {
 // nothing to say it shows nothing (style.css): the diff starts at once. A
 // file that did not replay cleanly says so in its own header.
 function diffNote(page, from, to, d, takes) {
-  const rebasedOnly = from && d.rebased && !d.files?.length
-    && el('span', {}, 'Only rebased onto ', el('code', {}, short(to.base)), ', no change in content');
+  // A rebase that changed comments alone, which Hide comments left out, did
+  // change content: the note says what, as the body under it does.
+  const rebasedOnly = from && d.rebased && !d.files?.length && (d.commentOnly > 0
+    ? el('span', {}, 'Rebased onto ', el('code', {}, short(to.base)), `, changing nothing but comments in ${plural(d.commentOnly, 'file')}`)
+    : el('span', {}, 'Only rebased onto ', el('code', {}, short(to.base)), ', no change in content'));
   // A rebase with changes says what the replay left out: the files the base
   // changed in between, and which of them the diff has too.
   const touched = d.baseTouched?.length || 0;
@@ -7218,8 +7274,9 @@ function searchDiff() {
 }
 
 // fresh tells whether the hits of a search are still those of the diff
-// shown: the same diff, drawn the same way, through the same filter.
-const fresh = (s) => s.box === current?.diffFind?.box && s.filter === (current.treeQuery || '');
+// shown: the same diff, drawn the same way, through the same file filters,
+// the box's text and the saved filters on (fileFilterKey).
+const fresh = (s) => s.box === current?.diffFind?.box && s.filter === fileFilterKey(current);
 
 // runText searches the text of the diff for q, and goes to the first hit at
 // the file on screen or after it, the last one before it when dir is -1.
@@ -7235,7 +7292,7 @@ async function runText(page, q, dir) {
     return;
   }
   if (seq !== textSeq || current !== page || !textShown(page)) return;
-  textSearch = { q, ...res, at: -1, box: page.diffFind.box, filter: page.treeQuery || '' };
+  textSearch = { q, ...res, at: -1, box: page.diffFind.box, filter: fileFilterKey(page) };
   if (!res.hits.length) {
     say(`Pattern not found: ${q}`, true);
     return;
@@ -7348,10 +7405,12 @@ async function write(page) {
 }
 
 // OPTIONS are what :set changes: on and off ones, and ones that take a value
-// from a list. iwhite is vim's own name for hiding whitespace.
+// from a list. iwhite is vim's own name for hiding whitespace. comments is
+// on while the comment changes show: :set nocomments hides them.
 const OPTIONS = {
   split: { get: () => prefs.split, set: (on) => setSplit(current, on) },
   ws: { get: () => prefs.ws, set: (on) => setWs(current, on) },
+  comments: { get: () => !prefs.hideComments, set: (on) => setHideComments(current, !on) },
   threads: { list: THREAD_MODES, get: () => prefs.threads, set: (v) => setThreads(current, v) },
   bots: { get: () => prefs.bots, set: (on) => setBots(current, on) },
   groupowners: { get: () => !prefs.ownersInPlace, set: (on) => setOwnersInPlace(current, !on) },
@@ -7521,9 +7580,10 @@ function openInEditor() {
 }
 
 // paletteItemsOf are what the command palette offers on a pull request
-// besides the keys: the actions of its ⋯ menus, which have none, its files,
-// the ones not viewed first, then the Compare menu's presets and its
-// revisions, the latest first, each as what its push changed.
+// besides the keys: the actions of its ⋯ menus, which have none, and its
+// saved file filters (fileFilterItems), its files, the ones not viewed
+// first, then the Compare menu's presets and its revisions, the latest
+// first, each as what its push changed.
 function paletteItemsOf(page) {
   if (!page?.pr) return [];
   const { pr, sel } = page;
@@ -7541,6 +7601,8 @@ function paletteItemsOf(page) {
     ...(page.reviewers?.list || []).filter((r) => reRequestable(page, r)).map((r) => action(`rerequest ${r.login}`, `Ask ${r.login} for a review again`,
       () => reRequest(page, r.login), { title: 'GitHub notifies them and waits for them', keywords: ['re-request'] })),
     ...landings(page).map((l) => action(l.key, l.text, l.run, { title: l.title, keywords: ['land'] })),
+    // The saved file filters, each turned on or off, and all turned off.
+    ...fileFilterItems(page),
   ].filter(Boolean);
   const files = page.content ? [...page.content.querySelectorAll('section.file:not([hidden])')] : [];
   const fileItems = files.map((f, i) => {
@@ -7587,6 +7649,9 @@ export const keyActions = {
     else setMine(current, !prefs.mine);
   }),
   talk: () => current?.room && setRoom(current, !current.roomOpen),
+  // :filter name, name turns those saved file filters on, :filter alone
+  // turns every one off.
+  filter: codeOnly((name) => filterCommand(current, name)),
   // Ctrl-F searches the text of a diff shown, and leaves the rest to the
   // browser's find, as a second Ctrl-F in the search does.
   findText: () => {
@@ -7660,6 +7725,7 @@ export {
   escaped,
   fetchView,
   find,
+  fixedPanel,
   focusItem,
   fold,
   groupNote,

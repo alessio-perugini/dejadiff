@@ -59,7 +59,8 @@ It is a small local web app, a single Go binary, in the spirit of
   unified view.
 - **Vim keys** on every page. Press `?` to list them.
 
-Every feature is described in detail in the [manual](docs/manual.md).
+See them all with screenshots in [docs/features.md](docs/features.md), and
+every detail in the [manual](docs/manual.md).
 
 ## Quick start
 

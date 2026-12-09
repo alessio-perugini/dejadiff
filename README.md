@@ -81,6 +81,20 @@ pull request (`owner/repo#123`, or its URL) in the top bar. You can also
 replace `github.com` with `localhost:7777` in any GitHub repository or pull
 request URL.
 
+### Open a GitHub page in dejadiff
+
+A bookmarklet opens the GitHub pull request or repository you are looking
+at in dejadiff. In Chrome, show the bookmarks bar (`Ctrl+Shift+B`),
+right-click it, choose **Add page…**, and paste this as the URL:
+
+```js
+javascript:if(location.host==='github.com')location.href='http://dejadiff.localhost:7777'+location.pathname
+```
+
+On a pull request page, click it to open that pull request in dejadiff. It
+does nothing on other sites. Change the address if dejadiff listens on
+another port.
+
 dejadiff runs on Linux, macOS 13+ and Windows 10+, on amd64 and arm64.
 
 > **Older git?** Debian, Ubuntu before 26.04 and Xcode ship an older git.

@@ -1,8 +1,8 @@
 // Renders index.html frame by frame with headless Chrome and pipes the frames to ffmpeg.
-// node render.mjs                -> dejadiff.mp4
+// node render.mjs                -> dejadiff.mp4, with the track music.py makes
 // node render.mjs --stills 3,25  -> stills/frame-<t>.png
 import puppeteer from "puppeteer-core";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
@@ -29,8 +29,12 @@ if (stills) {
     await page.screenshot({ path: path.join(dir, "stills", `frame-${t}.png`) });
   }
 } else {
-  const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", String(FPS), "-c:v", "mjpeg", "-i", "-",
-    "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-pix_fmt", "yuv420p", "-movflags", "+faststart", path.join(dir, "dejadiff.mp4")],
+  const music = path.join(dir, "music.wav");
+  if (spawnSync("python3", [path.join(dir, "music.py"), music], { stdio: "inherit" }).status !== 0) throw new Error("music.py failed");
+  // volume brings the track to about -16 LUFS
+  const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", String(FPS), "-c:v", "mjpeg", "-i", "-", "-i", music,
+    "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-pix_fmt", "yuv420p",
+    "-af", "volume=-0.7dB", "-c:a", "aac", "-b:a", "256k", "-shortest", "-movflags", "+faststart", path.join(dir, "dejadiff.mp4")],
     { stdio: ["pipe", "inherit", "inherit"] });
   const n = Math.round(duration * FPS);
   for (let f = 0; f < n; f++) {

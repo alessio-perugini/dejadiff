@@ -21,6 +21,18 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
 
+  site:
+    # The docs site splits the manual by feature name: a rename must not break it.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: site/go.mod
+          cache-dependency-path: site/go.sum
+      - run: go vet . && go run . -root .. -out dist
+        working-directory: site
+
   web:
     # web/dist is committed: it must be the build of web/src.
     runs-on: ubuntu-latest

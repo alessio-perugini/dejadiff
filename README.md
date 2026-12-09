@@ -6,6 +6,12 @@
   <b>See what changed between the pushes of a GitHub pull request, force pushes included.</b>
 </p>
 
+<p align="center">
+  <a href="https://alessio-perugini.github.io/dejadiff/">Website</a> ·
+  <a href="https://alessio-perugini.github.io/dejadiff/docs/install/">Docs</a> ·
+  <a href="https://github.com/alessio-perugini/dejadiff/releases">Releases</a>
+</p>
+
 ---
 
 After a rebase, GitHub's *compare* link diffs the old head against the new
@@ -71,8 +77,9 @@ It is a small local web app, a single Go binary, in the spirit of
   unified view.
 - **Vim keys** on every page. Press `?` to list them.
 
-See them all with screenshots in [docs/features.md](docs/features.md), and
-every detail in the [manual](docs/manual.md).
+See them all with screenshots in the
+[feature tour](https://alessio-perugini.github.io/dejadiff/docs/features/), and
+every detail in the [docs](https://alessio-perugini.github.io/dejadiff/docs/install/).
 
 ## Quick start
 

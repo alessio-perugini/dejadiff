@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{template "head" .}}
+<title>{{.Page.Title}} · dejadiff</title>
+</head>
+<body class="docs">
+{{template "nav" .}}
+<div class="docs-grid">
+  <aside class="sidebar">
+    {{- $cur := .Page.Slug}}{{$root := .Root}}{{$group := ""}}
+    {{- range .Pages}}
+      {{- if ne .Group $group}}{{if $group}}</ul>{{end}}{{$group = .Group}}<h4>{{.Group}}</h4><ul>{{end}}
+      <li><a href="{{$root}}docs/{{.Slug}}/"{{if eq .Slug $cur}} aria-current="page"{{end}}>{{.Title}}</a></li>
+    {{- end}}</ul>
+  </aside>
+  <main class="prose">
+    <p class="eyebrow">{{.Page.Group}}</p>
+    <h1>{{.Page.Title}}</h1>
+    {{.Page.HTML}}
+    <nav class="pager">
+      {{with .Page.Prev}}<a class="prev" href="{{$root}}docs/{{.Slug}}/"><small>Previous</small>{{.Title}}</a>{{else}}<span></span>{{end}}
+      {{with .Page.Next}}<a class="next" href="{{$root}}docs/{{.Slug}}/"><small>Next</small>{{.Title}}</a>{{end}}
+    </nav>
+    <p class="edit"><a href="https://github.com/alessio-perugini/dejadiff/tree/main/docs">Edit these docs on GitHub</a></p>
+  </main>
+  <aside class="toc">
+    {{if .Page.TOC}}<h4>On this page</h4>
+    <ul>{{range .Page.TOC}}<li><a href="#{{.ID}}">{{.Text}}</a></li>{{end}}</ul>{{end}}
+  </aside>
+</div>
+{{template "footer" .}}
+<script>
+// Mark the section of the contents being read.
+const links = new Map([...document.querySelectorAll('.toc a')].map(a => [decodeURIComponent(a.hash.slice(1)), a]));
+const seen = new IntersectionObserver(entries => {
+  for (const e of entries) if (e.isIntersecting) {
+    links.forEach(a => a.classList.remove('active'));
+    links.get(e.target.id)?.classList.add('active');
+  }
+}, {rootMargin: '-80px 0px -70% 0px'});
+document.querySelectorAll('.prose h2[id]').forEach(h => seen.observe(h));
+// Open a screenshot full size.
+document.querySelectorAll('.prose img').forEach(img => img.addEventListener('click', () => window.open(img.src, '_blank')));
+</script>
+</body>
+</html>

@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{template "head" .}}
+<title>dejadiff · review what changed since you last looked</title>
+<meta name="description" content="dejadiff keeps every revision of a GitHub pull request, force pushes included, and shows what changed between any two of them.">
+<meta property="og:title" content="dejadiff">
+<meta property="og:description" content="Review what changed since you last looked. Every push and force push of a GitHub pull request, kept and diffable.">
+<meta property="og:image" content="https://alessio-perugini.github.io/dejadiff/img/poster.webp">
+</head>
+<body class="home">
+{{template "nav" .}}
+
+<section class="hero">
+  <img class="hero-logo" src="img/logo.png" alt="dejadiff" width="300" height="274">
+  <h1>Review what changed<br><span class="grad">since you last looked.</span></h1>
+  <p class="lede">dejadiff keeps every revision of a GitHub pull request, force pushes and rebases included, and shows you exactly what the author changed between any two of them.</p>
+  <div class="cta">
+    <a class="btn primary" href="docs/install/">Get started</a>
+    <a class="btn" href="#film">Watch the film ▸</a>
+  </div>
+  <pre class="oneliner"><code><span class="dim">$</span> docker run -e GH_TOKEN -p 127.0.0.1:7777:7777 ghcr.io/alessio-perugini/dejadiff</code></pre>
+</section>
+
+<section class="shot hero-shot">
+  <img src="img/shots/interdiff.webp" alt="An interdiff between two revisions after a rebase" width="1440" height="900">
+</section>
+
+<section class="band" id="film">
+  <p class="eyebrow">The film</p>
+  <h2>Two minutes. Every feature.</h2>
+  <video controls preload="none" poster="img/poster.webp" width="1280" height="720">
+    <source src="dejadiff.mp4" type="video/mp4">
+  </video>
+</section>
+
+<section class="feature">
+  <div class="copy">
+    <p class="eyebrow">Revisions</p>
+    <h2>Force pushes don't erase history anymore.</h2>
+    <p>Every push becomes a revision, <code>r1</code>, <code>r2</code>, …, pinned in a local mirror, so commits GitHub garbage-collects stay around. Compare any two. Rebases are replayed with <code>git merge-tree</code>, so you see only what the author changed, with conflicts flagged.</p>
+    <a href="docs/revisions/">Revisions and commits →</a>
+  </div>
+  <img src="img/shots/compare-menu.webp" alt="The compare menu" loading="lazy" width="1440" height="900">
+</section>
+
+<section class="feature flip">
+  <div class="copy">
+    <p class="eyebrow">Inbox</p>
+    <h2>What needs you, first.</h2>
+    <p>Open pull requests sorted into <em>Needs your review</em>, <em>Changed since your review</em>, <em>Updated since you looked</em> and more. Each row shows CI, review effort, size, comments and what blocks it. Filter, save views, snooze, approve bot updates in bulk.</p>
+    <a href="docs/inbox/">The inbox →</a>
+  </div>
+  <img src="img/shots/inbox.webp" alt="The review inbox" loading="lazy" width="1440" height="900">
+</section>
+
+<section class="feature">
+  <div class="copy">
+    <p class="eyebrow">Commits</p>
+    <h2>One commit at a time.</h2>
+    <p><code>git range-diff</code> between revisions, commit-by-commit diffs, and <em>By commit</em>: review several pushes together, one commit at a time, marking each one viewed.</p>
+    <a href="docs/revisions/">Commits →</a>
+  </div>
+  <img src="img/shots/by-commit.webp" alt="Reviewing by commit" loading="lazy" width="1440" height="900">
+</section>
+
+<section class="feature flip">
+  <div class="copy">
+    <p class="eyebrow">Stacks</p>
+    <h2>Stacked pull requests, as one diff.</h2>
+    <p>Pull requests based on each other, from Graphite, git-spice, spr or by hand, show as a stack. <em>Whole stack</em> diffs all of them at once.</p>
+    <a href="docs/revisions/#stacks">Stacks →</a>
+  </div>
+  <img src="img/shots/whole-stack.webp" alt="A whole stack as one diff" loading="lazy" width="1440" height="900">
+</section>
+
+<section class="feature">
+  <div class="copy">
+    <p class="eyebrow">Diff engines</p>
+    <h2>Your diff, your way.</h2>
+    <p>The built-in view with syntax colours, <a href="https://difftastic.wilfred.me.uk/">difftastic</a> or <a href="https://dandavison.github.io/delta/">delta</a>. Split or unified, several themes. Moved code and moved files detected, generated files grouped last.</p>
+    <a href="docs/diff-view/">Diff view →</a>
+  </div>
+  <img src="img/shots/difftastic.webp" alt="difftastic in dejadiff" loading="lazy" width="1440" height="900">
+</section>
+
+<section class="feature flip">
+  <div class="copy">
+    <p class="eyebrow">Review</p>
+    <h2>Review, then land it.</h2>
+    <p>Mark files viewed, in sync with GitHub. Read threads under the lines they follow, write comments and suggestions, post them as one review. Then merge, turn on auto-merge, update the branch or re-run a failed job, without leaving.</p>
+    <a href="docs/pull-request/">Pull request page →</a>
+  </div>
+  <img src="img/shots/conversations.webp" alt="Conversations and review threads" loading="lazy" width="1440" height="900">
+</section>
+
+<section class="feature">
+  <div class="copy">
+    <p class="eyebrow">Keyboard</p>
+    <h2>Vim keys. Everywhere.</h2>
+    <p>Every page works from the keyboard: <code>j</code>/<code>k</code>, <code>]c</code>, <code>:w</code> to mark reviewed, <code>?</code> to list them all. The command palette, <code>Ctrl-K</code>, finds any action, file or revision.</p>
+    <a href="docs/keyboard/">Keyboard →</a>
+  </div>
+  <img src="img/shots/palette.webp" alt="The command palette" loading="lazy" width="1440" height="900">
+</section>
+
+<section class="band">
+  <p class="eyebrow">And more</p>
+  <h2>The details reviewers care about.</h2>
+  <div class="grid">
+    <div class="card"><h3>Review effort</h3><p>XS to XL for every pull request, with an estimate in minutes.</p></div>
+    <div class="card"><h3>Code owners</h3><p>Files grouped by CODEOWNERS. <em>Mine</em> keeps only yours.</p></div>
+    <div class="card"><h3>Dependency updates</h3><p>Lock files open on a table of the packages that changed.</p></div>
+    <div class="card"><h3>Images and Markdown</h3><p>Images side by side, swipe or onion skin. Markdown rendered, changes marked.</p></div>
+    <div class="card"><h3>Massive diffs</h3><p>2,000 files open in under half a second.</p></div>
+    <div class="card"><h3>Saved file filters</h3><p>Globs and <code>!</code>, saved by name, chained, on by default.</p></div>
+    <div class="card"><h3>Open in editor</h3><p>VS Code, Cursor, JetBrains or your own, at the line.</p></div>
+    <div class="card"><h3>Jira links</h3><p>Ticket keys in titles and branches link to your Jira.</p></div>
+    <div class="card"><h3>Runs locally</h3><p>One binary on your machine, talking only to GitHub.</p></div>
+  </div>
+  <p class="more"><a href="docs/features/">See the feature tour →</a></p>
+</section>
+
+<section class="band install">
+  <h2>Try it in a minute.</h2>
+  <pre><code>export GH_TOKEN=$(gh auth token)
+docker run -d --name dejadiff -e GH_TOKEN \
+  -p 127.0.0.1:7777:7777 -v dejadiff-data:/data \
+  ghcr.io/alessio-perugini/dejadiff</code></pre>
+  <p>Then open <a href="http://localhost:7777">localhost:7777</a> and enter <code>owner/repo</code>. Or <a href="docs/install/">use a binary or Go</a>.</p>
+</section>
+
+{{template "footer" .}}
+</body>
+</html>

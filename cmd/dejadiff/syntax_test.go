@@ -374,7 +374,7 @@ func TestSyntax(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, err := os.ReadFile("web/src/lib/syntax.js")
+	src, err := os.ReadFile("../../web/src/lib/syntax.js")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,7 +401,7 @@ func TestSyntax(t *testing.T) {
 // of the syntax colours, so that no diff theme draws code in its text colour
 // alone.
 func TestSyntaxColours(t *testing.T) {
-	css, err := os.ReadFile("web/src/styles/diff.css")
+	css, err := os.ReadFile("../../web/src/styles/diff.css")
 	if err != nil {
 		t.Fatal(err)
 	}

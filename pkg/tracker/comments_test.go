@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
 )
 
 // TestIgnoreCommentsReachesTheDiff checks that Hide comments reaches what

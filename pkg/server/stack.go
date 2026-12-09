@@ -4,9 +4,9 @@ import (
 	"context"
 	"slices"
 
-	"dejadiff/pkg/git"
-	"dejadiff/pkg/github"
-	"dejadiff/pkg/tracker"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/tracker"
 )
 
 // A stack is a chain of pull requests each based on the branch of the one

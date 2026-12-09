@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
 )
 
 // A search of the text box of the pull request list, as on GitHub: words

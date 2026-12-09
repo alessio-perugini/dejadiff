@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strconv"
 
-	"dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
 )
 
 // queueEntry is a pull request before or after the one shown in the inbox.

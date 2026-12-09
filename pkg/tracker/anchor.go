@@ -6,7 +6,7 @@ import (
 	"errors"
 	"slices"
 
-	"dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
 )
 
 // errDraftNotChanged fails keeping on its line, or making a file comment

@@ -14,11 +14,11 @@ import (
 	"syscall"
 	"time"
 
-	"dejadiff/pkg/git"
-	"dejadiff/pkg/github"
-	"dejadiff/pkg/jira"
-	"dejadiff/pkg/server"
-	"dejadiff/pkg/tracker"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/jira"
+	"github.com/alessio-perugini/dejadiff/pkg/server"
+	"github.com/alessio-perugini/dejadiff/pkg/tracker"
 )
 
 func main() {

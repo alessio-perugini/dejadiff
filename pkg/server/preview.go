@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"dejadiff/pkg/git"
-	"dejadiff/pkg/tracker"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/tracker"
 )
 
 // The files the page shows as they look: an image's old and new versions,

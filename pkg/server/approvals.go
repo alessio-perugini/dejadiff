@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strings"
 
-	"dejadiff/pkg/git"
-	"dejadiff/pkg/github"
-	"dejadiff/pkg/tracker"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/tracker"
 )
 
 // OwnerSet is a set of code owners of a pull request, those of some of its

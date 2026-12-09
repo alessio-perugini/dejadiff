@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"dejadiff/pkg/github"
-	"dejadiff/pkg/tracker"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/tracker"
 )
 
 func TestLand(t *testing.T) {

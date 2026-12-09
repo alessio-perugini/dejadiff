@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"dejadiff/pkg/git"
-	"dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
 )
 
 // TestOwnerApprovals checks which sets of code owners of a pull request

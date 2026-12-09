@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
 )
 
 // viewCarry is a Viewed mark a new head takes over: Path, marked viewed at

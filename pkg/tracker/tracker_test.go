@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"dejadiff/pkg/git"
-	"dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
 )
 
 func TestParsePRRef(t *testing.T) {

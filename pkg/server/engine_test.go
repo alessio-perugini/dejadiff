@@ -3,7 +3,7 @@ package server
 import (
 	"testing"
 
-	"dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
 )
 
 func TestRenderOptions(t *testing.T) {

@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"dejadiff/pkg/git"
-	"dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
 )
 
 // writeLandError answers a failed write that lands a pull request: GitHub's

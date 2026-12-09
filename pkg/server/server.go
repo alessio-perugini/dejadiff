@@ -19,11 +19,11 @@ import (
 	"strings"
 	"time"
 
-	"dejadiff/pkg/git"
-	"dejadiff/pkg/github"
-	"dejadiff/pkg/jira"
-	"dejadiff/pkg/tracker"
-	"dejadiff/web"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/jira"
+	"github.com/alessio-perugini/dejadiff/pkg/tracker"
+	"github.com/alessio-perugini/dejadiff/web"
 )
 
 var (

@@ -10,7 +10,7 @@ import (
 	"reflect"
 	"testing"
 
-	"dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
 )
 
 func TestStoreUpdate(t *testing.T) {

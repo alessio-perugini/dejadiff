@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
 )
 
 // TestMovedDrafts follows drafts written on r1 to r2. The pull request

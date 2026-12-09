@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
 )
 
 func TestParseHunks(t *testing.T) {

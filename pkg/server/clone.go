@@ -10,8 +10,8 @@ import (
 	"regexp"
 	"strings"
 
-	"dejadiff/pkg/git"
-	"dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
 )
 
 // remoteRepoRe takes the owner and the name of a repository from the end of

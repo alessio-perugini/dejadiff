@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"dejadiff/pkg/github/githubtest"
+	"github.com/alessio-perugini/dejadiff/pkg/github/githubtest"
 )
 
 // githubTimelineCap is how many timeline events GitHub returns per query at most.

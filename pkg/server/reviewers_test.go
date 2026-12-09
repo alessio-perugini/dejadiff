@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"dejadiff/pkg/github"
-	"dejadiff/pkg/tracker"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/tracker"
 )
 
 // TestRequestReview checks that a reviewer, or a team by its org/slug, is

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
 )
 
 func TestQueueAt(t *testing.T) {

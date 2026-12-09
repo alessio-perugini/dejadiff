@@ -3,7 +3,7 @@ package tracker
 import (
 	"context"
 
-	"dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
 )
 
 // DiffResponse lists the files of a diff, the generated ones marked; their

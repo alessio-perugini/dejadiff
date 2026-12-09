@@ -8,8 +8,8 @@ import (
 	"reflect"
 	"testing"
 
-	"dejadiff/pkg/github"
-	"dejadiff/pkg/tracker"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/tracker"
 )
 
 func TestBaseView(t *testing.T) {

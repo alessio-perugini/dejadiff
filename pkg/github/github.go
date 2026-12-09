@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
 )
 
 const (

@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"dejadiff/pkg/git"
-	"dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
 )
 
 // Revision kinds: how the branch got to a revision from the one before it.

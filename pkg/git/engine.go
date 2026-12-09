@@ -12,7 +12,7 @@ import (
 	"strings"
 	"sync"
 
-	"dejadiff/pkg/ansi"
+	"github.com/alessio-perugini/dejadiff/pkg/ansi"
 )
 
 // Diff engines: the built-in renderer in the browser, or an external tool

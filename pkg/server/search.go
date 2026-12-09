@@ -12,7 +12,7 @@ import (
 	"strings"
 	"unicode"
 
-	"dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
 )
 
 // searchRequest asks for the lines of some files of a diff that hold a text,

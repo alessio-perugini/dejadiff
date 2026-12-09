@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"dejadiff/pkg/git"
-	"dejadiff/pkg/github"
-	"dejadiff/pkg/tracker"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/tracker"
 )
 
 // previewFixture is a pull request whose r1 changes an image, an SVG and a

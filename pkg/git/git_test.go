@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"dejadiff/pkg/git/gittest"
+	"github.com/alessio-perugini/dejadiff/pkg/git/gittest"
 )
 
 // testRepo is a gittest repository with the Repo over its .git directory.

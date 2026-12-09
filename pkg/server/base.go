@@ -5,8 +5,8 @@ import (
 	"errors"
 	"net/http"
 
-	"dejadiff/pkg/git"
-	"dejadiff/pkg/tracker"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/tracker"
 )
 
 // errNotRebased is the Base view asked of two revisions on one merge base:

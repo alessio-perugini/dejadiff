@@ -4,7 +4,7 @@ import (
 	"context"
 	"slices"
 
-	"dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
 )
 
 // The review effort of a diff is how long a careful review of it takes,

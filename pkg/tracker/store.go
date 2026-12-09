@@ -13,7 +13,7 @@ import (
 	"strings"
 	"sync"
 
-	"dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
 )
 
 var ErrNotFound = errors.New("pull request is not tracked")

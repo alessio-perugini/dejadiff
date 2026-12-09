@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"dejadiff/pkg/git"
-	"dejadiff/pkg/git/gittest"
-	"dejadiff/pkg/github"
-	"dejadiff/pkg/github/githubtest"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/git/gittest"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/github/githubtest"
 )
 
 // testRepo is a gittest repository with the git.Repo over its .git directory.

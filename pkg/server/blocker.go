@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
 )
 
 // Blocker is what comes next for a pull request of the viewer's own, the

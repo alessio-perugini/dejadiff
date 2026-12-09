@@ -5,8 +5,8 @@ import (
 	"context"
 	"slices"
 
-	"dejadiff/pkg/git"
-	"dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
 )
 
 // touchContext is how many lines on each side of a thread's lines count as

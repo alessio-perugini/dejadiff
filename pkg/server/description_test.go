@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"dejadiff/pkg/github"
-	"dejadiff/pkg/tracker"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/tracker"
 )
 
 func TestDescViewed(t *testing.T) {

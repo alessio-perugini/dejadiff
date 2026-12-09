@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
 )
 
 // TestMarkTouched checks whether a thread started on r1 counts as touched

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
 )
 
 func TestEstimateEffort(t *testing.T) {

@@ -5,8 +5,8 @@ import (
 	"net/url"
 	"testing"
 
-	"dejadiff/pkg/git"
-	"dejadiff/pkg/tracker"
+	"github.com/alessio-perugini/dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/tracker"
 )
 
 func TestIgnoreCommentsOption(t *testing.T) {

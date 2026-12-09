@@ -6,7 +6,7 @@ Everything dejadiff does, in detail. For a short introduction, see the
 ## Run
 
 ```sh
-go run .            # http://localhost:7777
+go run ./cmd/dejadiff   # http://localhost:7777
 ```
 
 It runs on Linux, macOS 13 or newer and Windows 10 or newer, on amd64 and

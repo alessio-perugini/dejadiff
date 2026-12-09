@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"dejadiff/web"
 )
 
 func TestOpenPRsPage(t *testing.T) {
@@ -1467,11 +1469,11 @@ func TestViewedOnGitHub(t *testing.T) {
 func TestGitHubURLRedirects(t *testing.T) {
 	handler := NewServer(&Tracker{}, nil).Handler()
 	// The page's scripts are at /assets/<name>.js, which reads as owner/repo.
-	scripts, err := fs.Glob(webFS, "web/dist/assets/*.js")
+	scripts, err := fs.Glob(web.Dist, "dist/assets/*.js")
 	if err != nil || len(scripts) == 0 {
 		t.Fatalf("no script in web/dist/assets: %v", err)
 	}
-	asset := strings.TrimPrefix(scripts[0], "web/dist/")
+	asset := strings.TrimPrefix(scripts[0], "dist/")
 	tests := []struct {
 		path     string
 		wantCode int

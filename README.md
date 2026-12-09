@@ -86,7 +86,7 @@ You need:
 ```sh
 git clone https://github.com/alessio-perugini/dejadiff.git
 cd dejadiff
-go run .
+go run ./cmd/dejadiff
 ```
 
 Open <http://localhost:7777>, then enter a repository (`owner/repo`) or a
@@ -180,9 +180,10 @@ go vet ./...
 go test ./...
 ```
 
-The UI in [`web/`](web/) is React with Vite, Tailwind CSS and shadcn/ui.
-Its build, `web/dist`, is committed and embedded in the binary, so `go run .`
-needs no Node. After changing the UI, rebuild it:
+The server is the Go code in [`cmd/dejadiff/`](cmd/dejadiff/). The UI in
+[`web/`](web/) is React with Vite, Tailwind CSS and shadcn/ui. Its build,
+`web/dist`, is committed and embedded in the binary, so
+`go run ./cmd/dejadiff` needs no Node. After changing the UI, rebuild it:
 
 ```sh
 cd web

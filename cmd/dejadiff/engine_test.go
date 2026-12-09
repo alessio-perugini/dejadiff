@@ -136,11 +136,11 @@ func TestRenderOptions(t *testing.T) {
 // theme for delta in web/src/lib/theme.ts, one the server takes, and that an
 // installed delta has them.
 func TestDeltaThemes(t *testing.T) {
-	css, err := os.ReadFile("web/src/styles/diff.css")
+	css, err := os.ReadFile("../../web/src/styles/diff.css")
 	if err != nil {
 		t.Fatal(err)
 	}
-	js, err := os.ReadFile("web/src/lib/theme.ts")
+	js, err := os.ReadFile("../../web/src/lib/theme.ts")
 	if err != nil {
 		t.Fatal(err)
 	}

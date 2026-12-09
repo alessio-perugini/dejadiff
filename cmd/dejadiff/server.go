@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,13 +17,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-)
 
-// webFS is the page, which web/ builds with Vite into web/dist (npm run
-// build); the build is committed, so go build needs no node.
-//
-//go:embed web/dist
-var webFS embed.FS
+	"dejadiff/web"
+)
 
 var (
 	shaRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -142,7 +137,7 @@ func localOnly(next http.Handler) http.Handler {
 }
 
 func (s *Server) static() http.Handler {
-	sub, err := fs.Sub(webFS, "web/dist")
+	sub, err := fs.Sub(web.Dist, "dist")
 	if err != nil {
 		panic(err) // the directory is embedded at build time
 	}

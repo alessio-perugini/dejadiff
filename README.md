@@ -123,13 +123,15 @@ export GH_TOKEN=$(gh auth token)
 docker compose up -d
 ```
 
-Or without Compose:
+Or without Compose, with the image of the latest release:
 
 ```sh
-docker build -t dejadiff .
 GH_TOKEN=$(gh auth token) docker run -d --name dejadiff -e GH_TOKEN \
-  -p 127.0.0.1:7777:7777 -v dejadiff-data:/data dejadiff
+  -p 127.0.0.1:7777:7777 -v dejadiff-data:/data ghcr.io/alessio-perugini/dejadiff
 ```
+
+Each release also has binaries for every platform on the
+[releases page](https://github.com/alessio-perugini/dejadiff/releases).
 
 See the [manual](docs/manual.md#in-a-container) for multi-platform builds and
 bind mounts.

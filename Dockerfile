@@ -4,6 +4,7 @@ FROM --platform=$BUILDPLATFORM golang:1.27.3-alpine AS build
 WORKDIR /src
 COPY go.mod ./
 COPY cmd/ cmd/
+COPY pkg/ pkg/
 COPY web/web.go web/
 COPY web/dist/ web/dist/
 ARG TARGETOS TARGETARCH

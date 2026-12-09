@@ -18,6 +18,11 @@ It is a small local web app, a single Go binary, in the spirit of
 [Reviewable](https://reviewable.io/).
 
 <p align="center">
+  <a href="promo/dejadiff.mp4"><img src="promo/poster.webp" alt="Watch the dejadiff film" width="640"></a>
+</p>
+<p align="center"><sub>Every feature in a 2-minute film (<a href="promo/dejadiff.mp4">MP4</a>)</sub></p>
+
+<p align="center">
   <a href="docs/features/interdiff.webp"><img src="docs/features/interdiff.webp" alt="Interdiff between two revisions" width="270"></a>
   <a href="docs/features/inbox.webp"><img src="docs/features/inbox.webp" alt="Review inbox" width="270"></a>
   <a href="docs/features/by-commit.webp"><img src="docs/features/by-commit.webp" alt="Reviewing one commit at a time" width="270"></a>

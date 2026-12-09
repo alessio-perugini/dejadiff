@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>dejadiff product film</title>
+<style>
+@font-face { font-family: "Inter"; src: url("fonts/Inter.woff2") format("woff2"); font-weight: 100 900; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; background: #000; overflow: hidden; }
+body { font-family: "Inter", system-ui, sans-serif; color: #f5f5f7; -webkit-font-smoothing: antialiased; font-feature-settings: "ss01", "cv11"; }
+#stage { position: absolute; inset: 0; overflow: hidden; perspective: 2400px; }
+.scene { position: absolute; inset: 0; display: none; }
+.abs { position: absolute; will-change: transform, opacity, filter; }
+.center { left: 0; right: 0; text-align: center; }
+.h1 { font-size: 112px; font-weight: 700; letter-spacing: -0.045em; line-height: 1.02; }
+.h2 { font-size: 76px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.06; }
+.h3 { font-size: 52px; font-weight: 650; letter-spacing: -0.03em; line-height: 1.12; }
+.sub { font-size: 34px; font-weight: 500; letter-spacing: -0.015em; color: #86868b; line-height: 1.3; }
+.sub b { color: #f5f5f7; font-weight: 600; }
+.mono { font-family: "Hack Nerd Font Mono", "DejaVu Sans Mono", monospace; letter-spacing: 0; }
+.grad { background: linear-gradient(100deg, #ff8a3d 0%, #f25c2a 35%, #6e7bff 70%, #2f7bff 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.grad2 { background: linear-gradient(100deg, #f5f5f7 0%, #a1a1a6 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.win { border-radius: 18px; overflow: hidden; background: #0d1117; box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 40px 120px rgba(0,0,0,.75), 0 10px 40px rgba(0,0,0,.5); }
+.win img { display: block; width: 100%; }
+.win .bar { height: 34px; background: #1c1c1f; display: flex; align-items: center; gap: 8px; padding-left: 16px; border-bottom: 1px solid #2c2c30; }
+.win .bar i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; display: block; }
+.win .bar i:nth-child(2) { background: #febc2e; } .win .bar i:nth-child(3) { background: #28c840; }
+.win .bar span { margin-left: 14px; font-size: 14px; color: #8e8e93; font-weight: 500; }
+.glow { position: absolute; border-radius: 50%; }
+#s2g1,#s16g1 { background: radial-gradient(closest-side, rgba(242,92,42,.55), rgba(242,92,42,0)) !important; }
+#s2g2,#s16g2 { background: radial-gradient(closest-side, rgba(47,107,255,.55), rgba(47,107,255,0)) !important; }
+.win { z-index: 1; }
+#topfade { position: absolute; left: 0; right: 0; top: 0; height: 270px; z-index: 2; background: linear-gradient(180deg, #000 0%, rgba(0,0,0,.92) 45%, rgba(0,0,0,0) 100%); pointer-events: none; }
+.h1, .h2, .h3, .sub, #s14ck, #s2logo, #s16logo, #s3cmp { z-index: 3; }
+.node { width: 120px; height: 120px; border-radius: 50%; background: #1d1d1f; border: 2px solid #3a3a3c; display: flex; align-items: center; justify-content: center; font-size: 40px; font-weight: 650; }
+.chip { display: inline-flex; align-items: center; justify-content: center; border-radius: 20px; font-weight: 700; }
+.tile { border-radius: 28px; background: #141416; border: 1px solid #242426; padding: 40px 42px; }
+.tile .k { font-size: 22px; font-weight: 600; color: #86868b; margin-bottom: 14px; letter-spacing: .01em; }
+.tile .v { font-size: 40px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.12; }
+.key { display: inline-flex; align-items: center; justify-content: center; min-width: 150px; height: 150px; padding: 0 34px; border-radius: 30px; background: linear-gradient(180deg, #2c2c2e, #1c1c1e); border: 1px solid #3a3a3c; box-shadow: 0 10px 0 #0b0b0c, 0 20px 50px rgba(0,0,0,.6); font-size: 64px; font-weight: 600; }
+.term { border-radius: 18px; background: #111113; border: 1px solid #2a2a2d; box-shadow: 0 40px 120px rgba(0,0,0,.7); font-size: 34px; line-height: 1.6; padding: 30px 44px 40px; }
+.term .bar { display: flex; gap: 9px; margin-bottom: 26px; }
+.term .bar i { width: 14px; height: 14px; border-radius: 50%; background: #3a3a3c; display: block; }
+.caret { display: inline-block; width: 18px; height: 38px; background: #f5f5f7; vertical-align: -6px; margin-left: 4px; }
+</style>
+</head>
+<body>
+<div id="stage">
+<div id="topfade"></div>
+
+<!-- 1. Cold open -->
+<div class="scene" id="s1">
+  <div class="abs center h1" id="s1a" style="top:470px">The author rebased.</div>
+  <div class="abs center h1" id="s1b" style="top:470px">Then force-pushed.</div>
+  <div class="abs center h2" id="s1c" style="top:400px">Now GitHub's compare shows you<br><span style="color:#6e6e73">everything that landed on main.</span></div>
+  <div class="abs center h1" id="s1d" style="top:470px">Review it all again?</div>
+</div>
+
+<!-- 2. Logo -->
+<div class="scene" id="s2">
+  <div class="glow abs" id="s2g1" style="width:900px;height:700px;left:260px;top:120px;background:#f25c2a"></div>
+  <div class="glow abs" id="s2g2" style="width:900px;height:700px;left:760px;top:200px;background:#2f6bff"></div>
+  <img class="abs" id="s2logo" src="../docs/logo.png" style="left:665px;top:110px;width:590px">
+  <div class="abs center sub" id="s2t1" style="top:700px;font-size:46px;color:#f5f5f7;font-weight:650;letter-spacing:-.03em">See what changed between pushes.</div>
+  <div class="abs center sub" id="s2t2" style="top:770px;font-size:46px;font-weight:650;letter-spacing:-.03em">Force pushes included.</div>
+</div>
+
+<!-- 3. Revisions -->
+<div class="scene" id="s3">
+  <div class="abs center h2" id="s3h" style="top:170px">Every push. <span class="grad">Kept.</span></div>
+  <div class="abs" id="s3line" style="left:300px;top:539px;height:2px;width:1320px;background:linear-gradient(90deg,#3a3a3c,#6e6e73,#3a3a3c);transform-origin:left center"></div>
+  <div id="s3nodes"></div>
+  <svg class="abs" id="s3arc" style="left:0;top:0" width="1920" height="1080"><path id="s3path" d="M960 470 Q 1290 300 1620 470" fill="none" stroke="url(#ag)" stroke-width="4" stroke-linecap="round"/><defs><linearGradient id="ag" x1="0" x2="1"><stop offset="0" stop-color="#ff8a3d"/><stop offset="1" stop-color="#2f7bff"/></linearGradient></defs></svg>
+  <div class="abs mono" id="s3cmp" style="left:1140px;top:300px;font-size:28px;color:#f5f5f7;width:300px;text-align:center">r3 → r5</div>
+  <div class="abs center sub" id="s3s" style="top:790px">Each push and force push becomes a revision, pinned in a local mirror.<br><span class="mono" style="font-size:28px;color:#6e6e73">refs/dejadiff/pull/&lt;n&gt;/</span> &nbsp;Commits GitHub garbage-collects stay around.</div>
+</div>
+
+<!-- 4. Interdiff -->
+<div class="scene" id="s4">
+  <div class="abs center h1" id="s4big" style="top:400px"><span class="grad">Interdiff.</span></div>
+  <div class="abs center sub" id="s4bigsub" style="top:540px;font-size:44px">Only what the author changed.</div>
+  <div class="abs center h3" id="s4h1" style="top:70px">The old revision, replayed onto the new base.</div>
+  <div class="abs center sub" id="s4s1" style="top:140px">With <span class="mono" style="color:#f5f5f7">git merge-tree</span>. The base's own changes drop out.</div>
+  <div class="abs center h3" id="s4h2" style="top:70px">Conflicts flagged. Git's markers left in.</div>
+  <div class="abs center sub" id="s4s2" style="top:140px">And the <b>Base</b> tab shows what main brought in between.</div>
+  <div class="abs win" id="s4win" style="left:240px;top:230px;width:1440px">
+    <div class="bar"><i></i><i></i><i></i><span>dejadiff.localhost:7777 / cli/cli#15250</span></div>
+    <div style="position:relative">
+      <img id="s4i1" src="shots/interdiff.webp">
+      <img id="s4i2" src="shots/conflicts.webp" style="position:absolute;inset:0">
+    </div>
+  </div>
+</div>
+
+<!-- 5. Compare -->
+<div class="scene" id="s5">
+  <div class="abs h2" id="s5h" style="left:150px;top:250px;width:700px">Compare any two revisions.</div>
+  <div class="abs sub" id="s5s" style="left:150px;top:440px;width:640px">Or one against its base. One click for the comparisons you make most:</div>
+  <div class="abs" id="s5p0" style="left:150px;top:585px;font-size:38px;font-weight:650;letter-spacing:-.02em">Since your review</div>
+  <div class="abs" id="s5p1" style="left:150px;top:645px;font-size:38px;font-weight:650;letter-spacing:-.02em">Latest push</div>
+  <div class="abs" id="s5p2" style="left:150px;top:705px;font-size:38px;font-weight:650;letter-spacing:-.02em">Since you last looked</div>
+  <div class="abs" id="s5p3" style="left:150px;top:765px;font-size:38px;font-weight:650;letter-spacing:-.02em">Whole pull request</div>
+  <div class="abs win" id="s5win" style="left:900px;top:265px;width:900px"><img src="shots/compare-menu.webp"></div>
+</div>
+
+<!-- 6. Inbox -->
+<div class="scene" id="s6">
+  <div class="abs center h2" id="s6h" style="top:60px">An inbox sorted by <span class="grad">what needs you.</span></div>
+  <div class="abs center sub" id="s6s" style="top:160px">Needs your review. Changed since your review. Not opened yet. Your own, with what blocks them.</div>
+  <div class="abs win" id="s6win" style="left:260px;top:250px;width:1400px"><img src="shots/inbox.webp"></div>
+  <div class="abs win" id="s6c1" style="left:150px;top:470px;width:640px"><img src="shots/inbox-review-menu.webp"></div>
+  <div class="abs win" id="s6c2" style="left:1130px;top:560px;width:640px"><img src="shots/inbox-effort-menu.webp"></div>
+  <div class="abs center h3" id="s6h2" style="top:90px">Save a view with <span class="mono grad">:w name</span></div>
+  <div class="abs win" id="s6c3" style="left:210px;top:260px;width:1500px"><img src="shots/saved-view.webp"></div>
+  <div class="abs center h3" id="s6h3" style="top:860px">Select with <span class="mono grad">x</span>. Snooze, mark seen, approve. In bulk.</div>
+  <div class="abs win" id="s6c4" style="left:310px;top:330px;width:1300px"><img src="shots/inbox-select.webp"></div>
+</div>
+
+<!-- 7. Effort -->
+<div class="scene" id="s7">
+  <div class="abs center h2" id="s7h" style="top:220px">Know the effort before you start.</div>
+  <div class="abs" id="s7chips" style="left:0;right:0;top:430px;display:flex;justify-content:center;gap:34px"></div>
+  <div class="abs center" id="s7est" style="top:680px;font-size:64px;font-weight:700;letter-spacing:-.03em"><span class="mono" style="font-size:58px">XL · ~6.5 h</span></div>
+  <div class="abs center sub" id="s7s" style="top:790px">Every pull request sized XS to XL, with an estimate in minutes.</div>
+</div>
+
+<!-- 8. Commits -->
+<div class="scene" id="s8">
+  <div class="abs center h2" id="s8h1" style="top:70px"><span class="mono" style="font-size:70px;letter-spacing:-.02em">git range-diff</span>, built in.</div>
+  <div class="abs center sub" id="s8s1" style="top:170px">See how each commit changed between two pushes.</div>
+  <div class="abs center h2" id="s8h2" style="top:70px">Or review <span class="grad">one commit at a time.</span></div>
+  <div class="abs center sub" id="s8s2" style="top:170px">Across several pushes. Each commit marked viewed as you go.</div>
+  <div class="abs win" id="s8win" style="left:260px;top:260px;width:1400px">
+    <div style="position:relative"><img id="s8i1" src="shots/commits.webp"><img id="s8i2" src="shots/by-commit.webp" style="position:absolute;inset:0"></div>
+  </div>
+</div>
+
+<!-- 9. Stacks -->
+<div class="scene" id="s9">
+  <div class="abs center h2" id="s9h" style="top:70px">Stacks, reviewed <span class="grad">as one.</span></div>
+  <div class="abs center sub" id="s9s" style="top:170px">Graphite · git-spice · spr · by hand. One diff for the whole stack.</div>
+  <div class="abs win" id="s9win" style="left:260px;top:260px;width:1400px"><img src="shots/whole-stack.webp"></div>
+</div>
+
+<!-- 10. Files -->
+<div class="scene" id="s10">
+  <div class="abs h2" id="s10h" style="left:150px;top:230px;width:760px">Files, grouped by who owns them.</div>
+  <div class="abs sub" id="s10b0" style="left:150px;top:470px;width:720px">Viewed progress and effort left, per code owner.</div>
+  <div class="abs sub" id="s10b1" style="left:150px;top:580px;width:720px">Filter with text, globs and <span class="mono" style="color:#f5f5f7">!</span>. Save filters, chain them, make them default.</div>
+  <div class="abs sub" id="s10b2" style="left:150px;top:730px;width:720px"><span class="mono" style="color:#f5f5f7">gm</span> shows only the files you own.</div>
+  <div class="abs win" id="s10c1" style="left:960px;top:210px;width:390px"><img src="shots/file-tree.webp"></div>
+  <div class="abs win" id="s10c2" style="left:1400px;top:290px;width:390px"><img src="shots/file-filter.webp"></div>
+  <!-- stat -->
+  <div class="abs center" id="s10n" style="top:300px;font-size:260px;font-weight:800;letter-spacing:-.06em"><span class="grad" id="s10num">2,000</span></div>
+  <div class="abs center h3" id="s10n1" style="top:610px">files open in under half a second.</div>
+  <div class="abs center sub" id="s10n2" style="top:690px">Big diffs load lazily.</div>
+  <!-- tiles -->
+  <div class="abs center h2" id="s10th" style="top:90px">Smarter diffs.</div>
+  <div id="s10tiles"></div>
+</div>
+
+<!-- 11. Engines -->
+<div class="scene" id="s11">
+  <div class="abs center h2" id="s11h" style="top:80px">Your diff. <span class="grad">Your engine.</span></div>
+  <div class="abs center sub" id="s11s" style="top:180px">Built-in with syntax colours, difftastic, or delta.</div>
+  <div class="abs win" id="s11e0" style="left:300px;top:400px;width:1320px"><img src="shots/builtin.webp"></div>
+  <div class="abs win" id="s11e1" style="left:300px;top:400px;width:1320px"><img src="shots/difftastic.webp"></div>
+  <div class="abs win" id="s11e2" style="left:300px;top:400px;width:1320px"><img src="shots/delta.webp"></div>
+  <div class="abs center" id="s11lab" style="top:880px;font-size:40px;font-weight:650;letter-spacing:-.02em"><span id="s11l0">Built-in</span><span id="s11l1" style="position:absolute;left:0;right:0">difftastic</span><span id="s11l2" style="position:absolute;left:0;right:0">delta</span></div>
+  <div class="abs center h2" id="s11h2" style="top:70px">Split or unified.</div>
+  <div class="abs center h2" id="s11h3" style="top:70px">Dark, light, and diff themes.</div>
+  <div class="abs win" id="s11win" style="left:260px;top:220px;width:1400px">
+    <div style="position:relative"><img id="s11i1" src="shots/split.webp"><img id="s11i2" src="../docs/features/interdiff.webp" style="position:absolute;inset:0"></div>
+  </div>
+</div>
+
+<!-- 12. Review -->
+<div class="scene" id="s12">
+  <div class="abs center h2" id="s12h" style="top:70px">Review here. <span class="grad">Post to GitHub.</span></div>
+  <div class="abs center sub" id="s12r0" style="top:170px">Line comments and suggested changes, posted as one review.</div>
+  <div class="abs center sub" id="s12r1" style="top:170px">Review threads follow the code that moved.</div>
+  <div class="abs center sub" id="s12r2" style="top:170px">Viewed files, kept in sync with GitHub.</div>
+  <div class="abs center sub" id="s12r3" style="top:170px"><span class="mono" style="color:#f5f5f7">:w</span> marks it reviewed. Next time, it opens on what changed since.</div>
+  <div class="abs win" id="s12win" style="left:260px;top:260px;width:1400px"><img src="shots/conversations.webp"></div>
+</div>
+
+<!-- 13. Land -->
+<div class="scene" id="s13">
+  <div class="abs center h2" id="s13h" style="top:70px">Land it <span class="grad">from dejadiff.</span></div>
+  <div class="abs center sub" id="s13s" style="top:170px">Merge or auto-merge. Update the branch. Re-run failed jobs.</div>
+  <div class="abs win" id="s13win" style="left:210px;top:280px;width:1500px"><img src="shots/checks.webp"></div>
+  <div class="abs win" id="s13c" style="left:1150px;top:420px;width:600px"><img src="shots/pr-more-menu.webp"></div>
+  <div class="abs center sub" id="s13f" style="top:930px;color:#f5f5f7">Every dialog names the revision it acts on.</div>
+</div>
+
+<!-- 14. Keys -->
+<div class="scene" id="s14">
+  <div class="abs center h1" id="s14h" style="top:180px">Hands on the keys.</div>
+  <div class="abs center sub" id="s14s" style="top:320px;font-size:40px">Vim keys on every page. Press <span class="mono" style="color:#f5f5f7">?</span> to list them.</div>
+  <div class="abs" id="s14keys" style="left:0;right:0;top:500px;display:flex;justify-content:center;gap:40px"></div>
+  <div class="abs" id="s14klab" style="left:0;right:0;top:700px;display:flex;justify-content:center;gap:40px"></div>
+  <div class="abs" id="s14ck" style="left:0;right:0;top:110px;display:flex;justify-content:center;gap:30px"><div class="key">Ctrl</div><div class="key">K</div></div>
+  <div class="abs center h3" id="s14ch" style="top:310px">Run any action. Jump to any file or revision.</div>
+  <div class="abs win" id="s14pal" style="left:560px;top:420px;width:800px"><img src="shots/palette.webp"></div>
+</div>
+
+<!-- 15. Install -->
+<div class="scene" id="s15">
+  <div class="abs center h2" id="s15h" style="top:150px">One Go binary. <span class="grad">On your machine.</span></div>
+  <div class="abs term mono" id="s15t" style="left:310px;top:330px;width:1300px">
+    <div class="bar"><i></i><i></i><i></i></div>
+    <div><span style="color:#28c840">~/dejadiff</span> <span style="color:#86868b">$</span> <span id="s15cmd"></span><span class="caret" id="s15caret"></span></div>
+    <div id="s15out" style="color:#a1a1a6;font-size:23px;white-space:nowrap;margin-top:10px">2026/12/09 09:41:00 dejadiff on <span style="color:#6ea8ff">http://127.0.0.1:7777</span> (data in ~/.local/share/dejadiff)</div>
+  </div>
+  <div class="abs center sub" id="s15s" style="top:690px">Then swap <span class="mono" style="color:#f5f5f7">github.com</span> for <span class="mono" style="color:#f5f5f7">localhost:7777</span> in any pull request URL.</div>
+  <div class="abs center sub" id="s15p" style="top:800px;font-size:28px;color:#6e6e73">Linux · macOS · Windows &nbsp;&nbsp; amd64 · arm64 &nbsp;&nbsp; Docker image included</div>
+</div>
+
+<!-- 16. End -->
+<div class="scene" id="s16">
+  <div class="glow abs" id="s16g1" style="width:800px;height:600px;left:300px;top:150px;background:#f25c2a"></div>
+  <div class="glow abs" id="s16g2" style="width:800px;height:600px;left:820px;top:230px;background:#2f6bff"></div>
+  <img class="abs" id="s16logo" src="../docs/logo.png" style="left:735px;top:150px;width:450px">
+  <div class="abs center mono" id="s16u" style="top:640px;font-size:36px;color:#f5f5f7">github.com/alessio-perugini/dejadiff</div>
+  <div class="abs center sub" id="s16l" style="top:710px;font-size:28px">Open source · Apache 2.0</div>
+</div>
+
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const C = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const P = (t, a, b) => C((t - a) / (b - a));
+const eo = x => 1 - Math.pow(1 - x, 3);
+const eo5 = x => 1 - Math.pow(1 - x, 5);
+const eio = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const lerp = (a, b, x) => a + (b - a) * x;
+
+function set(el, { o = 1, x = 0, y = 0, s = 1, b = 0, rx = 0, ry = 0, rz = 0 } = {}) {
+  el.style.opacity = o;
+  el.style.visibility = o <= 0.001 ? "hidden" : "visible";
+  el.style.transform = `translate3d(${x}px,${y}px,0) rotateX(${rx}deg) rotateY(${ry}deg) rotateZ(${rz}deg) scale(${s})`;
+  el.style.filter = b > 0.05 ? `blur(${b}px)` : "none";
+}
+// Apple-like text reveal: rise, unblur, fade; exit: fade + slight blur.
+function txt(el, t, a, b, { fi = .9, fo = .45, dy = 40, extra = {} } = {}) {
+  const i = eo5(P(t, a, a + fi)), o = eio(P(t, b - fo, b));
+  set(el, { o: Math.min(i, 1 - o), y: (1 - i) * dy - o * 12, b: (1 - i) * 14 + o * 10, s: 1 - o * .015, ...extra });
+}
+function card(el, t, a, b, { fi = 1.2, fo = .5, dy = 300, s0 = .92, ...rest } = {}) {
+  const i = eo5(P(t, a, a + fi)), o = eio(P(t, b - fo, b));
+  set(el, { o: Math.min(C(i * 1.6), 1 - o), y: (1 - i) * dy + (rest.y || 0), s: lerp(s0, 1, i) * (rest.s || 1) - o * .03, b: o * 8, rx: (1 - i) * 10, x: rest.x || 0 });
+}
+const fade = (el, t, a, b, fi = .5, fo = .5) => { const v = Math.min(P(t, a, a + fi), 1 - P(t, b - fo, b)); el.style.opacity = v; el.style.visibility = v <= .001 ? "hidden" : "visible"; };
+
+// ---- dynamic content
+(function build() {
+  const ns = $("s3nodes");
+  const hashes = ["a41c9e2", "7d03b5f", "e9f2a10", "3b88c4d", "f12e6a9"];
+  for (let i = 0; i < 5; i++) {
+    const x = 300 + i * 330 - 60;
+    ns.insertAdjacentHTML("beforeend",
+      `<div class="abs node" id="s3n${i}" style="left:${x}px;top:480px">r${i + 1}</div>
+       <div class="abs mono" id="s3h${i}" style="left:${x - 40}px;top:625px;width:200px;text-align:center;font-size:24px;color:#6e6e73">${hashes[i]}</div>` +
+      (i === 2 || i === 4 ? `<div class="abs" id="s3f${i}" style="left:${x - 50}px;top:420px;width:220px;text-align:center;font-size:22px;font-weight:600;color:#ff8a3d;letter-spacing:.04em">FORCE PUSH</div>` : ""));
+  }
+  const chips = [["XS", "#30d158"], ["S", "#7ed957"], ["M", "#ffd60a"], ["L", "#ff9f0a"], ["XL", "#ff453a"]];
+  $("s7chips").innerHTML = chips.map(([k, c], i) => `<div class="chip abs" id="s7c${i}" style="position:relative;width:190px;height:190px;font-size:${k.length > 1 ? 72 : 84}px;color:${c};border:3px solid ${c};background:${c}14">${k}</div>`).join("");
+  const tiles = [
+    ["Moved code", "Dimmed, so new code stands out."],
+    ["Moved files", "Shown as renames."],
+    ["Generated files", "Grouped last."],
+    ["Images", "Side by side, swipe or onion skin."],
+    ["Markdown", "Rendered, changed blocks marked."],
+    ["Lock files", "Read as a table of package changes."],
+  ];
+  $("s10tiles").innerHTML = tiles.map(([k, v], i) => {
+    const col = i % 3, row = Math.floor(i / 3);
+    return `<div class="abs tile" id="s10t${i}" style="left:${150 + col * 550}px;top:${260 + row * 330}px;width:510px;height:290px"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+  }).join("");
+  const keys = ["j", "k", "]u", "gc", ":w", "?"];
+  const labs = ["next", "previous", "next not viewed", "conversations", "mark reviewed", "all keys"];
+  $("s14keys").innerHTML = keys.map((k, i) => `<div class="key mono" id="s14k${i}" style="position:relative;font-size:60px">${k}</div>`).join("");
+  $("s14klab").innerHTML = labs.map((k, i) => `<div id="s14l${i}" style="position:relative;width:150px;white-space:nowrap;text-align:center;font-size:21px;color:#86868b;font-weight:500">${k}</div>`).join("");
+  // match label widths to key widths after layout
+})();
+
+// ---- scenes: [id, start, end, fn(t)]
+const S = [];
+const scene = (id, a, b, f) => S.push({ el: $(id), a, b, f });
+
+scene("s1", 0, 9.6, t => {
+  txt($("s1a"), t, .4, 2.6);
+  txt($("s1b"), t, 2.7, 4.9);
+  txt($("s1c"), t, 5.0, 7.5);
+  txt($("s1d"), t, 7.6, 9.6, { fo: .6 });
+});
+
+scene("s2", 9.6, 15.6, t => {
+  const i = eo5(P(t, 9.8, 11.6)), o = eio(P(t, 15, 15.6));
+  set($("s2logo"), { o: Math.min(C(i * 1.5), 1 - o), s: lerp(.82, 1, i) + (t - 9.8) * .006, b: (1 - i) * 20 + o * 10, y: (1 - i) * 30 });
+  const g = Math.min(eo(P(t, 10, 12.5)), 1 - o);
+  set($("s2g1"), { o: g * .45, x: Math.sin(t * .6) * 40 });
+  set($("s2g2"), { o: g * .45, x: -Math.sin(t * .6) * 40 });
+  txt($("s2t1"), t, 11.6, 15.6, { fo: .6 });
+  txt($("s2t2"), t, 12.4, 15.6, { fo: .6 });
+});
+
+scene("s3", 15.6, 23, t => {
+  txt($("s3h"), t, 15.8, 23);
+  const L = eio(P(t, 16.2, 18.4));
+  $("s3line").style.opacity = Math.min(1, 1 - P(t, 22.4, 23));
+  $("s3line").style.transform = `scaleX(${L})`;
+  for (let i = 0; i < 5; i++) {
+    const a = 16.4 + i * .42, p = eo5(P(t, a, a + .7)), o = eio(P(t, 22.4, 23));
+    const hl = (i === 2 || i === 4) ? eo(P(t, 20.2, 20.8)) : 0;
+    const n = $("s3n" + i);
+    set(n, { o: Math.min(p, 1 - o), s: lerp(.4, 1, p) + hl * .08 });
+    n.style.borderColor = hl ? (i === 2 ? `rgba(255,138,61,${hl})` : `rgba(47,123,255,${hl})`) : "#3a3a3c";
+    n.style.background = hl ? (i === 2 ? `rgba(255,138,61,${.15 * hl})` : `rgba(47,123,255,${.18 * hl})`) : "#1d1d1f";
+    txt($("s3h" + i), t, a + .3, 23, { fo: .6, dy: 15 });
+    if ($("s3f" + i)) txt($("s3f" + i), t, a + .5, 23, { fo: .6, dy: 15 });
+  }
+  const path = $("s3path"), len = 760, d = eio(P(t, 20.4, 21.4));
+  path.style.strokeDasharray = len; path.style.strokeDashoffset = len * (1 - d);
+  path.style.opacity = 1 - P(t, 22.4, 23);
+  txt($("s3cmp"), t, 21, 23, { fo: .6, dy: 10 });
+  txt($("s3s"), t, 18.4, 23, { fo: .6 });
+});
+
+scene("s4", 23, 35, t => {
+  txt($("s4big"), t, 23.1, 25.6, { fi: 1.1 });
+  txt($("s4bigsub"), t, 23.7, 25.6);
+  txt($("s4h1"), t, 25.8, 30.4);
+  txt($("s4s1"), t, 26.2, 30.4);
+  txt($("s4h2"), t, 30.6, 35);
+  txt($("s4s2"), t, 31.0, 35);
+  const w = $("s4win"), i = eo5(P(t, 25.2, 26.8)), o = eio(P(t, 34.4, 35));
+  // slow push-in toward the diff (lower right)
+  const z = eio(P(t, 27, 30.2)) * .3 - eio(P(t, 30.2, 31)) * .3 + eio(P(t, 31.2, 34.8)) * .25;
+  w.style.transformOrigin = t < 30.6 ? "72% 30%" : "60% 30%";
+  set(w, { o: Math.min(C(i * 1.5), 1 - o), y: (1 - i) * 500, s: lerp(.9, 1, i) + z, rx: (1 - i) * 14, b: o * 8 });
+  $("s4i2").style.opacity = eio(P(t, 30.2, 30.9));
+});
+
+scene("s5", 35, 41.5, t => {
+  txt($("s5h"), t, 35.2, 41.5);
+  txt($("s5s"), t, 35.6, 41.5);
+  for (let i = 0; i < 4; i++) {
+    txt($("s5p" + i), t, 36.4 + i * .45, 41.5, { dy: 20 });
+    const hl = i === 0 ? 1 : 0;
+    $("s5p" + i).style.color = i === 0 ? "#ff8a3d" : "#f5f5f7";
+  }
+  const w = $("s5win"), i = eo5(P(t, 35.6, 37)), o = eio(P(t, 40.9, 41.5));
+  set(w, { o: Math.min(C(i * 1.5), 1 - o), x: (1 - i) * 200, s: lerp(.92, 1, i) + (t - 35.6) * .004, ry: -(1 - i) * 18, b: o * 8 });
+});
+
+scene("s6", 41.5, 53, t => {
+  txt($("s6h"), t, 41.7, 46.8);
+  txt($("s6s"), t, 42.2, 46.8);
+  const w = $("s6win"), i = eo5(P(t, 42, 43.6)), o = eio(P(t, 46.4, 47));
+  set(w, { o: Math.min(C(i * 1.5), 1 - o), y: (1 - i) * 500, s: lerp(.9, 1, i), rx: (1 - i) * 14, b: o * 8 });
+  w.style.filter = `brightness(${1 - .45 * eio(P(t, 44, 44.6))})` + (o > .05 ? ` blur(${o * 8}px)` : "");
+  card($("s6c1"), t, 44.1, 47, { dy: 80, s0: .85 });
+  card($("s6c2"), t, 44.6, 47, { dy: 80, s0: .85 });
+  txt($("s6h2"), t, 47.1, 50);
+  card($("s6c3"), t, 47.3, 50, { dy: 250 });
+  txt($("s6h3"), t, 50.2, 53);
+  card($("s6c4"), t, 50, 53, { dy: 250 });
+});
+
+scene("s7", 53, 57.6, t => {
+  txt($("s7h"), t, 53.2, 57.6);
+  for (let i = 0; i < 5; i++) {
+    const a = 53.6 + i * .18, p = eo5(P(t, a, a + .7)), o = eio(P(t, 57, 57.6));
+    const pick = i === 4 ? eo(P(t, 55.2, 55.7)) : 0;
+    set($("s7c" + i), { o: Math.min(p, 1 - o) * (1 - .6 * eo(P(t, 55.2, 55.7)) * (i === 4 ? 0 : 1)), y: (1 - p) * 60, s: lerp(.6, 1, p) + pick * .12 });
+  }
+  txt($("s7est"), t, 55.5, 57.6);
+  txt($("s7s"), t, 55.8, 57.6);
+});
+
+scene("s8", 57.6, 65, t => {
+  txt($("s8h1"), t, 57.8, 61.2);
+  txt($("s8s1"), t, 58.2, 61.2);
+  txt($("s8h2"), t, 61.4, 65);
+  txt($("s8s2"), t, 61.8, 65);
+  const w = $("s8win"), i = eo5(P(t, 58, 59.6)), o = eio(P(t, 64.4, 65));
+  w.style.transformOrigin = "50% 30%";
+  set(w, { o: Math.min(C(i * 1.5), 1 - o), y: (1 - i) * 500, s: lerp(.9, 1, i) + eio(P(t, 59.6, 65)) * .12, rx: (1 - i) * 14, b: o * 8 });
+  $("s8i2").style.opacity = eio(P(t, 60.9, 61.6));
+});
+
+scene("s9", 65, 70.5, t => {
+  txt($("s9h"), t, 65.2, 70.5);
+  txt($("s9s"), t, 65.6, 70.5);
+  const w = $("s9win"), i = eo5(P(t, 65.4, 67)), o = eio(P(t, 69.9, 70.5));
+  w.style.transformOrigin = "35% 30%";
+  set(w, { o: Math.min(C(i * 1.5), 1 - o), y: (1 - i) * 500, s: lerp(.9, 1, i) + eio(P(t, 67, 70.4)) * .45, rx: (1 - i) * 14, b: o * 8 });
+});
+
+scene("s10", 70.5, 85, t => {
+  txt($("s10h"), t, 70.7, 75.2);
+  txt($("s10b0"), t, 71.4, 75.2);
+  txt($("s10b1"), t, 72.0, 75.2);
+  txt($("s10b2"), t, 72.6, 75.2);
+  card($("s10c1"), t, 71, 75.2, { dy: 400 });
+  card($("s10c2"), t, 71.3, 75.2, { dy: 400 });
+  // stat
+  const n = Math.round(eo(P(t, 75.6, 77.2)) * 2000);
+  $("s10num").textContent = n.toLocaleString("en-US");
+  txt($("s10n"), t, 75.4, 79, { fi: .6 });
+  txt($("s10n1"), t, 76.6, 79);
+  txt($("s10n2"), t, 77.2, 79);
+  txt($("s10th"), t, 79.2, 85);
+  for (let i = 0; i < 6; i++) card($("s10t" + i), t, 79.4 + i * .15, 85, { dy: 80, s0: .9, fi: 1 });
+});
+
+scene("s11", 85, 97, t => {
+  txt($("s11h"), t, 85.2, 90.6);
+  txt($("s11s"), t, 85.6, 90.6);
+  // three cards in a deck; front card cycles every 1.3s
+  const st = P(t, 86.4, 89.8) * 2; // 0..2
+  for (let i = 0; i < 3; i++) {
+    const e = $("s11e" + i), ap = eo5(P(t, 85.6 + i * .15, 87));
+    const d = i - st; // >0 behind, <0 gone forward
+    const dd = Math.abs(d);
+    const o = eio(P(t, 90, 90.6));
+    const fwd = d < 0 ? C(-d) : 0;
+    set(e, { o: Math.min(ap, 1 - o) * (d < 0 ? 1 - eio(C(-d * 1.2)) : 1 - C((d - 2) * .5)), y: (1 - ap) * 300 - (d > 0 ? d * 70 : 0) + fwd * 120, s: (d > 0 ? 1 - d * .07 : 1 + fwd * .08), b: fwd * 10, rx: (1 - ap) * 12 });
+    e.style.zIndex = 10 - Math.round(dd * 2);
+    e.style.filter += d > 0.05 ? ` brightness(${1 - d * .25})` : "";
+    const lab = $("s11l" + i);
+    const lv = Math.max(0, 1 - Math.abs(st - i) * 2.2) * (1 - P(t, 90, 90.6)) * eo(P(t, 86.2, 86.8));
+    lab.style.opacity = lv;
+  }
+  txt($("s11h2"), t, 90.8, 93.6);
+  txt($("s11h3"), t, 93.8, 97);
+  const w = $("s11win"), i = eo5(P(t, 90.6, 92.2)), o = eio(P(t, 96.4, 97));
+  w.style.transformOrigin = "50% 40%";
+  set(w, { o: Math.min(C(i * 1.5), 1 - o), y: (1 - i) * 500, s: lerp(.9, 1, i) + eio(P(t, 92.2, 97)) * .1, rx: (1 - i) * 14, b: o * 8 });
+  $("s11i2").style.opacity = eio(P(t, 93.5, 94.2));
+});
+
+scene("s12", 97, 106, t => {
+  txt($("s12h"), t, 97.2, 106);
+  for (let i = 0; i < 4; i++) txt($("s12r" + i), t, 97.8 + i * 2, 97.8 + i * 2 + (i === 3 ? 8.2 - 6 : 2), { dy: 20, fo: .4 });
+  const w = $("s12win"), i = eo5(P(t, 97.6, 99.2)), o = eio(P(t, 105.4, 106));
+  w.style.transformOrigin = "50% 40%";
+  set(w, { o: Math.min(C(i * 1.5), 1 - o), y: (1 - i) * 500, s: lerp(.9, 1, i) + eio(P(t, 99.2, 106)) * .14, rx: (1 - i) * 14, b: o * 8 });
+});
+
+scene("s13", 106, 113, t => {
+  txt($("s13h"), t, 106.2, 113);
+  txt($("s13s"), t, 106.6, 113);
+  const w = $("s13win"), i = eo5(P(t, 106.6, 108.2)), o = eio(P(t, 112.4, 113));
+  set(w, { o: Math.min(C(i * 1.5), 1 - o), y: (1 - i) * 500, s: lerp(.9, 1, i), rx: (1 - i) * 14, b: o * 8 });
+  w.style.filter = `brightness(${1 - .4 * eio(P(t, 108.6, 109.2))})` + (o > .05 ? ` blur(${o * 8}px)` : "");
+  card($("s13c"), t, 108.7, 113, { dy: 80, s0: .85 });
+  txt($("s13f"), t, 109.6, 113);
+});
+
+scene("s14", 113, 123, t => {
+  txt($("s14h"), t, 113.2, 118.4);
+  txt($("s14s"), t, 113.6, 118.4);
+  for (let i = 0; i < 6; i++) {
+    const a = 114.2 + i * .3, p = eo5(P(t, a, a + .8)), o = eio(P(t, 117.8, 118.4));
+    const press = Math.sin(C(P(t, a + .9 + i * .25, a + 1.15 + i * .25)) * Math.PI);
+    const k = $("s14k" + i);
+    set(k, { o: Math.min(p, 1 - o), y: (1 - p) * 80 + press * 10, s: lerp(.7, 1, p) });
+    k.style.boxShadow = `0 ${10 - press * 8}px 0 #0b0b0c, 0 20px 50px rgba(0,0,0,.6)` + (press > .01 ? `, 0 0 ${60 * press}px rgba(255,138,61,${.6 * press})` : "");
+    txt($("s14l" + i), t, a + .4, 118.4, { dy: 10 });
+  }
+  const ck = $("s14ck"), cp = eo5(P(t, 118.6, 119.4)), co = eio(P(t, 122.4, 123));
+  const pr = Math.sin(C(P(t, 119.5, 119.8)) * Math.PI);
+  set(ck, { o: Math.min(cp, 1 - co), y: (1 - cp) * 60 + pr * 8, s: lerp(.8, 1, cp) });
+  txt($("s14ch"), t, 119.6, 123);
+  card($("s14pal"), t, 119.8, 123, { dy: 60, s0: .9, fi: .8 });
+});
+
+scene("s15", 123, 131, t => {
+  txt($("s15h"), t, 123.2, 131);
+  card($("s15t"), t, 123.5, 131, { dy: 150, s0: .95 });
+  const cmd = "go run .";
+  const n = Math.floor(C((t - 124.6) / .12, 0, cmd.length));
+  $("s15cmd").textContent = cmd.slice(0, n);
+  const typing = t < 124.6 + cmd.length * .12 + .3;
+  $("s15caret").style.opacity = typing ? 1 : (Math.floor(t * 2) % 2 ? 0 : 1);
+  $("s15caret").style.display = t > 126 ? "none" : "inline-block";
+  txt($("s15out"), t, 126, 131, { dy: 8, fi: .4 });
+  txt($("s15s"), t, 127, 131);
+  txt($("s15p"), t, 127.8, 131);
+});
+
+scene("s16", 131, 139, t => {
+  const i = eo5(P(t, 131.2, 133)), o = eio(P(t, 138, 139));
+  set($("s16logo"), { o: Math.min(C(i * 1.5), 1 - o), s: lerp(.85, 1, i) + (t - 131.2) * .004, b: (1 - i) * 16, y: (1 - i) * 30 });
+  const g = Math.min(eo(P(t, 131.4, 134)), 1 - o);
+  set($("s16g1"), { o: g * .4, x: Math.sin(t * .5) * 40 });
+  set($("s16g2"), { o: g * .4, x: -Math.sin(t * .5) * 40 });
+  txt($("s16u"), t, 133, 139, { fo: 1 });
+  txt($("s16l"), t, 133.5, 139, { fo: 1 });
+});
+
+window.DURATION = 139;
+window.seek = function (t) {
+  for (const s of S) {
+    const on = t >= s.a && t < s.b;
+    s.el.style.display = on ? "block" : "none";
+    if (on) s.f(t);
+  }
+};
+window.ready = Promise.all([document.fonts.ready, ...[...document.images].map(i => i.decode().catch(() => {}))]).then(() => {
+  $("s14").style.display = "block";
+  for (let i = 0; i < 6; i++) $("s14l" + i).style.width = $("s14k" + i).offsetWidth + "px";
+  $("s14").style.display = "none";
+});
+// live preview when opened in a browser: ?t=seconds to start, plays in real time
+if (!navigator.webdriver) {
+  const start = parseFloat(new URLSearchParams(location.search).get("t") || "0");
+  const t0 = performance.now();
+  const loop = () => { seek(start + (performance.now() - t0) / 1000); requestAnimationFrame(loop); };
+  window.ready.then(loop);
+}
+</script>
+</body>
+</html>

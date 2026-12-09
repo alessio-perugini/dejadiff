@@ -180,10 +180,12 @@ go vet ./...
 go test ./...
 ```
 
-The server is the Go code in [`cmd/dejadiff/`](cmd/dejadiff/). The UI in
-[`web/`](web/) is React with Vite, Tailwind CSS and shadcn/ui. Its build,
-`web/dist`, is committed and embedded in the binary, so
-`go run ./cmd/dejadiff` needs no Node. After changing the UI, rebuild it:
+The command is [`cmd/dejadiff/`](cmd/dejadiff/), and its packages are in
+[`pkg/`](pkg/): `git` reads the mirrors and computes the diffs, `github`
+talks to GitHub, `tracker` keeps the revisions and reviews, and `server` is
+the HTTP API. The UI in [`web/`](web/) is React with Vite, Tailwind CSS and
+shadcn/ui. Its build, `web/dist`, is committed and embedded in the binary,
+so `go run ./cmd/dejadiff` needs no Node. After changing the UI, rebuild it:
 
 ```sh
 cd web

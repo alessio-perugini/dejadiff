@@ -13,6 +13,12 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+
+	"dejadiff/pkg/git"
+	"dejadiff/pkg/github"
+	"dejadiff/pkg/jira"
+	"dejadiff/pkg/server"
+	"dejadiff/pkg/tracker"
 )
 
 func main() {
@@ -23,37 +29,37 @@ func main() {
 	jiraProjects := flag.String("jira-projects", os.Getenv("DEJADIFF_JIRA_PROJECTS"), "comma-separated Jira project keys to link, any when empty (default $DEJADIFF_JIRA_PROJECTS)")
 	flag.Parse()
 
-	jira, err := NewJira(*jiraURL, *jiraProjects)
+	links, err := jira.NewJira(*jiraURL, *jiraProjects)
 	if err != nil {
 		log.Fatal(err)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *addr, *dataDir, *poll, jira); err != nil {
+	if err := run(ctx, *addr, *dataDir, *poll, links); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context, addr, dataDir string, poll time.Duration, jira Jira) error {
-	if err := checkGit(ctx); err != nil {
+func run(ctx context.Context, addr, dataDir string, poll time.Duration, links jira.Jira) error {
+	if err := git.CheckVersion(ctx); err != nil {
 		return err
 	}
-	token, err := githubToken(ctx)
+	token, err := github.Token(ctx)
 	if err != nil {
 		return err
 	}
-	store, err := LoadStore(filepath.Join(dataDir, "state.json"))
+	store, err := tracker.LoadStore(filepath.Join(dataDir, "state.json"))
 	if err != nil {
 		return err
 	}
-	tracker := NewTracker(NewGitHub(token), store, filepath.Join(dataDir, "repos"), filepath.Join(dataDir, "lists.json"), gitEnv(token))
+	prs := tracker.NewTracker(github.NewGitHub(token), store, filepath.Join(dataDir, "repos"), filepath.Join(dataDir, "lists.json"), git.Env(token))
 	if poll > 0 {
-		go tracker.Poll(ctx, poll)
+		go prs.Poll(ctx, poll)
 	}
 
-	server := NewServer(tracker, store)
-	server.jira = jira
-	srv := &http.Server{Addr: addr, Handler: server.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	app := server.NewServer(prs, store)
+	app.Jira = links
+	srv := &http.Server{Addr: addr, Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

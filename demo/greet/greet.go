@@ -1,10 +1,14 @@
 // Package greet is a throwaway package for a dejadiff demo pull request.
 package greet
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Greet returns a greeting for name.
 func Greet(name string) string {
+	name = strings.TrimSpace(name)
 	if name == "" || name == "-" {
 		name = "there"
 	}

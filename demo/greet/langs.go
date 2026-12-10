@@ -11,7 +11,9 @@ var hello = map[string]string{
 	"ja": "Konnichiwa",
 	"nl": "Hallo",
 	"pt": "Olá",
+	"pl": "Cześć",
 	"sv": "Hej",
+	"tr": "Merhaba",
 }
 
 // Hello returns the word for hello in lang, in English when it is unknown.

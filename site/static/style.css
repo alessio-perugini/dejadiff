@@ -139,6 +139,9 @@ h1, h2, h3, h4 { color: var(--head); letter-spacing: -.02em; line-height: 1.15; 
 .prose strong { color: var(--head); }
 .prose em { color: #dfe1ea; }
 .prose img { max-width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--border); margin: 12px 0 20px; cursor: zoom-in; box-shadow: 0 24px 60px -24px rgba(0, 0, 0, .7); }
+.prose details { margin: 16px 0 8px; border: 1px solid var(--border); border-radius: 12px; padding: 0 16px; }
+.prose details summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
+.prose details[open] { padding-bottom: 4px; }
 .prose table { border-collapse: collapse; width: 100%; font-size: 15px; }
 .prose th, .prose td { border: 1px solid var(--border); padding: 8px 12px; text-align: left; }
 .prose blockquote { margin: 20px 0; padding: 4px 20px; border-left: 3px solid var(--blue); background: var(--bg-2); border-radius: 0 10px 10px 0; }

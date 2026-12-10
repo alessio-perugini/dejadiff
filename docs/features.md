@@ -77,6 +77,7 @@ your review*, *Latest push*, *Since you last looked*, *Whole pull request*.
 ![Compare menu](features/compare-menu.webp)
 
 **Interdiff**: rebases are replayed, so you see only what the author changed.
+The [examples](examples.md) show it for each kind of push.
 
 ![Interdiff after a rebase](features/interdiff.webp)
 

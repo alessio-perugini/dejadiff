@@ -1,5 +1,6 @@
-// Command site builds dejadiff's documentation site from the manual and the
-// feature tour in docs/, into a folder GitHub Pages serves as it is.
+// Command site builds dejadiff's documentation site from the manual, the
+// feature tour and the examples in docs/, into a folder GitHub Pages serves
+// as it is.
 //
 //	go run . -root .. -out dist
 package main
@@ -84,6 +85,10 @@ func build(root, out string) error {
 	if err != nil {
 		return err
 	}
+	examples, err := read("docs/examples.md")
+	if err != nil {
+		return err
+	}
 	install, err := fs.ReadFile(files, "content/install.md")
 	if err != nil {
 		return err
@@ -96,6 +101,7 @@ func build(root, out string) error {
 	pages = append([]*page{
 		{Slug: "install", Title: "Install and run", Group: "Get started", Markdown: string(install) + "\n" + run["Run"]},
 		{Slug: "features", Title: "Feature tour", Group: "Get started", Markdown: featureTour(features)},
+		{Slug: "examples", Title: "Examples", Group: "Get started", Markdown: untitled(examples)},
 	}, pages...)
 	pages = append(pages, &page{Slug: "internals", Title: "How it keeps old revisions", Group: "Under the hood", Markdown: run["How it keeps old revisions"]})
 
@@ -265,11 +271,16 @@ func capitalize(s string) string {
 	return string(r)
 }
 
+// untitled drops the title of a document: the page has its own.
+func untitled(md string) string {
+	_, md, _ = strings.Cut(md, "\n")
+	return md
+}
+
 // featureTour drops the title, the list of sections and the rules of the
 // feature tour: the page has its own title and table of contents.
 func featureTour(md string) string {
-	_, md, _ = strings.Cut(md, "\n")
-	md = tocRe.ReplaceAllString(md, "")
+	md = tocRe.ReplaceAllString(untitled(md), "")
 	return strings.ReplaceAll(md, "\n---\n", "\n")
 }
 
@@ -280,6 +291,7 @@ func links(md, root string) string {
 	r := strings.NewReplacer(
 		"](manual.md)", "]("+root+"docs/inbox/)",
 		"](features.md)", "]("+root+"docs/features/)",
+		"](examples.md)", "]("+root+"docs/examples/)",
 		"](../README.md)", "]("+repoURL+"#readme)",
 	)
 	return r.Replace(md)

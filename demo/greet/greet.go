@@ -6,7 +6,7 @@ import "fmt"
 // Greet returns a greeting for name.
 func Greet(name string) string {
 	if name == "" {
-		name = "world"
+		name = "there"
 	}
 	return fmt.Sprintf("%s, %s!", Hello("en"), name)
 }

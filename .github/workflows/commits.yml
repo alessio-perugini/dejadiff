@@ -1,0 +1,36 @@
+name: commits
+
+# release-please reads conventional commits on main to pick the next version and
+# write the changelog, so a pull request's title and commits must follow them.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  conventional:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the title and the commit subjects
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .+'
+          bad=0
+          check() {
+            case "$2" in "Merge "*) return ;; esac
+            if ! printf '%s\n' "$2" | grep -Eq "$pattern"; then
+              echo "::error::$1 is not a conventional commit: $2"
+              bad=1
+            fi
+          }
+          check "The title" "$TITLE"
+          while IFS= read -r subject; do
+            check "A commit" "$subject"
+          done < <(gh api "repos/$GH_REPO/pulls/$PR/commits" --paginate --jq '.[].commit.message | split("\n")[0]')
+          exit $bad

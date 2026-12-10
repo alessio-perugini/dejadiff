@@ -8,5 +8,5 @@ func Greet(name string) string {
 	if name == "" || name == "-" {
 		name = "there"
 	}
-	return fmt.Sprintf("%s, %s!", Hello("en"), name)
+	return fmt.Sprintf("%s %s!", Hello("en"), name)
 }

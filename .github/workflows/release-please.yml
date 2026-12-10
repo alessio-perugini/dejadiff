@@ -100,7 +100,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
-        run: gh release upload "$TAG" dist/* --clobber
+        run: |
+          # A pre-release version (v1.2.3-rc.1) sets --prerelease; gh release
+          # upload takes no such flag, so the release is marked before upload.
+          case "$TAG" in
+            *-*) gh release edit "$TAG" --prerelease ;; # prereleases only
+          esac
+          gh release upload "$TAG" dist/* --clobber
 
   image:
     needs: [release-please, publish]
@@ -135,5 +141,6 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

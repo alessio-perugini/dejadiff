@@ -1,14 +1,22 @@
 package greet
 
+import "strings"
+
 var hello = map[string]string{
-	"en": "Hello",
-	"it": "Ciao",
 	"de": "Hallo",
+	"en": "Hello",
+	"es": "Hola",
+	"fr": "Bonjour",
+	"it": "Ciao",
+	"ja": "Konnichiwa",
+	"nl": "Hallo",
+	"pt": "Olá",
+	"sv": "Hej",
 }
 
 // Hello returns the word for hello in lang, in English when it is unknown.
 func Hello(lang string) string {
-	if word, ok := hello[lang]; ok {
+	if word, ok := hello[strings.ToLower(lang)]; ok {
 		return word
 	}
 	return hello["en"]

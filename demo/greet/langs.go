@@ -3,6 +3,7 @@ package greet
 import "strings"
 
 var hello = map[string]string{
+	"da": "Hej",
 	"de": "Hallo",
 	"en": "Hello",
 	"es": "Hola",

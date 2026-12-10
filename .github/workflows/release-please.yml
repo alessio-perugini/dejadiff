@@ -2,9 +2,9 @@ name: Release Please
 
 # release-please opens a "chore(main): release X.Y.Z" pull request from the
 # conventional commits on main. Merging that PR creates the tag and the GitHub
-# release. Binaries and container images are built in `publish` below, not by
-# the tag push in release.yml: a tag pushed with GITHUB_TOKEN does not trigger
-# other workflows.
+# release, then builds the binaries and container images below. This workflow is
+# the only release path: release.yml was removed so a release cannot be produced
+# twice.
 
 on:
   push:

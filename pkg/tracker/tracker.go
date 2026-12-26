@@ -212,12 +212,17 @@ func LatestBuilt(revs []Revision) int {
 	return -1
 }
 
-// moved tells whether the branch got new revisions since the last rebuild.
+// moved tells whether the pull request got new revisions since the last
+// rebuild, or another base branch, which its revisions are counted from.
 // Comparing the head alone misses force pushes that came back to the same
 // commit, so the number of force pushes counts too.
-func (p PR) moved(head string, forcePushes int) bool {
-	return p.Head() != head || p.ForcePushes != forcePushes
+func (p PR) moved(head string, forcePushes int, baseRef string) bool {
+	return p.Head() != head || p.ForcePushes != forcePushes || p.retargeted(baseRef)
 }
+
+// retargeted tells whether baseRef is another base branch than the one the
+// revisions were built on: BaseRef changes only with them.
+func (p PR) retargeted(baseRef string) bool { return p.BaseRef != baseRef }
 
 // Snooze keeps a pull request out of the inbox, the bell and the
 // notifications while its branch is still at Head, the head it was snoozed
@@ -694,7 +699,7 @@ func (t *Tracker) syncInfos(ctx context.Context, owner, repo string, infos []git
 		info.BasePushes = mergePushes(old.BasePushes, info.BasePushes, force)
 		// A review on GitHub that moves the mark needs the mirror too, to
 		// estimate what changed since.
-		if force || !ok || old.moved(info.HeadOID, len(info.ForcePushes)) || old.Unestimated() || old.takesReview(info.Review) {
+		if force || !ok || old.moved(info.HeadOID, len(info.ForcePushes), info.BaseRef) || old.Unestimated() || old.takesReview(info.Review) {
 			stale = append(stale, info)
 			continue
 		}
@@ -759,7 +764,7 @@ func (t *Tracker) rebuild(ctx context.Context, owner, repo string, stale []githu
 		if ok {
 			j.seeds = withSynced(j.seeds, old.Revisions)
 		}
-		if ok && !force {
+		if ok && !force && !old.retargeted(info.BaseRef) {
 			j.known = reusable(old.Revisions, j.seeds)
 			// A base tip seen before is pinned already, or gone from GitHub.
 			seen := github.BaseTips(old.BasePushes)
@@ -883,9 +888,10 @@ func (t *Tracker) build(ctx context.Context, mirror *git.Repo, owner, repo strin
 			return nil, err
 		}
 	}
-	// A new head takes the drafts on lines along to their lines there.
+	// A new head takes the drafts on lines along to their lines there, and so
+	// does another merge base, which the left side is counted in.
 	var moves []draftMove
-	if len(revs) > 0 && revs[len(revs)-1].SHA != old.Head() {
+	if n := len(old.Revisions); len(revs) > 0 && (revs[len(revs)-1].SHA != old.Head() || n > 0 && revs[len(revs)-1].Base != old.Revisions[n-1].Base) {
 		if moves, err = movedDrafts(ctx, mirror, old.Head(), revs, old.Review.Drafts, missing); err != nil {
 			return nil, err
 		}
@@ -1059,7 +1065,7 @@ func (t *Tracker) OpenPullRequests(ctx context.Context, owner, repo string, full
 	checked := map[string]func(*PR){}
 	for _, s := range next.PRs {
 		checked[github.PRRef{Owner: owner, Repo: repo, Number: s.Number}.Key()] = func(p *PR) {
-			if !p.moved(s.HeadOID, s.ForcePushes) && p.SyncedAt.Before(next.At) {
+			if !p.moved(s.HeadOID, s.ForcePushes, s.BaseRef) && p.SyncedAt.Before(next.At) {
 				p.setSummary(s)
 				p.SyncedAt = next.At
 			}
@@ -1110,7 +1116,7 @@ func (t *Tracker) listSynced(owner, repo string, stored map[string]PR) {
 	expire := !ok
 	for _, s := range l.PRs {
 		pr, ok := stored[github.PRRef{Owner: owner, Repo: repo, Number: s.Number}.Key()]
-		if ok && (pr.State != "OPEN" || pr.moved(s.HeadOID, s.ForcePushes)) {
+		if ok && (pr.State != "OPEN" || pr.moved(s.HeadOID, s.ForcePushes, s.BaseRef)) {
 			expire = true
 			break
 		}
@@ -1199,7 +1205,7 @@ func (t *Tracker) SyncRepo(ctx context.Context, owner, repo string) error {
 	for i, s := range open {
 		isOpen[s.Number] = true
 		pr, tracked := t.Store.Get(github.PRRef{Owner: owner, Repo: repo, Number: s.Number}.Key())
-		if (!tracked && i < PageSize) || (tracked && (pr.moved(s.HeadOID, s.ForcePushes) || pr.takesReview(s.Review))) {
+		if (!tracked && i < PageSize) || (tracked && (pr.moved(s.HeadOID, s.ForcePushes, s.BaseRef) || pr.takesReview(s.Review))) {
 			numbers = append(numbers, s.Number)
 		}
 	}
@@ -1275,7 +1281,8 @@ func headSequence(pushes []github.ForcePush, head string) []revSeed {
 // that GitHub's force pushes do not tell, in their place: a head pushed on
 // normally since is no force push's Before, and the revision the user
 // looked at or reviewed there would go. A revision of a force push GitHub
-// no longer lists stays gone.
+// no longer lists stays gone. The last head of seeds, GitHub's own, stays
+// the last.
 func withSynced(seeds []revSeed, old []Revision) []revSeed {
 	out := make([]revSeed, 0, len(seeds)+len(old))
 	add := func(s revSeed) {
@@ -1284,12 +1291,23 @@ func withSynced(seeds []revSeed, old []Revision) []revSeed {
 		}
 	}
 	next := 0 // the first seed not in out yet
-	for _, r := range old {
-		if k := slices.IndexFunc(seeds[next:], func(s revSeed) bool { return s.SHA == r.SHA }); k >= 0 {
+	for i, r := range old {
+		// A force push back to a head seen before is not that head: it came
+		// after. Only the latest one may be of a force push that GitHub did
+		// not list yet when it was synced.
+		k := slices.IndexFunc(seeds[next:], r.builtFrom)
+		if k < 0 && i == len(old)-1 {
+			k = slices.IndexFunc(seeds[next:], func(s revSeed) bool { return s.SHA == r.SHA })
+		}
+		if k >= 0 {
 			for _, s := range seeds[next : next+k+1] {
 				add(s)
 			}
 			next += k + 1
+			continue
+		}
+		// With every seed in, one that is in too is no head after GitHub's.
+		if next == len(seeds) && slices.ContainsFunc(out, func(s revSeed) bool { return s.SHA == r.SHA }) {
 			continue
 		}
 		if r.Actor == "" {
@@ -1298,6 +1316,9 @@ func withSynced(seeds []revSeed, old []Revision) []revSeed {
 	}
 	for _, s := range seeds[next:] {
 		add(s)
+	}
+	if n := len(seeds); n > 0 {
+		add(revSeed{SHA: seeds[n-1].SHA})
 	}
 	return out
 }

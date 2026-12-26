@@ -82,7 +82,7 @@ func fakeOCR(mode string) int {
 		return 1
 	}
 	fmt.Fprintf(os.Stderr, "[ocr] 3 file(s) changed, reviewing 2 in %s\n[ocr] Skipping go.sum — filtered by path/extension rules\n", args["--repo"])
-	log := filepath.Join(os.Getenv("OCR_HOME"), "sessions", strings.ReplaceAll(strings.Trim(filepath.ToSlash(args["--repo"]), "/"), "/", "-"))
+	log := filepath.Join(os.Getenv("OCR_HOME"), "sessions", strings.NewReplacer("/", "-", ":", "_").Replace(strings.Trim(filepath.ToSlash(args["--repo"]), "/")))
 	if err := os.MkdirAll(log, 0o700); err != nil { // #nosec G703 -- test helper.
 		fmt.Fprint(os.Stderr, err)
 		return 1

@@ -22,6 +22,11 @@ func (r *Repo) Snapshot(ctx context.Context, dir, from, to string) (base, head s
 	if _, err := s.git(ctx, "init", "--quiet", "--template="); err != nil {
 		return "", "", err
 	}
+	// git takes a --git-dir for a bare repository unless it ends in /.git, and
+	// on Windows it ends in \.git.
+	if _, err := s.git(ctx, "config", "core.bare", "false"); err != nil {
+		return "", "", err
+	}
 	info := filepath.Join(s.Dir, "objects", "info")
 	if err := os.MkdirAll(info, 0o700); err != nil {
 		return "", "", err

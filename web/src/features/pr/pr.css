@@ -1936,17 +1936,79 @@ html:has(.pr-page) { scroll-padding-top: calc(var(--topbar-h) + var(--bar-stick)
 :where(.pr-page, .pr-pop) .btn.ai:hover { background: color-mix(in srgb, var(--o-fg) 85%, var(--o-bg)); }
 :where(.pr-page, .pr-pop) .btn.ai .spark { display: inline-flex; }
 :where(.pr-page, .pr-pop) .btn.ai .count { padding: 0 6px; border-radius: var(--o-radius-pill); background: var(--o-bg); color: var(--o-fg); font-size: var(--fs-xs); font-weight: 600; line-height: 16px; }
-/* A finding of the AI review is a card as a draft is, dashed: it is nobody's
-   comment until it is added to the review. */
-:where(.pr-page, .pr-pop) .ai-finding { border-style: dashed; }
-:where(.pr-page, .pr-pop) .review-file .ai-finding { max-width: none; margin-top: 6px; box-shadow: none; }
-:where(.pr-page, .pr-pop) .review-file .ai-finding .draft-body { max-height: none; }
-:where(.pr-page, .pr-pop) .ai-progress,
-:where(.pr-page, .pr-pop) .ai-error { overflow-wrap: anywhere; white-space: pre-wrap; }
-:where(.pr-page, .pr-pop) .ai-install { margin: 0; padding: 8px 10px; overflow-x: auto; border-radius: var(--o-radius-md); background: var(--o-bg-subtle); font: var(--fs-sm)/var(--lh) var(--mono); }
-/* A long line of a suggestion scrolls in its card: the columns do not grow
-   with it. */
-dialog.ai-box :is(.review-body, .review-drafts) { grid-template-columns: minmax(0, 1fr); }
+/* A finding of the AI review is a card as a draft is, dashed under a violet
+   mark, the colour of the AI review everywhere: it is nobody's comment until
+   it is added to the review. */
+:where(.pr-page, .pr-pop) .ai-finding { border-style: dashed; border-color: color-mix(in srgb, var(--violet) 45%, var(--o-border-muted)); }
+:where(.pr-page, .pr-pop) .ai-finding.flash { animation: ai-flash 1.2s ease-out; }
+:where(.pr-page, .pr-pop) .file-comments .ai-finding { margin: 8px 12px; }
+:where(.pr-page, .pr-pop) .ai-finding .draft-head b { color: var(--o-fg); font-weight: 600; }
+:where(.pr-page, .pr-pop) .ai-finding .spark { display: inline-flex; color: var(--violet); }
+@keyframes ai-flash { from { background: color-mix(in srgb, var(--violet) 22%, var(--o-bg)); } }
+:where(.pr-page, .pr-pop) .tree .notes-tags { display: inline-flex; flex: none; gap: 6px; }
+:where(.pr-page, .pr-pop) .tree .ai-n { color: var(--violet); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+
+/* The AI review: how it goes in the header, as the checks do, and whole in
+   its tab of the left column, one narrow column that reads down: what it is,
+   how far, what it is doing, the files or the findings, what to do next. */
+:where(.pr-page, .pr-pop) .ai-state { --state: var(--o-muted); }
+:where(.pr-page, .pr-pop) .ai-state.t-info { --state: var(--info); }
+:where(.pr-page, .pr-pop) .ai-state.t-violet { --state: var(--violet); }
+:where(.pr-page, .pr-pop) .ai-state.t-danger { --state: var(--danger); }
+:where(.pr-page, .pr-pop) .ai-state.t-warning { --state: var(--warning); }
+:where(.pr-page, .pr-pop) .ai-state .spark { display: inline-flex; color: var(--state); }
+:where(.pr-page, .pr-pop) .ai-spin { flex: none; width: 12px; height: 12px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; border-radius: 50%; animation: ai-spin 0.9s linear infinite; }
+@keyframes ai-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ai-spin { animation-duration: 6s; } }
+:where(.pr-page, .pr-pop) .ai-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px 14px 32px; font-size: var(--fs-md); line-height: 1.5; }
+:where(.pr-page, .pr-pop) .ai-panel[hidden] { display: none; }
+:where(.pr-page, .pr-pop) .ai-panel p { margin: 0; }
+:where(.pr-page, .pr-pop) .ai-panel .btn { justify-content: center; }
+:where(.pr-page, .pr-pop) .ai-panel code { font: var(--fs-sm) var(--mono); overflow-wrap: anywhere; }
+:where(.pr-page, .pr-pop) .ai-head { display: flex; align-items: center; gap: 8px; }
+:where(.pr-page, .pr-pop) .ai-head h3 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-base); font-weight: 600; overflow-wrap: anywhere; }
+:where(.pr-page, .pr-pop) .ai-head .spark { display: inline-flex; color: var(--violet); }
+:where(.pr-page, .pr-pop) .ai-head .ai-spin, :where(.pr-page, .pr-pop) .ai-files .ai-spin { color: var(--info); }
+:where(.pr-page, .pr-pop) .ai-time { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+:where(.pr-page, .pr-pop) .ai-mark { flex: none; width: 14px; font-weight: 700; text-align: center; }
+:where(.pr-page, .pr-pop) .ai-mark.t-success { color: var(--success); }
+:where(.pr-page, .pr-pop) .ai-mark.t-danger { color: var(--danger); }
+:where(.pr-page, .pr-pop) .ai-mark.t-warning { color: var(--warning); }
+:where(.pr-page, .pr-pop) .ai-notes { display: grid; gap: 6px; margin: 0; padding: 0 0 0 16px; color: var(--o-muted); font-size: var(--fs-sm); list-style: disc; }
+:where(.pr-page, .pr-pop) .ai-steps { display: grid; gap: 10px; margin: 0; padding: 0 0 0 18px; list-style: decimal; }
+:where(.pr-page, .pr-pop) .ai-command { display: flex; align-items: center; gap: 6px; margin-top: 4px; padding: 6px 6px 6px 10px; border-radius: var(--o-radius-md); background: var(--o-bg); box-shadow: inset 0 0 0 1px var(--o-border-muted); }
+:where(.pr-page, .pr-pop) .ai-command code { flex: 1; min-width: 0; }
+:where(.pr-page, .pr-pop) .ai-bar { height: 6px; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--o-fg) 12%, transparent); }
+:where(.pr-page, .pr-pop) .ai-bar span { display: block; height: 100%; min-width: 6px; border-radius: 3px; background: var(--info); transition: width 0.4s; }
+:where(.pr-page, .pr-pop) .ai-count { margin-top: -6px; color: var(--o-muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+:where(.pr-page, .pr-pop) .ai-count b { color: var(--o-fg); font-weight: 600; }
+:where(.pr-page, .pr-pop) .ai-now { display: grid; gap: 2px; padding: 8px 10px; border-left: 2px solid var(--info); background: color-mix(in srgb, var(--info) 8%, transparent); }
+:where(.pr-page, .pr-pop) .ai-label { color: var(--o-muted); font-size: var(--fs-xs); font-weight: 600; }
+:where(.pr-page, .pr-pop) .ai-files { display: grid; margin: 0; padding: 0; list-style: none; }
+:where(.pr-page, .pr-pop) .ai-files li { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 26px; font-size: var(--fs-sm); }
+:where(.pr-page, .pr-pop) .ai-files li > .muted { flex: none; max-width: 50%; }
+/* A path cut short loses its folders, not its name. */
+:where(.pr-page, .pr-pop) .ai-path { flex: 1; min-width: 0; overflow: hidden; color: var(--o-fg); direction: rtl; text-align: left; text-overflow: ellipsis; white-space: nowrap; font: var(--fs-sm) var(--mono); }
+:where(.pr-page, .pr-pop) span.ai-path:not(:has(bdi)) { direction: ltr; font-family: var(--sans); }
+:where(.pr-page, .pr-pop) .ai-fold > summary { color: var(--o-muted); font-size: var(--fs-sm); cursor: pointer; }
+:where(.pr-page, .pr-pop) .ai-fold[open] > summary { margin-bottom: 4px; }
+:where(.pr-page, .pr-pop) .ai-log { display: grid; gap: 4px; margin: 0; padding: 0; color: var(--o-muted); font-size: var(--fs-sm); list-style: none; }
+:where(.pr-page, .pr-pop) .ai-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--o-hairline); }
+:where(.pr-page, .pr-pop) .ai-foot p { flex: 1 1 100%; }
+:where(.pr-page, .pr-pop) .ai-problem { padding: 8px 10px; border-left: 2px solid var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); overflow-wrap: anywhere; }
+:where(.pr-page, .pr-pop) .ai-error { margin: 0; max-height: 16em; overflow: auto; font: var(--fs-xs)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+:where(.pr-page, .pr-pop) .ai-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+:where(.pr-page, .pr-pop) .ai-group h4 { display: flex; margin: 0; }
+:where(.pr-page, .pr-pop) .ai-finding-item { border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-lg); background: var(--o-bg); }
+:where(.pr-page, .pr-pop) .ai-finding-item.on { border-color: var(--violet); }
+:where(.pr-page, .pr-pop) .ai-item { display: grid; gap: 2px; padding: 8px 10px 2px; color: var(--o-fg); }
+:where(.pr-page, .pr-pop) .ai-item:hover { text-decoration: none; }
+:where(.pr-page, .pr-pop) .ai-item:hover .ai-where { color: var(--o-fg); text-decoration: underline; }
+:where(.pr-page, .pr-pop) .ai-where { color: var(--o-muted); font-size: var(--fs-xs); font-weight: 600; }
+:where(.pr-page, .pr-pop) .ai-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+:where(.pr-page, .pr-pop) .ai-acts { display: flex; gap: 2px; padding: 0 2px 4px; }
+:where(.pr-page, .pr-pop) .ai-acts .btn { border-color: transparent; background: transparent; box-shadow: none; }
+:where(.pr-page, .pr-pop) .ai-acts .btn:hover { background: var(--o-bg-subtle); }
 /* A draft whose lines a push changed shows them as they read, under a
    warning edge, with what settles it. */
 :where(.pr-page, .pr-pop) .line-changed { font-size: var(--fs-sm); }

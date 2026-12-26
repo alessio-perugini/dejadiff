@@ -65,10 +65,10 @@ func Installed() bool {
 }
 
 // Review reviews the diff from..to, two commits or trees of repo; background
-// tells the model what the change is for, and progress gets each line ocr
-// says as it goes. When ocr fails on some files only, it returns the result
+// tells the model what the change is for, and progress gets how far it is as
+// it goes. When ocr fails on some files only, it returns the result
 // of the others along with the error.
-func Review(ctx context.Context, repo *git.Repo, from, to, background string, progress func(string)) (*Result, error) {
+func Review(ctx context.Context, repo *git.Repo, from, to, background string, progress func(Progress)) (*Result, error) {
 	tmp, err := os.MkdirTemp("", "dejadiff-ocr-")
 	if err != nil {
 		return nil, err
@@ -96,10 +96,15 @@ func Review(ctx context.Context, repo *git.Repo, from, to, background string, pr
 	cmd.Stdout = &stdout
 	pr, pw := io.Pipe()
 	cmd.Stderr = pw
+	f := newFollower(filepath.Base(tmp), progress)
 	said := make(chan []string)
-	go func() { said <- readLines(pr, progress) }()
+	go func() { said <- readLines(pr, f.line) }()
+	done, followed := make(chan struct{}), make(chan struct{})
+	go func() { defer close(followed); f.follow(done) }()
 	runErr := cmd.Run()
 	_ = pw.Close()
+	close(done)
+	<-followed
 	last := <-said
 
 	if ctx.Err() != nil {
@@ -118,15 +123,15 @@ func Review(ctx context.Context, repo *git.Repo, from, to, background string, pr
 	return &res, runErr
 }
 
-// readLines hands each line of r to progress and returns the last ones.
-func readLines(r io.Reader, progress func(string)) []string {
+// readLines hands each line of r to line and returns the last ones.
+func readLines(r io.Reader, line func(string)) []string {
 	var last []string
 	br := bufio.NewReader(r)
 	for {
-		line, err := br.ReadString('\n')
-		if line = strings.TrimSpace(line); line != "" {
-			progress(line)
-			last = append(last, line)
+		s, err := br.ReadString('\n')
+		if s = strings.TrimSpace(s); s != "" {
+			line(s)
+			last = append(last, s)
 			last = last[max(0, len(last)-maxStderr):]
 		}
 		if err != nil {

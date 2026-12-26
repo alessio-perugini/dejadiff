@@ -1,0 +1,93 @@
+import { plural } from './format.ts';
+
+// The words of an AI review: the pure part of how the pull request page, the
+// list and the top bar tell how one goes (aireview.go).
+
+export type AIStatus = 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
+
+// AISummary is the last AI review of a pull request, as /api/ai-reviews has it.
+export interface AISummary {
+  owner: string;
+  repo: string;
+  number: number;
+  title: string;
+  status: AIStatus;
+  label?: string; // the diff reviewed, as "base → r3"
+  view?: string; // its address
+  startedAt: string;
+  endedAt?: string;
+  total?: number; // the files it reviews
+  done?: number; // of them, those that ended
+  findings?: number;
+  open?: number; // of them, those that wait for you
+  newer?: number; // the revision pushed since, if any
+  seen?: boolean;
+}
+
+export type AITone = 'info' | 'violet' | 'danger' | 'warning' | 'muted';
+
+// aiSays is how a review goes, in a few words and their tone.
+export function aiSays(a: Pick<AISummary, 'status' | 'total' | 'done' | 'findings' | 'open'>): [string, AITone] {
+  switch (a.status) {
+    case 'running':
+      return [a.total ? `Reviewing, ${a.done || 0} of ${plural(a.total, 'file')} done` : 'Starting', 'info'];
+    case 'failed':
+      return ['Failed', 'danger'];
+    case 'cancelled':
+      return ['Cancelled', 'muted'];
+    case 'interrupted':
+      return ['Interrupted', 'warning'];
+  }
+  if (a.open) return [`${plural(a.open, 'finding')} to go through`, 'violet'];
+  return [a.findings ? 'All findings gone through' : 'No findings', 'muted'];
+}
+
+// attention tells whether a review has something new for you: it ended, you
+// did not cancel it, and you have not looked since.
+export const attention = (a: Pick<AISummary, 'status' | 'seen'>) => !a.seen && a.status !== 'running' && a.status !== 'cancelled';
+
+export interface AIStep {
+  kind: 'read' | 'diff' | 'search' | 'find' | 'note' | string;
+  what?: string;
+  at: string;
+}
+
+// STEPS are the things the model does while it reviews, as what it is doing
+// now and what it did.
+const STEPS: Record<string, [string, string]> = {
+  read: ['Reading', 'Read'],
+  diff: ['Reading the changes of', 'Read the changes of'],
+  search: ['Searching the code for', 'Searched the code for'],
+  find: ['Looking for files named', 'Looked for files named'],
+  note: ['Writing down a finding', 'Wrote down a finding'],
+};
+export const stepWords = (s: AIStep, now: boolean) => (STEPS[s.kind] || ['Working', 'Worked'])[now ? 0 : 1];
+
+// elapsed is a time in minutes and seconds: "2m 05s".
+export function elapsed(from?: string, to?: string | number) {
+  const end = typeof to === 'number' ? to : Date.parse(to || '');
+  const s = Math.max(0, Math.round((end - Date.parse(from || '')) / 1000));
+  if (!Number.isFinite(s)) return '';
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
+}
+
+// PROVIDER are the marks, in an error of ocr, of a model provider that is
+// not set, or does not answer.
+const PROVIDER = /provider|api[ _-]?key|unauthori[sz]ed|forbidden|\b40[13]\b|model .*not|no .*model|endpoint|connection refused|no such host/i;
+
+// aiFix says what to do about an error of ocr, and the command for it when
+// there is one.
+export function aiFix(error: string): { text: string; command?: string } {
+  if (PROVIDER.test(error)) return { text: 'It looks like the model provider. Test the connection in a terminal, then try again:', command: 'ocr llm test' };
+  if (/time[d ]?out|deadline/i.test(error)) return { text: 'The model took too long to answer. Try again, or review a smaller diff, as one push or one commit.' };
+  if (/rate|429|quota|credit/i.test(error)) return { text: 'The model provider refused for its limits. Try again later.' };
+  return { text: 'Try again. If it fails the same way, the message below says why.' };
+}
+
+// problem is the line of an error of ocr that says what went wrong: its last
+// "Error:", without the progress lines round it.
+export function problem(error: string) {
+  const lines = error.split('\n').map((l) => l.trim()).filter(Boolean);
+  const line = lines.findLast((l) => /^Error:/i.test(l)) || lines.findLast((l) => !l.startsWith('[ocr]')) || lines.at(-1) || '';
+  return line.replace(/^Error:\s*/i, '').replace(/^ocr: exit status \d+:\s*/, '').replace(/^review failed(?: \([\w ]+\))?:\s*/i, '');
+}

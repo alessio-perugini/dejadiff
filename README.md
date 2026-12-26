@@ -182,6 +182,7 @@ Everything lives in the data directory:
 - `file-filters.json`: saved file filters, for every repository and for each
   one, and the global defaults each repository keeps off
 - `clones.json`: the local clone of each repository, for *Open in editor*
+- `ai-reviews.json`: the last AI review of each pull request
 
 A sync only fetches what is new, so nothing is downloaded twice.
 

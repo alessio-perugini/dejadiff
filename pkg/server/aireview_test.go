@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/alessio-perugini/dejadiff/pkg/github"
+	"github.com/alessio-perugini/dejadiff/pkg/ocr"
 	"github.com/alessio-perugini/dejadiff/pkg/tracker"
 )
 
@@ -26,6 +27,22 @@ func TestMain(m *testing.M) {
 	}
 	os.Exit(m.Run())
 }
+
+// sessionLog is what ocr logs of a review that did a.go and not yet gone.go.
+const sessionLog = `{"type":"session_start","model":"m"}
+{"type":"llm_request","taskType":"grouping_task","filePath":"__grouping__"}
+{"type":"llm_request","taskType":"main_task","filePath":"a.go"}
+{"type":"llm_request","taskType":"main_task","filePath":"gone.go"}
+{"type":"llm_response","taskType":"main_task","filePath":"a.go","usage":{"prompt_tokens":10,"completion_tokens":2}}
+{"type":"tool_call","tool_name":"file_read","arguments":"{\"file_path\":\"a.go\"}"}
+{"type":"tool_call","tool_name":"task_done","arguments":"{}"}
+{"type":"llm_request","taskType":"review_filter_task","filePath":"a.go"}
+{"type":"review_item_done","filePath":"a.go","comments":[{},{}]}
+{"type":"llm_requ`
+
+// logged is what the page shows of it.
+var logged = ocr.Progress{Total: 2, Model: "m", Tokens: 12, Files: []ocr.File{{Path: "a.go", State: ocr.FileDone, Findings: 2}, {Path: "gone.go", State: ocr.FileReviewing}},
+	Skipped: []ocr.Skipped{{Path: "go.sum", Why: "filtered by path/extension rules"}}, Steps: []ocr.Step{{Kind: "read", What: "a.go"}}}
 
 // fakeOCR answers as ocr review does, once it checked what dejadiff gave it:
 // a work tree, which ocr insists on, whose two commits differ, from their
@@ -50,7 +67,16 @@ func fakeOCR(mode string) int {
 		fmt.Fprintf(os.Stderr, "ran with %q", os.Args)
 		return 1
 	}
-	fmt.Fprintln(os.Stderr, "[ocr] Reviewing 2 file(s)")
+	fmt.Fprintf(os.Stderr, "[ocr] 3 file(s) changed, reviewing 2 in %s\n[ocr] Skipping go.sum — filtered by path/extension rules\n", args["--repo"])
+	log := filepath.Join(os.Getenv("OCR_HOME"), "sessions", strings.ReplaceAll(strings.Trim(filepath.ToSlash(args["--repo"]), "/"), "/", "-"))
+	if err := os.MkdirAll(log, 0o700); err != nil { // #nosec G703 -- test helper.
+		fmt.Fprint(os.Stderr, err)
+		return 1
+	}
+	if err := os.WriteFile(filepath.Join(log, "1.jsonl"), []byte(sessionLog), 0o600); err != nil { // #nosec G703 -- test helper.
+		fmt.Fprint(os.Stderr, err)
+		return 1
+	}
 	switch mode {
 	case "hang":
 		time.Sleep(time.Minute)
@@ -88,6 +114,7 @@ func TestAIReview(t *testing.T) {
 	bin := t.TempDir()
 	installFakeOCR(t, bin)
 	path := os.Getenv("PATH")
+	t.Setenv("OCR_HOME", t.TempDir())
 
 	findings := []aiFinding{
 		{Path: "a.go", Blob: blob, Line: 10, Body: "One line.\n\n```suggestion\nTEN\n```"},
@@ -96,7 +123,7 @@ func TestAIReview(t *testing.T) {
 		{Path: "a.go", Body: "Past the end."},
 		{Path: "made-up.go", Body: "Nowhere."},
 	}
-	done := aiReview{Status: "done", Provider: "anthropic", Model: "m", Files: 2, Tokens: 42, Elapsed: "3s", Findings: findings}
+	done := aiReview{Status: "done", Provider: "anthropic", Model: "m", Files: 2, Tokens: 42, Progress: logged, Findings: findings}
 	partial := done
 	partial.Error = "Error: review incomplete"
 	tests := []struct {
@@ -108,8 +135,8 @@ func TestAIReview(t *testing.T) {
 	}{
 		{name: "findings go on the lines the file has", mode: "ok", wantCode: http.StatusOK, want: done},
 		{name: "findings stay when some files failed", mode: "partial", wantCode: http.StatusOK, want: partial},
-		{name: "a failure says why", mode: "no model", wantCode: http.StatusOK, want: aiReview{Status: "failed", Error: "no provider configured"}},
-		{name: "a diff with nothing to review", mode: "nothing", wantCode: http.StatusOK, want: aiReview{Status: "done", Message: "No supported files changed."}},
+		{name: "a failure says why", mode: "no model", wantCode: http.StatusOK, want: aiReview{Status: "failed", Error: "no provider configured", Model: "m", Tokens: 12, Progress: logged}},
+		{name: "a diff with nothing to review", mode: "nothing", wantCode: http.StatusOK, want: aiReview{Status: "done", Message: "No supported files changed.", Model: "m", Tokens: 12, Progress: logged}},
 		{name: "ocr is not installed", wantCode: http.StatusConflict},
 		{name: "a revision that is no object id is refused", mode: "ok", from: "--output=x", wantCode: http.StatusBadRequest},
 	}
@@ -126,7 +153,7 @@ func TestAIReview(t *testing.T) {
 			if from == "" {
 				from = tree
 			}
-			code, _ := call(http.MethodPost, "", fmt.Sprintf(`{"from":%q,"to":%q}`, from, head))
+			code, _ := call(http.MethodPost, "", fmt.Sprintf(`{"from":%q,"to":%q,"label":"base → r1"}`, from, head))
 			if code != tt.wantCode {
 				t.Fatalf("start answered %d, want %d", code, tt.wantCode)
 			}
@@ -144,13 +171,16 @@ func TestAIReview(t *testing.T) {
 			if got.Status != "" && got.To != head {
 				t.Errorf("reviewed %q, want %q", got.To, head)
 			}
-			got.Error, got.To, got.StartedAt = tt.want.Error, "", time.Time{}
+			if got.Status != "" && (got.EndedAt.Before(got.StartedAt) || got.Label != "base → r1") {
+				t.Errorf("reviewed %q from %v to %v", got.Label, got.StartedAt, got.EndedAt)
+			}
+			got.Error, got.aiScope, got.StartedAt, got.EndedAt = tt.want.Error, aiScope{}, time.Time{}, time.Time{}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("got %+v\nwant %+v", got, tt.want)
 			}
 			if first != "" {
-				if _, left := call(http.MethodDelete, "/findings/"+first, ""); len(left.Findings) != len(findings)-1 {
-					t.Errorf("%d findings left after dropping one of %d", len(left.Findings), len(findings))
+				if _, left := call(http.MethodPut, "/findings/"+first, `{"state":"dismissed"}`); left.open() != len(findings)-1 {
+					t.Errorf("%d findings left after dismissing one of %d", left.open(), len(findings))
 				}
 			}
 		})
@@ -166,10 +196,39 @@ func TestAIReview(t *testing.T) {
 				t.Errorf("start %d answered %d, want %d", i, code, want)
 			}
 		}
-		if _, got := call(http.MethodDelete, "", ""); got.Status != "" {
-			t.Errorf("status %q once cancelled", got.Status)
+		for _, want := range []string{"cancelled", ""} {
+			if _, got := call(http.MethodDelete, "", ""); got.Status != want {
+				t.Errorf("status %q, want %q", got.Status, want)
+			}
 		}
 		// The cleanup of aiServer waits for ocr to end.
+	})
+
+	t.Run("a restart keeps the reviews, and stops one that ran", func(t *testing.T) {
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
+		store, revs := aiStore(t), []tracker.Revision{{N: 1, SHA: head}, {N: 2, SHA: base}}
+		if _, err := store.Update("o/r#1", func(p *tracker.PR) { p.Revisions = revs }); err != nil {
+			t.Fatal(err)
+		}
+		for _, tt := range []struct{ mode, status string }{{"ok", "done"}, {"hang", "interrupted"}} {
+			t.Setenv("FAKE_OCR", tt.mode)
+			s := NewServer(&tracker.Tracker{Store: store, ReposDir: reposDir}, store)
+			call := aiCalls(t, s)
+			call(http.MethodPost, "", fmt.Sprintf(`{"from":%q,"to":%q}`, tree, head))
+			if tt.mode == "ok" {
+				waitAI(t, call)
+			}
+			s.Close()
+			rec := httptest.NewRecorder()
+			NewServer(&tracker.Tracker{Store: store, ReposDir: reposDir}, store).listAIReviews(rec, nil)
+			var list []aiSummary
+			if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+				t.Fatal(err)
+			}
+			if len(list) != 1 || list[0].Status != tt.status || list[0].Newer != 2 || list[0].Title != "The title" {
+				t.Errorf("after %s: %+v", tt.mode, list)
+			}
+		}
 	})
 }
 
@@ -203,8 +262,8 @@ func installFakeOCR(t *testing.T, dir string) {
 
 type aiCall func(method, path, body string) (int, aiReview)
 
-// aiServer serves o/r#1, and returns what calls its ai-review endpoints.
-func aiServer(t *testing.T, reposDir string) aiCall {
+// aiStore keeps o/r#1.
+func aiStore(t *testing.T) *tracker.Store {
 	t.Helper()
 	store, err := tracker.LoadStore(filepath.Join(t.TempDir(), "state.json"))
 	if err != nil {
@@ -214,8 +273,20 @@ func aiServer(t *testing.T, reposDir string) aiCall {
 	if _, err := store.Upsert(ref.Key(), func(p *tracker.PR) { *p = tracker.PR{PRRef: ref, Title: "The title"} }); err != nil {
 		t.Fatal(err)
 	}
+	return store
+}
+
+// aiServer serves o/r#1, and returns what calls its ai-review endpoints.
+func aiServer(t *testing.T, reposDir string) aiCall {
+	t.Helper()
+	store := aiStore(t)
 	s := NewServer(&tracker.Tracker{Store: store, ReposDir: reposDir}, store)
 	t.Cleanup(s.Close)
+	return aiCalls(t, s)
+}
+
+func aiCalls(t *testing.T, s *Server) aiCall {
+	t.Helper()
 	h := s.Handler()
 	return func(method, path, body string) (int, aiReview) {
 		req := httptest.NewRequest(method, "http://localhost/api/prs/o/r/1/ai-review"+path, strings.NewReader(body))

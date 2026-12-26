@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,16 +15,31 @@ import (
 	"time"
 
 	"github.com/alessio-perugini/dejadiff/pkg/git"
+	"github.com/alessio-perugini/dejadiff/pkg/github"
 	"github.com/alessio-perugini/dejadiff/pkg/ocr"
 	"github.com/alessio-perugini/dejadiff/pkg/tracker"
 )
 
 // The AI review of a diff, by Open Code Review (pkg/ocr). It sends code to
 // the model provider ocr is configured with, so it runs only when asked. It
-// takes minutes, so it runs on its own and the page asks how it goes. Its
-// findings are the user's to go through: nothing reaches GitHub but those
-// they add to their review. They are kept in memory, until the next review
-// of the pull request or a restart.
+// takes minutes, so it runs on its own: the page of its pull request asks how
+// far it is, and every other page, by listAIReviews, which ones run and which
+// ended since the user looked. Its findings are the user's to go through:
+// nothing reaches GitHub but those they add to their review. The last review
+// of each pull request is kept in aiReviewsFile, so a restart loses none; one
+// that ran then says it was interrupted.
+
+const aiReviewsFile = "ai-reviews.json"
+
+// The statuses of an AI review. One done with an Error reviewed only some of
+// the files.
+const (
+	aiRunning     = "running"
+	aiDone        = "done"
+	aiFailed      = "failed"
+	aiCancelled   = "cancelled"
+	aiInterrupted = "interrupted" // dejadiff stopped while it ran
+)
 
 // aiFinding is a finding of an AI review, as a comment to add to the review.
 type aiFinding struct {
@@ -36,30 +52,54 @@ type aiFinding struct {
 	StartLine int    `json:"startLine,omitempty"`
 	Line      int    `json:"line,omitempty"`
 	Body      string `json:"body"`
+	// State is what the user did with it: "added" to their review or
+	// "dismissed", empty while it waits for them.
+	State string `json:"state,omitempty"`
 }
 
-// aiReview is the AI review of a pull request: Status is empty before the
-// first one, then running, done or failed. One done with an Error reviewed
-// only some of the files.
+// aiScope is the diff an AI review is of: its two sides, and as the page
+// that asked shows it, in words (Label) and in its address (View).
+type aiScope struct {
+	From  string `json:"from,omitempty"`
+	To    string `json:"to,omitempty"`
+	Label string `json:"label,omitempty"`
+	View  string `json:"view,omitempty"`
+}
+
+// aiReview is the last AI review of a pull request.
 type aiReview struct {
-	Status    string      `json:"status,omitempty"`
-	To        string      `json:"to,omitempty"` // the right side of the diff reviewed
-	StartedAt time.Time   `json:"startedAt,omitzero"`
-	Progress  string      `json:"progress,omitempty"` // the last line ocr said
-	Error     string      `json:"error,omitempty"`
-	Message   string      `json:"message,omitempty"`
-	Provider  string      `json:"provider,omitempty"`
-	Model     string      `json:"model,omitempty"`
-	Files     int         `json:"files,omitempty"`
-	Tokens    int         `json:"tokens,omitempty"`
-	Elapsed   string      `json:"elapsed,omitempty"`
-	Findings  []aiFinding `json:"findings,omitempty"`
+	Status string `json:"status,omitempty"` // empty before the first one
+	aiScope
+	StartedAt time.Time    `json:"startedAt,omitzero"`
+	EndedAt   time.Time    `json:"endedAt,omitzero"`
+	Progress  ocr.Progress `json:"progress,omitzero"`
+	Error     string       `json:"error,omitempty"`
+	Message   string       `json:"message,omitempty"`
+	Provider  string       `json:"provider,omitempty"`
+	Model     string       `json:"model,omitempty"`
+	Files     int          `json:"files,omitempty"`
+	Tokens    int          `json:"tokens,omitempty"`
+	Findings  []aiFinding  `json:"findings,omitempty"`
+	// Seen is set once the user looked at how it ended.
+	Seen bool `json:"seen,omitempty"`
 
-	cancel context.CancelFunc
+	cancel    context.CancelFunc
+	cancelled bool // by the user
 }
 
-// aiReviews are the AI reviews by the key of their pull request. A review
-// is there by its pointer, so one cancelled or replaced writes to nobody.
+// open counts the findings that wait for the user.
+func (a *aiReview) open() int {
+	n := 0
+	for _, f := range a.Findings {
+		if f.State == "" {
+			n++
+		}
+	}
+	return n
+}
+
+// aiReviews are the AI reviews by the key of their pull request. A review is
+// there by its pointer, so one replaced writes to nobody.
 type aiReviews struct {
 	mu      sync.Mutex
 	byPR    map[string]*aiReview
@@ -69,43 +109,129 @@ type aiReviews struct {
 
 var errAIRunning = errors.New("an AI review of the pull request is running already")
 
-// aiState answers with the AI review of a pull request, and whether ocr is
-// installed.
-func (s *Server) aiState(w http.ResponseWriter, key string) {
+// loadAIReviews reads the reviews kept.
+func (s *Server) loadAIReviews() {
+	s.ai.byPR = map[string]*aiReview{}
+	if s.store == nil {
+		return // a server of the page alone
+	}
+	if err := s.store.ReadFile(aiReviewsFile, &s.ai.byPR); err != nil {
+		log.Printf("AI reviews: %v", err)
+	}
+	for _, a := range s.ai.byPR {
+		if a.Status == aiRunning {
+			a.Status, a.EndedAt = aiInterrupted, time.Now()
+		}
+	}
+}
+
+// saveAIReviews keeps the reviews of the pull requests still tracked. The
+// caller holds the lock.
+func (s *Server) saveAIReviews() {
+	for key := range s.ai.byPR {
+		if _, ok := s.store.Get(key); !ok && s.ai.byPR[key].Status != aiRunning {
+			delete(s.ai.byPR, key)
+		}
+	}
+	if err := s.store.WriteFile(aiReviewsFile, s.ai.byPR); err != nil {
+		log.Printf("save AI reviews: %v", err)
+	}
+}
+
+// newerRevision is the number of the latest revision of pr, when an AI review
+// up to the revision sha is behind it, else 0.
+func newerRevision(pr tracker.PR, sha string) int {
+	at := slices.IndexFunc(pr.Revisions, func(r tracker.Revision) bool { return r.SHA == sha })
+	if last := len(pr.Revisions) - 1; at >= 0 && at < last && !pr.Revisions[last].Missing {
+		return pr.Revisions[last].N
+	}
+	return 0
+}
+
+// aiState answers with the AI review of a pull request, whether ocr is
+// installed, and the revision pushed since, if any.
+func (s *Server) aiState(w http.ResponseWriter, pr tracker.PR) {
 	s.ai.mu.Lock()
 	var state aiReview
-	if a := s.ai.byPR[key]; a != nil {
+	if a := s.ai.byPR[pr.Key()]; a != nil {
 		state = *a
 	}
 	s.ai.mu.Unlock()
 	writeJSON(w, http.StatusOK, struct {
 		Installed bool `json:"installed"`
+		Newer     int  `json:"newer,omitempty"`
 		aiReview
-	}{ocr.Installed(), state})
+	}{ocr.Installed(), newerRevision(pr, state.To), state})
 }
 
 func (s *Server) getAIReview(w http.ResponseWriter, r *http.Request) {
 	if pr, ok := s.lookup(w, r); ok {
-		s.aiState(w, pr.Key())
+		s.aiState(w, pr)
 	}
 }
 
-// startAIReview starts the AI review of the diff {from, to} the page shows.
+// aiSummary is an AI review as the pages of other pull requests show it.
+type aiSummary struct {
+	github.PRRef
+	Title     string    `json:"title"`
+	Status    string    `json:"status"`
+	Label     string    `json:"label,omitempty"`
+	View      string    `json:"view,omitempty"`
+	StartedAt time.Time `json:"startedAt"`
+	EndedAt   time.Time `json:"endedAt,omitzero"`
+	Total     int       `json:"total,omitempty"` // the files it reviews
+	Done      int       `json:"done,omitempty"`  // of them, those that ended
+	Findings  int       `json:"findings,omitempty"`
+	Open      int       `json:"open,omitempty"` // of them, those that wait for the user
+	Newer     int       `json:"newer,omitempty"`
+	Seen      bool      `json:"seen,omitempty"`
+}
+
+// listAIReviews lists the last AI review of every pull request: those that
+// run first, then the latest to end.
+func (s *Server) listAIReviews(w http.ResponseWriter, _ *http.Request) {
+	list := []aiSummary{}
+	s.ai.mu.Lock()
+	for key, a := range s.ai.byPR {
+		pr, ok := s.store.Get(key)
+		if !ok {
+			continue
+		}
+		done := 0
+		for _, f := range a.Progress.Files {
+			if f.State == ocr.FileDone || f.State == ocr.FileFailed {
+				done++
+			}
+		}
+		list = append(list, aiSummary{PRRef: pr.PRRef, Title: pr.Title, Status: a.Status, Label: a.Label, View: a.View, StartedAt: a.StartedAt, EndedAt: a.EndedAt,
+			Total: a.Progress.Total, Done: done, Findings: len(a.Findings), Open: a.open(), Newer: newerRevision(pr, a.To), Seen: a.Seen})
+	}
+	s.ai.mu.Unlock()
+	slices.SortFunc(list, func(a, b aiSummary) int {
+		if ar, br := a.Status == aiRunning, b.Status == aiRunning; ar != br {
+			if ar {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(b.EndedAt.Compare(a.EndedAt), b.StartedAt.Compare(a.StartedAt))
+	})
+	writeJSON(w, http.StatusOK, list)
+}
+
+// startAIReview starts the AI review of the diff the page shows, an aiScope.
 func (s *Server) startAIReview(w http.ResponseWriter, r *http.Request) {
 	pr, ok := s.lookup(w, r)
 	if !ok {
 		return
 	}
-	var req struct {
-		From string `json:"from"`
-		To   string `json:"to"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&req); err != nil {
+	var scope aiScope
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&scope); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 	// from may be a tree replayed by RebaseTree, so any object id goes.
-	if !git.SHARe.MatchString(req.From) || !git.SHARe.MatchString(req.To) {
+	if !git.SHARe.MatchString(scope.From) || !git.SHARe.MatchString(scope.To) {
 		writeError(w, http.StatusBadRequest, errors.New("expected from and to"))
 		return
 	}
@@ -119,9 +245,9 @@ func (s *Server) startAIReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
-	a := &aiReview{Status: "running", To: req.To, StartedAt: time.Now(), cancel: cancel}
+	a := &aiReview{Status: aiRunning, aiScope: scope, StartedAt: time.Now(), cancel: cancel}
 	s.ai.mu.Lock()
-	if was := s.ai.byPR[pr.Key()]; s.ai.closed || was != nil && was.Status == "running" {
+	if was := s.ai.byPR[pr.Key()]; s.ai.closed || was != nil && was.Status == aiRunning {
 		s.ai.mu.Unlock()
 		cancel()
 		writeError(w, http.StatusConflict, errAIRunning)
@@ -129,25 +255,26 @@ func (s *Server) startAIReview(w http.ResponseWriter, r *http.Request) {
 	}
 	s.ai.byPR[pr.Key()] = a
 	s.ai.running.Add(1)
+	s.saveAIReviews()
 	s.ai.mu.Unlock()
 	go func() {
 		defer s.ai.running.Done()
 		defer cancel()
-		s.runAIReview(ctx, a, repo, pr, req.From, req.To)
+		s.runAIReview(ctx, a, repo, pr)
 	}()
-	s.aiState(w, pr.Key())
+	s.aiState(w, pr)
 }
 
-func (s *Server) runAIReview(ctx context.Context, a *aiReview, repo *git.Repo, pr tracker.PR, from, to string) {
-	res, err := ocr.Review(ctx, repo, from, to, pr.Title, func(line string) {
+func (s *Server) runAIReview(ctx context.Context, a *aiReview, repo *git.Repo, pr tracker.PR) {
+	res, err := ocr.Review(ctx, repo, a.From, a.To, pr.Title, func(p ocr.Progress) {
 		s.ai.mu.Lock()
-		a.Progress = line
+		a.Progress = p
 		s.ai.mu.Unlock()
 	})
 	var findings []aiFinding
 	if res != nil {
 		var ferr error
-		if findings, ferr = aiFindings(ctx, repo, from, to, res.Comments); ferr != nil {
+		if findings, ferr = aiFindings(ctx, repo, a.From, a.To, res.Comments); ferr != nil {
 			err = errors.Join(err, ferr)
 		}
 	}
@@ -156,17 +283,24 @@ func (s *Server) runAIReview(ctx context.Context, a *aiReview, repo *git.Repo, p
 	}
 	s.ai.mu.Lock()
 	defer s.ai.mu.Unlock()
-	a.Status, a.Progress, a.Findings = "done", "", findings
-	if err != nil {
+	a.Status, a.EndedAt, a.Findings = aiDone, time.Now(), findings
+	a.Model, a.Tokens = a.Progress.Model, a.Progress.Tokens
+	if res != nil {
+		a.Message, a.Provider, a.Model = res.Message, res.LLM.Provider, cmp.Or(res.LLM.Model, a.Model)
+		a.Files, a.Tokens = res.Summary.FilesReviewed, cmp.Or(res.Summary.TotalTokens, a.Tokens)
+	}
+	switch {
+	case a.cancelled:
+		a.Status, a.Seen = aiCancelled, true
+	case ctx.Err() != nil:
+		a.Status = aiInterrupted
+	case err != nil:
 		a.Error = err.Error()
 		if len(findings) == 0 {
-			a.Status = "failed"
+			a.Status = aiFailed
 		}
 	}
-	if res != nil {
-		a.Message, a.Provider, a.Model = res.Message, res.LLM.Provider, res.LLM.Model
-		a.Files, a.Tokens, a.Elapsed = res.Summary.FilesReviewed, res.Summary.TotalTokens, res.Summary.Elapsed
-	}
+	s.saveAIReviews()
 }
 
 // aiFindings places ocr's comments on the files of the diff from..to. The
@@ -234,42 +368,75 @@ func aiBody(c ocr.Comment, exact bool) string {
 	return fmt.Sprintf("%s\n\n%s%s\n%s\n%s", body, fence, info, code, fence)
 }
 
-// dropAIReview cancels the AI review of a pull request, or forgets it.
+// changeAIReview changes the AI review of a pull request with change, keeps
+// it, and answers with it.
+func (s *Server) changeAIReview(w http.ResponseWriter, r *http.Request, change func(key string, a *aiReview)) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	s.ai.mu.Lock()
+	if a := s.ai.byPR[pr.Key()]; a != nil {
+		change(pr.Key(), a)
+		s.saveAIReviews()
+	}
+	s.ai.mu.Unlock()
+	s.aiState(w, pr)
+}
+
+// dropAIReview cancels the AI review of a pull request, which then says so,
+// or forgets one that ended.
 func (s *Server) dropAIReview(w http.ResponseWriter, r *http.Request) {
-	pr, ok := s.lookup(w, r)
-	if !ok {
-		return
-	}
-	s.ai.mu.Lock()
-	if a := s.ai.byPR[pr.Key()]; a != nil {
-		a.cancel()
-		delete(s.ai.byPR, pr.Key())
-	}
-	s.ai.mu.Unlock()
-	s.aiState(w, pr.Key())
+	s.changeAIReview(w, r, func(key string, a *aiReview) {
+		if a.Status == aiRunning {
+			// The run ends in a moment, and then says the same.
+			a.cancelled = true
+			a.Status, a.EndedAt, a.Seen = aiCancelled, time.Now(), true
+			a.cancel()
+			return
+		}
+		delete(s.ai.byPR, key)
+	})
 }
 
-// dropAIFinding takes a finding off, one dismissed or added to the review.
-func (s *Server) dropAIFinding(w http.ResponseWriter, r *http.Request) {
-	pr, ok := s.lookup(w, r)
-	if !ok {
+// seeAIReview marks that the user looked at how an AI review ended.
+func (s *Server) seeAIReview(w http.ResponseWriter, r *http.Request) {
+	s.changeAIReview(w, r, func(_ string, a *aiReview) { a.Seen = a.Status != aiRunning })
+}
+
+// settleAIFinding keeps what the user did with a finding, {"state": ...} as
+// aiFinding has it.
+func (s *Server) settleAIFinding(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		State string `json:"state"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	s.ai.mu.Lock()
-	if a := s.ai.byPR[pr.Key()]; a != nil {
+	if body.State != "" && body.State != "added" && body.State != "dismissed" {
+		writeError(w, http.StatusBadRequest, errors.New(`expected the state "added", "dismissed" or ""`))
+		return
+	}
+	s.changeAIReview(w, r, func(_ string, a *aiReview) {
 		// A new slice: aiState writes the one it copied without the lock.
-		a.Findings = slices.DeleteFunc(slices.Clone(a.Findings), func(f aiFinding) bool { return f.ID == r.PathValue("id") })
-	}
-	s.ai.mu.Unlock()
-	s.aiState(w, pr.Key())
+		a.Findings = slices.Clone(a.Findings)
+		for i := range a.Findings {
+			if a.Findings[i].ID == r.PathValue("id") {
+				a.Findings[i].State = body.State
+			}
+		}
+	})
 }
 
-// Close cancels the AI reviews running and waits for them to end.
+// Close stops the AI reviews running and waits for them to end.
 func (s *Server) Close() {
 	s.ai.mu.Lock()
 	s.ai.closed = true
 	for _, a := range s.ai.byPR {
-		a.cancel()
+		if a.Status == aiRunning {
+			a.cancel()
+		}
 	}
 	s.ai.mu.Unlock()
 	s.ai.running.Wait()

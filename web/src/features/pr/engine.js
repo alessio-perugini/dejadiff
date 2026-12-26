@@ -31,6 +31,7 @@ import { hasSuggestion, hunkLines, insertSuggestion, lineDiff, splitSuggestions 
 import { textDiff } from '@/lib/textdiff';
 import { followed, linesWhere, revisionOf, spotNote } from '@/lib/threadspot';
 import { domCrumb } from './crumb-host';
+import { aiAct, aiButton, aiField, aiFindingBox, aiFindings, aiScope, drawAI, loadAI, openAI } from './ai.js';
 import { CODEOWNERS_PLACES, ownership as ownershipOf } from '@/lib/owners';
 import { keepSection, queueOf } from '@/features/repo/queue';
 import { cloneDialog, copyCheckout, EDITOR_NOTE, EDITORS, editorLink, launch, loadClone } from '@/lib/editor';
@@ -1393,7 +1394,8 @@ function renderPage(page) {
   // opens it, and a file, a revision or a commit picked from it with a
   // click, or l, folds it again (openPR). Beside the diff the fold changes
   // nothing (style.css).
-  page.side = el('aside', { class: 'sidebar pr-side folded' }, page.sideTabs, page.tree, page.timeline);
+  page.aiPanel = el('div', { class: 'ai-panel', id: 'side-ai', role: 'tabpanel', 'aria-labelledby': 'side-tab-ai' });
+  page.side = el('aside', { class: 'sidebar pr-side folded' }, page.sideTabs, page.tree, page.timeline, page.aiPanel);
   page.sideScroll = {};
   // The arrows, Home and End move the focus along the tabs, as tabs do;
   // Enter or Space shows the one with the focus.
@@ -1408,6 +1410,7 @@ function renderPage(page) {
   });
   rove(page.tree);
   rove(page.timeline);
+  rove(page.aiPanel);
   rove(page.threadPanel);
   page.bar = el('div', { class: 'bar' });
   // The description goes over the diff, in a card of its own that folds,
@@ -1695,6 +1698,7 @@ function renderHeader(page) {
           el('span', { class: 'muted' }, ` · ${plural(forced, 'force push', 'force pushes')}`))),
         latest?.effort && field('Review effort', effortChip(latest.effort, `r${latest.n} against its base`)),
         checks && field('Checks', checks),
+        page.ai && field('AI review', aiField(page)),
         // A review posted is done, and done recedes: a fact of the grid, with
         // its link, rather than a box over the diff.
         page.posted && field('Your review', el('a', { href: page.posted, target: '_blank', rel: 'noopener' }, 'Posted, see it on GitHub ↗')),
@@ -2122,6 +2126,9 @@ function renderSideTabs(page) {
   // the files.
   let shown = prefs.sideTab === 'threads' ? 'files' : prefs.sideTab;
   if (noFiles && shown === 'files') shown = 'revs';
+  // The AI review is of this pull request: the next one opens on what you
+  // picked of the others.
+  if (page.aiTab && !sel.stack) shown = 'ai';
   const tab = (id, label, n, title, disabled) => el('button', {
     class: 'ctl',
     type: 'button',
@@ -2149,18 +2156,34 @@ function renderSideTabs(page) {
   keepFocus(page.sideTabs, () => page.sideTabs.replaceChildren(...[
     tab('files', 'Files', page.fileCount, noFiles ? 'The Commits tab pairs commits: switch to Changes to list the files' : 'The files of the diff (gt)', noFiles),
     sel.stack ? tab('revs', 'Stack', stack?.members.length, 'The pull requests of the stack (gt)')
-      : tab('revs', 'Revisions', (pr.revisions || []).length, 'Every push of the pull request (gt)')]));
+      : tab('revs', 'Revisions', (pr.revisions || []).length, 'Every push of the pull request (gt)'),
+    !sel.stack && tab('ai', 'AI review', aiFindings(page).length || null, 'Have AI review the diff, follow it and go through its findings (gt)')].filter(Boolean)));
   showSideTab(page, shown);
 }
 
 // pickSideTab shows a tab of the left column and remembers it. Picked from
 // the keyboard, the focus goes on to its lit item, as h puts it there.
 function pickSideTab(page, id, focus) {
-  prefs.sideTab = id;
-  local.set('dejadiff:side-tab', id === 'files' ? null : id);
+  page.aiTab = id === 'ai';
+  if (!page.aiTab) {
+    prefs.sideTab = id;
+    local.set('dejadiff:side-tab', id === 'files' ? null : id);
+  }
   renderSideTabs(page);
   const item = focus && sideLit(page.side);
   if (item) focusItem(item);
+}
+
+// showSideAI shows the AI review in the left column, unfolded, on screen
+// where it stands above the diff. The diff of a stack has none.
+function showSideAI(page) {
+  if (page.sel?.stack) {
+    say('AI reviews one pull request: open one of the stack', true);
+    return;
+  }
+  page.side.classList.remove('folded');
+  pickSideTab(page, 'ai', false);
+  if (narrowNav.matches) page.side.scrollIntoView({ block: 'start' });
 }
 
 // showSideTab shows a tab of the left column, where it was scrolled to.
@@ -2170,6 +2193,8 @@ function showSideTab(page, id) {
   page.sideShown = id;
   page.tree.hidden = id !== 'files';
   page.timeline.hidden = id !== 'revs';
+  page.aiPanel.hidden = id !== 'ai';
+  drawAI(page);
   page.side.scrollTop = page.sideScroll[id] || 0;
   revealSelected(page);
   showPushes(page);
@@ -2179,7 +2204,7 @@ function showSideTab(page, id) {
 // and k step through: its files, its revisions and their commits, with the
 // line that unfolds the unchanged ones, the members of a stack. Its other
 // links, as "Whole pull request at r18" or "from here up", keep a stop each.
-const ROVING = '.tree-list a, a.rev-main, .commits a, .commits-more, .tf-item';
+const ROVING = '.tree-list a, a.rev-main, .commits a, .commits-more, .tf-item, .ai-item';
 
 // rove makes the links of a list one stop of Tab, the one with tabindex 0,
 // and moves that stop to the link the focus goes to; the keys reach the
@@ -3426,6 +3451,7 @@ async function load(page, rerender = false) {
   }
   page.content.replaceChildren(...parts.filter(Boolean));
   showFileCount(page, data.files ? data.files.length : null);
+  drawAI(page); // it names the diff shown
   if (!rerender) window.scrollTo({ top: 0 });
   else if (readingKey) scrollToFile([...page.content.querySelectorAll('section.file')].find((sec) => sec.fileKey === readingKey));
   // A thread sent to the diff from Conversations that brought this diff goes on to
@@ -4392,7 +4418,7 @@ function commentsOf(page, d, stack = false) {
   const { sel } = page;
   const head = stack ? null : reviewHead(page.pr);
   const right = Boolean(head) && d.to === head.sha;
-  if (!stack) page.aiDiff = { from: d.from, to: d.to };
+  if (!stack) page.aiDiff = aiScope(page, d.from, d.to);
   return {
     page,
     stack,
@@ -6686,7 +6712,7 @@ function pane() {
 // folded group of the tree stands in for its files with its head, which
 // Enter opens.
 function sideItems(side) {
-  const items = [...side.querySelectorAll('.tree li a, .tree li > details:not([open]) > summary, a.rev-main, .commits a, .commits-more, .saved-list a')].filter(shown);
+  const items = [...side.querySelectorAll('.tree li a, .tree li > details:not([open]) > summary, a.rev-main, .commits a, .commits-more, .saved-list a, .ai-item')].filter(shown);
   return items.length ? items : [...side.querySelectorAll('.side-toggle')];
 }
 
@@ -7643,205 +7669,20 @@ function revealFile(page, file) {
   else jumpTo(file);
 }
 
-// ---------- the AI review ----------
-//
-// Open Code Review, the ocr command, reviews the diff shown when asked in
-// its dialog, which says first where the code goes (aireview.go). It takes
-// minutes, on the server: the page asks how it goes while it is open. Each
-// finding shows under its line and in the dialog, for you to add to your
-// review, as a draft, or dismiss: none reaches GitHub otherwise.
-
-const aiFindings = (page) => page.ai?.findings || [];
-const aiPath = (page) => `${prPath(page.pr)}/ai-review`;
-let aiBox = null;
-
-// takeAI shows the AI review the server answered with, and asks again in a
-// while as long as it runs.
-function takeAI(page, ai) {
-  const was = JSON.stringify(aiFindings(page));
-  page.ai = ai;
-  clearTimeout(page.aiTimer);
-  if (current !== page) return;
-  if (ai.status === 'running') page.aiTimer = setTimeout(() => current === page && loadAI(page), 1500);
-  showAICount(page);
-  if (JSON.stringify(aiFindings(page)) !== was) drawReview(page);
-  if (aiBox?.page === page && aiBox.open) aiBox.draw();
-}
-
-// loadAI asks for the AI review of the pull request. One that runs is asked
-// for again after a failure too, as a restart of dejadiff ends it.
-async function loadAI(page) {
-  let ai;
-  try {
-    ai = await api(aiPath(page));
-  } catch (err) {
-    ai = { ...page.ai, status: page.ai?.status === 'running' ? 'failed' : page.ai?.status, error: err.message };
-  }
-  takeAI(page, ai);
-}
-
-// aiButton opens the dialog of the AI review, and counts its findings.
-function aiButton(page) {
-  page.aiButton = el('button', {
-    class: 'btn ai',
-    type: 'button',
-    'data-key': 'ai-review',
-    title: 'Review this diff with AI, by Open Code Review',
-    onclick: () => openAI(page),
-  });
-  showAICount(page);
-  return page.aiButton;
-}
-
-// SPARK_ICON is the AI review's mark: a big spark and a small one.
-const SPARK_ICON = glyph('<path d="M6.5 2 8 6.5 12.5 8 8 9.5 6.5 14 5 9.5.5 8 5 6.5ZM13 .5l.7 1.8 1.8.7-1.8.7L13 5.5l-.7-1.8-1.8-.7 1.8-.7Z"/>');
-
-function showAICount(page) {
-  if (!page.aiButton) return;
-  const n = aiFindings(page).length;
-  const running = page.ai?.status === 'running';
-  page.aiButton.replaceChildren(el('span', { class: 'spark', 'aria-hidden': 'true', html: SPARK_ICON }), ...countSummary(running ? 'AI review…' : 'AI review', n));
-  page.aiButton.setAttribute('aria-label', running ? 'AI review, running' : n ? `AI review, ${plural(n, 'finding')}` : 'AI review');
-}
-
-// aiFindingBox shows a finding, under its line or in the dialog, where run
-// acts on its buttons: the diff draws it as HTML without handlers.
-function aiFindingBox(page, f, run) {
-  const act = (name, label, title) => el('button', { class: 'btn small ctl', type: 'button', 'data-act': name, 'data-key': `ai-${name}:${f.id}`, title, onclick: run && (() => run(name)) }, label);
-  const start = f.startLine || f.line;
-  const original = f.line && f.blob && hasSuggestion(f.body) ? aiLines(page, f, start) : null;
-  return el('div', { class: 'comment-draft ai-finding', 'data-ai': f.id },
-    el('div', { class: 'draft-head' }, el('span', { class: 'tag' }, 'AI'), el('span', {}, f.line ? upFirst(linesWhere(f.startLine, f.line)) : 'The file'), el('span', { class: 'spacer' }),
-      run && f.line && act('goto', 'Show', 'Go to its line in the diff'),
-      act('add', 'Add to review', 'Make it a draft of your review, to edit and post with it'),
-      act('dismiss', 'Dismiss', 'Take it off')),
-    el('div', { class: 'draft-body' }, withCode(f.body, original)));
-}
-
-// aiLines are the lines a finding's suggestion replaces, null until read:
-// the findings draw again once they are.
-function aiLines(page, f, start) {
-  const lines = (page.aiLines ||= new Map());
-  if (!lines.has(f.id)) {
-    lines.set(f.id, null);
-    const q = new URLSearchParams({ rev: page.ai.to, path: f.path, start: String(start), count: String(f.line - start + 1) });
-    api(`${prPath(page.pr)}/lines?${q}`).then((got) => {
-      lines.set(f.id, got.lines.map((l) => l.replace(/\r$/, '')));
-      f.read = true; // the diff draws a note again only when it changed
-      if (current === page) drawReview(page);
-      if (aiBox?.page === page && aiBox.open) aiBox.draw();
-    }, () => {});
-  }
-  return lines.get(f.id);
-}
-
-// aiAct runs a button of a finding: Add to review makes it a draft on its
-// lines, or on its file when GitHub takes no comment on them.
-async function aiAct(page, id, act) {
-  const f = aiFindings(page).find((x) => x.id === id);
-  if (!f || page.aiBusy) return;
-  if (act === 'goto') {
-    aiBox?.close();
-    if (page.roomOpen) setRoom(page, false);
-    const section = [...page.content.querySelectorAll('section.file')].find((s) => s.newPath === f.path);
-    if (section?.reveal) section.reveal((body) => body.revealDraft?.(f) || say(`Line ${f.line} of ${f.path} is not in the diff shown`, true));
-    else say(`${f.path} is not in the diff shown`, true);
-    return;
-  }
-  page.aiBusy = true;
-  const draft = (body) => api(`${prPath(page.pr)}/drafts`, { method: 'POST', body });
-  try {
-    if (act === 'add') {
-      let review;
-      try {
-        review = await draft(f.line ? { path: f.path, startLine: f.startLine, line: f.line, side: 'RIGHT', blob: f.blob, body: f.body } : { path: f.path, body: f.body });
-      } catch (err) {
-        if (!f.line || !/not in (one hunk of )?the pull request's diff/.test(err.message)) throw err;
-        // A suggestion replaces the lines commented on: on a file, it is code to read.
-        review = await draft({ path: f.path, body: `${upFirst(linesWhere(f.startLine, f.line))}: ${f.body.replace(/^(`{3,})suggestion$/m, '$1')}` });
-        say('GitHub takes no comment on those lines: added on the file');
-      }
-      takeReview(page, review);
-    }
-    takeAI(page, await api(`${aiPath(page)}/findings/${encodeURIComponent(id)}`, { method: 'DELETE' }));
-    showReview(page);
-  } catch (err) {
-    alert(`Could not ${act === 'add' ? 'add the finding to your review' : 'dismiss the finding'}: ${err.message}`);
-  } finally {
-    page.aiBusy = false;
-  }
-}
-
-// openAI opens the dialog of the AI review: what it sends where and Start,
-// how it goes and Cancel, or its findings.
-function openAI(page) {
-  if (!aiBox) {
-    aiBox = el('dialog', { class: 'review-box ai-box pr-pop', 'aria-label': 'AI review', onclick: (e) => e.target === aiBox && aiBox.close() });
-    document.body.append(aiBox);
-  }
-  let failed = '';
-  const call = async (method, body) => {
-    failed = '';
-    try {
-      takeAI(page, await api(aiPath(page), { method, body }));
-    } catch (err) {
-      failed = err.message;
-      if (aiBox.page === page) aiBox.draw();
-    }
-  };
-  const link = el('a', { href: 'https://open-codereview.ai/', target: '_blank', rel: 'noreferrer' }, 'Open Code Review');
-  const button = (key, label, onclick, primary) => el('button', { class: `btn ${primary ? 'primary' : 'ctl'}`, type: 'button', 'data-key': `ai:${key}`, onclick }, label);
-  const list = () => {
-    const byFile = new Map();
-    for (const f of aiFindings(page)) byFile.set(f.path, [...(byFile.get(f.path) || []), f]);
-    return el('div', { class: 'review-drafts' }, [...byFile].sort(([a], [b]) => a.localeCompare(b)).map(([path, found]) => el('section', { class: 'review-file' },
-      el('h4', {}, el('code', {}, path)),
-      found.sort((a, b) => (a.line || 0) - (b.line || 0)).map((f) => aiFindingBox(page, f, (act) => aiAct(page, f.id, act))))));
-  };
-  const parts = () => {
-    const ai = page.ai || {};
-    const start = (label) => {
-      const b = button('start', label, () => call('POST', page.aiDiff), true);
-      b.disabled = !page.aiDiff;
-      return b;
-    };
-    const error = failed || ai.error;
-    const wrong = error && el('p', { class: 'error small ai-error', role: 'alert' }, error);
-    if (ai.status === 'running') {
-      return [el('p', { role: 'status' }, 'Reviewing: it takes a few minutes, and goes on if you close this.'),
-        ai.progress && el('p', { class: 'muted small ai-progress' }, ai.progress), wrong,
-        [button('cancel', 'Cancel review', () => call('DELETE')), button('close', 'Close', () => aiBox.close())]];
-    }
-    const sends = el('p', { class: 'muted small' }, link, ' sends the diff shown, and the files of the repository its model asks to read, to the model provider you set in it. '
-      + 'Nothing is posted to GitHub: the findings show here and under their lines, to add to your review or dismiss.');
-    const nowhere = !page.aiDiff && el('p', { class: 'small' }, 'Open a diff of files, as the Changes tab of one pull request, to review it.');
-    if (!ai.installed) {
-      return [sends, el('p', {}, 'It is not installed where dejadiff runs. Install it and set its model provider, then come back:'),
-        el('pre', { class: 'ai-install' }, 'npm install -g @alibaba-group/open-code-review\nocr config provider'), wrong,
-        [button('retry', 'Check again', () => call('GET')), button('close', 'Close', () => aiBox.close())]];
-    }
-    if (!ai.status || ai.status === 'failed') {
-      return [sends, nowhere, wrong, [button('close', 'Close', () => aiBox.close()), start(ai.status ? 'Try again' : 'Start review')]];
-    }
-    const n = aiFindings(page).length;
-    const rev = (page.pr.revisions || []).find((r) => r.sha === ai.to);
-    const facts = [`Reviewed ${rev ? `r${rev.n}` : short(ai.to)}`, [ai.provider, ai.model].filter(Boolean).join(' '), ai.files && plural(ai.files, 'file'),
-      ai.tokens && plural(ai.tokens, 'token'), ai.elapsed].filter(Boolean).join(' · ');
-    return [el('p', { class: 'muted small' }, facts), wrong,
-      n ? list() : el('p', {}, ai.message || 'No findings left.'), nowhere,
-      [button('clear', 'Clear', () => call('DELETE')), start('Review again'), button('close', 'Close', () => aiBox.close())]];
-  };
-  aiBox.page = page;
-  aiBox.draw = () => {
-    const scroll = aiBox.firstElementChild?.scrollTop || 0;
-    const all = parts();
-    keepFocus(aiBox, () => aiBox.replaceChildren(el('div', { class: 'review-body' }, el('h2', {}, 'AI review'), all.slice(0, -1),
-      el('div', { class: 'review-actions' }, el('span', { class: 'spacer' }), all.at(-1)))));
-    aiBox.firstElementChild.scrollTop = scroll;
-  };
-  aiBox.draw();
-  if (!aiBox.open) aiBox.showModal();
-  loadAI(page);
+// jumpToFile shows a file of the diff, and in it the line of a finding when
+// one is given, then runs then with it; the focus stays where it is. It
+// tells whether the diff has the file.
+function jumpToFile(page, path, finding, then) {
+  const section = [...page.content.querySelectorAll('section.file')].find((s) => s.newPath === path);
+  if (!section) return false;
+  if (narrowNav.matches) page.side.classList.add('folded');
+  if (section.reveal) {
+    section.reveal((body) => {
+      if (finding?.line) body.revealDraft?.(finding, false);
+      then?.(section);
+    }, false);
+  } else scrollToFile(section);
+  return true;
 }
 
 export const keyActions = {
@@ -7915,7 +7756,6 @@ const setViewedQueue = (p) => {
   viewedQueue = p;
 };
 export {
-  aiAct,
   again,
   api,
   openLine,
@@ -7952,6 +7792,20 @@ export {
   markFile,
   menu,
   noteHTML,
+  countSummary,
+  jumpToFile,
+  openReview,
+  renderHeader,
+  renderSideTabs,
+  revByN,
+  revName,
+  setRoom,
+  short,
+  showReview,
+  showSideAI,
+  takeReview,
+  upFirst,
+  withCode,
   num,
   openComposer,
   ownerGroups,

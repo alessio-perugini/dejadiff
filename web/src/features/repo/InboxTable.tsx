@@ -1,10 +1,12 @@
-import { AlarmClock, ArrowRight, ChevronRight, Layers, MessageSquare, MessageSquareReply } from 'lucide-react';
+import { AlarmClock, ArrowRight, ChevronRight, Layers, LoaderCircle, MessageSquare, MessageSquareReply, Sparkles } from 'lucide-react';
 import { type MouseEvent, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { GitHubAvatar } from '@/components/avatar';
 import { CIIcon, EffortBadge, JiraChips, LabelChip, LiveDot, MergeChips, PRTitle } from '@/components/pr-bits';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { aiHref, aiKey, aiWanted, useAIReviews } from '@/features/shell/aireviews';
+import { aiSays, type AITone } from '@/lib/aireview';
 import { api, prPath } from '@/lib/api';
 import { blockerLine, type FailedCheck, firstFailed } from '@/lib/blocker';
 import { NO_ESTIMATE, sinceHolds } from '@/lib/effort';
@@ -209,6 +211,37 @@ function WaitingBadge({ n }: { n: number }) {
       <MessageSquareReply className="size-3.5" />
       <span aria-hidden="true">{num(n)}</span>
     </span>
+  );
+}
+
+// AIChip says how the AI review of a pull request goes while it runs, has
+// findings that wait for you or ended badly, as a link to it: one with
+// nothing left to do is not the list's to tell.
+const AI_CHIP: Partial<Record<AITone, string>> = {
+  info: 'border-info/30 bg-info/10 text-info',
+  violet: 'border-violet/30 bg-violet/10 text-violet',
+  danger: 'border-danger/30 bg-danger/10 text-danger',
+  warning: 'border-warning/40 bg-warning/10 text-warning',
+};
+function AIChip({ owner, repo, number }: { owner: string; repo: string; number: number }) {
+  const key = aiKey({ owner, repo, number });
+  const a = useAIReviews().find((x) => aiKey(x) === key);
+  if (!a) return null;
+  const [says, tone] = aiSays(a);
+  const text = a.status === 'running' ? `AI reviewing${a.total ? ` ${a.done || 0}/${a.total}` : ''}`
+    : a.open ? `AI: ${plural(a.open, 'finding')}` : a.status === 'done' ? (a.seen ? '' : 'AI: no findings') : `AI review ${a.status}`;
+  if (!text || a.status === 'cancelled') return null;
+  return (
+    <a
+      href={aiHref(a)}
+      tabIndex={-1}
+      onClick={() => aiWanted.set(key)}
+      title={`AI review of ${a.label || 'its diff'}: ${says}${a.newer ? `. r${a.newer} was pushed since` : ''}`}
+      className={cn('inline-flex h-[18px] shrink-0 items-center gap-1 rounded border px-1.5 text-[11px] font-medium tabular-nums hover:underline', AI_CHIP[tone] || 'border-border bg-muted')}
+    >
+      {a.status === 'running' ? <LoaderCircle className="size-3 animate-spin" aria-hidden="true" /> : <Sparkles className="size-3" aria-hidden="true" />}
+      {text}
+    </a>
   );
 }
 
@@ -505,6 +538,7 @@ function InboxRow({ row: { sum, tracked, sync, seenNow }, o }: { row: Row; o: Ro
               </span>
             )}
             {sum.asks && sum.askedAt && <AskedAge asks={sum.asks} at={sum.askedAt} shortText={Boolean(asksShown)} />}
+            <AIChip owner={o.owner} repo={o.repo} number={sum.number} />
             <MergeChips decision={sum.reviewDecision} mergeable={sum.mergeable} />
             <WaitingBadge n={sum.waiting || 0} />
             {sum.stale && <IdleChip at={sum.updatedAt} />}

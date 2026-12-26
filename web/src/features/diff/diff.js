@@ -45,7 +45,6 @@ import {
   compare,
   current,
   diffParams,
-  aiAct,
   draftAct,
   draftItem,
   draftsOf,
@@ -116,6 +115,7 @@ import {
   when,
   setViewedQueue,
 } from '@/features/pr/engine.js';
+import { aiAct, aiFindingBox, aiFindings } from '@/features/pr/ai.js';
 
 // ---------- diff rendering ----------
 //
@@ -1734,7 +1734,10 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
   // shape, not the accent; the row's title says it in words.
   const notesTag = () => {
     const c = reviewCount();
-    return c?.n > 0 && el('span', { class: `notes${c.drafts ? ' mine' : ''}`, 'aria-hidden': 'true' }, num(c.n));
+    const ai = c ? aiFindings(comments.page).filter((a) => a.path === f.new).length : 0;
+    if (!c?.n && !ai) return null;
+    return el('span', { class: 'notes-tags', 'aria-hidden': 'true' }, ai > 0 && el('span', { class: 'ai-n', title: plural(ai, 'finding of the AI review', 'findings of the AI review') }, `✦${num(ai)}`),
+      c.n > 0 && el('span', { class: `notes${c.drafts ? ' mine' : ''}` }, num(c.n)));
   };
   const notesLine = () => {
     const c = reviewCount();
@@ -1883,7 +1886,9 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
           if (d) section.reveal((shown) => shown.revealDraft?.(d) || openComposer(comments.page, { draft: d }));
           return;
         }
-        if (!threadAct(comments.page, button)) draftAct(comments.page, button.closest('[data-draft]')?.dataset.draft, button.dataset.act);
+        const ai = button.closest('[data-ai]')?.dataset.ai;
+        if (ai) aiAct(comments.page, ai, button.dataset.act);
+        else if (!threadAct(comments.page, button)) draftAct(comments.page, button.closest('[data-draft]')?.dataset.draft, button.dataset.act);
       },
     });
     depsBox = f.deps ? el('div', { class: 'file-deps' }) : null;
@@ -1927,6 +1932,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
         'aria-expanded': String(all),
         title: `${all ? 'Hide them again' : 'Show them in this file'}: the View menu picks the review threads the files show`,
       }, all ? `Hide ${hiddenText(hidden)}` : `${hiddenText(hidden)} hidden · Show`)] : []),
+      ...aiFindings(page).filter((a) => a.path === f.new && !(a.line && a.blob === f.blob && comments.builtin && (body?.drawsLine?.(a) ?? true))).map((a) => aiFindingBox(page, a)),
       ...(others.length ? [el('ul', { class: 'draft-list' }, others.map((d) => draftItem(page, d, under(d))))] : [])), section);
   };
   // showNotes counts the review comments again on the file's row of the
@@ -1935,7 +1941,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
   const showNotes = () => {
     if (!li) return;
     const a = li.firstChild;
-    a.querySelector(':scope > .notes')?.remove();
+    a.querySelector(':scope > .notes-tags')?.remove();
     const tag = notesTag();
     if (tag) a.querySelector(':scope > .fstat').before(tag);
     a.title = rowTitle(li.classList.contains('viewed'));
@@ -2261,13 +2267,13 @@ function renderBody(body, f, res, near, moves, fetchLines, comments, gitHubLine)
   // revealDraft draws the chunk a draft's line is in, or an AI finding's, if
   // the diff draws that line, scrolls to it under it and gives its first
   // button the focus. It tells whether it did.
-  body.revealDraft = (d) => {
+  body.revealDraft = (d, focus = true) => {
     const box = boxes[draftChunk(d)];
     box?.onNear(true);
     const draft = box?.querySelector(`[data-draft="${CSS.escape(d.id)}"], [data-ai="${CSS.escape(d.id)}"]`);
     if (!draft) return false;
     scrollToLine(draft.closest('tr'));
-    draft.querySelector('[data-act]').focus({ preventScroll: true });
+    if (focus) draft.querySelector('[data-act]').focus({ preventScroll: true });
     return true;
   };
   // redrawNotes draws the chunks on screen again when what goes under the

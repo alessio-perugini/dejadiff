@@ -54,7 +54,7 @@ GH_TOKEN=$(gh auth token) docker run -d --name dejadiff -e GH_TOKEN \
 or, with the `compose.yaml` here, `export GH_TOKEN=$(gh auth token)` (in
 PowerShell `$env:GH_TOKEN = gh auth token`) and `docker compose up -d`.
 Compose reads the token for every command, `logs` and `down` too, so set it
-again in a new shell. The image, on Alpine, has git, difftastic and delta,
+again in a new shell. The image, on Alpine, has git, difftastic, delta and `ocr`,
 keeps its data in the `dejadiff-data` volume and runs dejadiff under tini,
 which reaps the processes git leaves behind. Publish the port on
 `127.0.0.1` only, as above, for the reason `-addr` stays on loopback. Flags
@@ -62,6 +62,28 @@ after the image name add to the image's own
 (`docker run … dejadiff -poll 0`). Compose passes `DEJADIFF_JIRA_URL` and
 `DEJADIFF_JIRA_PROJECTS` from your shell or `.env`, when set. A bind mount of a host directory as
 `/data` needs `--user "$(id -u):$(id -g)"` to write to it.
+
+The AI review needs a model provider, set once in the container and kept in
+the `dejadiff-data` volume, under `/data/ocr`; the image has no key. Set it
+there, with the container's name or id for `docker exec`:
+
+```sh
+docker compose exec dejadiff ocr config provider
+```
+
+or copy the settings `ocr` has on your computer, its key included:
+
+```sh
+docker compose exec -T dejadiff sh -c 'umask 077; mkdir -p /data/ocr; cat > /data/ocr/config.json' < ~/.opencodereview/config.json
+```
+
+It is a copy: a change on your computer needs copying again. An
+`api_key_cmd` runs in the container, which has no password manager: use a
+key there. `ai-models.json`, if you have one, goes to `/data` the same way.
+A model on your computer, as Ollama's, is at `http://host.docker.internal`
+rather than `localhost`, and must listen on more than loopback; with
+`docker run` on Linux add `--add-host host.docker.internal:host-gateway`,
+which Compose has.
 
 `docker buildx build --platform linux/amd64,linux/arm64 -t dejadiff .`
 builds the image for both: Go cross-compiles, but installing the other
@@ -850,7 +872,8 @@ builder that keeps multi-platform images.
   and after a push the tab says which revision it was about and links to
   what changed since. The last review of each pull request is kept across
   restarts; one that dejadiff was stopped in the middle of says it was
-  interrupted, and starts over. The Docker image does not include `ocr`.
+  interrupted, and starts over. The Docker image has `ocr`: see
+  [In a container](#in-a-container) for its settings.
 - **Review effort**: how long a careful review takes, from XS (a quick look,
   up to 50 lines) through S (200), M (400, one sitting) and L (1,200, half a
   day) to XL. It counts added lines, removed lines at half and a minute a

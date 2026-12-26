@@ -131,6 +131,7 @@ const PROVIDER = /provider|api[ _-]?key|unauthori[sz]ed|forbidden|\b40[13]\b|mod
 // aiFix says what to do about an error of ocr, and the command for it when
 // there is one.
 export function aiFix(error: string): { text: string; command?: string; model?: boolean } {
+  if (/no valid LLM endpoint|is set but not configured|no api_key/i.test(error)) return { text: 'ocr has no model provider set, or no key for it. Set it in a terminal, then try again:', command: 'ocr config provider' };
   if (NO_MODEL.test(error)) return { text: 'The model provider does not answer for this model. Choose another one.', model: true };
   if (PROVIDER.test(error)) return { text: 'It looks like the model provider. Test the connection in a terminal, then try again:', command: 'ocr llm test' };
   if (/time[d ]?out|deadline/i.test(error)) return { text: 'The model took too long to answer. Try again, or review a smaller diff, as one push or one commit.' };

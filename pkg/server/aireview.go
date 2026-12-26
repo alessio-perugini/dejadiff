@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -149,6 +150,19 @@ func newerRevision(pr tracker.PR, sha string) int {
 	return 0
 }
 
+// containerShell runs a command in the container dejadiff runs in, by its id,
+// which Docker gives it as its host name; empty outside one.
+func containerShell() string {
+	if os.Getenv("DEJADIFF_CONTAINER") == "" {
+		return ""
+	}
+	id, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+	return "docker exec -it " + id
+}
+
 // aiState answers with the AI review of a pull request, whether ocr is
 // installed, and the revision pushed since, if any.
 func (s *Server) aiState(w http.ResponseWriter, pr tracker.PR) {
@@ -161,8 +175,10 @@ func (s *Server) aiState(w http.ResponseWriter, pr tracker.PR) {
 	writeJSON(w, http.StatusOK, struct {
 		Installed bool `json:"installed"`
 		Newer     int  `json:"newer,omitempty"`
+		// Shell is what goes before a command of ocr the page tells to run.
+		Shell string `json:"shell,omitempty"`
 		aiReview
-	}{ocr.Installed(), newerRevision(pr, state.To), state})
+	}{ocr.Installed(), newerRevision(pr, state.To), containerShell(), state})
 }
 
 // aiProviders lists the model providers set in ocr, for the page to offer.

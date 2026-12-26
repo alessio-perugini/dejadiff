@@ -149,6 +149,7 @@ function modelField(page) {
   return el('div', { class: 'ai-model' },
     el('span', { class: 'ai-label' }, 'Model'), page.aiPicker,
     el('p', { class: 'muted small' }, 'The code goes to ', provider ? [el('b', {}, provider.title || provider.name), provider.host && ` (${provider.host})`] : 'the provider set in ocr', '.'),
+    !list.length && !page.aiProvidersError && [el('p', { class: 'small' }, 'No provider is set in ocr yet. Set one in a terminal, then open this tab again:'), command(ocrCommand(page, 'ocr config provider'))],
     page.aiProvidersError && el('p', { class: 'error small' }, `Could not read the models set in ocr: ${page.aiProvidersError}`));
 }
 
@@ -318,6 +319,9 @@ const button = (key, label, onclick, { primary, title, disabled } = {}) => el('b
 }, label);
 const command = (text) => el('div', { class: 'ai-command' }, el('code', {}, text),
   el('button', { class: 'btn small ctl', type: 'button', 'data-key': `ai:copy:${text}`, title: 'Copy the command', onclick: () => navigator.clipboard.writeText(text).then(() => say('Copied'), () => say('Could not copy it', true)) }, 'Copy'));
+// ocrCommand is a command of ocr as it runs where dejadiff does, in its
+// container too.
+const ocrCommand = (page, text) => (page.ai?.shell ? `${page.ai.shell} ${text}` : text);
 const head = (icon, title, ...more) => el('div', { class: 'ai-head' }, icon, el('h3', {}, title), more);
 const mark = (glyph, tone) => el('span', { class: `ai-mark t-${tone}`, 'aria-hidden': 'true' }, glyph);
 const fold = (key, title, ...body) => el('details', { class: 'ai-fold', 'data-fold': key }, el('summary', {}, title), body);
@@ -487,7 +491,7 @@ function stoppedPanel(page) {
   return [
     head(mark(glyph, tone), title), facts(page),
     ai.status === 'interrupted' && el('p', {}, 'dejadiff stopped while it ran.'),
-    fix && [el('p', { class: 'ai-problem' }, problem(ai.error || '')), el('p', {}, fix.text), fix.command && command(fix.command)],
+    fix && [el('p', { class: 'ai-problem' }, problem(ai.error || '')), el('p', {}, fix.text), fix.command && command(ocrCommand(page, fix.command))],
     total > 0 && el('p', { class: 'muted small' }, `It had reviewed ${num(files.filter((f) => f.state === 'done').length)} of ${plural(total, 'file')}. A new review starts over.`),
     aiDiffModel(page),
     el('div', { class: 'ai-foot' }, fix?.model && button('other', 'Choose another model', (e) => {

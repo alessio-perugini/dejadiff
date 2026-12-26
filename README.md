@@ -123,7 +123,8 @@ dejadiff runs on Linux, macOS 13+ and Windows 10+, on amd64 and arm64.
 
 ### With Docker
 
-The image includes git, difftastic and delta.
+The image includes git, difftastic, delta and `ocr`, for the AI review. That
+needs a model provider, [set once in the container](docs/manual.md#in-a-container).
 
 ```sh
 export GH_TOKEN=$(gh auth token)

@@ -35,6 +35,7 @@ test('elapsed, stepWords and errors read as words', () => {
   const refused = 'Error: POST "https://ai.example/v1/chat/completions": 400 Bad Request {"type":"invalid_request_error","message":"Invalid publisher model: \'a/b\'."}';
   assert.equal(problem(refused), "Invalid publisher model: 'a/b'. (400 Bad Request)");
   assert.equal(aiFix(refused).model, true);
+  assert.equal(aiFix('Error: no valid LLM endpoint configured; one of OCR_LLM_URL').command, 'ocr config provider');
 });
 
 test('aiChosen drops a choice ocr no longer takes', () => {

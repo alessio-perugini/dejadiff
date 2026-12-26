@@ -482,7 +482,7 @@ function diffView(page, d, { viewed, previous = new Map(), what, conflicts = [],
   // The foot says what the diff dims and what Hide comments left out: the
   // files that change nothing but comments, which the list does not have,
   // and the ones it keeps for a rename or a mode alone, without a line.
-  const bare = d.files.filter((f) => f.commentLines > 0 && f.additions + f.deletions === 0).length;
+  const bare = d.files.filter((f) => f.commentLines > 0 && f.add + f.del === 0).length;
   const foot = [
     moved > 0 && el('div', {}, `${num(moved)} moved ${moved === 1 ? 'line' : 'lines'} dimmed`),
     d.commentOnly > 0 && el('div', { title: 'Hide comments leaves out the files that change nothing but comments and blank lines: :set comments, or the View menu, shows them' },
@@ -2196,7 +2196,7 @@ function renderBody(body, f, res, near, moves, fetchLines, comments, gitHubLine)
       row.querySelectorAll('button').forEach((b) => { b.disabled = false; });
       return;
     }
-    got.lines.forEach((s, k) => model.texts.set(start + k, { s, i: model.lines.push(` ${s}`) - 1 }));
+    got.lines.forEach((s, k) => model.texts.set(start + k, { s, o: got.old?.[k], i: model.lines.push(` ${s}`) - 1 }));
     if (act === 'up') gap.hi = start - 1;
     else gap.lo = start + got.lines.length;
     // The end of the file is known once a line of it is asked for.
@@ -2236,10 +2236,17 @@ function renderBody(body, f, res, near, moves, fetchLines, comments, gitHubLine)
   // one for the end of the file. A line of a hunk is in the last chunk
   // starting at or before it on its side: a chunk knows where it starts,
   // not every line.
+  // newLine is the number on the new side of a line of the old one in a gap:
+  // as the server numbered the lines shown, or by the gap's own shift.
+  const newLine = (gap, line) => {
+    for (const [n, shown] of model.texts) if (shown.o === line) return n;
+    const n = line - gap.delta;
+    return model.texts.get(n)?.o === undefined ? n : NaN;
+  };
   const draftChunk = (d) => {
     const left = d.side === 'LEFT';
     for (const [key, gap] of model.gaps) {
-      const n = left ? d.line - gap.delta : d.line;
+      const n = left ? newLine(gap, d.line) : d.line;
       if (n < gap.first || n > gap.last) continue;
       if (!model.texts.has(n)) return -1;
       return key === 'tail' ? boxes.length - 1 : model.chunks.findIndex((chunk) => !chunk.slice && chunk.from <= Number(key) && Number(key) < chunk.to);
@@ -2609,8 +2616,10 @@ async function drawDeps(box, f, fetchDeps) {
 
 // lineSource is how the lines of a file are fetched for its expanders: from
 // the new side, since the lines a gap leaves out are the same on both sides.
+// While Hide comments leaves changes out, a gap may hide lines one side has
+// not: the server then numbers them on the old side too.
 function lineSource(page, d) {
-  return (f, start, count) => api(`${prPath(page.pr)}/lines?${new URLSearchParams({ rev: d.to, path: f.new, start, count })}`);
+  return (f, start, count) => api(`${prPath(page.pr)}/lines?${new URLSearchParams({ rev: d.to, path: f.new, start, count, ...(f.commentLines > 0 && { old: f.oldBlob, new: f.blob }) })}`);
 }
 
 // ---------- files as they look ----------
@@ -2826,14 +2835,14 @@ function revealedRows(model, from, to, delta) {
   for (let n = from; n <= to; n++) {
     const shown = model.texts.get(n);
     if (!shown) continue;
-    const { s, i } = shown;
+    const { s, i, o = n + delta } = shown;
     let tokens;
     if (model.lang) {
       const [t, next] = syntax.lex(model.lang, s.length > LEX_LINE ? s.slice(0, LEX_LINE) : s, state);
       tokens = t;
       state = s.length > LEX_LINE ? null : next;
     }
-    ctx.push({ o: n + delta, n, s, i, tk: tokens, tko: tokens });
+    ctx.push({ o, n, s, i, tk: tokens, tko: tokens });
   }
   return model.split ? splitRows({ ctx }, notesUnder(model)) : unifiedRows({ ctx }, notesUnder(model));
 }
@@ -2895,7 +2904,7 @@ function codeCell(l, html) {
 // (data-n), from either of its numbers.
 function unifiedRows(b, note) {
   if (b.ctx) {
-    return b.ctx.map((l) => `<tr><td class="ln" data-n="${l.n}">${l.o}</td><td class="ln" data-n="${l.n}">${l.n}</td><td class="code">${lineHTML(l.s, l.i, l.tk)}${nonl(l)}</td></tr>`
+    return b.ctx.map((l) => `<tr><td class="ln" data-n="${l.n}">${l.o || ''}</td><td class="ln" data-n="${l.n}">${l.n}</td><td class="code">${lineHTML(l.s, l.i, l.tk)}${nonl(l)}</td></tr>`
       + (note ? note(`L${l.o}`) + note(`R${l.n}`) : '')).join('');
   }
   const [dels, adds] = highlight(b);
@@ -2905,7 +2914,7 @@ function unifiedRows(b, note) {
 
 function splitRows(b, note) {
   if (b.ctx) {
-    return b.ctx.map((l) => `<tr><td class="ln" data-n="${l.n}">${l.o}</td><td class="code">${lineHTML(l.s, l.i, l.tko)}${nonl(l)}</td>`
+    return b.ctx.map((l) => `<tr><td class="ln" data-n="${l.n}">${l.o || ''}</td><td class="code">${lineHTML(l.s, l.i, l.tko)}${nonl(l)}</td>`
       + `<td class="ln" data-n="${l.n}">${l.n}</td><td class="code">${lineHTML(l.s, l.i, l.tk)}${nonl(l)}</td></tr>${note ? note(`L${l.o}`) + note(`R${l.n}`) : ''}`).join('');
   }
   const EMPTY = '<td class="ln empty"></td><td class="code empty"></td>';

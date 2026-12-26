@@ -25,12 +25,15 @@ func TestLand(t *testing.T) {
 		Methods: []string{"SQUASH", "REBASE"}, Default: "SQUASH", CanUpdate: true, CanAutoMerge: true}
 	autoOn := open
 	autoOn.AutoMerge = "REBASE"
+	merged, updated := open, open
+	merged.State, updated.CanUpdate = "MERGED", false
 	tests := []struct {
 		name      string
 		method    string // of the request to dejadiff
 		path      string // under /api/prs/o/r/
 		body      string
 		autoMerge string // GitHub's autoMergeRequest, null when empty
+		lost      bool   // GitHub does not answer after the mutation
 		refusal   string // GitHub's errors to the mutation, none for its success
 		wantSent  string // the mutation's call, none for no mutation
 		wantVars  map[string]any
@@ -54,6 +57,18 @@ func TestLand(t *testing.T) {
 			name: "update the branch by a rebase", method: http.MethodPost, path: "1/update-branch", body: `{"method":"REBASE","head":"` + head + `"}`,
 			wantSent: "updatePullRequestBranch(input: {pullRequestId: $id, updateMethod: $method, expectedHeadOid: $head})",
 			wantVars: map[string]any{"id": "PR_1", "method": "REBASE", "head": head}, wantCode: http.StatusOK, want: open,
+		},
+		{
+			name: "a merge stands though the state after cannot be read", method: http.MethodPost, path: "1/merge", body: `{"method":"SQUASH","head":"` + head + `"}`,
+			lost: true, wantSent: "mergePullRequest(", wantCode: http.StatusOK, want: merged,
+		},
+		{
+			name: "auto-merge stands though the state after cannot be read", method: http.MethodPost, path: "1/merge", body: `{"method":"REBASE","head":"` + head + `","auto":true}`,
+			lost: true, wantSent: "enablePullRequestAutoMerge(", wantCode: http.StatusOK, want: autoOn,
+		},
+		{
+			name: "an update stands though the state after cannot be read", method: http.MethodPost, path: "1/update-branch", body: `{"method":"MERGE","head":"` + head + `"}`,
+			lost: true, wantSent: "updatePullRequestBranch(", wantCode: http.StatusOK, want: updated,
 		},
 		{
 			name: "a head that moved is refused with GitHub's message", method: http.MethodPost, path: "1/merge", body: `{"method":"SQUASH","head":"` + head + `"}`,
@@ -81,6 +96,9 @@ func TestLand(t *testing.T) {
 			var sent []string
 			gh := fakeGitHub(t, func(query string, vars map[string]any) string {
 				if strings.HasPrefix(query, "query") {
+					if tt.lost && len(sent) > 0 {
+						return `{"errors":[{"message":"Something went wrong"}]}`
+					}
 					return state(cmp.Or(tt.autoMerge, "null"))
 				}
 				sent = append(sent, query)

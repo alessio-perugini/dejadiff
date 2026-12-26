@@ -284,8 +284,13 @@ func (r *Repo) fetchSplit(ctx context.Context, shas []string, missing map[string
 	return r.fetchSplit(ctx, shas[len(shas)/2:], missing)
 }
 
+// stalled is how many seconds a fetch waits on a connection that brings
+// nothing: git waits forever by itself, and a sync holds the others up. A
+// server that is slow to answer sends a few bytes now and then meanwhile.
+var stalled = 120
+
 func (r *Repo) fetch(ctx context.Context, shas []string) error {
-	_, err := r.run(ctx, nil, nil, append([]string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin"}, shas...)...)
+	_, err := r.run(ctx, nil, nil, append([]string{"-c", "http.lowSpeedLimit=1", "-c", fmt.Sprintf("http.lowSpeedTime=%d", stalled), "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin"}, shas...)...)
 	return err
 }
 

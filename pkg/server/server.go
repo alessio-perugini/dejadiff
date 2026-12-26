@@ -131,7 +131,8 @@ func (s *Server) Handler() http.Handler {
 // writes without a JSON content type (cross-site form posts), since the API
 // acts with the user's GitHub token. Names under .localhost count as loopback:
 // browsers resolve them there without asking DNS (RFC 6761), so a page can
-// name dejadiff, say dejadiff.localhost, for tools that group by host.
+// name dejadiff, say dejadiff.localhost, for tools that group by host. No
+// other page may frame it, or it could have the user click its buttons unseen.
 func localOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
@@ -147,6 +148,8 @@ func localOnly(next http.Handler) http.Handler {
 			http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
 			return
 		}
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -753,14 +756,7 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 		row.AskedAt = askedAt(sum, row.Asks, filter.me)
 		row.Status = prStatus(sum, row.Tracked, filter.me, row.Asks)
 		row.Stale = filter.idle(sum, row.Status == "snoozed", time.Now())
-		if row.Status == "mine" && listed {
-			var owners []string
-			if row.Tracked != nil {
-				owners = row.Tracked.CodeOwners
-			}
-			b := blocker(sum, owners)
-			row.Blocker = &b
-		}
+		row.block(listed)
 		row.Jira = s.Jira.Links(sum.Title, sum.HeadRef)
 		// The counts leave out the pull requests waiting for an effort
 		// estimate, as the rows do, until a sync sizes them.
@@ -2349,7 +2345,9 @@ const maxFileLines = 2000
 
 // fileLines returns count lines of a file at the revision rev, from line
 // start, for the built-in view to show the lines a gap between its hunks
-// leaves out, with the number of lines the file has.
+// leaves out, with the number of lines the file has. With the file's blobs on
+// both sides, old and new, it numbers the lines on the left side too: a gap
+// that hides comment changes has other lines there.
 func (s *Server) fileLines(w http.ResponseWriter, r *http.Request) {
 	pr, ok := s.lookup(w, r)
 	if !ok {
@@ -2376,10 +2374,24 @@ func (s *Server) fileLines(w http.ResponseWriter, r *http.Request) {
 	if lines == nil {
 		lines = []string{}
 	}
+	var old []int
+	if q.Has("old") {
+		if !git.SHARe.MatchString(q.Get("old")) || !git.SHARe.MatchString(q.Get("new")) {
+			writeError(w, http.StatusBadRequest, errors.New("expected the blobs old and new"))
+			return
+		}
+		hunks, err := repo.BlobHunks(r.Context(), q.Get("old"), q.Get("new"))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		old = git.OldLines(hunks, start, len(lines))
+	}
 	writeJSON(w, http.StatusOK, struct {
 		Total int      `json:"total"`
 		Lines []string `json:"lines"`
-	}{total, lines})
+		Old   []int    `json:"old,omitempty"`
+	}{total, lines, old})
 }
 
 // lockChanges lists the packages whose versions a lock file changes, from

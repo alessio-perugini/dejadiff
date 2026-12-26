@@ -323,7 +323,8 @@ builder that keeps multi-platform images.
 - **Revisions**: every head the branch pointed to, from GitHub's
   force-push events, every head a sync of dejadiff found, and the current
   head. GitHub keeps no record of a normal push, so pushes between two
-  syncs come as one revision. A pull request left open syncs by itself
+  syncs come as one revision. When the pull request goes to another base
+  branch, every revision is counted from that one, as GitHub does. A pull request left open syncs by itself
   when GitHub has something new for it, a push, a comment or a review: the
   page asks every 30 seconds while its tab is shown, and when it is shown
   again, with a conditional request that costs no rate limit while nothing
@@ -760,7 +761,9 @@ builder that keeps multi-platform images.
   answers a thread in its card: a box opens at the card's foot, with
   *Cancel* and *Save draft*; `Ctrl-Enter` saves, and `Esc` leaves the box,
   its text kept, or closes it while it is empty, leaving a draft as it was. *Edit* on a reply of yours
-  opens it there too. Each comment is a draft, kept with the pull request on
+  opens it there too. A comment or a reply not saved yet is there again
+  when you come back from another page, and the browser asks before it closes
+  or reloads the page over one. Each comment is a draft, kept with the pull request on
   the server, so a reload or another browser finds it: under its line,
   wherever the file is as it was when you wrote it, with *Edit* and
   *Delete*, listed at the top of its file, where its line is then a link

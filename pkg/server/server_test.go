@@ -1721,6 +1721,9 @@ func TestLocalOnlyHosts(t *testing.T) {
 			if rec.Code != tt.want {
 				t.Errorf("Host %q: got %d, want %d", tt.host, rec.Code, tt.want)
 			}
+			if h := rec.Header(); tt.want == http.StatusOK && (h.Get("X-Frame-Options") != "DENY" || h.Get("Content-Security-Policy") != "frame-ancestors 'none'") {
+				t.Errorf("another page may frame it: %v", h)
+			}
 		})
 	}
 }

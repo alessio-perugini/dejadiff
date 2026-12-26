@@ -45,10 +45,10 @@ type Step struct {
 
 // checksQuery selects the checks of the last commit of a pull request, which
 // is its head as GitHub has it now.
-const checksQuery = `query($owner: String!, $repo: String!, $number: Int!) {
+const checksQuery = `query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
-      commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+      commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes {
         __typename
         ... on CheckRun { databaseId name detailsUrl status conclusion startedAt completedAt checkSuite { app { slug } } }
         ... on StatusContext { context targetUrl state }
@@ -73,35 +73,43 @@ type gqlContext struct {
 // Checks lists the checks of the head of a pull request, the failing ones
 // first, then those still running, the passing and the skipped ones.
 func (g *GitHub) Checks(ctx context.Context, ref PRRef) ([]Check, error) {
-	var data struct {
-		Repository *struct {
-			PullRequest *struct {
-				Commits struct {
-					Nodes []struct {
-						Commit struct {
-							StatusCheckRollup *struct {
-								Contexts struct{ Nodes []gqlContext }
+	checks := []Check{}
+	vars := map[string]any{"owner": ref.Owner, "repo": ref.Repo, "number": ref.Number}
+	for more := true; more; {
+		var data struct {
+			Repository *struct {
+				PullRequest *struct {
+					Commits struct {
+						Nodes []struct {
+							Commit struct {
+								StatusCheckRollup *struct {
+									Contexts struct {
+										PageInfo gqlPageInfo
+										Nodes    []gqlContext
+									}
+								}
 							}
 						}
 					}
 				}
 			}
 		}
-	}
-	vars := map[string]any{"owner": ref.Owner, "repo": ref.Repo, "number": ref.Number}
-	if err := g.graphql(ctx, checksQuery, vars, &data); err != nil {
-		return nil, err
-	}
-	if data.Repository == nil || data.Repository.PullRequest == nil {
-		return nil, fmt.Errorf("github: %s not found", ref.Key())
-	}
-	checks := []Check{}
-	for _, c := range data.Repository.PullRequest.Commits.Nodes {
-		if c.Commit.StatusCheckRollup == nil {
-			continue
+		if err := g.graphql(ctx, checksQuery, vars, &data); err != nil {
+			return nil, err
 		}
-		for _, n := range c.Commit.StatusCheckRollup.Contexts.Nodes {
-			checks = append(checks, n.check())
+		if data.Repository == nil || data.Repository.PullRequest == nil {
+			return nil, fmt.Errorf("github: %s not found", ref.Key())
+		}
+		more = false
+		for _, c := range data.Repository.PullRequest.Commits.Nodes {
+			if c.Commit.StatusCheckRollup == nil {
+				continue
+			}
+			page := c.Commit.StatusCheckRollup.Contexts
+			for _, n := range page.Nodes {
+				checks = append(checks, n.check())
+			}
+			more, vars["cursor"] = page.PageInfo.HasNextPage, page.PageInfo.EndCursor
 		}
 	}
 	slices.SortStableFunc(checks, func(a, b Check) int {

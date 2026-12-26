@@ -82,6 +82,7 @@ func movedDrafts(ctx context.Context, repo *git.Repo, oldHead string, revs []Rev
 		to.Path = path
 		switch blob {
 		case d.Blob:
+			to.Changed, err = backFrom(ctx, repo, to)
 		case "", git.NullBlob:
 			to.Changed, err = changeOf(ctx, repo, d, true)
 		default:
@@ -123,9 +124,25 @@ func moveLines(ctx context.Context, repo *git.Repo, d *Draft, blob string) (*Lin
 	d.StartLine, d.Line, changed = mapLines(hunks, d.StartLine, d.Line)
 	d.Blob = blob
 	if !changed {
-		return from.Changed, nil
+		return backFrom(ctx, repo, *d)
 	}
 	return changeOf(ctx, repo, from, false)
+}
+
+// backFrom is the flag of d, whose lines did not change, once its file is
+// there: one that said the file was gone goes when the lines read as d was
+// written on them, and else no longer says so.
+func backFrom(ctx context.Context, repo *git.Repo, d Draft) (*LineChange, error) {
+	if d.Changed == nil || !d.Changed.Gone {
+		return d.Changed, nil
+	}
+	now, err := repo.BlobIDLines(ctx, d.Blob, cmp.Or(d.StartLine, d.Line), d.Line)
+	if err != nil || slices.Equal(now, d.Changed.Old) {
+		return nil, err
+	}
+	c := *d.Changed
+	c.Gone = false
+	return &c, nil
 }
 
 // changeOf flags d, whose lines changed, with the lines it was written on.

@@ -745,14 +745,7 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 		row.AskedAt = askedAt(sum, row.Asks, filter.me)
 		row.Status = prStatus(sum, row.Tracked, filter.me, row.Asks)
 		row.Stale = filter.idle(sum, row.Status == "snoozed", time.Now())
-		if row.Status == "mine" && listed {
-			var owners []string
-			if row.Tracked != nil {
-				owners = row.Tracked.CodeOwners
-			}
-			b := blocker(sum, owners)
-			row.Blocker = &b
-		}
+		row.block(listed)
 		row.Jira = s.Jira.Links(sum.Title, sum.HeadRef)
 		// The counts leave out the pull requests waiting for an effort
 		// estimate, as the rows do, until a sync sizes them.

@@ -70,6 +70,20 @@ func blocker(sum github.PRSummary, owners []string) Blocker {
 	return Blocker{Kind: "ready"}
 }
 
+// block sets the Blocker of a row of the viewer's own, when a listing of
+// GitHub's tells it.
+func (r *openRow) block(listed bool) {
+	if r.Status != "mine" || !listed {
+		return
+	}
+	var owners []string
+	if r.Tracked != nil {
+		owners = r.Tracked.CodeOwners
+	}
+	b := blocker(r.PRSummary, owners)
+	r.Blocker = &b
+}
+
 // asked is the review Blocker of sum: who it waits on, code owners first,
 // and since when.
 func asked(sum github.PRSummary, owners []string) Blocker {

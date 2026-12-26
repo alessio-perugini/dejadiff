@@ -2334,7 +2334,9 @@ const maxFileLines = 2000
 
 // fileLines returns count lines of a file at the revision rev, from line
 // start, for the built-in view to show the lines a gap between its hunks
-// leaves out, with the number of lines the file has.
+// leaves out, with the number of lines the file has. With the file's blobs on
+// both sides, old and new, it numbers the lines on the left side too: a gap
+// that hides comment changes has other lines there.
 func (s *Server) fileLines(w http.ResponseWriter, r *http.Request) {
 	pr, ok := s.lookup(w, r)
 	if !ok {
@@ -2361,10 +2363,24 @@ func (s *Server) fileLines(w http.ResponseWriter, r *http.Request) {
 	if lines == nil {
 		lines = []string{}
 	}
+	var old []int
+	if q.Has("old") {
+		if !git.SHARe.MatchString(q.Get("old")) || !git.SHARe.MatchString(q.Get("new")) {
+			writeError(w, http.StatusBadRequest, errors.New("expected the blobs old and new"))
+			return
+		}
+		hunks, err := repo.BlobHunks(r.Context(), q.Get("old"), q.Get("new"))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		old = git.OldLines(hunks, start, len(lines))
+	}
 	writeJSON(w, http.StatusOK, struct {
 		Total int      `json:"total"`
 		Lines []string `json:"lines"`
-	}{total, lines})
+		Old   []int    `json:"old,omitempty"`
+	}{total, lines, old})
 }
 
 // lockChanges lists the packages whose versions a lock file changes, from

@@ -1,12 +1,15 @@
 name: Release Please
 
 # release-please opens a "chore(main): release X.Y.Z" pull request from the
-# conventional commits on main. Merging that PR creates the tag and the GitHub
-# release, then tests the tag and builds the binaries and container images
-# below. This workflow is the only release path.
+# conventional commits on main. Merging that PR creates the tag and a draft
+# GitHub release, then tests the tag, builds the binaries and container images
+# below, and publishes the release last. The order matters: the repository has
+# immutable releases, so a published release takes no more files.
+# This workflow is the only release path.
 #
-# Run it by hand with a tag to rebuild the binaries and images of a release
-# that already exists, for example after a failed build.
+# Run it by hand with a tag to finish a release that is still a draft, for
+# example after a failed build. For a published release only the image can be
+# rebuilt: the upload of the binaries fails.
 
 on:
   push:
@@ -14,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to rebuild (v1.2.3)
+        description: Tag of the draft release to finish (v1.2.3)
         required: true
 
 permissions:
@@ -121,13 +124,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
-        run: |
-          # A pre-release version (v1.2.3-rc.1) sets --prerelease; gh release
-          # upload takes no such flag, so the release is marked before upload.
-          case "$TAG" in
-            *-*) gh release edit "$TAG" --prerelease ;; # prereleases only
-          esac
-          gh release upload "$TAG" dist/* --clobber
+        run: gh release upload "$TAG" dist/* --clobber
 
   image:
     needs: [release-please, publish]
@@ -166,3 +163,23 @@ jobs:
           annotations: ${{ steps.meta.outputs.annotations }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # Last, once the binaries are attached and the image is pushed: publishing
+  # makes the release immutable.
+  publish-release:
+    needs: [release-please, upload-assets, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          # A pre-release version (v1.2.3-rc.1) is marked as one.
+          case "$TAG" in
+            *-*) gh release edit "$TAG" --draft=false --prerelease ;;
+            *) gh release edit "$TAG" --draft=false ;;
+          esac

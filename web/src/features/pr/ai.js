@@ -483,14 +483,18 @@ function stoppedPanel(page) {
   const { ai } = page;
   const [glyph, tone, title] = STOPPED[ai.status];
   const { total, files = [] } = ai.progress || {};
-  const fix = ai.status === 'failed' && aiFix(ai.error || '');
+  const fix = ai.status === 'failed' ? aiFix(ai.error || '') : null;
   return [
     head(mark(glyph, tone), title), facts(page),
     ai.status === 'interrupted' && el('p', {}, 'dejadiff stopped while it ran.'),
     fix && [el('p', { class: 'ai-problem' }, problem(ai.error || '')), el('p', {}, fix.text), fix.command && command(fix.command)],
     total > 0 && el('p', { class: 'muted small' }, `It had reviewed ${num(files.filter((f) => f.state === 'done').length)} of ${plural(total, 'file')}. A new review starts over.`),
     aiDiffModel(page),
-    el('div', { class: 'ai-foot' }, page.aiDiff ? again(page, true) : nowhere(), button('clear', 'Clear', () => call(page, 'DELETE'), { title: 'Forget this review' })),
+    el('div', { class: 'ai-foot' }, fix?.model && button('other', 'Choose another model', (e) => {
+        e.stopPropagation(); // a click elsewhere closes the picker
+        page.aiPicker.open = true;
+      }, { primary: true }),
+      page.aiDiff ? again(page, !fix?.model) : nowhere(), button('clear', 'Clear', () => call(page, 'DELETE'), { title: 'Forget this review' })),
     fix && fold('error', 'Whole message', el('pre', { class: 'ai-error' }, ai.error)),
     !ai.installed && el('p', { class: 'warn' }, 'ocr is not on the PATH of dejadiff any more.'),
   ];

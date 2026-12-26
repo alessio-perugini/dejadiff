@@ -65,11 +65,11 @@ func Installed() bool {
 }
 
 // Review reviews the diff from..to, two commits or trees of repo, with the
-// model of choice; background
+// model of choice, its provider reached as ask says; background
 // tells the model what the change is for, and progress gets how far it is as
 // it goes. When ocr fails on some files only, it returns the result
 // of the others along with the error.
-func Review(ctx context.Context, repo *git.Repo, from, to, background string, choice Choice, progress func(Progress)) (*Result, error) {
+func Review(ctx context.Context, repo *git.Repo, from, to, background string, choice Choice, ask Ask, progress func(Progress)) (*Result, error) {
 	tmp, err := os.MkdirTemp("", "dejadiff-ocr-")
 	if err != nil {
 		return nil, err
@@ -84,7 +84,7 @@ func Review(ctx context.Context, repo *git.Repo, from, to, background string, ch
 	args := append([]string{"review", "--repo=" + dir, "--from=" + base, "--to=" + head, "--format=json", "--background=" + background}, choice.args()...)
 	cmd := exec.CommandContext(ctx, command, args...) // #nosec G204 -- a fixed command, its arguments never reach a shell.
 	cmd.Dir = dir
-	cmd.Env = environ(os.Environ())
+	cmd.Env = append(environ(os.Environ()), ask.env()...)
 	// The npm launcher of ocr passes on a SIGTERM, not a SIGINT; Windows has
 	// neither.
 	cmd.Cancel = func() error {

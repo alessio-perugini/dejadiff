@@ -835,7 +835,9 @@ builder that keeps multi-platform images.
   lists its models elsewhere, or by another header, say so in
   `ai-models.json` in the data directory, by its name in `ocr`:
   `{"my-gateway": {"url": "https://…/models", "headers": {"x-team": "lists"}}}`,
-  either of the two. A new provider is set with
+  either of the two. The headers go with the reviews of
+  that provider too, as a gateway may route both by them, and `ocr`'s own
+  settings stay. A new provider is set with
   `ocr config provider`.
 
   Its findings are listed in the tab, by file: one clicked shows in the

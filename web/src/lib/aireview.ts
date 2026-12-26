@@ -122,7 +122,7 @@ export const aiMatch = (model: string, q: string) => q.toLowerCase().split(/\s+/
 
 // NO_MODEL are the marks, in an error of ocr, of a model the provider does
 // not take.
-const NO_MODEL = /model[^\n]*(not (found|available|supported|exist)|does not exist|unknown|invalid)|(unknown|invalid|no such) model/i;
+const NO_MODEL = /model[^\n]*(not (found|available|supported|exist)|does not exist|unknown|invalid)|(unknown|invalid|malformed|unsupported|no such)( \w+)? model/i;
 
 // PROVIDER are the marks, in an error of ocr, of a model provider that is
 // not set, or does not answer.
@@ -130,8 +130,8 @@ const PROVIDER = /provider|api[ _-]?key|unauthori[sz]ed|forbidden|\b40[13]\b|mod
 
 // aiFix says what to do about an error of ocr, and the command for it when
 // there is one.
-export function aiFix(error: string): { text: string; command?: string } {
-  if (NO_MODEL.test(error)) return { text: 'The provider does not take this model: choose another one below.' };
+export function aiFix(error: string): { text: string; command?: string; model?: boolean } {
+  if (NO_MODEL.test(error)) return { text: 'The model provider does not answer for this model. Choose another one.', model: true };
   if (PROVIDER.test(error)) return { text: 'It looks like the model provider. Test the connection in a terminal, then try again:', command: 'ocr llm test' };
   if (/time[d ]?out|deadline/i.test(error)) return { text: 'The model took too long to answer. Try again, or review a smaller diff, as one push or one commit.' };
   if (/rate|429|quota|credit/i.test(error)) return { text: 'The model provider refused for its limits. Try again later.' };
@@ -140,8 +140,21 @@ export function aiFix(error: string): { text: string; command?: string } {
 
 // problem is the line of an error of ocr that says what went wrong: its last
 // "Error:", without the progress lines round it.
+// saidBy is what a provider said in the JSON of its answer, after its status.
+const saidBy = (line: string) => {
+  const at = /^\w+ "[^"]*": (\d{3} [\w ]*?)\s*(\{.*)$/.exec(line);
+  if (!at) return line;
+  try {
+    const said = JSON.parse(at[2]);
+    const message = said.message || said.error?.message || said.error;
+    return typeof message === 'string' ? `${message} (${at[1]})` : line;
+  } catch {
+    return line;
+  }
+};
+
 export function problem(error: string) {
   const lines = error.split('\n').map((l) => l.trim()).filter(Boolean);
   const line = lines.findLast((l) => /^Error:/i.test(l)) || lines.findLast((l) => !l.startsWith('[ocr]')) || lines.at(-1) || '';
-  return line.replace(/^Error:\s*/i, '').replace(/^ocr: exit status \d+:\s*/, '').replace(/^review failed(?: \([\w ]+\))?:\s*/i, '');
+  return saidBy(line.replace(/^Error:\s*/i, '')).replace(/^ocr: exit status \d+:\s*/, '').replace(/^review failed(?: \([\w ]+\))?:\s*/i, '');
 }

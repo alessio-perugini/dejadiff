@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -109,7 +110,15 @@ type settings struct {
 	known     map[string]preset
 }
 
-func readSettings(ctx context.Context) (settings, error) {
+// DefaultProvider is the provider ocr uses when none is asked for, empty when
+// its settings name none.
+func DefaultProvider() (string, error) {
+	s, err := readConfig()
+	return s.Provider, err
+}
+
+// readConfig reads the settings alone, without what ocr knows of them.
+func readConfig() (settings, error) {
 	s := settings{known: map[string]preset{}}
 	data, err := os.ReadFile(filepath.Join(home(), "config.json"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -121,8 +130,13 @@ func readSettings(ctx context.Context) (settings, error) {
 	if err := json.Unmarshal(data, &s); err != nil {
 		return s, fmt.Errorf("read ocr's settings: %w", err)
 	}
-	if len(s.Providers) == 0 {
-		return s, nil
+	return s, nil
+}
+
+func readSettings(ctx context.Context) (settings, error) {
+	s, err := readConfig()
+	if err != nil || len(s.Providers) == 0 {
+		return s, err
 	}
 	out, err := exec.CommandContext(ctx, command, "llm", "providers", "--json").Output()
 	if err != nil {
@@ -237,12 +251,31 @@ var modelsClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-// Ask is how to ask a provider for its models when what ocr's settings have
-// for it will not do: at another address, or with other headers, each over
-// the one of the same name in the settings.
+// Ask is how to reach a provider when what ocr's settings have for it will
+// not do: another address for its list of models, or other headers, each over
+// the one of the same name in the settings. The headers go with the reviews
+// too: a gateway may route by them, and answer for the models of its list
+// only when both are asked the same way.
 type Ask struct {
 	URL     string            `json:"url,omitempty"`
 	Headers map[string]string `json:"headers,omitempty"`
+}
+
+// env is the variable that has ocr send a's headers in a review, for that run,
+// over those of its settings and what the variable held: none without them.
+func (a Ask) env() []string {
+	if len(a.Headers) == 0 {
+		return nil
+	}
+	const name = "OCR_LLM_EXTRA_HEADERS"
+	var pairs []string
+	if was := os.Getenv(name); was != "" {
+		pairs = append(pairs, was)
+	}
+	for _, k := range slices.Sorted(maps.Keys(a.Headers)) {
+		pairs = append(pairs, fmt.Sprintf(`%s="%s"`, k, a.Headers[k]))
+	}
+	return []string{name + "=" + strings.Join(pairs, ",")}
 }
 
 // over is the address to ask and the provider with a's headers. At another

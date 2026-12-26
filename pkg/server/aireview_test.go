@@ -73,6 +73,10 @@ func fakeOCR(mode string) int {
 		fmt.Fprintf(os.Stderr, "ran with %q, want the model %q", os.Args, want)
 		return 1
 	}
+	if got, want := os.Getenv("OCR_LLM_EXTRA_HEADERS"), os.Getenv("FAKE_HEADERS"); got != want {
+		fmt.Fprintf(os.Stderr, "ran with the headers %q, want %q", got, want)
+		return 1
+	}
 	if os.Getenv("GH_TOKEN") != "" || os.Args[1] != "review" || args["--format"] != "json" || args["--background"] != "The title" {
 		fmt.Fprintf(os.Stderr, "ran with %q", os.Args)
 		return 1
@@ -200,6 +204,31 @@ func TestAIReview(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("the headers of the user's own go with the review, by provider", func(t *testing.T) {
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
+		t.Setenv("FAKE_OCR", "ok")
+		home := t.TempDir()
+		t.Setenv("OCR_HOME", home)
+		if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(`{"provider":"mine"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		store := aiStore(t)
+		if err := store.WriteFile(aiModelsFile, map[string]ocr.Ask{"mine": {Headers: map[string]string{"x-b": "2", "x-a": "1,1"}}}); err != nil {
+			t.Fatal(err)
+		}
+		s := NewServer(&tracker.Tracker{Store: store, ReposDir: reposDir}, store)
+		defer s.Close()
+		call := aiCalls(t, s)
+		for _, tt := range []struct{ provider, headers string }{{"", `x-a="1,1",x-b="2"`}, {"mine", `x-a="1,1",x-b="2"`}, {"other", ""}} {
+			t.Setenv("FAKE_HEADERS", tt.headers)
+			t.Setenv("FAKE_CHOICE", tt.provider+"/")
+			call(http.MethodPost, "", fmt.Sprintf(`{"from":%q,"to":%q,"provider":%q}`, tree, head, tt.provider))
+			if got := waitAI(t, call); got.Status != aiDone {
+				t.Errorf("provider %q: %s", tt.provider, got.Error)
+			}
+		}
+	})
 
 	t.Run("one runs at a time, until cancelled", func(t *testing.T) {
 		t.Setenv("FAKE_OCR", "hang")

@@ -31,7 +31,10 @@ test('elapsed, stepWords and errors read as words', () => {
   assert.equal(problem('Error: review failed (timeout): too slow'), 'too slow');
   assert.equal(aiFix(error).command, 'ocr llm test');
   assert.equal(aiFix('review incomplete').command, undefined);
-  assert.match(aiFix('404: model "x" not found').text, /another one/);
+  assert.equal(aiFix('404: model "x" not found').model, true);
+  const refused = 'Error: POST "https://ai.example/v1/chat/completions": 400 Bad Request {"type":"invalid_request_error","message":"Invalid publisher model: \'a/b\'."}';
+  assert.equal(problem(refused), "Invalid publisher model: 'a/b'. (400 Bad Request)");
+  assert.equal(aiFix(refused).model, true);
 });
 
 test('aiChosen drops a choice ocr no longer takes', () => {

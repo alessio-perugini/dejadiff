@@ -178,21 +178,37 @@ func (s *Server) aiProviders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
-// aiModelsFile is a file of the user's own, next to the state: how to ask a
-// provider for its models, an ocr.Ask by its name, where ocr's settings do
-// not say it right.
+// aiModelsFile is a file of the user's own, next to the state: how to reach a
+// model provider, an ocr.Ask by its name, where ocr's settings do not say it
+// right.
 const aiModelsFile = "ai-models.json"
+
+// aiAsk is what aiModelsFile says of a provider, ocr's default one when empty.
+func (s *Server) aiAsk(provider string) (ocr.Ask, error) {
+	asks := map[string]ocr.Ask{}
+	if s.store == nil {
+		return ocr.Ask{}, nil
+	}
+	if err := s.store.ReadFile(aiModelsFile, &asks); err != nil || len(asks) == 0 {
+		return ocr.Ask{}, err
+	}
+	if provider == "" {
+		var err error
+		if provider, err = ocr.DefaultProvider(); err != nil {
+			return ocr.Ask{}, err
+		}
+	}
+	return asks[provider], nil
+}
 
 // aiModels asks a model provider set in ocr which models it has.
 func (s *Server) aiModels(w http.ResponseWriter, r *http.Request) {
-	asks := map[string]ocr.Ask{}
-	if s.store != nil {
-		if err := s.store.ReadFile(aiModelsFile, &asks); err != nil {
-			writeError(w, http.StatusInternalServerError, err)
-			return
-		}
+	ask, err := s.aiAsk(r.PathValue("name"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
 	}
-	models, err := ocr.Models(r.Context(), r.PathValue("name"), asks[r.PathValue("name")])
+	models, err := ocr.Models(r.Context(), r.PathValue("name"), ask)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
@@ -283,6 +299,11 @@ func (s *Server) startAIReview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, errors.New("ocr is not on PATH: install Open Code Review"))
 		return
 	}
+	ask, err := s.aiAsk(req.Provider)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
 	repo, err := s.tracker.Repo(r.Context(), pr.PRRef)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
@@ -304,13 +325,13 @@ func (s *Server) startAIReview(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		defer s.ai.running.Done()
 		defer cancel()
-		s.runAIReview(ctx, a, repo, pr)
+		s.runAIReview(ctx, a, repo, pr, ask)
 	}()
 	s.aiState(w, pr)
 }
 
-func (s *Server) runAIReview(ctx context.Context, a *aiReview, repo *git.Repo, pr tracker.PR) {
-	res, err := ocr.Review(ctx, repo, a.From, a.To, pr.Title, a.Choice, func(p ocr.Progress) {
+func (s *Server) runAIReview(ctx context.Context, a *aiReview, repo *git.Repo, pr tracker.PR, ask ocr.Ask) {
+	res, err := ocr.Review(ctx, repo, a.From, a.To, pr.Title, a.Choice, ask, func(p ocr.Progress) {
 		s.ai.mu.Lock()
 		a.Progress = p
 		s.ai.mu.Unlock()

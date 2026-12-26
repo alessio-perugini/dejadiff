@@ -154,6 +154,51 @@ func TestMovedDrafts(t *testing.T) {
 	}
 }
 
+// A draft whose file one push deleted follows it when a later one brings it
+// back.
+func TestMovedDraftsFileBack(t *testing.T) {
+	tests := []struct {
+		name string
+		back string // the file as it comes back
+		line int
+		old  []string // the lines a flag keeps, none when it goes
+	}{
+		{name: "as it was", back: "one\ntwo\nthree\n", line: 2},
+		{name: "with lines above", back: "zero\none\ntwo\nthree\n", line: 3},
+		{name: "with its line changed", back: "one\nTWO\nthree\n", line: 2, old: []string{"two"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newTestRepo(t)
+			base := g.Commit(map[string]string{"b": "b\n"})
+			r1 := g.Commit(map[string]string{"f": "one\ntwo\nthree\n"})
+			draft := Draft{ID: "d", Path: "f", Line: 2, Side: "RIGHT", Blob: g.Git("rev-parse", r1+":f"), Body: "why?"}
+			r2 := g.Commit(map[string]string{"f": ""})
+			r3 := g.Commit(map[string]string{"f": tt.back})
+			revs := []Revision{{N: 1, SHA: r1, Base: base}, {N: 2, SHA: r2, Base: base}, {N: 3, SHA: r3, Base: base}}
+			pr := PR{Review: Review{Drafts: []Draft{draft}}}
+			for i := 1; i < len(revs); i++ {
+				moves, err := movedDrafts(t.Context(), g.repo, revs[i-1].SHA, revs[:i+1], pr.Review.Drafts, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				pr.moveDrafts(moves)
+				if c := pr.Review.Drafts[0].Changed; i == 1 && (c == nil || !c.Gone) {
+					t.Fatalf("deleted, the draft has %+v", c)
+				}
+			}
+			want := draft
+			want.Line, want.Blob = tt.line, g.Git("rev-parse", r3+":f")
+			if tt.old != nil {
+				want.Changed = &LineChange{Old: tt.old, Line: 2}
+			}
+			if got := pr.Review.Drafts[0]; !reflect.DeepEqual(got, want) {
+				t.Errorf("got %+v %+v, want %+v %+v", got, got.Changed, want, want.Changed)
+			}
+		})
+	}
+}
+
 func TestSettleDraft(t *testing.T) {
 	changed := Draft{ID: "d", Path: "a.go", Line: 9, StartLine: 8, Side: "RIGHT", Blob: strings.Repeat("a", 40), Body: "why?", Changed: &LineChange{Old: []string{"ten"}, Line: 10}}
 	gone := changed

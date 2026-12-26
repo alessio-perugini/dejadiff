@@ -75,11 +75,12 @@ type aiReview struct {
 	Progress  ocr.Progress `json:"progress,omitzero"`
 	Error     string       `json:"error,omitempty"`
 	Message   string       `json:"message,omitempty"`
-	Provider  string       `json:"provider,omitempty"`
-	Model     string       `json:"model,omitempty"`
-	Files     int          `json:"files,omitempty"`
-	Tokens    int          `json:"tokens,omitempty"`
-	Findings  []aiFinding  `json:"findings,omitempty"`
+	// Choice is the model the user asked for, empty for ocr's own, and then,
+	// once ocr said, the one that did the review.
+	ocr.Choice
+	Files    int         `json:"files,omitempty"`
+	Tokens   int         `json:"tokens,omitempty"`
+	Findings []aiFinding `json:"findings,omitempty"`
 	// Seen is set once the user looked at how it ended.
 	Seen bool `json:"seen,omitempty"`
 
@@ -164,6 +165,19 @@ func (s *Server) aiState(w http.ResponseWriter, pr tracker.PR) {
 	}{ocr.Installed(), newerRevision(pr, state.To), state})
 }
 
+// aiProviders lists the model providers set in ocr, for the page to offer.
+func (s *Server) aiProviders(w http.ResponseWriter, r *http.Request) {
+	list := []ocr.Provider{}
+	if ocr.Installed() {
+		var err error
+		if list, err = ocr.Providers(r.Context()); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
 func (s *Server) getAIReview(w http.ResponseWriter, r *http.Request) {
 	if pr, ok := s.lookup(w, r); ok {
 		s.aiState(w, pr)
@@ -219,20 +233,28 @@ func (s *Server) listAIReviews(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
-// startAIReview starts the AI review of the diff the page shows, an aiScope.
+// startAIReview starts the AI review of the diff the page shows, an aiScope,
+// with the model of an ocr.Choice.
 func (s *Server) startAIReview(w http.ResponseWriter, r *http.Request) {
 	pr, ok := s.lookup(w, r)
 	if !ok {
 		return
 	}
-	var scope aiScope
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&scope); err != nil {
+	var req struct {
+		aiScope
+		ocr.Choice
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 	// from may be a tree replayed by RebaseTree, so any object id goes.
-	if !git.SHARe.MatchString(scope.From) || !git.SHARe.MatchString(scope.To) {
+	if !git.SHARe.MatchString(req.From) || !git.SHARe.MatchString(req.To) {
 		writeError(w, http.StatusBadRequest, errors.New("expected from and to"))
+		return
+	}
+	if !req.Valid() {
+		writeError(w, http.StatusBadRequest, errors.New("that is no name of a model"))
 		return
 	}
 	if !ocr.Installed() {
@@ -245,7 +267,7 @@ func (s *Server) startAIReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
-	a := &aiReview{Status: aiRunning, aiScope: scope, StartedAt: time.Now(), cancel: cancel}
+	a := &aiReview{Status: aiRunning, aiScope: req.aiScope, Choice: req.Choice, StartedAt: time.Now(), cancel: cancel}
 	s.ai.mu.Lock()
 	if was := s.ai.byPR[pr.Key()]; s.ai.closed || was != nil && was.Status == aiRunning {
 		s.ai.mu.Unlock()
@@ -266,7 +288,7 @@ func (s *Server) startAIReview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) runAIReview(ctx context.Context, a *aiReview, repo *git.Repo, pr tracker.PR) {
-	res, err := ocr.Review(ctx, repo, a.From, a.To, pr.Title, func(p ocr.Progress) {
+	res, err := ocr.Review(ctx, repo, a.From, a.To, pr.Title, a.Choice, func(p ocr.Progress) {
 		s.ai.mu.Lock()
 		a.Progress = p
 		s.ai.mu.Unlock()
@@ -284,9 +306,9 @@ func (s *Server) runAIReview(ctx context.Context, a *aiReview, repo *git.Repo, p
 	s.ai.mu.Lock()
 	defer s.ai.mu.Unlock()
 	a.Status, a.EndedAt, a.Findings = aiDone, time.Now(), findings
-	a.Model, a.Tokens = a.Progress.Model, a.Progress.Tokens
+	a.Model, a.Tokens = cmp.Or(a.Progress.Model, a.Model), a.Progress.Tokens
 	if res != nil {
-		a.Message, a.Provider, a.Model = res.Message, res.LLM.Provider, cmp.Or(res.LLM.Model, a.Model)
+		a.Message, a.Provider, a.Model = res.Message, cmp.Or(res.LLM.Provider, a.Provider), cmp.Or(res.LLM.Model, a.Model)
 		a.Files, a.Tokens = res.Summary.FilesReviewed, cmp.Or(res.Summary.TotalTokens, a.Tokens)
 	}
 	switch {

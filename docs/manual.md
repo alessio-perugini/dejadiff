@@ -818,6 +818,17 @@ builder that keeps multi-platform images.
   goes; and one that ends while you are elsewhere says so, as a desktop
   notification too when those are on.
 
+  *Model*, over the button that starts it, picks the model: the one set in
+  `ocr`, another of the providers set there, or one you type by its name.
+  Under it is the provider the code goes to. The choice is for the reviews
+  started from this browser, which remembers it, and leaves the settings of
+  `ocr` alone; each review says which model did it. The models listed are
+  the ones `ocr` names: it cannot ask a provider of your own for its list,
+  so type the others, or add them with
+  `ocr config set custom_providers.<name>.models`, after which `ocr` takes
+  only those. A new provider, with its key, is set with
+  `ocr config provider`: dejadiff neither shows nor keeps a key.
+
   Its findings are listed in the tab, by file: one clicked shows in the
   diff, under its line, or over its file when it has none, and the file
   tree counts them. *Add to review* makes one a draft, with its suggested

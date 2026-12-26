@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { aiFix, aiSays, attention, elapsed, problem, stepWords } from './aireview.ts';
+import { aiChosen, aiWith, aiFix, aiSays, attention, elapsed, problem, stepWords } from './aireview.ts';
 
 test('aiSays tells how a review goes', () => {
   for (const [a, want] of [
@@ -31,4 +31,18 @@ test('elapsed, stepWords and errors read as words', () => {
   assert.equal(problem('Error: review failed (timeout): too slow'), 'too slow');
   assert.equal(aiFix(error).command, 'ocr llm test');
   assert.equal(aiFix('review incomplete').command, undefined);
+  assert.match(aiFix('404: model "x" not found').text, /another one/);
+});
+
+test('aiChosen drops a choice ocr no longer takes', () => {
+  const mine = { name: 'mine', model: 'm1', models: ['m1'], default: true };
+  const held = { name: 'held', models: ['x', 'y'], only: true };
+  const all = [mine, held];
+  assert.deepEqual(aiChosen(null, all), {});
+  assert.deepEqual(aiChosen({ provider: 'mine', model: 'typed' }, all), { provider: 'mine', model: 'typed' });
+  assert.deepEqual(aiChosen({ provider: 'held', model: 'z' }, all), {});
+  assert.deepEqual(aiChosen({ provider: 'gone', model: 'm' }, all), {});
+  assert.deepEqual(aiChosen({ model: 'm' }, []), { model: 'm' });
+  assert.deepEqual(aiWith({}, all), { provider: mine, model: 'm1' });
+  assert.deepEqual(aiWith({ provider: 'held', model: 'y' }, all), { provider: held, model: 'y' });
 });

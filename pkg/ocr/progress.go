@@ -61,6 +61,9 @@ type Progress struct {
 	Steps   []Step    `json:"steps,omitempty"` // the latest, oldest first
 	Tokens  int       `json:"tokens,omitempty"`
 	Model   string    `json:"model,omitempty"`
+
+	// failure is what the model provider last refused a request with.
+	failure string
 }
 
 var (
@@ -92,13 +95,7 @@ type follower struct {
 // newFollower follows the review run in the directory name, whose log goes in
 // a directory named after it.
 func newFollower(name string, tell func(Progress)) *follower {
-	home := os.Getenv("OCR_HOME")
-	if home == "" {
-		if dir, err := os.UserHomeDir(); err == nil {
-			home = filepath.Join(dir, ".opencodereview")
-		}
-	}
-	return &follower{tell: tell, log: filepath.Join(home, "sessions", "*"+name+"*", "*.jsonl")}
+	return &follower{tell: tell, log: filepath.Join(home(), "sessions", "*"+name+"*", "*.jsonl")}
 }
 
 // send hands on a copy: the next change leaves it alone.
@@ -184,6 +181,7 @@ func (f *follower) event(line []byte) {
 		Model     string            `json:"model"`
 		FilePath  string            `json:"filePath"`
 		TaskType  string            `json:"taskType"`
+		Error     string            `json:"error"`
 		ToolName  string            `json:"tool_name"`
 		Arguments json.RawMessage   `json:"arguments"`
 		Comments  []json.RawMessage `json:"comments"`
@@ -205,6 +203,11 @@ func (f *follower) event(line []byte) {
 			f.set(strings.Split(e.FilePath, ","), FileReviewing, 0)
 		case "review_filter_task":
 			f.set(strings.Split(e.FilePath, ","), FileChecking, 0)
+		}
+	case "llm_error":
+		// Without its groups a review goes on, file by file.
+		if e.TaskType != "grouping_task" {
+			f.p.failure = strings.TrimSpace(e.Error)
 		}
 	case "llm_response":
 		f.p.Tokens += e.Usage.Prompt + e.Usage.Completion

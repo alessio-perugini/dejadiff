@@ -71,6 +71,43 @@ export function elapsed(from?: string, to?: string | number) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
 }
 
+// AIProvider is a model provider set in ocr, as /api/ai-providers has it.
+export interface AIProvider {
+  name: string;
+  title?: string;
+  host?: string; // where the code goes
+  model?: string; // the one it is set to
+  models: string[]; // the ones ocr lists for it
+  only?: boolean; // ocr takes no other
+  default?: boolean;
+}
+
+// AIChoice is the model a review is asked with: empty is ocr's own.
+export interface AIChoice {
+  provider?: string;
+  model?: string;
+}
+
+// aiChosen is the choice kept, as it holds with the providers set now: one of
+// a provider gone from ocr, or of a model it no longer takes, is dropped.
+export function aiChosen(kept: AIChoice | null, providers: AIProvider[]): AIChoice {
+  if (!kept?.model) return {};
+  if (!kept.provider) return providers.length ? {} : { model: kept.model };
+  const p = providers.find((x) => x.name === kept.provider);
+  return p && (!p.only || p.models.includes(kept.model)) ? { provider: kept.provider, model: kept.model } : {};
+}
+
+// aiWith is what a choice comes to: the provider the code goes to, and the
+// model, as far as ocr's settings tell.
+export function aiWith(choice: AIChoice, providers: AIProvider[]): { provider?: AIProvider; model?: string } {
+  const provider = providers.find((p) => (choice.provider ? p.name === choice.provider : p.default));
+  return { provider, model: choice.model || provider?.model };
+}
+
+// NO_MODEL are the marks, in an error of ocr, of a model the provider does
+// not take.
+const NO_MODEL = /model[^\n]*(not (found|available|supported|exist)|does not exist|unknown|invalid)|(unknown|invalid|no such) model/i;
+
 // PROVIDER are the marks, in an error of ocr, of a model provider that is
 // not set, or does not answer.
 const PROVIDER = /provider|api[ _-]?key|unauthori[sz]ed|forbidden|\b40[13]\b|model .*not|no .*model|endpoint|connection refused|no such host/i;
@@ -78,6 +115,7 @@ const PROVIDER = /provider|api[ _-]?key|unauthori[sz]ed|forbidden|\b40[13]\b|mod
 // aiFix says what to do about an error of ocr, and the command for it when
 // there is one.
 export function aiFix(error: string): { text: string; command?: string } {
+  if (NO_MODEL.test(error)) return { text: 'The provider does not take this model: choose another one below.' };
   if (PROVIDER.test(error)) return { text: 'It looks like the model provider. Test the connection in a terminal, then try again:', command: 'ocr llm test' };
   if (/time[d ]?out|deadline/i.test(error)) return { text: 'The model took too long to answer. Try again, or review a smaller diff, as one push or one commit.' };
   if (/rate|429|quota|credit/i.test(error)) return { text: 'The model provider refused for its limits. Try again later.' };

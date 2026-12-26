@@ -108,6 +108,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/ai-review/seen", s.seeAIReview)
 	mux.HandleFunc("PUT /api/prs/{owner}/{repo}/{number}/ai-review/findings/{id}", s.settleAIFinding)
 	mux.HandleFunc("GET /api/ai-reviews", s.listAIReviews)
+	mux.HandleFunc("GET /api/ai-providers", s.aiProviders)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/stack", s.stack)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/diff", s.diff)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/pushes", s.pushes)

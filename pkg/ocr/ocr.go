@@ -64,11 +64,12 @@ func Installed() bool {
 	return err == nil
 }
 
-// Review reviews the diff from..to, two commits or trees of repo; background
+// Review reviews the diff from..to, two commits or trees of repo, with the
+// model of choice; background
 // tells the model what the change is for, and progress gets how far it is as
 // it goes. When ocr fails on some files only, it returns the result
 // of the others along with the error.
-func Review(ctx context.Context, repo *git.Repo, from, to, background string, progress func(Progress)) (*Result, error) {
+func Review(ctx context.Context, repo *git.Repo, from, to, background string, choice Choice, progress func(Progress)) (*Result, error) {
 	tmp, err := os.MkdirTemp("", "dejadiff-ocr-")
 	if err != nil {
 		return nil, err
@@ -80,7 +81,8 @@ func Review(ctx context.Context, repo *git.Repo, from, to, background string, pr
 		return nil, err
 	}
 
-	cmd := exec.CommandContext(ctx, command, "review", "--repo="+dir, "--from="+base, "--to="+head, "--format=json", "--background="+background) // #nosec G204 -- a fixed command, its arguments never reach a shell.
+	args := append([]string{"review", "--repo=" + dir, "--from=" + base, "--to=" + head, "--format=json", "--background=" + background}, choice.args()...)
+	cmd := exec.CommandContext(ctx, command, args...) // #nosec G204 -- a fixed command, its arguments never reach a shell.
 	cmd.Dir = dir
 	cmd.Env = environ(os.Environ())
 	// The npm launcher of ocr passes on a SIGTERM, not a SIGINT; Windows has
@@ -112,6 +114,10 @@ func Review(ctx context.Context, repo *git.Repo, from, to, background string, pr
 	}
 	if runErr != nil {
 		runErr = fmt.Errorf("ocr: %w: %s", runErr, strings.Join(last, "\n"))
+		// ocr's own words only say that every file failed: why is in its log.
+		if f.p.failure != "" {
+			runErr = fmt.Errorf("%w\nError: %s", runErr, f.p.failure)
+		}
 	}
 	var res Result
 	if err := json.Unmarshal(stdout.Bytes(), &res); err != nil {

@@ -37,6 +37,7 @@ const sessionLog = `{"type":"session_start","model":"m"}
 {"type":"tool_call","tool_name":"file_read","arguments":"{\"file_path\":\"a.go\"}"}
 {"type":"tool_call","tool_name":"task_done","arguments":"{}"}
 {"type":"llm_request","taskType":"review_filter_task","filePath":"a.go"}
+{"type":"llm_error","taskType":"main_task","filePath":"gone.go","error":"404 no such model"}
 {"type":"review_item_done","filePath":"a.go","comments":[{},{}]}
 {"type":"llm_requ`
 
@@ -48,6 +49,10 @@ var logged = ocr.Progress{Total: 2, Model: "m", Tokens: 12, Files: []ocr.File{{P
 // a work tree, which ocr insists on, whose two commits differ, from their
 // merge base, by the diff reviewed alone, and no GitHub token.
 func fakeOCR(mode string) int {
+	if len(os.Args) > 2 && os.Args[1] == "llm" {
+		fmt.Println(`[{"name":"known","displayName":"Known AI","baseUrl":"https://api.known.example/v1","models":["k1","k2"]}]`)
+		return 0
+	}
 	args := map[string]string{}
 	for _, a := range os.Args[2:] {
 		k, v, _ := strings.Cut(a, "=")
@@ -61,6 +66,10 @@ func fakeOCR(mode string) int {
 	out, err = exec.Command("git", "-C", args["--repo"], "diff", "--name-only", args["--from"]+"..."+args["--to"]).CombinedOutput() // #nosec G204 G702 -- test helper.
 	if got := strings.Fields(string(out)); err != nil || !reflect.DeepEqual(got, []string{"a.go", "gone.go"}) {
 		fmt.Fprintf(os.Stderr, "diff of %q", got)
+		return 1
+	}
+	if want := os.Getenv("FAKE_CHOICE"); args["--provider"]+"/"+args["--model"] != want {
+		fmt.Fprintf(os.Stderr, "ran with %q, want the model %q", os.Args, want)
 		return 1
 	}
 	if os.Getenv("GH_TOKEN") != "" || os.Args[1] != "review" || args["--format"] != "json" || args["--background"] != "The title" {
@@ -115,6 +124,7 @@ func TestAIReview(t *testing.T) {
 	installFakeOCR(t, bin)
 	path := os.Getenv("PATH")
 	t.Setenv("OCR_HOME", t.TempDir())
+	t.Setenv("FAKE_CHOICE", "/")
 
 	findings := []aiFinding{
 		{Path: "a.go", Blob: blob, Line: 10, Body: "One line.\n\n```suggestion\nTEN\n```"},
@@ -123,20 +133,23 @@ func TestAIReview(t *testing.T) {
 		{Path: "a.go", Body: "Past the end."},
 		{Path: "made-up.go", Body: "Nowhere."},
 	}
-	done := aiReview{Status: "done", Provider: "anthropic", Model: "m", Files: 2, Tokens: 42, Progress: logged, Findings: findings}
+	done := aiReview{Status: "done", Choice: ocr.Choice{Provider: "anthropic", Model: "m"}, Files: 2, Tokens: 42, Progress: logged, Findings: findings}
 	partial := done
 	partial.Error = "Error: review incomplete"
 	tests := []struct {
 		name     string
 		mode     string // what the fake ocr does; not installed when empty
 		from     string // tree when empty
+		choice   ocr.Choice
 		wantCode int
 		want     aiReview // Error by a part of it
 	}{
 		{name: "findings go on the lines the file has", mode: "ok", wantCode: http.StatusOK, want: done},
 		{name: "findings stay when some files failed", mode: "partial", wantCode: http.StatusOK, want: partial},
-		{name: "a failure says why", mode: "no model", wantCode: http.StatusOK, want: aiReview{Status: "failed", Error: "no provider configured", Model: "m", Tokens: 12, Progress: logged}},
-		{name: "a diff with nothing to review", mode: "nothing", wantCode: http.StatusOK, want: aiReview{Status: "done", Message: "No supported files changed.", Model: "m", Tokens: 12, Progress: logged}},
+		{name: "a failure says why", mode: "no model", wantCode: http.StatusOK, want: aiReview{Status: "failed", Error: "no provider configured\nError: 404 no such model", Choice: ocr.Choice{Model: "m"}, Tokens: 12, Progress: logged}},
+		{name: "a diff with nothing to review", mode: "nothing", wantCode: http.StatusOK, want: aiReview{Status: "done", Message: "No supported files changed.", Choice: ocr.Choice{Model: "m"}, Tokens: 12, Progress: logged}},
+		{name: "another model is asked of ocr", mode: "ok", choice: ocr.Choice{Provider: "mine", Model: "m 2"}, wantCode: http.StatusOK, want: done},
+		{name: "a model on two lines is refused", mode: "ok", choice: ocr.Choice{Model: "m\n2"}, wantCode: http.StatusBadRequest},
 		{name: "ocr is not installed", wantCode: http.StatusConflict},
 		{name: "a revision that is no object id is refused", mode: "ok", from: "--output=x", wantCode: http.StatusBadRequest},
 	}
@@ -144,6 +157,7 @@ func TestAIReview(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("GH_TOKEN", "secret")
 			t.Setenv("PATH", t.TempDir())
+			t.Setenv("FAKE_CHOICE", tt.choice.Provider+"/"+tt.choice.Model)
 			if tt.mode != "" {
 				t.Setenv("FAKE_OCR", tt.mode)
 				t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
@@ -153,7 +167,7 @@ func TestAIReview(t *testing.T) {
 			if from == "" {
 				from = tree
 			}
-			code, _ := call(http.MethodPost, "", fmt.Sprintf(`{"from":%q,"to":%q,"label":"base → r1"}`, from, head))
+			code, _ := call(http.MethodPost, "", fmt.Sprintf(`{"from":%q,"to":%q,"label":"base → r1","provider":%q,"model":%q}`, from, head, tt.choice.Provider, tt.choice.Model))
 			if code != tt.wantCode {
 				t.Fatalf("start answered %d, want %d", code, tt.wantCode)
 			}
@@ -312,4 +326,48 @@ func waitAI(t *testing.T, call aiCall) aiReview {
 	}
 	t.Fatal("the AI review did not end")
 	return aiReview{}
+}
+
+// TestAIProviders checks what the page can choose from, by the settings of
+// ocr: never a key.
+func TestAIProviders(t *testing.T) {
+	bin := t.TempDir()
+	installFakeOCR(t, bin)
+	t.Setenv("FAKE_OCR", "ok")
+	t.Setenv("PATH", bin)
+	tests := []struct {
+		name   string
+		config string // none when empty
+		want   string
+	}{
+		{name: "none set", want: `[]`},
+		{ // #nosec G101 -- no key: what must not show.
+			name:   "a provider of the user's own, with the one model it is set to",
+			config: `{"provider":"mine","custom_providers":{"mine":{"api_key":"SECRET","url":"https://user:SECRET@ai.example:8443/v1?key=SECRET","protocol":"openai","model":"m1","extra_headers":{"x":"SECRET"}}}}`,
+			want:   `[{"name":"mine","host":"ai.example:8443","model":"m1","models":["m1"],"default":true}]`,
+		},
+		{
+			name: "the default first, a known one with ocr's models, one of the user's own held to its list",
+			config: `{"provider":"known","model":"k3","providers":{"known":{"api_key":"SECRET","models":["k2","k4"]}},
+				"custom_providers":{"a":{"url":"http://127.0.0.1:11434/v1","models":["x","y"]}}}`,
+			want: `[{"name":"known","title":"Known AI","host":"api.known.example","model":"k3","models":["k3","k2","k4","k1"],"default":true},` +
+				`{"name":"a","host":"127.0.0.1:11434","models":["x","y"],"only":true}]`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("OCR_HOME", home)
+			if tt.config != "" {
+				if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(tt.config), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rec := httptest.NewRecorder()
+			NewServer(nil, nil).aiProviders(rec, httptest.NewRequest(http.MethodGet, "/api/ai-providers", nil))
+			if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != tt.want {
+				t.Errorf("%d %s\nwant %s", rec.Code, got, tt.want)
+			}
+		})
+	}
 }

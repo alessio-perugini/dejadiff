@@ -1994,6 +1994,11 @@ html:has(.pr-page) { scroll-padding-top: calc(var(--topbar-h) + var(--bar-stick)
 :where(.pr-page, .pr-pop) .ai-fold[open] > summary { margin-bottom: 4px; }
 :where(.pr-page, .pr-pop) .ai-log { display: grid; gap: 4px; margin: 0; padding: 0; color: var(--o-muted); font-size: var(--fs-sm); list-style: none; }
 :where(.pr-page, .pr-pop) .ai-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--o-hairline); }
+:where(.pr-page, .pr-pop) .ai-model { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+:where(.pr-page, .pr-pop) .ai-model select,
+:where(.pr-page, .pr-pop) .ai-type input { width: 100%; min-width: 0; height: var(--ctl-md); padding: 0 8px; border: 1px solid var(--o-border); border-radius: var(--o-radius-md); background: var(--o-bg); color: var(--o-fg); font: var(--fs-sm) var(--mono); }
+:where(.pr-page, .pr-pop) .ai-model :is(select, input):focus-visible { outline: 2px solid var(--o-accent); outline-offset: 1px; }
+:where(.pr-page, .pr-pop) .ai-type { display: flex; align-items: center; gap: 6px; }
 :where(.pr-page, .pr-pop) .ai-foot p { flex: 1 1 100%; }
 :where(.pr-page, .pr-pop) .ai-problem { padding: 8px 10px; border-left: 2px solid var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); overflow-wrap: anywhere; }
 :where(.pr-page, .pr-pop) .ai-error { margin: 0; max-height: 16em; overflow: auto; font: var(--fs-xs)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }

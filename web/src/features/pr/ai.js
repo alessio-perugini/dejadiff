@@ -10,9 +10,10 @@
    says how it goes, as it does for the checks, and so do the list and the
    top bar (features/shell/aireviews.ts), so it needs no waiting for. */
 
-import { aiFix, aiSays, attention, elapsed, problem, stepWords } from '@/lib/aireview';
+import { aiChosen, aiFix, aiSays, aiWith, attention, elapsed, problem, stepWords } from '@/lib/aireview';
 import { ago, when } from '@/lib/format';
 import { aiKey, aiOnScreen, aiWanted, pollAIReviews } from '@/features/shell/aireviews';
+import { local } from '@/lib/store';
 import { hasSuggestion } from '@/lib/suggestion';
 import { linesWhere } from '@/lib/threadspot';
 import {
@@ -100,7 +101,103 @@ async function call(page, method, path = '', body) {
   }
 }
 
-const start = (page) => page.aiDiff && call(page, 'POST', '', page.aiDiff);
+const start = (page) => page.aiDiff && call(page, 'POST', '', { ...page.aiDiff, ...chosen(page) });
+
+// ---------- the model ----------
+//
+// A review runs with the model ocr is set to, or another one chosen here,
+// which this browser keeps for the next ones: ocr's own settings stay as
+// they are. The models offered are those ocr names, and those typed before:
+// ocr has no way to ask a provider for its list.
+
+const CHOICE = 'dejadiff:ai-model';
+const TYPED = 'dejadiff:ai-models'; // the models typed, by provider
+const chosen = (page) => aiChosen(local.get(CHOICE, null), page.aiProviders || []);
+
+// loadProviders asks which providers ocr has, each time the tab opens: they
+// are set in a terminal.
+async function loadProviders(page) {
+  try {
+    page.aiProviders = await api('/ai-providers');
+    page.aiProvidersError = '';
+  } catch (err) {
+    page.aiProviders ||= [];
+    page.aiProvidersError = err.message;
+  }
+  drawAI(page);
+}
+
+function choose(page, choice) {
+  local.set(CHOICE, choice);
+  page.aiTyping = null;
+  drawAI(page);
+}
+
+// modelField is the choice of the model, over the button that starts a
+// review, with where the code goes with it.
+function modelField(page) {
+  const list = page.aiProviders;
+  if (!list) return null;
+  const choice = chosen(page);
+  const own = aiWith({}, list);
+  const { provider } = aiWith(page.aiTyping ? { provider: page.aiTyping.provider } : choice, list);
+  const typed = local.get(TYPED, {});
+  const value = (p, m) => JSON.stringify({ provider: p, model: m });
+  const at = page.aiTyping ? JSON.stringify({ other: page.aiTyping.provider }) : choice.model ? value(choice.provider, choice.model) : '';
+  const option = (v, text) => {
+    const o = el('option', { value: v }, text);
+    o.selected = v === at;
+    return o;
+  };
+  const other = (p) => option(JSON.stringify({ other: p }), 'Another model…');
+  const groups = list.map((p) => el('optgroup', { label: p.title || p.name },
+    [...new Set([...p.models, ...(p.only ? [] : typed[p.name] || []), ...(choice.provider === p.name ? [choice.model] : [])])]
+      // The first option is that one already.
+      .filter((m) => !(p === own.provider && m === own.model && choice.model !== m)).map((m) => option(value(p.name, m), m)),
+    !p.only && other(p.name)));
+  const select = el('select', { id: 'ai-model', 'data-key': 'ai:model', onchange: (e) => {
+    const v = e.target.value ? JSON.parse(e.target.value) : null;
+    if (v && 'other' in v) {
+      page.aiTyping = { provider: v.other, text: '' };
+      drawAI(page);
+      page.aiPanel.querySelector('.ai-type input')?.focus();
+    } else choose(page, v);
+  } },
+  option('', own.model ? `${own.model} (set in ocr)` : 'The one set in ocr'),
+  list.length ? groups : [[...new Set([...(typed[''] || []), ...(choice.model ? [choice.model] : [])])].map((m) => option(value(undefined, m), m)), other('')]);
+  const use = () => {
+    const { provider: name, text } = page.aiTyping;
+    const model = text.trim();
+    if (!model) return;
+    local.set(TYPED, { ...typed, [name]: [...new Set([model, ...(typed[name] || [])])].slice(0, 8) });
+    choose(page, name ? { provider: name, model } : { model });
+  };
+  return el('div', { class: 'ai-model' },
+    el('label', { class: 'ai-label', for: 'ai-model' }, 'Model'), select,
+    page.aiTyping && [
+      el('form', { class: 'ai-type', onsubmit: (e) => {
+        e.preventDefault();
+        use();
+      } }, typing(page), el('button', { class: 'btn small', type: 'submit', 'data-key': 'ai:use' }, 'Use')),
+      el('p', { class: 'muted small' }, `As ${page.aiTyping.provider || 'your provider'} names it. ocr cannot ask it which models it has, so a wrong name shows only once the review starts.`)],
+    el('p', { class: 'muted small' }, 'The code goes to ', provider ? [el('b', {}, provider.title || provider.name), provider.host && ` (${provider.host})`] : 'the provider set in ocr', '.'),
+    page.aiProvidersError && el('p', { class: 'error small' }, `Could not read the models set in ocr: ${page.aiProvidersError}`));
+}
+
+// typing is the box a model's name is typed in, which a redraw keeps.
+function typing(page) {
+  const box = el('input', { type: 'text', 'data-key': 'ai:type', 'aria-label': 'Name of the model', placeholder: 'Name of the model', maxlength: '200', spellcheck: 'false', autocomplete: 'off',
+    oninput: (e) => (page.aiTyping.text = e.target.value),
+    onkeydown: (e) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      page.aiTyping = null;
+      drawAI(page);
+      page.aiPanel.querySelector('#ai-model')?.focus();
+    } });
+  box.value = page.aiTyping.text;
+  return box;
+}
 
 // ---------- where the page says how it goes ----------
 
@@ -151,7 +248,14 @@ export function drawAI(page) {
     renderSideTabs(page);
   }
   aiOnScreen.key = page.aiTab && !page.roomOpen ? aiKey(page.pr) : '';
-  if (!page.aiTab) return;
+  if (!page.aiTab) {
+    page.aiProvidersAsked = false;
+    return;
+  }
+  if (!page.aiProvidersAsked) {
+    page.aiProvidersAsked = true;
+    loadProviders(page);
+  }
   const open = [...page.aiPanel.querySelectorAll('details[data-fold][open]')].map((d) => d.dataset.fold);
   keepFocus(page.aiPanel, () => page.aiPanel.replaceChildren(...panel(page).flat(Infinity).filter(Boolean)));
   for (const d of page.aiPanel.querySelectorAll('details[data-fold]')) if (open.includes(d.dataset.fold)) d.open = true;
@@ -198,11 +302,11 @@ function startPanel(page) {
     el('p', {}, 'An agent reads ', aiDiff ? el('b', {}, aiDiff.label) : 'the diff', files ? ` (${plural(files, 'file')})` : '',
       ', looks around the repository for context, and points out bugs and risks line by line.'),
     files === 0 ? el('p', { class: 'muted small' }, 'This diff changes no file: compare other revisions to review something.')
-      : aiDiff ? button('start', 'Start review', () => start(page), { primary: true }) : nowhere(),
+      : aiDiff ? [modelField(page), button('start', 'Start review', () => start(page), { primary: true })] : nowhere(),
     el('ul', { class: 'ai-notes' },
       el('li', {}, 'It takes a few minutes. You can leave: the top bar and the list follow it.'),
       el('li', {}, 'You decide what goes in your review. Nothing is posted to GitHub by itself.'),
-      el('li', {}, 'The diff, the title and the files it reads go to the model provider set in ', LINK(), '.')),
+      el('li', {}, 'What goes out is the diff, the title and the files it reads, through ', LINK(), '.')),
   ];
 }
 
@@ -254,6 +358,7 @@ function runningPanel(page) {
     head(spinner(), `Reviewing ${ai.label || 'the diff'}`, el('span', { class: 'muted ai-time' }, elapsed(ai.startedAt, Date.now()))),
     el('div', { class: 'ai-bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(total || 1), 'aria-valuenow': String(done), 'aria-label': 'Files reviewed' },
       el('span', { style: `width: ${total ? Math.round((100 * done) / total) : 0}%` })),
+    by(ai) || ai.progress?.model ? el('p', { class: 'ai-count' }, 'With ', by(ai) || ai.progress.model) : null,
     el('p', { class: 'ai-count' }, total ? [el('b', {}, `${num(done)} of ${plural(total, 'file')}`), ' done', found > 0 && ` · ${plural(found, 'finding')} so far`] : 'Counting the files…'),
     el('div', { class: 'ai-now' }, el('span', { class: 'ai-label' }, quiet ? 'Thinking it over since' : 'Right now'), el('p', {}, now.filter(Boolean).flatMap((x, i) => (i ? [' ', x] : [x])),
       last && el('span', { class: 'muted' }, ` · ${elapsed(last.at, Date.now())} ago`))),
@@ -280,10 +385,13 @@ function scopeNote(page) {
   return null;
 }
 
+// by is the model that did a review, or was asked to, and its provider.
+const by = (ai) => ai.model && `${ai.model}${ai.provider ? ` on ${ai.provider}` : ''}`;
+
 const facts = (page) => {
   const { ai } = page;
   return el('p', { class: 'muted small', title: [when(ai.endedAt), ai.tokens && `${num(ai.tokens)} tokens`].filter(Boolean).join(' · ') },
-    [ai.label, ai.files > 0 && plural(ai.files, 'file'), elapsed(ai.startedAt, ai.endedAt), ai.model, ago(ai.endedAt)].filter(Boolean).join(' · '));
+    [ai.label, ai.files > 0 && plural(ai.files, 'file'), elapsed(ai.startedAt, ai.endedAt), by(ai), ago(ai.endedAt)].filter(Boolean).join(' · '));
 };
 
 // again reviews the diff shown, once more or for the first time.
@@ -315,9 +423,13 @@ function donePanel(page) {
         f.state === 'dismissed' ? el('button', { class: 'btn small ctl', type: 'button', 'data-key': `ai-undo:${f.id}`, onclick: () => call(page, 'PUT', `/findings/${f.id}`, { state: '' }) }, 'Undo') : el('span', { class: 'muted' }, 'added'))))),
     files.length > 0 && fold('files', `${plural(files.length, 'file')} reviewed`, fileList(page, files)),
     skippedList(skipped),
+    aiDiffModel(page),
     el('div', { class: 'ai-foot' }, !open.length && draftsOf(page.pr).length > 0 && button('submit', 'Submit your review', () => openReview(page), { primary: true }), again(page)),
   ];
 }
+
+// aiDiffModel is the choice of the model where a review can run again.
+const aiDiffModel = (page) => page.aiDiff && modelField(page);
 
 const STOPPED = {
   failed: ['✗', 'danger', 'The review failed'],
@@ -334,7 +446,8 @@ function stoppedPanel(page) {
     head(mark(glyph, tone), title), facts(page),
     ai.status === 'interrupted' && el('p', {}, 'dejadiff stopped while it ran.'),
     fix && [el('p', { class: 'ai-problem' }, problem(ai.error || '')), el('p', {}, fix.text), fix.command && command(fix.command)],
-    total > 0 && el('p', { class: 'muted small' }, `It had done ${num(ended(files))} of ${plural(total, 'file')}. A new review starts over.`),
+    total > 0 && el('p', { class: 'muted small' }, `It had reviewed ${num(files.filter((f) => f.state === 'done').length)} of ${plural(total, 'file')}. A new review starts over.`),
+    aiDiffModel(page),
     el('div', { class: 'ai-foot' }, page.aiDiff ? again(page, true) : nowhere(), button('clear', 'Clear', () => call(page, 'DELETE'), { title: 'Forget this review' })),
     fix && fold('error', 'Whole message', el('pre', { class: 'ai-error' }, ai.error)),
     !ai.installed && el('p', { class: 'warn' }, 'ocr is not on the PATH of dejadiff any more.'),

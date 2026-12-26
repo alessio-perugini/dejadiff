@@ -45,6 +45,7 @@ import {
   compare,
   current,
   diffParams,
+  aiAct,
   draftAct,
   draftItem,
   draftsOf,
@@ -2257,16 +2258,16 @@ function renderBody(body, f, res, near, moves, fetchLines, comments, gitHubLine)
   // thread is on, now or as its chunk comes near: what it draws under it
   // leaves the list over the file, or is linked from there.
   body.drawsLine = (d) => draftChunk(d) >= 0;
-  // revealDraft draws the chunk a draft's line is in, if the diff draws that
-  // line, scrolls to the draft under it and gives its Edit the focus. It
-  // tells whether it did.
+  // revealDraft draws the chunk a draft's line is in, or an AI finding's, if
+  // the diff draws that line, scrolls to it under it and gives its first
+  // button the focus. It tells whether it did.
   body.revealDraft = (d) => {
     const box = boxes[draftChunk(d)];
     box?.onNear(true);
-    const draft = box?.querySelector(`[data-draft="${CSS.escape(d.id)}"]`);
+    const draft = box?.querySelector(`[data-draft="${CSS.escape(d.id)}"], [data-ai="${CSS.escape(d.id)}"]`);
     if (!draft) return false;
     scrollToLine(draft.closest('tr'));
-    draft.querySelector('[data-act="edit"]').focus({ preventScroll: true });
+    draft.querySelector('[data-act]').focus({ preventScroll: true });
     return true;
   };
   // redrawNotes draws the chunks on screen again when what goes under the
@@ -2337,7 +2338,9 @@ function renderBody(body, f, res, near, moves, fetchLines, comments, gitHubLine)
     const number = e.target.closest('td.ln[data-n], td.ln[data-o]');
     if (number) commentLine(comments, f, res, number, e.shiftKey);
     const act = e.target.closest('.comment-draft [data-act]');
-    if (act) draftAct(comments.page, act.closest('[data-draft]').dataset.draft, act.dataset.act);
+    const card = act?.closest('[data-draft], [data-ai]').dataset;
+    if (card?.ai) aiAct(comments.page, card.ai, act.dataset.act);
+    else if (card) draftAct(comments.page, card.draft, act.dataset.act);
     // A thread under its line takes a reply, in its card, and is resolved
     // or unresolved there.
     const button = e.target.closest('.thread button[data-thread]');

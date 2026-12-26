@@ -151,7 +151,10 @@ bind mounts.
 | `-data` | `~/.local/share/dejadiff` | Data directory (`$XDG_DATA_HOME/dejadiff` if set).       |
 | `-poll` | `10m`                     | How often to sync watched repositories. `0` disables it. |
 
-Optional tools: install `difft` or `delta` to use them as diff engines.
+Optional tools: install `difft` or `delta` to use them as diff engines, and
+[`ocr`](https://open-codereview.ai/) to review a diff with AI, which sends it to
+the model provider you set in `ocr` (see *AI review* in the
+[manual](docs/manual.md)).
 
 ## Security
 

@@ -174,6 +174,8 @@ grouping, engine, algorithm, editor.
 - **Viewed** files, kept in sync with GitHub.
 - **Review threads** under their lines, following code that moved.
 - **Line comments** and **suggested changes**, posted as one review.
+- **AI review** by [Open Code Review](https://open-codereview.ai/), with your
+  own model provider, only when you ask: its findings become drafts.
 - **Next file not viewed** (`]u`), **next pull request** (`]p`).
 
 **Conversations** (`gc`): the discussion and every review thread.

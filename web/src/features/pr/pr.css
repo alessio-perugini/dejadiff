@@ -1929,6 +1929,17 @@ html:has(.pr-page) { scroll-padding-top: calc(var(--topbar-h) + var(--bar-stick)
 :where(.pr-page, .pr-pop) .draft-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--o-muted); font-size: var(--fs-sm); }
 :where(.pr-page, .pr-pop) .comment-draft .btn { border-color: transparent; background: transparent; }
 :where(.pr-page, .pr-pop) .comment-draft .btn:hover { background: var(--o-bg-subtle); color: var(--o-fg); }
+/* A finding of the AI review is a card as a draft is, dashed: it is nobody's
+   comment until it is added to the review. */
+:where(.pr-page, .pr-pop) .ai-finding { border-style: dashed; }
+:where(.pr-page, .pr-pop) .review-file .ai-finding { max-width: none; margin-top: 6px; box-shadow: none; }
+:where(.pr-page, .pr-pop) .review-file .ai-finding .draft-body { max-height: none; }
+:where(.pr-page, .pr-pop) .ai-progress,
+:where(.pr-page, .pr-pop) .ai-error { overflow-wrap: anywhere; white-space: pre-wrap; }
+:where(.pr-page, .pr-pop) .ai-install { margin: 0; padding: 8px 10px; overflow-x: auto; border-radius: var(--o-radius-md); background: var(--o-bg-subtle); font: var(--fs-sm)/var(--lh) var(--mono); }
+/* A long line of a suggestion scrolls in its card: the columns do not grow
+   with it. */
+dialog.ai-box :is(.review-body, .review-drafts) { grid-template-columns: minmax(0, 1fr); }
 /* A draft whose lines a push changed shows them as they read, under a
    warning edge, with what settles it. */
 :where(.pr-page, .pr-pop) .line-changed { font-size: var(--fs-sm); }

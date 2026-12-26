@@ -792,6 +792,30 @@ builder that keeps multi-platform images.
   hunk GitHub quotes, a draft's as the head has them. When those lines are
   not at hand, as when GitHub's hunk stops short of them, the suggested
   lines show alone. It is all text, never HTML.
+- **AI review**: *AI review* in the bar, or *Review with AI…* in the command
+  palette, has [Open Code Review](https://open-codereview.ai/) review the
+  diff shown, whichever two revisions or commit it compares, but not the
+  diff of a stack. Install it where dejadiff runs, and set its model
+  provider and API key, which dejadiff never sees:
+
+  ```sh
+  npm install -g @alibaba-group/open-code-review
+  ocr config provider
+  ```
+
+  It runs only when you press *Start review*, as it sends code out: the
+  diff, the title of the pull request and the files of the repository its
+  model asks to read go to the provider you set, and to nobody else. A
+  local model keeps them on your machine. Your GitHub token is not passed
+  on. `ocr` keeps a log of each review under `~/.opencodereview/sessions`.
+  A review takes a few minutes and goes on with the page closed; *Cancel
+  review* stops it. Each finding shows in the dialog and, in the built-in
+  view, under its line. *Add to review* makes it a draft, with its
+  suggested change when it replaces those very lines, to edit and post with
+  your review; on lines GitHub takes no comment on, it goes on the file.
+  *Dismiss* takes it off. Nothing reaches GitHub until you submit the
+  review. dejadiff keeps the findings in memory: a restart drops them. The
+  Docker image does not include `ocr`.
 - **Review effort**: how long a careful review takes, from XS (a quick look,
   up to 50 lines) through S (200), M (400, one sitting) and L (1,200, half a
   day) to XL. It counts added lines, removed lines at half and a minute a

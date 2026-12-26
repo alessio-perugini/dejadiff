@@ -1344,6 +1344,7 @@ async function openPR(owner, repo, number) {
   renderPage(page);
   showSelection();
   loadThreads(page);
+  loadAI(page);
   loadReviewers(page);
   loadMerge(page);
   loadConversation(page);
@@ -2628,7 +2629,7 @@ function drawBar(page) {
     return;
   }
   if (sel.empty) {
-    page.bar.replaceChildren(barEnd(view, reviewButton(page)));
+    page.bar.replaceChildren(barEnd(view, aiButton(page), reviewButton(page)));
     return;
   }
   if (sel.commit && sel.range) {
@@ -2648,7 +2649,7 @@ function drawBar(page) {
       el('a', { class: 'btn ctl', href: prHash(pr, rev ? { to: rev.n } : {}), 'data-key': 'revisions', title: 'Back to the revisions (-)' }, '← Revisions'),
       el('span', { class: 'bar-title' }, rev ? `r${rev.n} · commit ${i + 1} of ${commits.length}` : 'Commit'),
       nav(i - 1, '‹ Prev'), nav(i + 1, 'Next ›'),
-      barEnd(view, reviewButton(page)));
+      barEnd(view, aiButton(page), reviewButton(page)));
     return;
   }
   const to = revByN(pr, sel.to);
@@ -2683,7 +2684,7 @@ function drawBar(page) {
       title: `What the base branch brought, between the merge bases of r${from.n} and r${to.n}, to the files the pull request changes (gt)`,
       'data-key': 'base',
     }, 'Base', sel.tab === 'base' && page.fileCount != null && el('span', { class: 'n' }, num(page.fileCount))));
-  page.bar.replaceChildren(compareMenu(page), tabs, barEnd(view, reviewButton(page), markButton(page, to)));
+  page.bar.replaceChildren(compareMenu(page), tabs, barEnd(view, aiButton(page), reviewButton(page), markButton(page, to)));
 }
 
 // markButton marks revision to reviewed, or clears the mark it has.
@@ -2740,7 +2741,7 @@ function drawRangeCommitBar(page, view) {
     el('span', { class: 'bar-title' }, `${name} · commit ${i + 1} of ${commits.length}`),
     nav(i - 1, '‹ Prev'), nav(i + 1, 'Next ›'),
     el('span', { class: 'bar-count', title: 'Commits of the range marked viewed' }, `${num(count)}/${num(commits.length)} viewed`),
-    barEnd(view, reviewButton(page), box, count === commits.length && markButton(page, revByN(pr, range.to))));
+    barEnd(view, aiButton(page), reviewButton(page), box, count === commits.length && markButton(page, revByN(pr, range.to))));
 }
 
 // drawRevStrip draws the revisions as points on a line under the header,
@@ -3409,6 +3410,7 @@ async function load(page, rerender = false) {
   page.blind = Boolean(data.codeowners && !page.me);
   page.observer?.disconnect(); // the previous diff's lazy loading stops with it
   page.reviewNote = null; // a view that takes comments says so again
+  page.aiDiff = null; // and a diff of files what an AI review of it reviews
   page.mine = null; // a diff of files says again whether Mine can apply
   // The Commits tab pairs commits, and lists no files: its left column shows
   // the revisions.
@@ -4390,6 +4392,7 @@ function commentsOf(page, d, stack = false) {
   const { sel } = page;
   const head = stack ? null : reviewHead(page.pr);
   const right = Boolean(head) && d.to === head.sha;
+  if (!stack) page.aiDiff = { from: d.from, to: d.to };
   return {
     page,
     stack,
@@ -5583,7 +5586,7 @@ function movedNote(page, t) {
 
 // lineNotes maps the lines of a file that comments go under, as R12 or
 // L12, to what goes there: the review threads shown on the line, each with
-// your replies, then your drafts on it. It is null when there are none.
+// your replies, then your drafts on it and the findings of the AI review. It is null when there are none.
 // They are drawn as their chunk is, so a card drawn again shows the
 // thread as you left it, folded or open, and its age as of then.
 function lineNotes(c, f) {
@@ -5598,11 +5601,14 @@ function lineNotes(c, f) {
     if (spot) add(`${spot.side === 'LEFT' ? 'L' : 'R'}${spot.line}`, { thread: { ...threadHere(c.page, t), line: spot.line, startLine: spot.start }, replies });
   }
   for (const [key, ds] of lineDrafts(c, f) || []) for (const d of ds) add(key, { draft: d });
+  for (const a of aiFindings(c.page)) if (a.line && a.path === f.new && a.blob === f.blob) add(`R${a.line}`, { ai: a });
   return notes.size ? notes : null;
 }
 
-// noteHTML draws a note under a line: a thread, or a draft of yours.
+// noteHTML draws a note under a line: a thread, a draft of yours, or a
+// finding of the AI review.
 const noteHTML = (page, n) => (n.thread ? threadBox(page, n.thread, n.replies)
+  : n.ai ? aiFindingBox(page, n.ai)
   : draftBox(n.draft, `Your comment on ${linesWhere(n.draft.startLine, n.draft.line)}`, draftOriginal(page, n.draft))).outerHTML;
 
 // inHunks tells whether a line of a side is in one of a file's hunks on
@@ -7594,6 +7600,7 @@ function paletteItemsOf(page) {
     action('sync', 'Sync with GitHub', () => syncNow(page, true), { key: ':e!', title: 'Fetch it again from GitHub and rebuild every revision' }),
     latest && action('checkout', `Copy checkout command of r${latest.n}`, () => copyCheckout(pr.owner, pr.repo, pr.number, latest.sha, `r${latest.n}`),
       { title: `Copies a git command that checks out r${latest.n}, ${short(latest.sha)}, in your clone, from dejadiff's mirror` }),
+    !sel?.stack && action('ai-review', 'Review with AI…', () => openAI(page), { title: 'Review the diff shown with Open Code Review', keywords: ['ocr', 'open code review', 'llm'] }),
     action('clone', 'Local clone…', () => cloneDialog.set({ owner: pr.owner, repo: pr.repo }),
       { title: `The folder of your own clone of ${pr.owner}/${pr.repo}, for Open in editor`, keywords: ['editor'] }),
     ...snoozeChoices(page).choices.map((c) => action(c.key, c.key === 'unsnooze' ? c.text : `Snooze ${c.text.charAt(0).toLowerCase()}${c.text.slice(1)}`, c.run,
@@ -7634,6 +7641,204 @@ function revealFile(page, file) {
   setRoom(page, false);
   if (file.reveal) file.reveal(() => {});
   else jumpTo(file);
+}
+
+// ---------- the AI review ----------
+//
+// Open Code Review, the ocr command, reviews the diff shown when asked in
+// its dialog, which says first where the code goes (aireview.go). It takes
+// minutes, on the server: the page asks how it goes while it is open. Each
+// finding shows under its line and in the dialog, for you to add to your
+// review, as a draft, or dismiss: none reaches GitHub otherwise.
+
+const aiFindings = (page) => page.ai?.findings || [];
+const aiPath = (page) => `${prPath(page.pr)}/ai-review`;
+let aiBox = null;
+
+// takeAI shows the AI review the server answered with, and asks again in a
+// while as long as it runs.
+function takeAI(page, ai) {
+  const was = JSON.stringify(aiFindings(page));
+  page.ai = ai;
+  clearTimeout(page.aiTimer);
+  if (current !== page) return;
+  if (ai.status === 'running') page.aiTimer = setTimeout(() => current === page && loadAI(page), 1500);
+  showAICount(page);
+  if (JSON.stringify(aiFindings(page)) !== was) drawReview(page);
+  if (aiBox?.page === page && aiBox.open) aiBox.draw();
+}
+
+// loadAI asks for the AI review of the pull request. One that runs is asked
+// for again after a failure too, as a restart of dejadiff ends it.
+async function loadAI(page) {
+  let ai;
+  try {
+    ai = await api(aiPath(page));
+  } catch (err) {
+    ai = { ...page.ai, status: page.ai?.status === 'running' ? 'failed' : page.ai?.status, error: err.message };
+  }
+  takeAI(page, ai);
+}
+
+// aiButton opens the dialog of the AI review, and counts its findings.
+function aiButton(page) {
+  page.aiButton = el('button', {
+    class: 'btn ctl',
+    type: 'button',
+    'data-key': 'ai-review',
+    title: 'Review this diff with AI, by Open Code Review',
+    onclick: () => openAI(page),
+  });
+  showAICount(page);
+  return page.aiButton;
+}
+
+function showAICount(page) {
+  if (!page.aiButton) return;
+  const n = aiFindings(page).length;
+  const running = page.ai?.status === 'running';
+  page.aiButton.replaceChildren(...countSummary(running ? 'AI review…' : 'AI review', n));
+  page.aiButton.setAttribute('aria-label', running ? 'AI review, running' : n ? `AI review, ${plural(n, 'finding')}` : 'AI review');
+}
+
+// aiFindingBox shows a finding, under its line or in the dialog, where run
+// acts on its buttons: the diff draws it as HTML without handlers.
+function aiFindingBox(page, f, run) {
+  const act = (name, label, title) => el('button', { class: 'btn small ctl', type: 'button', 'data-act': name, 'data-key': `ai-${name}:${f.id}`, title, onclick: run && (() => run(name)) }, label);
+  const start = f.startLine || f.line;
+  const original = f.line && f.blob && hasSuggestion(f.body) ? aiLines(page, f, start) : null;
+  return el('div', { class: 'comment-draft ai-finding', 'data-ai': f.id },
+    el('div', { class: 'draft-head' }, el('span', { class: 'tag' }, 'AI'), el('span', {}, f.line ? upFirst(linesWhere(f.startLine, f.line)) : 'The file'), el('span', { class: 'spacer' }),
+      run && f.line && act('goto', 'Show', 'Go to its line in the diff'),
+      act('add', 'Add to review', 'Make it a draft of your review, to edit and post with it'),
+      act('dismiss', 'Dismiss', 'Take it off')),
+    el('div', { class: 'draft-body' }, withCode(f.body, original)));
+}
+
+// aiLines are the lines a finding's suggestion replaces, null until read:
+// the findings draw again once they are.
+function aiLines(page, f, start) {
+  const lines = (page.aiLines ||= new Map());
+  if (!lines.has(f.id)) {
+    lines.set(f.id, null);
+    const q = new URLSearchParams({ rev: page.ai.to, path: f.path, start: String(start), count: String(f.line - start + 1) });
+    api(`${prPath(page.pr)}/lines?${q}`).then((got) => {
+      lines.set(f.id, got.lines.map((l) => l.replace(/\r$/, '')));
+      f.read = true; // the diff draws a note again only when it changed
+      if (current === page) drawReview(page);
+      if (aiBox?.page === page && aiBox.open) aiBox.draw();
+    }, () => {});
+  }
+  return lines.get(f.id);
+}
+
+// aiAct runs a button of a finding: Add to review makes it a draft on its
+// lines, or on its file when GitHub takes no comment on them.
+async function aiAct(page, id, act) {
+  const f = aiFindings(page).find((x) => x.id === id);
+  if (!f || page.aiBusy) return;
+  if (act === 'goto') {
+    aiBox?.close();
+    if (page.roomOpen) setRoom(page, false);
+    const section = [...page.content.querySelectorAll('section.file')].find((s) => s.newPath === f.path);
+    if (section?.reveal) section.reveal((body) => body.revealDraft?.(f) || say(`Line ${f.line} of ${f.path} is not in the diff shown`, true));
+    else say(`${f.path} is not in the diff shown`, true);
+    return;
+  }
+  page.aiBusy = true;
+  const draft = (body) => api(`${prPath(page.pr)}/drafts`, { method: 'POST', body });
+  try {
+    if (act === 'add') {
+      let review;
+      try {
+        review = await draft(f.line ? { path: f.path, startLine: f.startLine, line: f.line, side: 'RIGHT', blob: f.blob, body: f.body } : { path: f.path, body: f.body });
+      } catch (err) {
+        if (!f.line || !/not in (one hunk of )?the pull request's diff/.test(err.message)) throw err;
+        // A suggestion replaces the lines commented on: on a file, it is code to read.
+        review = await draft({ path: f.path, body: `${upFirst(linesWhere(f.startLine, f.line))}: ${f.body.replace(/^(`{3,})suggestion$/m, '$1')}` });
+        say('GitHub takes no comment on those lines: added on the file');
+      }
+      takeReview(page, review);
+    }
+    takeAI(page, await api(`${aiPath(page)}/findings/${encodeURIComponent(id)}`, { method: 'DELETE' }));
+    showReview(page);
+  } catch (err) {
+    alert(`Could not ${act === 'add' ? 'add the finding to your review' : 'dismiss the finding'}: ${err.message}`);
+  } finally {
+    page.aiBusy = false;
+  }
+}
+
+// openAI opens the dialog of the AI review: what it sends where and Start,
+// how it goes and Cancel, or its findings.
+function openAI(page) {
+  if (!aiBox) {
+    aiBox = el('dialog', { class: 'review-box ai-box pr-pop', 'aria-label': 'AI review', onclick: (e) => e.target === aiBox && aiBox.close() });
+    document.body.append(aiBox);
+  }
+  let failed = '';
+  const call = async (method, body) => {
+    failed = '';
+    try {
+      takeAI(page, await api(aiPath(page), { method, body }));
+    } catch (err) {
+      failed = err.message;
+      if (aiBox.page === page) aiBox.draw();
+    }
+  };
+  const link = el('a', { href: 'https://open-codereview.ai/', target: '_blank', rel: 'noreferrer' }, 'Open Code Review');
+  const button = (key, label, onclick, primary) => el('button', { class: `btn ${primary ? 'primary' : 'ctl'}`, type: 'button', 'data-key': `ai:${key}`, onclick }, label);
+  const list = () => {
+    const byFile = new Map();
+    for (const f of aiFindings(page)) byFile.set(f.path, [...(byFile.get(f.path) || []), f]);
+    return el('div', { class: 'review-drafts' }, [...byFile].sort(([a], [b]) => a.localeCompare(b)).map(([path, found]) => el('section', { class: 'review-file' },
+      el('h4', {}, el('code', {}, path)),
+      found.sort((a, b) => (a.line || 0) - (b.line || 0)).map((f) => aiFindingBox(page, f, (act) => aiAct(page, f.id, act))))));
+  };
+  const parts = () => {
+    const ai = page.ai || {};
+    const start = (label) => {
+      const b = button('start', label, () => call('POST', page.aiDiff), true);
+      b.disabled = !page.aiDiff;
+      return b;
+    };
+    const error = failed || ai.error;
+    const wrong = error && el('p', { class: 'error small ai-error', role: 'alert' }, error);
+    if (ai.status === 'running') {
+      return [el('p', { role: 'status' }, 'Reviewing: it takes a few minutes, and goes on if you close this.'),
+        ai.progress && el('p', { class: 'muted small ai-progress' }, ai.progress), wrong,
+        [button('cancel', 'Cancel review', () => call('DELETE')), button('close', 'Close', () => aiBox.close())]];
+    }
+    const sends = el('p', { class: 'muted small' }, link, ' sends the diff shown, and the files of the repository its model asks to read, to the model provider you set in it. '
+      + 'Nothing is posted to GitHub: the findings show here and under their lines, to add to your review or dismiss.');
+    const nowhere = !page.aiDiff && el('p', { class: 'small' }, 'Open a diff of files, as the Changes tab, to review it.');
+    if (!ai.installed) {
+      return [sends, el('p', {}, 'It is not installed where dejadiff runs. Install it and set its model provider, then come back:'),
+        el('pre', { class: 'ai-install' }, 'npm install -g @alibaba-group/open-code-review\nocr config provider'), wrong,
+        [button('retry', 'Check again', () => call('GET')), button('close', 'Close', () => aiBox.close())]];
+    }
+    if (!ai.status || ai.status === 'failed') {
+      return [sends, nowhere, wrong, [button('close', 'Close', () => aiBox.close()), start(ai.status ? 'Try again' : 'Start review')]];
+    }
+    const n = aiFindings(page).length;
+    const rev = (page.pr.revisions || []).find((r) => r.sha === ai.to);
+    const facts = [`Reviewed ${rev ? `r${rev.n}` : short(ai.to)}`, [ai.provider, ai.model].filter(Boolean).join(' '), ai.files && plural(ai.files, 'file'),
+      ai.tokens && plural(ai.tokens, 'token'), ai.elapsed].filter(Boolean).join(' · ');
+    return [el('p', { class: 'muted small' }, facts), wrong,
+      n ? list() : el('p', {}, ai.message || 'No findings left.'), nowhere,
+      [button('clear', 'Clear', () => call('DELETE')), start('Review again'), button('close', 'Close', () => aiBox.close())]];
+  };
+  aiBox.page = page;
+  aiBox.draw = () => {
+    const scroll = aiBox.firstElementChild?.scrollTop || 0;
+    const all = parts();
+    keepFocus(aiBox, () => aiBox.replaceChildren(el('div', { class: 'review-body' }, el('h2', {}, 'AI review'), all.slice(0, -1),
+      el('div', { class: 'review-actions' }, el('span', { class: 'spacer' }), all.at(-1)))));
+    aiBox.firstElementChild.scrollTop = scroll;
+  };
+  aiBox.draw();
+  if (!aiBox.open) aiBox.showModal();
+  loadAI(page);
 }
 
 export const keyActions = {
@@ -7707,6 +7912,7 @@ const setViewedQueue = (p) => {
   viewedQueue = p;
 };
 export {
+  aiAct,
   again,
   api,
   openLine,

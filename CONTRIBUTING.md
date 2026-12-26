@@ -16,7 +16,8 @@ Commits and pull request titles follow [Conventional Commits](https://www.conven
 
 [release-please](https://github.com/googleapis/release-please) keeps a release pull request open
 on `main` while there are unreleased `feat` or `fix` commits. Merging it tags the version, writes
-`CHANGELOG.md`, publishes the GitHub release and builds the binaries and the container image.
+`CHANGELOG.md`, creates a draft GitHub release, builds the binaries and the container image, and
+publishes the release once they are all in place.
 
-To rebuild the binaries and image of an existing release, run the "Release Please" workflow by
-hand with its tag.
+Releases are immutable: once published, their files cannot change. If a build fails, the release
+stays a draft. Re-run the failed jobs, or run the "Release Please" workflow by hand with its tag.

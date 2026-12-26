@@ -104,7 +104,7 @@ export const dropRepoPages = (owner: string, repo: string) => {
 // has no review effort estimate yet or has a review of the user that moves
 // the reviewed mark.
 export const needsSync = (p: OpenRow) => !p.tracked || Boolean(p.tracked.syncError) || headOf(p.tracked) !== p.headOid
-  || p.tracked.forcePushes !== p.forcePushes || !estimated(p.tracked) || takesReview(p.tracked, p.review);
+  || p.tracked.forcePushes !== p.forcePushes || p.tracked.baseRef !== p.baseRef || !estimated(p.tracked) || takesReview(p.tracked, p.review);
 
 // takesReview tells whether review, the commit of the user's latest review
 // on GitHub that approved or requested changes, is a revision after the one

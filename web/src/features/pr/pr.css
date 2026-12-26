@@ -1929,6 +1929,13 @@ html:has(.pr-page) { scroll-padding-top: calc(var(--topbar-h) + var(--bar-stick)
 :where(.pr-page, .pr-pop) .draft-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--o-muted); font-size: var(--fs-sm); }
 :where(.pr-page, .pr-pop) .comment-draft .btn { border-color: transparent; background: transparent; }
 :where(.pr-page, .pr-pop) .comment-draft .btn:hover { background: var(--o-bg-subtle); color: var(--o-fg); }
+/* AI review is the one inverted button of the bar, the page's text colour
+   for its ground, so it is found at a glance and legible in every theme,
+   beside the accent of Mark reviewed. */
+:where(.pr-page, .pr-pop) .btn.ai { border-color: var(--o-fg); background: var(--o-fg); color: var(--o-bg); font-weight: 600; }
+:where(.pr-page, .pr-pop) .btn.ai:hover { background: color-mix(in srgb, var(--o-fg) 85%, var(--o-bg)); }
+:where(.pr-page, .pr-pop) .btn.ai .spark { display: inline-flex; }
+:where(.pr-page, .pr-pop) .btn.ai .count { padding: 0 6px; border-radius: var(--o-radius-pill); background: var(--o-bg); color: var(--o-fg); font-size: var(--fs-xs); font-weight: 600; line-height: 16px; }
 /* A finding of the AI review is a card as a draft is, dashed: it is nobody's
    comment until it is added to the review. */
 :where(.pr-page, .pr-pop) .ai-finding { border-style: dashed; }

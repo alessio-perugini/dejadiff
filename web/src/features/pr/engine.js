@@ -3929,7 +3929,7 @@ function renderStackBar(page, view) {
     onclick: () => markStackReviewed(page, range, reviewed ? null : to),
   }, page.markingStack ? 'Marking…' : reviewed ? '✓ Stack reviewed' : 'Mark stack reviewed');
   page.bar.replaceChildren(el('span', { class: 'bar-title stack-span', title: 'The pull requests shown' }, stackSpan(range)),
-    since, tabs, barEnd(view, mark));
+    since, tabs, barEnd(view, aiButton(page), mark));
 }
 
 // markStackReviewed marks the members shown reviewed at the revisions to
@@ -5860,7 +5860,7 @@ function drawDraftBodies(page) {
   if (current !== page) return;
   for (const box of document.querySelectorAll('[data-body-of]')) {
     const d = draftsOf(page.pr).find((x) => x.id === box.dataset.bodyOf);
-    if (d && hasSuggestion(d.body)) box.replaceChildren(...withCode(d.body, draftOriginal(page, d)));
+    if (d && hasSuggestion(d.body)) box.replaceChildren(...withCode(d.body, draftOriginal(page, d)).flat(Infinity));
   }
 }
 
@@ -7683,7 +7683,7 @@ async function loadAI(page) {
 // aiButton opens the dialog of the AI review, and counts its findings.
 function aiButton(page) {
   page.aiButton = el('button', {
-    class: 'btn ctl',
+    class: 'btn ai',
     type: 'button',
     'data-key': 'ai-review',
     title: 'Review this diff with AI, by Open Code Review',
@@ -7693,11 +7693,14 @@ function aiButton(page) {
   return page.aiButton;
 }
 
+// SPARK_ICON is the AI review's mark: a big spark and a small one.
+const SPARK_ICON = glyph('<path d="M6.5 2 8 6.5 12.5 8 8 9.5 6.5 14 5 9.5.5 8 5 6.5ZM13 .5l.7 1.8 1.8.7-1.8.7L13 5.5l-.7-1.8-1.8-.7 1.8-.7Z"/>');
+
 function showAICount(page) {
   if (!page.aiButton) return;
   const n = aiFindings(page).length;
   const running = page.ai?.status === 'running';
-  page.aiButton.replaceChildren(...countSummary(running ? 'AI review…' : 'AI review', n));
+  page.aiButton.replaceChildren(el('span', { class: 'spark', 'aria-hidden': 'true', html: SPARK_ICON }), ...countSummary(running ? 'AI review…' : 'AI review', n));
   page.aiButton.setAttribute('aria-label', running ? 'AI review, running' : n ? `AI review, ${plural(n, 'finding')}` : 'AI review');
 }
 
@@ -7811,7 +7814,7 @@ function openAI(page) {
     }
     const sends = el('p', { class: 'muted small' }, link, ' sends the diff shown, and the files of the repository its model asks to read, to the model provider you set in it. '
       + 'Nothing is posted to GitHub: the findings show here and under their lines, to add to your review or dismiss.');
-    const nowhere = !page.aiDiff && el('p', { class: 'small' }, 'Open a diff of files, as the Changes tab, to review it.');
+    const nowhere = !page.aiDiff && el('p', { class: 'small' }, 'Open a diff of files, as the Changes tab of one pull request, to review it.');
     if (!ai.installed) {
       return [sends, el('p', {}, 'It is not installed where dejadiff runs. Install it and set its model provider, then come back:'),
         el('pre', { class: 'ai-install' }, 'npm install -g @alibaba-group/open-code-review\nocr config provider'), wrong,

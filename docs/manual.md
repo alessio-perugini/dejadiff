@@ -792,7 +792,7 @@ builder that keeps multi-platform images.
   hunk GitHub quotes, a draft's as the head has them. When those lines are
   not at hand, as when GitHub's hunk stops short of them, the suggested
   lines show alone. It is all text, never HTML.
-- **AI review**: *AI review* in the bar, or *Review with AI…* in the command
+- **AI review**: *AI review*, the inverted button with a spark in the bar over the diff, or *Review with AI…* in the command
   palette, has [Open Code Review](https://open-codereview.ai/) review the
   diff shown, whichever two revisions or commit it compares, but not the
   diff of a stack. Install it where dejadiff runs, and set its model

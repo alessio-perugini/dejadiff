@@ -313,6 +313,42 @@ func TestWithSynced(t *testing.T) {
 			old:   []Revision{{SHA: "a"}, {SHA: "b", Kind: KindForcePush, Actor: "alice"}, {SHA: "a", Kind: KindForcePush, Actor: "alice"}},
 			want:  []seed{{"a", false}, {"b", true}, {"a", true}},
 		},
+		{
+			name:  "a force push back to the head before a normal push",
+			seeds: []revSeed{{SHA: "b"}, {SHA: "a", Push: push("b", "a")}},
+			old:   []Revision{{SHA: "a", Kind: KindInitial}, {SHA: "b", Kind: KindPush}},
+			want:  []seed{{"a", false}, {"b", false}, {"a", true}},
+		},
+		{
+			name:  "a force push back over a push no sync saw",
+			seeds: []revSeed{{SHA: "c"}, {SHA: "a", Push: push("c", "a")}},
+			old:   []Revision{{SHA: "a", Kind: KindInitial}, {SHA: "b", Kind: KindPush}},
+			want:  []seed{{"a", false}, {"b", false}, {"c", false}, {"a", true}},
+		},
+		{
+			name:  "a force push back that GitHub lost the commit before of",
+			seeds: []revSeed{{SHA: "a", Push: push("", "a")}},
+			old:   []Revision{{SHA: "a", Kind: KindInitial}, {SHA: "b", Kind: KindPush}},
+			want:  []seed{{"a", false}, {"b", false}, {"a", true}},
+		},
+		{
+			name:  "a force push back that GitHub does not list yet",
+			seeds: []revSeed{{SHA: "a"}},
+			old:   []Revision{{SHA: "a", Kind: KindInitial}, {SHA: "b", Kind: KindPush}},
+			want:  []seed{{"a", false}, {"b", false}, {"a", false}},
+		},
+		{
+			name:  "a force push that GitHub lists only after its head was synced",
+			seeds: []revSeed{{SHA: "a"}, {SHA: "b", Push: push("a", "b")}},
+			old:   []Revision{{SHA: "a", Kind: KindInitial}, {SHA: "b", Kind: KindForcePush}},
+			want:  []seed{{"a", false}, {"b", true}},
+		},
+		{
+			name:  "a head put after GitHub's by an earlier dejadiff goes",
+			seeds: []revSeed{{SHA: "b"}, {SHA: "a", Push: push("b", "a")}},
+			old:   []Revision{{SHA: "b", Kind: KindInitial}, {SHA: "a", Kind: KindForcePush, Actor: "alice"}, {SHA: "b", Kind: KindPush}},
+			want:  []seed{{"b", false}, {"a", true}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -413,6 +449,8 @@ func TestSyncInfosRebuild(t *testing.T) {
 		name         string
 		stored       *PR
 		head         string // r2 when empty
+		base         string // the tip of the base branch, base when empty
+		baseRef      string
 		pushes       []github.ForcePush
 		review       string // the commit of the user's latest review on GitHub
 		force        bool
@@ -450,6 +488,14 @@ func TestSyncInfosRebuild(t *testing.T) {
 				{r1, KindInitial, false, git.Stat{Files: 1, Additions: 1, Deletions: 1}},
 				{ff, KindPush, false, git.Stat{Files: 1, Additions: 2, Deletions: 1}},
 			},
+		},
+		{
+			name:    "another base branch builds an unmoved head again from it",
+			stored:  &PR{PRRef: ref, State: "OPEN", Revisions: estimated, Reviewed: r1, BaseRef: "main"},
+			head:    ff,
+			base:    r1,
+			baseRef: "develop",
+			want:    []summary{{r1, KindInitial, false, git.Stat{}}, {ff, KindPush, false, git.Stat{Files: 1, Additions: 1}}},
 		},
 		{
 			name:   "unmoved head built before effort was estimated is built again",
@@ -526,7 +572,7 @@ func TestSyncInfosRebuild(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			info := github.PRInfo{Number: 7, State: "OPEN", BaseOID: base, HeadOID: cmp.Or(tt.head, r2), ForcePushes: tt.pushes, Review: tt.review}
+			info := github.PRInfo{Number: 7, State: "OPEN", BaseRef: tt.baseRef, BaseOID: cmp.Or(tt.base, base), HeadOID: cmp.Or(tt.head, r2), ForcePushes: tt.pushes, Review: tt.review}
 			// A listing from before the push, which the sync makes ask GitHub again.
 			tracker.Lists = map[github.RepoRef]OpenList{{Owner: "o", Repo: "r"}: {PRs: []github.PRSummary{{Number: 7, State: "OPEN", HeadOID: base}}, At: time.Now()}}
 
@@ -557,20 +603,22 @@ func TestSyncInfosRebuild(t *testing.T) {
 }
 
 func TestPRMoved(t *testing.T) {
-	pr := PR{Revisions: []Revision{{SHA: "a"}, {SHA: "b"}}, ForcePushes: 1}
+	pr := PR{Revisions: []Revision{{SHA: "a"}, {SHA: "b"}}, ForcePushes: 1, BaseRef: "main"}
 	tests := []struct {
 		name        string
 		head        string
 		forcePushes int
+		baseRef     string // main when empty
 		want        bool
 	}{
 		{name: "same head and history", head: "b", forcePushes: 1, want: false},
 		{name: "new head", head: "c", forcePushes: 1, want: true},
 		{name: "force-pushed away and back to the same head", head: "b", forcePushes: 3, want: true},
+		{name: "another base branch", head: "b", forcePushes: 1, baseRef: "develop", want: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := pr.moved(tt.head, tt.forcePushes); got != tt.want {
+			if got := pr.moved(tt.head, tt.forcePushes, cmp.Or(tt.baseRef, "main")); got != tt.want {
 				t.Errorf("moved = %v, want %v", got, tt.want)
 			}
 		})

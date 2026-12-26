@@ -1102,7 +1102,7 @@ const countSummary = (text, n) => [text, n > 0 && el('span', { class: 'count' },
 // ---------- pull requests seen and reviewed ----------
 
 const needsSync = (p) => !p.tracked || Boolean(p.tracked.syncError) || headOf(p.tracked) !== p.headOid
-  || p.tracked.forcePushes !== p.forcePushes || !estimated(p.tracked) || takesReview(p.tracked, p.review);
+  || p.tracked.forcePushes !== p.forcePushes || p.tracked.baseRef !== p.baseRef || !estimated(p.tracked) || takesReview(p.tracked, p.review);
 
 // takesReview tells whether review, the commit of the user's latest review
 // on GitHub that approved or requested changes, is a revision after the one
@@ -1341,8 +1341,10 @@ async function openPR(owner, repo, number) {
   // What you had seen before this visit, which the Compare menu's "Since you
   // last looked" goes from: the visit marks the head seen.
   page.lastSeen = page.pr.seen;
+  page.replying = unsaved.get(key)?.replying;
   renderPage(page);
   showSelection();
+  resumeComment(page);
   loadThreads(page);
   loadReviewers(page);
   loadMerge(page);
@@ -6044,6 +6046,7 @@ async function saveReply(page, t) {
     return;
   }
   page.replying.delete(t.id);
+  unsaved.get(page.key)?.replying.delete(t.id); // left while it was being saved
   showReview(page);
   drawThread(page, t, 'reply');
 }
@@ -6334,6 +6337,7 @@ function openComposer(page, target) {
         return;
       }
       if (composer.target === t) closeComposer();
+      if (unsaved.get(page.key)?.t === t) unsaved.get(page.key).t = null; // left while it was being saved
       showReview(page);
     };
     save.addEventListener('click', keep);
@@ -6403,6 +6407,48 @@ function openComposer(page, target) {
   }
   return true;
 }
+
+// unsaved keeps, by the key of its pull request, what was being written there
+// as the reader went elsewhere: the comment in the composer, its target t with
+// the text typed, and the replies in their threads (page.replying). It is
+// there again on the way back, and gone once saved or cancelled.
+const unsaved = new Map();
+
+// writtenIn is the target of the composer while it holds a text not saved.
+const writtenIn = () => {
+  const t = composer?.open && composer.target;
+  return t && t.text?.value.trim() && t.text.value !== t.start ? t : null;
+};
+const repliesWritten = (replying) => [...(replying || [])].filter(([, r]) => r.text.trim() && r.text !== (r.draft?.body || ''));
+
+// keepUnsaved keeps what page has of it, as the page goes.
+function keepUnsaved(page) {
+  if (!page?.pr) return;
+  const t = writtenIn();
+  const replies = repliesWritten(page.replying);
+  if (!t && !replies.length) unsaved.delete(page.key);
+  else unsaved.set(page.key, { t, text: t?.text.value, replying: new Map(replies.map(([id, r]) => [id, { ...r, busy: false }])) });
+}
+
+// resumeComment opens the composer again on the comment left unsaved.
+function resumeComment(page) {
+  const { t, text } = unsaved.get(page.key) || {};
+  if (!t) {
+    unsaved.delete(page.key);
+    return;
+  }
+  const draft = t.draft && draftsOf(page.pr).find((d) => d.id === t.draft.id);
+  // A draft deleted meanwhile cannot be edited: its text goes on as a new one.
+  const target = t.draft && !draft ? { ...t.draft, thread: null, quote: t.quote } : { ...t, draft };
+  if (!openComposer(page, { ...target, extends: null })) return;
+  composer.target.text.value = text;
+  unsaved.delete(page.key);
+}
+
+// Closing or reloading the page would lose them: the browser asks first.
+window.addEventListener('beforeunload', (e) => {
+  if (writtenIn() || repliesWritten(current?.replying).length || unsaved.size) e.preventDefault();
+});
 
 // closeComposer closes the composer, dropping what it holds.
 function closeComposer() {
@@ -7509,6 +7555,7 @@ export function mountPR(container) {
   return () => {
     unwatch();
     unlist();
+    keepUnsaved(current);
     closeComposer();
     reviewBox?.close();
     if (current?.pr) backTo = prHash(current.pr);

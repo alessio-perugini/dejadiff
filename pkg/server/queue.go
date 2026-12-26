@@ -43,7 +43,7 @@ func (s *Server) queue(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, errors.New("expected the number of a pull request"))
 		return
 	}
-	open, _, _ := s.tracker.KnownOpen(repo.Owner, repo.Repo)
+	open, listed, _ := s.tracker.KnownOpen(repo.Owner, repo.Repo)
 	filter := filterFrom(q)
 	rows := make([]openRow, 0, len(open))
 	for _, sum := range open {
@@ -54,6 +54,7 @@ func (s *Server) queue(w http.ResponseWriter, r *http.Request) {
 		row.Asks = asks(sum.Requested, filter.me, filter.teams)
 		row.AskedAt = askedAt(sum, row.Asks, filter.me)
 		row.Status = prStatus(sum, row.Tracked, filter.me, row.Asks)
+		row.block(listed)
 		rows = append(rows, row)
 	}
 	writeJSON(w, http.StatusOK, queueAt(rows, filter, q.Get("sort"), number, q.Get("section")))
@@ -91,6 +92,9 @@ func queueAt(rows []openRow, f prFilter, sort string, number int, section string
 		}
 	}
 	sortRows(queue, sort, f.sinceReview)
+	if sort == "" {
+		sortMine(queue)
+	}
 	i := slices.IndexFunc(queue, func(r openRow) bool { return r.Number == number })
 	page := queuePage{Section: walked, Index: i + 1, Count: len(queue)}
 	entry := func(r openRow) *queueEntry { return &queueEntry{Number: r.Number, Title: r.Title} }

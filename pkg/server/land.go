@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -109,11 +110,22 @@ func (s *Server) land(update bool) http.HandlerFunc {
 			writeLandError(w, err, doing, github.LandScopes)
 			return
 		}
-		if state, err = s.tracker.GH.MergeState(ctx, ref); err != nil {
-			writeError(w, http.StatusBadGateway, err)
-			return
+		// GitHub took the write: a read that fails after it is no failure of
+		// it, and the state is then the one before, with what the write did.
+		after, err := s.tracker.GH.MergeState(ctx, ref)
+		if err != nil {
+			log.Printf("%s of %s done, its state after: %v", doing, ref.Key(), err) // #nosec G706 -- the key is of names ref.Valid checked.
+			after = state
+			switch {
+			case update:
+				after.CanUpdate = false
+			case body.Auto:
+				after.AutoMerge = body.Method
+			default:
+				after.State = "MERGED"
+			}
 		}
-		writeJSON(w, http.StatusOK, state)
+		writeJSON(w, http.StatusOK, after)
 	}
 }
 

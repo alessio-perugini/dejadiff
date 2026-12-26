@@ -34,6 +34,31 @@ func (r *Repo) BlobHunks(ctx context.Context, from, to string) ([][4]int, error)
 	return ParseHunks(string(out)), nil
 }
 
+// OldLines numbers the count lines from start on of the right side of hunks,
+// as BlobHunks reads them, on the left side: 0 for one the left has not.
+func OldLines(hunks [][4]int, start, count int) []int {
+	old := make([]int, count)
+	for i := range old {
+		n := start + i
+		old[i] = n
+		for _, h := range hunks {
+			first := h[2] // of the lines the hunk put there, or the one before a deletion
+			if n < first || h[3] == 0 && n == first {
+				break
+			}
+			if k := n - first; k < h[3] {
+				old[i] = 0
+				if k < h[1] {
+					old[i] = h[0] + k
+				}
+				break
+			}
+			old[i] += h[1] - h[3]
+		}
+	}
+	return old
+}
+
 // BlobIDLines reads lines start to end of a blob, none of a blob too big to
 // show.
 func (r *Repo) BlobIDLines(ctx context.Context, blob string, start, end int) ([]string, error) {

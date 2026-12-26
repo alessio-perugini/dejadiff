@@ -54,7 +54,7 @@ GH_TOKEN=$(gh auth token) docker run -d --name dejadiff -e GH_TOKEN \
 or, with the `compose.yaml` here, `export GH_TOKEN=$(gh auth token)` (in
 PowerShell `$env:GH_TOKEN = gh auth token`) and `docker compose up -d`.
 Compose reads the token for every command, `logs` and `down` too, so set it
-again in a new shell. The image, on Alpine, has git, difftastic and delta,
+again in a new shell. The image, on Alpine, has git, difftastic, delta and `ocr`,
 keeps its data in the `dejadiff-data` volume and runs dejadiff under tini,
 which reaps the processes git leaves behind. Publish the port on
 `127.0.0.1` only, as above, for the reason `-addr` stays on loopback. Flags
@@ -62,6 +62,28 @@ after the image name add to the image's own
 (`docker run … dejadiff -poll 0`). Compose passes `DEJADIFF_JIRA_URL` and
 `DEJADIFF_JIRA_PROJECTS` from your shell or `.env`, when set. A bind mount of a host directory as
 `/data` needs `--user "$(id -u):$(id -g)"` to write to it.
+
+The AI review needs a model provider, set once in the container and kept in
+the `dejadiff-data` volume, under `/data/ocr`; the image has no key. Set it
+there, with the container's name or id for `docker exec`:
+
+```sh
+docker compose exec dejadiff ocr config provider
+```
+
+or copy the settings `ocr` has on your computer, its key included:
+
+```sh
+docker compose exec -T dejadiff sh -c 'umask 077; mkdir -p /data/ocr; cat > /data/ocr/config.json' < ~/.opencodereview/config.json
+```
+
+It is a copy: a change on your computer needs copying again. An
+`api_key_cmd` runs in the container, which has no password manager: use a
+key there. `ai-models.json`, if you have one, goes to `/data` the same way.
+A model on your computer, as Ollama's, is at `http://host.docker.internal`
+rather than `localhost`, and must listen on more than loopback; with
+`docker run` on Linux add `--add-host host.docker.internal:host-gateway`,
+which Compose has.
 
 `docker buildx build --platform linux/amd64,linux/arm64 -t dejadiff .`
 builds the image for both: Go cross-compiles, but installing the other
@@ -795,6 +817,66 @@ builder that keeps multi-platform images.
   hunk GitHub quotes, a draft's as the head has them. When those lines are
   not at hand, as when GitHub's hunk stops short of them, the suggested
   lines show alone. It is all text, never HTML.
+- **AI review**: *AI review* in the bar, in the header or in the command
+  palette opens a tab of the left column, beside *Files* and *Revisions*,
+  where [Open Code Review](https://open-codereview.ai/) reviews the diff
+  shown, whichever two revisions or commit it compares, but not the diff of
+  a stack. Install it where dejadiff runs, and set its model provider and
+  API key, which dejadiff never sees; the tab shows how until it is there:
+
+  ```sh
+  npm install -g @alibaba-group/open-code-review
+  ocr config provider
+  ```
+
+  It runs only when you press *Start review*, as it sends code out: the
+  diff, the title of the pull request and the files of the repository its
+  model asks to read go to the provider you set, and to nobody else. A
+  local model keeps them on your machine. Your GitHub token is not passed
+  on. While it runs, the tab shows how many files are done, which ones the
+  model has, what it does right now (the file it reads, the text it
+  searches) and the findings so far, all read from the log `ocr` keeps of
+  each review under `~/.opencodereview/sessions`. You can leave: a review
+  goes on with the page closed. The ✦ in the top bar lists the reviews of
+  every pull request, running and ended, and counts the ones that ended
+  since you looked; the row of a pull request in the list says how its own
+  goes; and one that ends while you are elsewhere says so, as a desktop
+  notification too when those are on.
+
+  *Model*, over the button that starts it, picks the model: the one set in
+  `ocr`, any other of the providers set there, or one you type by its name.
+  Under it is the provider the code goes to. The choice is for the reviews
+  started from this browser, which remembers it, and leaves the settings of
+  `ocr` alone; each review says which model did it. The models listed are
+  the ones `ocr` knows and the ones each provider says it has: as the tab
+  opens, dejadiff asks every provider set in `ocr` that speaks OpenAI's or
+  Anthropic's API for them, at `/models` beside its endpoint, with the
+  headers set for it in `ocr`. The key goes along only to a provider that
+  refuses to answer without, and only one written in `ocr`'s settings:
+  dejadiff neither shows nor keeps it. Names that say a model writes no
+  review, as an embedding, are left out. For a provider with no such list,
+  search for a name and use it as typed. A provider with a `models` list of
+  its own in `ocr` offers only that one. When a provider
+  lists its models elsewhere, or by another header, say so in
+  `ai-models.json` in the data directory, by its name in `ocr`:
+  `{"my-gateway": {"url": "https://…/models", "headers": {"x-team": "lists"}}}`,
+  either of the two. The headers go with the reviews of
+  that provider too, as a gateway may route both by them, and `ocr`'s own
+  settings stay. A new provider is set with
+  `ocr config provider`.
+
+  Its findings are listed in the tab, by file: one clicked shows in the
+  diff, under its line, or over its file when it has none, and the file
+  tree counts them. *Add to review* makes one a draft, with its suggested
+  change when it replaces those very lines, to edit and post with your
+  review; on lines GitHub takes no comment on, it goes on the file.
+  *Dismiss* takes it off, and can be undone. Nothing reaches GitHub until
+  you submit the review. A review that failed says why and what to try,
+  and after a push the tab says which revision it was about and links to
+  what changed since. The last review of each pull request is kept across
+  restarts; one that dejadiff was stopped in the middle of says it was
+  interrupted, and starts over. The Docker image has `ocr`: see
+  [In a container](#in-a-container) for its settings.
 - **Review effort**: how long a careful review takes, from XS (a quick look,
   up to 50 lines) through S (200), M (400, one sitting) and L (1,200, half a
   day) to XL. It counts added lines, removed lines at half and a minute a

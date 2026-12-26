@@ -7,6 +7,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { Separator } from '@/components/ui/separator';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { cn } from '@/lib/utils';
+import { AIReviewsMenu } from './AIReviewsMenu';
 import { openHelp } from './help';
 import { openPalette } from './palette';
 import { type Crumb, useCrumbsValue, useHeaderActionsValue } from './slots';
@@ -54,6 +55,7 @@ export function Topbar() {
         <Button variant="ghost" size="icon-sm" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onClick={openHelp}>
           <Keyboard />
         </Button>
+        <AIReviewsMenu />
         <UpdatesMenu />
         <ThemeMenu />
       </div>

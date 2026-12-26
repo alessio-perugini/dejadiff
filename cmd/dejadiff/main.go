@@ -59,6 +59,7 @@ func run(ctx context.Context, addr, dataDir string, poll time.Duration, links ji
 
 	app := server.NewServer(prs, store)
 	app.Jira = links
+	defer app.Close()
 	srv := &http.Server{Addr: addr, Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()

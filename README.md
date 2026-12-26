@@ -123,7 +123,8 @@ dejadiff runs on Linux, macOS 13+ and Windows 10+, on amd64 and arm64.
 
 ### With Docker
 
-The image includes git, difftastic and delta.
+The image includes git, difftastic, delta and `ocr`, for the AI review. That
+needs a model provider, [set once in the container](docs/manual.md#in-a-container).
 
 ```sh
 export GH_TOKEN=$(gh auth token)
@@ -151,7 +152,10 @@ bind mounts.
 | `-data` | `~/.local/share/dejadiff` | Data directory (`$XDG_DATA_HOME/dejadiff` if set).       |
 | `-poll` | `10m`                     | How often to sync watched repositories. `0` disables it. |
 
-Optional tools: install `difft` or `delta` to use them as diff engines.
+Optional tools: install `difft` or `delta` to use them as diff engines, and
+[`ocr`](https://open-codereview.ai/) to review a diff with AI, which sends it to
+the model provider you set in `ocr` (see *AI review* in the
+[manual](docs/manual.md)).
 
 ## Security
 
@@ -179,6 +183,9 @@ Everything lives in the data directory:
 - `file-filters.json`: saved file filters, for every repository and for each
   one, and the global defaults each repository keeps off
 - `clones.json`: the local clone of each repository, for *Open in editor*
+- `ai-reviews.json`: the last AI review of each pull request
+- `ai-models.json`: yours to write, if a model provider lists its models
+  elsewhere than beside its endpoint, or needs other headers (see the manual)
 
 A sync only fetches what is new, so nothing is downloaded twice.
 

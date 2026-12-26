@@ -87,6 +87,16 @@ func LoadStore(path string) (*Store, error) {
 	return s, nil
 }
 
+// ReadFile reads the JSON file name next to the store's own into v, which
+// stays as it is when there is none, and WriteFile writes it, whole.
+func (s *Store) ReadFile(name string, v any) error {
+	return readJSONFile(filepath.Join(filepath.Dir(s.path), name), v)
+}
+
+func (s *Store) WriteFile(name string, v any) error {
+	return writeJSONFile(filepath.Join(filepath.Dir(s.path), name), v)
+}
+
 // List returns the tracked pull requests, newest first within each repository.
 func (s *Store) List() []PR {
 	s.mu.Lock()

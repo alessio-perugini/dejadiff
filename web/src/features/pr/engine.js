@@ -31,6 +31,7 @@ import { hasSuggestion, hunkLines, insertSuggestion, lineDiff, splitSuggestions 
 import { textDiff } from '@/lib/textdiff';
 import { followed, linesWhere, revisionOf, spotNote } from '@/lib/threadspot';
 import { domCrumb } from './crumb-host';
+import { aiAct, aiButton, aiField, aiFindingBox, aiFindings, aiScope, drawAI, loadAI, openAI } from './ai.js';
 import { CODEOWNERS_PLACES, ownership as ownershipOf } from '@/lib/owners';
 import { keepSection, queueOf } from '@/features/repo/queue';
 import { cloneDialog, copyCheckout, EDITOR_NOTE, EDITORS, editorLink, launch, loadClone } from '@/lib/editor';
@@ -1346,6 +1347,7 @@ async function openPR(owner, repo, number) {
   showSelection();
   resumeComment(page);
   loadThreads(page);
+  loadAI(page);
   loadReviewers(page);
   loadMerge(page);
   loadConversation(page);
@@ -1394,7 +1396,8 @@ function renderPage(page) {
   // opens it, and a file, a revision or a commit picked from it with a
   // click, or l, folds it again (openPR). Beside the diff the fold changes
   // nothing (style.css).
-  page.side = el('aside', { class: 'sidebar pr-side folded' }, page.sideTabs, page.tree, page.timeline);
+  page.aiPanel = el('div', { class: 'ai-panel', id: 'side-ai', role: 'tabpanel', 'aria-labelledby': 'side-tab-ai' });
+  page.side = el('aside', { class: 'sidebar pr-side folded' }, page.sideTabs, page.tree, page.timeline, page.aiPanel);
   page.sideScroll = {};
   // The arrows, Home and End move the focus along the tabs, as tabs do;
   // Enter or Space shows the one with the focus.
@@ -1409,6 +1412,7 @@ function renderPage(page) {
   });
   rove(page.tree);
   rove(page.timeline);
+  rove(page.aiPanel);
   rove(page.threadPanel);
   page.bar = el('div', { class: 'bar' });
   // The description goes over the diff, in a card of its own that folds,
@@ -1696,6 +1700,7 @@ function renderHeader(page) {
           el('span', { class: 'muted' }, ` · ${plural(forced, 'force push', 'force pushes')}`))),
         latest?.effort && field('Review effort', effortChip(latest.effort, `r${latest.n} against its base`)),
         checks && field('Checks', checks),
+        page.ai && field('AI review', aiField(page)),
         // A review posted is done, and done recedes: a fact of the grid, with
         // its link, rather than a box over the diff.
         page.posted && field('Your review', el('a', { href: page.posted, target: '_blank', rel: 'noopener' }, 'Posted, see it on GitHub ↗')),
@@ -2123,6 +2128,9 @@ function renderSideTabs(page) {
   // the files.
   let shown = prefs.sideTab === 'threads' ? 'files' : prefs.sideTab;
   if (noFiles && shown === 'files') shown = 'revs';
+  // The AI review is of this pull request: the next one opens on what you
+  // picked of the others.
+  if (page.aiTab && !sel.stack) shown = 'ai';
   const tab = (id, label, n, title, disabled) => el('button', {
     class: 'ctl',
     type: 'button',
@@ -2150,18 +2158,34 @@ function renderSideTabs(page) {
   keepFocus(page.sideTabs, () => page.sideTabs.replaceChildren(...[
     tab('files', 'Files', page.fileCount, noFiles ? 'The Commits tab pairs commits: switch to Changes to list the files' : 'The files of the diff (gt)', noFiles),
     sel.stack ? tab('revs', 'Stack', stack?.members.length, 'The pull requests of the stack (gt)')
-      : tab('revs', 'Revisions', (pr.revisions || []).length, 'Every push of the pull request (gt)')]));
+      : tab('revs', 'Revisions', (pr.revisions || []).length, 'Every push of the pull request (gt)'),
+    !sel.stack && tab('ai', 'AI review', aiFindings(page).length || null, 'Have AI review the diff, follow it and go through its findings (gt)')].filter(Boolean)));
   showSideTab(page, shown);
 }
 
 // pickSideTab shows a tab of the left column and remembers it. Picked from
 // the keyboard, the focus goes on to its lit item, as h puts it there.
 function pickSideTab(page, id, focus) {
-  prefs.sideTab = id;
-  local.set('dejadiff:side-tab', id === 'files' ? null : id);
+  page.aiTab = id === 'ai';
+  if (!page.aiTab) {
+    prefs.sideTab = id;
+    local.set('dejadiff:side-tab', id === 'files' ? null : id);
+  }
   renderSideTabs(page);
   const item = focus && sideLit(page.side);
   if (item) focusItem(item);
+}
+
+// showSideAI shows the AI review in the left column, unfolded, on screen
+// where it stands above the diff. The diff of a stack has none.
+function showSideAI(page) {
+  if (page.sel?.stack) {
+    say('AI reviews one pull request: open one of the stack', true);
+    return;
+  }
+  page.side.classList.remove('folded');
+  pickSideTab(page, 'ai', false);
+  if (narrowNav.matches) page.side.scrollIntoView({ block: 'start' });
 }
 
 // showSideTab shows a tab of the left column, where it was scrolled to.
@@ -2171,6 +2195,8 @@ function showSideTab(page, id) {
   page.sideShown = id;
   page.tree.hidden = id !== 'files';
   page.timeline.hidden = id !== 'revs';
+  page.aiPanel.hidden = id !== 'ai';
+  drawAI(page);
   page.side.scrollTop = page.sideScroll[id] || 0;
   revealSelected(page);
   showPushes(page);
@@ -2180,7 +2206,7 @@ function showSideTab(page, id) {
 // and k step through: its files, its revisions and their commits, with the
 // line that unfolds the unchanged ones, the members of a stack. Its other
 // links, as "Whole pull request at r18" or "from here up", keep a stop each.
-const ROVING = '.tree-list a, a.rev-main, .commits a, .commits-more, .tf-item';
+const ROVING = '.tree-list a, a.rev-main, .commits a, .commits-more, .tf-item, .ai-item';
 
 // rove makes the links of a list one stop of Tab, the one with tabindex 0,
 // and moves that stop to the link the focus goes to; the keys reach the
@@ -2630,7 +2656,7 @@ function drawBar(page) {
     return;
   }
   if (sel.empty) {
-    page.bar.replaceChildren(barEnd(view, reviewButton(page)));
+    page.bar.replaceChildren(barEnd(view, aiButton(page), reviewButton(page)));
     return;
   }
   if (sel.commit && sel.range) {
@@ -2650,7 +2676,7 @@ function drawBar(page) {
       el('a', { class: 'btn ctl', href: prHash(pr, rev ? { to: rev.n } : {}), 'data-key': 'revisions', title: 'Back to the revisions (-)' }, '← Revisions'),
       el('span', { class: 'bar-title' }, rev ? `r${rev.n} · commit ${i + 1} of ${commits.length}` : 'Commit'),
       nav(i - 1, '‹ Prev'), nav(i + 1, 'Next ›'),
-      barEnd(view, reviewButton(page)));
+      barEnd(view, aiButton(page), reviewButton(page)));
     return;
   }
   const to = revByN(pr, sel.to);
@@ -2685,7 +2711,7 @@ function drawBar(page) {
       title: `What the base branch brought, between the merge bases of r${from.n} and r${to.n}, to the files the pull request changes (gt)`,
       'data-key': 'base',
     }, 'Base', sel.tab === 'base' && page.fileCount != null && el('span', { class: 'n' }, num(page.fileCount))));
-  page.bar.replaceChildren(compareMenu(page), tabs, barEnd(view, reviewButton(page), markButton(page, to)));
+  page.bar.replaceChildren(compareMenu(page), tabs, barEnd(view, aiButton(page), reviewButton(page), markButton(page, to)));
 }
 
 // markButton marks revision to reviewed, or clears the mark it has.
@@ -2742,7 +2768,7 @@ function drawRangeCommitBar(page, view) {
     el('span', { class: 'bar-title' }, `${name} · commit ${i + 1} of ${commits.length}`),
     nav(i - 1, '‹ Prev'), nav(i + 1, 'Next ›'),
     el('span', { class: 'bar-count', title: 'Commits of the range marked viewed' }, `${num(count)}/${num(commits.length)} viewed`),
-    barEnd(view, reviewButton(page), box, count === commits.length && markButton(page, revByN(pr, range.to))));
+    barEnd(view, aiButton(page), reviewButton(page), box, count === commits.length && markButton(page, revByN(pr, range.to))));
 }
 
 // drawRevStrip draws the revisions as points on a line under the header,
@@ -3411,6 +3437,7 @@ async function load(page, rerender = false) {
   page.blind = Boolean(data.codeowners && !page.me);
   page.observer?.disconnect(); // the previous diff's lazy loading stops with it
   page.reviewNote = null; // a view that takes comments says so again
+  page.aiDiff = null; // and a diff of files what an AI review of it reviews
   page.mine = null; // a diff of files says again whether Mine can apply
   // The Commits tab pairs commits, and lists no files: its left column shows
   // the revisions.
@@ -3426,6 +3453,7 @@ async function load(page, rerender = false) {
   }
   page.content.replaceChildren(...parts.filter(Boolean));
   showFileCount(page, data.files ? data.files.length : null);
+  drawAI(page); // it names the diff shown
   if (!rerender) window.scrollTo({ top: 0 });
   else if (readingKey) scrollToFile([...page.content.querySelectorAll('section.file')].find((sec) => sec.fileKey === readingKey));
   // A thread sent to the diff from Conversations that brought this diff goes on to
@@ -3929,7 +3957,7 @@ function renderStackBar(page, view) {
     onclick: () => markStackReviewed(page, range, reviewed ? null : to),
   }, page.markingStack ? 'Marking…' : reviewed ? '✓ Stack reviewed' : 'Mark stack reviewed');
   page.bar.replaceChildren(el('span', { class: 'bar-title stack-span', title: 'The pull requests shown' }, stackSpan(range)),
-    since, tabs, barEnd(view, mark));
+    since, tabs, barEnd(view, aiButton(page), mark));
 }
 
 // markStackReviewed marks the members shown reviewed at the revisions to
@@ -4392,6 +4420,7 @@ function commentsOf(page, d, stack = false) {
   const { sel } = page;
   const head = stack ? null : reviewHead(page.pr);
   const right = Boolean(head) && d.to === head.sha;
+  if (!stack) page.aiDiff = aiScope(page, d.from, d.to);
   return {
     page,
     stack,
@@ -5585,7 +5614,7 @@ function movedNote(page, t) {
 
 // lineNotes maps the lines of a file that comments go under, as R12 or
 // L12, to what goes there: the review threads shown on the line, each with
-// your replies, then your drafts on it. It is null when there are none.
+// your replies, then your drafts on it and the findings of the AI review. It is null when there are none.
 // They are drawn as their chunk is, so a card drawn again shows the
 // thread as you left it, folded or open, and its age as of then.
 function lineNotes(c, f) {
@@ -5600,11 +5629,14 @@ function lineNotes(c, f) {
     if (spot) add(`${spot.side === 'LEFT' ? 'L' : 'R'}${spot.line}`, { thread: { ...threadHere(c.page, t), line: spot.line, startLine: spot.start }, replies });
   }
   for (const [key, ds] of lineDrafts(c, f) || []) for (const d of ds) add(key, { draft: d });
+  for (const a of aiFindings(c.page)) if (a.line && a.path === f.new && a.blob === f.blob) add(`R${a.line}`, { ai: a });
   return notes.size ? notes : null;
 }
 
-// noteHTML draws a note under a line: a thread, or a draft of yours.
+// noteHTML draws a note under a line: a thread, a draft of yours, or a
+// finding of the AI review.
 const noteHTML = (page, n) => (n.thread ? threadBox(page, n.thread, n.replies)
+  : n.ai ? aiFindingBox(page, n.ai)
   : draftBox(n.draft, `Your comment on ${linesWhere(n.draft.startLine, n.draft.line)}`, draftOriginal(page, n.draft))).outerHTML;
 
 // inHunks tells whether a line of a side is in one of a file's hunks on
@@ -5856,7 +5888,7 @@ function drawDraftBodies(page) {
   if (current !== page) return;
   for (const box of document.querySelectorAll('[data-body-of]')) {
     const d = draftsOf(page.pr).find((x) => x.id === box.dataset.bodyOf);
-    if (d && hasSuggestion(d.body)) box.replaceChildren(...withCode(d.body, draftOriginal(page, d)));
+    if (d && hasSuggestion(d.body)) box.replaceChildren(...withCode(d.body, draftOriginal(page, d)).flat(Infinity));
   }
 }
 
@@ -6726,7 +6758,7 @@ function pane() {
 // folded group of the tree stands in for its files with its head, which
 // Enter opens.
 function sideItems(side) {
-  const items = [...side.querySelectorAll('.tree li a, .tree li > details:not([open]) > summary, a.rev-main, .commits a, .commits-more, .saved-list a')].filter(shown);
+  const items = [...side.querySelectorAll('.tree li a, .tree li > details:not([open]) > summary, a.rev-main, .commits a, .commits-more, .saved-list a, .ai-item')].filter(shown);
   return items.length ? items : [...side.querySelectorAll('.side-toggle')];
 }
 
@@ -7641,6 +7673,7 @@ function paletteItemsOf(page) {
     action('sync', 'Sync with GitHub', () => syncNow(page, true), { key: ':e!', title: 'Fetch it again from GitHub and rebuild every revision' }),
     latest && action('checkout', `Copy checkout command of r${latest.n}`, () => copyCheckout(pr.owner, pr.repo, pr.number, latest.sha, `r${latest.n}`),
       { title: `Copies a git command that checks out r${latest.n}, ${short(latest.sha)}, in your clone, from dejadiff's mirror` }),
+    !sel?.stack && action('ai-review', 'Review with AI…', () => openAI(page), { title: 'Review the diff shown with Open Code Review', keywords: ['ocr', 'open code review', 'llm'] }),
     action('clone', 'Local clone…', () => cloneDialog.set({ owner: pr.owner, repo: pr.repo }),
       { title: `The folder of your own clone of ${pr.owner}/${pr.repo}, for Open in editor`, keywords: ['editor'] }),
     ...snoozeChoices(page).choices.map((c) => action(c.key, c.key === 'unsnooze' ? c.text : `Snooze ${c.text.charAt(0).toLowerCase()}${c.text.slice(1)}`, c.run,
@@ -7681,6 +7714,22 @@ function revealFile(page, file) {
   setRoom(page, false);
   if (file.reveal) file.reveal(() => {});
   else jumpTo(file);
+}
+
+// jumpToFile shows a file of the diff, and in it the line of a finding when
+// one is given, then runs then with it; the focus stays where it is. It
+// tells whether the diff has the file.
+function jumpToFile(page, path, finding, then) {
+  const section = [...page.content.querySelectorAll('section.file')].find((s) => s.newPath === path);
+  if (!section) return false;
+  if (narrowNav.matches) page.side.classList.add('folded');
+  if (section.reveal) {
+    section.reveal((body) => {
+      if (finding?.line) body.revealDraft?.(finding, false);
+      then?.(section);
+    }, false);
+  } else scrollToFile(section);
+  return true;
 }
 
 export const keyActions = {
@@ -7790,6 +7839,20 @@ export {
   markFile,
   menu,
   noteHTML,
+  countSummary,
+  jumpToFile,
+  openReview,
+  renderHeader,
+  renderSideTabs,
+  revByN,
+  revName,
+  setRoom,
+  short,
+  showReview,
+  showSideAI,
+  takeReview,
+  upFirst,
+  withCode,
   num,
   openComposer,
   ownerGroups,

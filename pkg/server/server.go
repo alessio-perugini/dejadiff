@@ -38,10 +38,13 @@ type Server struct {
 	store   *tracker.Store
 	// Jira links the Jira tickets a pull request names, none when unset.
 	Jira jira.Jira
+	ai   aiReviews
 }
 
 func NewServer(tracker *tracker.Tracker, store *tracker.Store) *Server {
-	return &Server{tracker: tracker, store: store}
+	s := &Server{tracker: tracker, store: store}
+	s.loadAIReviews()
+	return s
 }
 
 func (s *Server) Handler() http.Handler {
@@ -99,6 +102,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/drafts/{id}/settle", s.settleDraft)
 	mux.HandleFunc("PUT /api/prs/{owner}/{repo}/{number}/review", s.saveReview)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/review/submit", s.submitReview)
+	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/ai-review", s.getAIReview)
+	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/ai-review", s.startAIReview)
+	mux.HandleFunc("DELETE /api/prs/{owner}/{repo}/{number}/ai-review", s.dropAIReview)
+	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/ai-review/seen", s.seeAIReview)
+	mux.HandleFunc("PUT /api/prs/{owner}/{repo}/{number}/ai-review/findings/{id}", s.settleAIFinding)
+	mux.HandleFunc("GET /api/ai-reviews", s.listAIReviews)
+	mux.HandleFunc("GET /api/ai-providers", s.aiProviders)
+	mux.HandleFunc("GET /api/ai-providers/{name}/models", s.aiModels)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/stack", s.stack)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/diff", s.diff)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/pushes", s.pushes)

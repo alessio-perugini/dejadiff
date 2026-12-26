@@ -13,6 +13,10 @@ services:
       - "127.0.0.1:7777:7777"
     volumes:
       - dejadiff-data:/data
+    # A model on this computer, as Ollama's, is at host.docker.internal for the
+    # AI review: localhost is the container itself.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
 volumes:

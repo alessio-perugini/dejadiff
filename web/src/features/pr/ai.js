@@ -10,14 +10,14 @@
    says how it goes, as it does for the checks, and so do the list and the
    top bar (features/shell/aireviews.ts), so it needs no waiting for. */
 
-import { aiChosen, aiFix, aiSays, aiWith, attention, elapsed, problem, stepWords } from '@/lib/aireview';
+import { aiChosen, aiFix, aiMatch, aiModels, aiSays, aiWith, attention, elapsed, problem, stepWords } from '@/lib/aireview';
 import { ago, when } from '@/lib/format';
 import { aiKey, aiOnScreen, aiWanted, pollAIReviews } from '@/features/shell/aireviews';
 import { local } from '@/lib/store';
 import { hasSuggestion } from '@/lib/suggestion';
 import { linesWhere } from '@/lib/threadspot';
 import {
-  api, countSummary, current, draftsOf, drawReview, el, jumpToFile, keepFocus, num, openReview, plural, prHash, prPath, renderHeader, renderSideTabs,
+  api, countSummary, current, draftsOf, drawReview, el, escaped, jumpToFile, keepFocus, num, openReview, plural, prHash, prPath, renderHeader, renderSideTabs,
   revByN, revName, roveStop, say, scrollToLine, setRoom, short, showReview, showSideAI, takeReview, upFirst, withCode,
 } from './engine.js';
 
@@ -107,15 +107,16 @@ const start = (page) => page.aiDiff && call(page, 'POST', '', { ...page.aiDiff, 
 //
 // A review runs with the model ocr is set to, or another one chosen here,
 // which this browser keeps for the next ones: ocr's own settings stay as
-// they are. The models offered are those ocr names, and those typed before:
-// ocr has no way to ask a provider for its list.
+// they are. The models offered are those ocr names, those the provider says
+// it has, and those typed before.
 
 const CHOICE = 'dejadiff:ai-model';
 const TYPED = 'dejadiff:ai-models'; // the models typed, by provider
 const chosen = (page) => aiChosen(local.get(CHOICE, null), page.aiProviders || []);
 
-// loadProviders asks which providers ocr has, each time the tab opens: they
-// are set in a terminal.
+// loadProviders asks which providers ocr has, each time the tab opens, as
+// they are set in a terminal, then each of them for its models: the ones ocr
+// names are there meanwhile, and stay when a provider has no list.
 async function loadProviders(page) {
   try {
     page.aiProviders = await api('/ai-providers');
@@ -125,79 +126,120 @@ async function loadProviders(page) {
     page.aiProvidersError = err.message;
   }
   drawAI(page);
-}
-
-function choose(page, choice) {
-  local.set(CHOICE, choice);
-  page.aiTyping = null;
-  drawAI(page);
+  const asked = (page.aiAsked ||= new Map()); // { models } or { error }, by provider
+  await Promise.all(page.aiProviders.filter((p) => p.asks).map(async (p) => {
+    try {
+      asked.set(p.name, { models: await api(`/ai-providers/${encodeURIComponent(p.name)}/models`) });
+    } catch (err) {
+      asked.set(p.name, { ...asked.get(p.name), error: err.message });
+    }
+    page.aiPicker?.update();
+  }));
 }
 
 // modelField is the choice of the model, over the button that starts a
-// review, with where the code goes with it.
+// review, with where the code goes with it. The picker is one node for the
+// page, which a redraw of the tab puts back as it was, open or not.
 function modelField(page) {
   const list = page.aiProviders;
   if (!list) return null;
-  const choice = chosen(page);
-  const own = aiWith({}, list);
-  const { provider } = aiWith(page.aiTyping ? { provider: page.aiTyping.provider } : choice, list);
-  const typed = local.get(TYPED, {});
-  const value = (p, m) => JSON.stringify({ provider: p, model: m });
-  const at = page.aiTyping ? JSON.stringify({ other: page.aiTyping.provider }) : choice.model ? value(choice.provider, choice.model) : '';
-  const option = (v, text) => {
-    const o = el('option', { value: v }, text);
-    o.selected = v === at;
-    return o;
-  };
-  const other = (p) => option(JSON.stringify({ other: p }), 'Another model…');
-  const groups = list.map((p) => el('optgroup', { label: p.title || p.name },
-    [...new Set([...p.models, ...(p.only ? [] : typed[p.name] || []), ...(choice.provider === p.name ? [choice.model] : [])])]
-      // The first option is that one already.
-      .filter((m) => !(p === own.provider && m === own.model && choice.model !== m)).map((m) => option(value(p.name, m), m)),
-    !p.only && other(p.name)));
-  const select = el('select', { id: 'ai-model', 'data-key': 'ai:model', onchange: (e) => {
-    const v = e.target.value ? JSON.parse(e.target.value) : null;
-    if (v && 'other' in v) {
-      page.aiTyping = { provider: v.other, text: '' };
-      drawAI(page);
-      page.aiPanel.querySelector('.ai-type input')?.focus();
-    } else choose(page, v);
-  } },
-  option('', own.model ? `${own.model} (set in ocr)` : 'The one set in ocr'),
-  list.length ? groups : [[...new Set([...(typed[''] || []), ...(choice.model ? [choice.model] : [])])].map((m) => option(value(undefined, m), m)), other('')]);
-  const use = () => {
-    const { provider: name, text } = page.aiTyping;
-    const model = text.trim();
-    if (!model) return;
-    local.set(TYPED, { ...typed, [name]: [...new Set([model, ...(typed[name] || [])])].slice(0, 8) });
-    choose(page, name ? { provider: name, model } : { model });
-  };
+  const { provider } = aiWith(chosen(page), list);
+  page.aiPicker ||= modelPicker(page);
+  page.aiPicker.update();
   return el('div', { class: 'ai-model' },
-    el('label', { class: 'ai-label', for: 'ai-model' }, 'Model'), select,
-    page.aiTyping && [
-      el('form', { class: 'ai-type', onsubmit: (e) => {
-        e.preventDefault();
-        use();
-      } }, typing(page), el('button', { class: 'btn small', type: 'submit', 'data-key': 'ai:use' }, 'Use')),
-      el('p', { class: 'muted small' }, `As ${page.aiTyping.provider || 'your provider'} names it. ocr cannot ask it which models it has, so a wrong name shows only once the review starts.`)],
+    el('span', { class: 'ai-label' }, 'Model'), page.aiPicker,
     el('p', { class: 'muted small' }, 'The code goes to ', provider ? [el('b', {}, provider.title || provider.name), provider.host && ` (${provider.host})`] : 'the provider set in ocr', '.'),
     page.aiProvidersError && el('p', { class: 'error small' }, `Could not read the models set in ocr: ${page.aiProvidersError}`));
 }
 
-// typing is the box a model's name is typed in, which a redraw keeps.
-function typing(page) {
-  const box = el('input', { type: 'text', 'data-key': 'ai:type', 'aria-label': 'Name of the model', placeholder: 'Name of the model', maxlength: '200', spellcheck: 'false', autocomplete: 'off',
-    oninput: (e) => (page.aiTyping.text = e.target.value),
-    onkeydown: (e) => {
-      if (e.key !== 'Escape') return;
+// modelPicker is a button that names the model and opens, under it, a search
+// over the models of every provider: a name that is none of them can be used
+// as typed. The arrows go from the search to the models, Enter picks.
+function modelPicker(page) {
+  const query = el('input', { type: 'text', class: 'filter-text', placeholder: 'Search, or type a name', 'aria-label': 'Search the models', spellcheck: 'false', autocomplete: 'off', maxlength: '200', 'data-key': 'ai:model-q' });
+  const rows = el('div', { class: 'ai-pick-list' });
+  const summary = el('summary', { 'data-key': 'ai:model' });
+  const box = el('details', { class: 'ai-pick' }, summary, el('div', { class: 'ai-pick-panel' }, query, rows));
+  const pick = (choice, typed) => {
+    if (typed) {
+      const all = local.get(TYPED, {});
+      const name = choice.provider || '';
+      local.set(TYPED, { ...all, [name]: [...new Set([choice.model, ...(all[name] || [])])].slice(0, 8) });
+    }
+    local.set(CHOICE, choice);
+    query.value = '';
+    box.open = false;
+    drawAI(page);
+    summary.focus();
+  };
+  const draw = () => {
+    const list = page.aiProviders || [];
+    const choice = chosen(page);
+    const own = aiWith({}, list);
+    const typed = local.get(TYPED, {});
+    const q = query.value.trim();
+    const row = (choiceOf, text, { on, note, typing } = {}) => el('button', { type: 'button', class: `ai-pick-row${on ? ' on' : ''}`, 'aria-pressed': String(Boolean(on)), title: text, onclick: () => pick(choiceOf, typing) },
+      el('span', { class: 'name' }, text), note && el('span', { class: 'muted' }, note));
+    const same = (p, m) => (choice.model ? choice.provider === p && choice.model === m : p === own.provider?.name && m === own.model);
+    const groups = (list.length ? list : [{ name: '', models: [] }]).map((p) => {
+      const got = page.aiAsked?.get(p.name);
+      const names = aiModels(p, got?.models, typed[p.name]);
+      if (choice.model && (choice.provider || '') === p.name && !names.includes(choice.model)) names.unshift(choice.model);
+      const shown = names.filter((m) => aiMatch(m, q));
+      // ocr's own model, picked, follows what ocr is set to later.
+      const line = (m) => (p.default && m === own.model ? row(null, m, { on: same(p.name, m), note: 'set in ocr' })
+        : row(p.name ? { provider: p.name, model: m } : { model: m }, m, { on: same(p.name || undefined, m) }));
+      const why = p.asks && (!got ? 'Asking it for its models…' : got.error && `Only the models ocr knows: ${got.error}`);
+      return [
+        list.length > 1 && (shown.length > 0 || (!q && why)) && el('div', { class: 'ai-label' }, p.title || p.name),
+        !p.name && !q && row(null, 'The one set in ocr', { on: !choice.model }),
+        shown.map(line),
+        q && !p.only && !names.includes(q) && row(p.name ? { provider: p.name, model: q } : { model: q }, `Use “${q}”`, { note: p.name && `on ${p.title || p.name}`, typing: true }),
+        !q && why && el('p', { class: 'muted small' }, why),
+      ];
+    });
+    keepFocus(rows, () => rows.replaceChildren(...groups.flat(Infinity).filter(Boolean)), query);
+  };
+  box.update = () => {
+    const { model } = aiWith(chosen(page), page.aiProviders || []);
+    summary.replaceChildren(el('span', { class: 'name' }, model || 'The one set in ocr'), el('span', { class: 'chevron', 'aria-hidden': 'true' }));
+    summary.title = 'Choose the model of the next review';
+    summary.setAttribute('aria-label', `Model: ${model || 'the one set in ocr'}`);
+    if (box.open) draw();
+  };
+  box.addEventListener('toggle', () => {
+    if (!box.open) return;
+    draw();
+    query.focus({ preventScroll: true });
+    // Whole on screen: it often opens at the foot of the window.
+    box.scrollIntoView({ block: 'center' });
+  });
+  query.addEventListener('input', draw);
+  box.addEventListener('keydown', (e) => {
+    if (escaped(e)) {
       e.stopPropagation();
-      page.aiTyping = null;
-      drawAI(page);
-      page.aiPanel.querySelector('#ai-model')?.focus();
-    } });
-  box.value = page.aiTyping.text;
+      box.open = false;
+      summary.focus();
+      return;
+    }
+    if (e.target === summary) return;
+    const all = [...rows.querySelectorAll('button')];
+    const i = all.indexOf(e.target);
+    if (e.key === 'ArrowDown') all[i + 1]?.focus();
+    else if (e.key === 'ArrowUp') (all[i - 1] || query).focus();
+    else if (e.key === 'Enter' && e.target === query && !e.isComposing) {
+      if (query.value.trim()) all[0]?.click();
+    } else return;
+    e.preventDefault();
+  });
   return box;
 }
+
+// A click elsewhere closes the picker.
+document.addEventListener('click', (e) => {
+  const box = current?.aiPicker;
+  if (box?.open && !e.composedPath().includes(box)) box.open = false;
+});
 
 // ---------- where the page says how it goes ----------
 

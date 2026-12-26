@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -50,7 +51,7 @@ var logged = ocr.Progress{Total: 2, Model: "m", Tokens: 12, Files: []ocr.File{{P
 // merge base, by the diff reviewed alone, and no GitHub token.
 func fakeOCR(mode string) int {
 	if len(os.Args) > 2 && os.Args[1] == "llm" {
-		fmt.Println(`[{"name":"known","displayName":"Known AI","baseUrl":"https://api.known.example/v1","models":["k1","k2"]}]`)
+		fmt.Println(`[{"name":"known","displayName":"Known AI","protocol":"openai","baseUrl":"https://api.known.example/v1","models":["k1","k2"]}]`)
 		return 0
 	}
 	args := map[string]string{}
@@ -344,13 +345,13 @@ func TestAIProviders(t *testing.T) {
 		{ // #nosec G101 -- no key: what must not show.
 			name:   "a provider of the user's own, with the one model it is set to",
 			config: `{"provider":"mine","custom_providers":{"mine":{"api_key":"SECRET","url":"https://user:SECRET@ai.example:8443/v1?key=SECRET","protocol":"openai","model":"m1","extra_headers":{"x":"SECRET"}}}}`,
-			want:   `[{"name":"mine","host":"ai.example:8443","model":"m1","models":["m1"],"default":true}]`,
+			want:   `[{"name":"mine","host":"ai.example:8443","model":"m1","models":["m1"],"asks":true,"default":true}]`,
 		},
 		{
 			name: "the default first, a known one with ocr's models, one of the user's own held to its list",
 			config: `{"provider":"known","model":"k3","providers":{"known":{"api_key":"SECRET","models":["k2","k4"]}},
 				"custom_providers":{"a":{"url":"http://127.0.0.1:11434/v1","models":["x","y"]}}}`,
-			want: `[{"name":"known","title":"Known AI","host":"api.known.example","model":"k3","models":["k3","k2","k4","k1"],"default":true},` +
+			want: `[{"name":"known","title":"Known AI","host":"api.known.example","model":"k3","models":["k3","k2","k4","k1"],"asks":true,"default":true},` +
 				`{"name":"a","host":"127.0.0.1:11434","models":["x","y"],"only":true}]`,
 		},
 	}
@@ -367,6 +368,84 @@ func TestAIProviders(t *testing.T) {
 			NewServer(nil, nil).aiProviders(rec, httptest.NewRequest(http.MethodGet, "/api/ai-providers", nil))
 			if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != tt.want {
 				t.Errorf("%d %s\nwant %s", rec.Code, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestAIModels checks how a provider is asked for its models: where its
+// protocol lists them, with the headers of ocr's settings, and with the key
+// only once it refused to answer without.
+func TestAIModels(t *testing.T) {
+	const list = `{"object":"list","data":[{"id":"a"},{"id":"b","owned_by":"x"},{"id":"a"},{"id":""}]}`
+	tests := []struct {
+		name     string
+		path     string // of the provider's address, /v1 when empty
+		protocol string // openai when empty
+		key      string
+		locked   bool // answers only with the key
+		status   int  // 200 when 0
+		body     string
+		want     string   // the models, or a part of the error
+		team     string   // the header the provider gets, ours when empty
+		ask      string   // the user's ai-models.json for the provider, SELF its address
+		wantAsk  []string // the path and the key of each request
+	}{
+		{name: "without the key when it is not needed", key: "k", body: list, want: `["a","b"]`, wantAsk: []string{"/v1/models "}},
+		{name: "with the key when it is", key: "k", locked: true, body: list, want: `["a","b"]`, wantAsk: []string{"/v1/models ", "/v1/models Bearer k"}},
+		{name: "no key to ask with", locked: true, want: "hold none", wantAsk: []string{"/v1/models "}},
+		{name: "beside the whole endpoint", path: "/x/v1/chat/completions/", body: list, want: `["a","b"]`, wantAsk: []string{"/x/v1/models "}},
+		{name: "as Anthropic has it", path: "/", protocol: "anthropic", key: "k", locked: true, body: list, want: `["a","b"]`, wantAsk: []string{"/v1/models ", "/v1/models k"}},
+		{name: "none there", status: http.StatusNotFound, want: "no list", wantAsk: []string{"/v1/models "}},
+		{name: "a page instead", body: "<html>", want: "no list", wantAsk: []string{"/v1/models "}},
+		{name: "a redirect is not followed", status: http.StatusFound, want: "302", wantAsk: []string{"/v1/models "}},
+		{name: "with a header of the user's own instead", ask: `{"headers":{"X-Team":"lists"}}`, team: "lists", body: list, want: `["a","b"]`, wantAsk: []string{"/v1/models "}},
+		{name: "at another address of the provider, with the key", ask: `{"url":"SELF/all"}`, key: "k", locked: true, body: list, want: `["a","b"]`, wantAsk: []string{"/all ", "/all Bearer k"}},
+		{name: "at another host, without the key and the headers", ask: `{"url":"OTHER/all"}`, key: "k", locked: true, team: "none", want: "hold none", wantAsk: []string{"/all "}},
+		{name: "a protocol with none", protocol: "anthropic-bedrock", want: "no list"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var asked []string
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				key := r.Header.Get("Authorization") + r.Header.Get("x-api-key")
+				asked = append(asked, r.URL.Path+" "+key)
+				if team := r.Header.Get("x-team"); cmp.Or(team, "none") != cmp.Or(tt.team, "ours") {
+					t.Errorf("asked with the header %q", team)
+				}
+				if tt.locked && key == "" {
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				w.Header().Set("Location", "/elsewhere")
+				w.WriteHeader(cmp.Or(tt.status, http.StatusOK))
+				_, _ = io.WriteString(w, tt.body)
+			}))
+			defer provider.Close()
+			home := t.TempDir()
+			t.Setenv("OCR_HOME", home)
+			config := fmt.Sprintf(`{"custom_providers":{"mine":{"url":%q,"protocol":%q,"api_key":%q,"extra_headers":{"x-team":"ours"}}}}`,
+				provider.URL+cmp.Or(tt.path, "/v1"), cmp.Or(tt.protocol, "openai"), tt.key)
+			if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "http://localhost/api/ai-providers/mine/models", nil)
+			store := aiStore(t)
+			other := strings.Replace(provider.URL, "127.0.0.1", "localhost", 1)
+			var ask ocr.Ask
+			if err := json.Unmarshal([]byte(cmp.Or(strings.NewReplacer("SELF", provider.URL, "OTHER", other).Replace(tt.ask), "{}")), &ask); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.WriteFile(aiModelsFile, map[string]ocr.Ask{"mine": ask}); err != nil {
+				t.Fatal(err)
+			}
+			NewServer(nil, store).Handler().ServeHTTP(rec, req)
+			if got := rec.Body.String(); !strings.Contains(got, tt.want) || (rec.Code == http.StatusOK) != strings.HasPrefix(tt.want, "[") {
+				t.Errorf("%d %s, want %s", rec.Code, got, tt.want)
+			}
+			if !reflect.DeepEqual(asked, tt.wantAsk) {
+				t.Errorf("asked %q, want %q", asked, tt.wantAsk)
 			}
 		})
 	}

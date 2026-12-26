@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { aiChosen, aiWith, aiFix, aiSays, attention, elapsed, problem, stepWords } from './aireview.ts';
+import { aiChosen, aiMatch, aiModels, aiWith, aiFix, aiSays, attention, elapsed, problem, stepWords } from './aireview.ts';
 
 test('aiSays tells how a review goes', () => {
   for (const [a, want] of [
@@ -45,4 +45,14 @@ test('aiChosen drops a choice ocr no longer takes', () => {
   assert.deepEqual(aiChosen({ model: 'm' }, []), { model: 'm' });
   assert.deepEqual(aiWith({}, all), { provider: mine, model: 'm1' });
   assert.deepEqual(aiWith({ provider: 'held', model: 'y' }, all), { provider: held, model: 'y' });
+});
+
+test('aiModels offers what can review, by name, once each', () => {
+  const p = { name: 'mine', models: ['set'] };
+  assert.deepEqual(aiModels(p, ['vendor/m-10', 'text-embedding-3', 'vendor/m-9', 'set', 'gpt-image-1', 'whisper-1', 'vendor/bge-m3', 'DeepSeek-OCR', 'flash-vision'], ['mine-only']),
+    ['set', 'flash-vision', 'vendor/m-9', 'vendor/m-10', 'mine-only']);
+  assert.deepEqual(aiModels({ ...p, only: true }, ['other'], ['typed']), ['set']);
+  assert.equal(aiMatch('google/Gemini-3.8-flash', 'gemini 3.8'), true);
+  assert.equal(aiMatch('google/Gemini-3.8-flash', 'gemini pro'), false);
+  assert.equal(aiMatch('x', ''), true);
 });

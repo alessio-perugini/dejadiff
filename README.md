@@ -183,6 +183,8 @@ Everything lives in the data directory:
   one, and the global defaults each repository keeps off
 - `clones.json`: the local clone of each repository, for *Open in editor*
 - `ai-reviews.json`: the last AI review of each pull request
+- `ai-models.json`: yours to write, if a model provider lists its models
+  elsewhere than beside its endpoint (see the manual)
 
 A sync only fetches what is new, so nothing is downloaded twice.
 

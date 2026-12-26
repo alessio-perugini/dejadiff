@@ -79,6 +79,7 @@ export interface AIProvider {
   model?: string; // the one it is set to
   models: string[]; // the ones ocr lists for it
   only?: boolean; // ocr takes no other
+  asks?: boolean; // it can be asked which models it has
   default?: boolean;
 }
 
@@ -103,6 +104,21 @@ export function aiWith(choice: AIChoice, providers: AIProvider[]): { provider?: 
   const provider = providers.find((p) => (choice.provider ? p.name === choice.provider : p.default));
   return { provider, model: choice.model || provider?.model };
 }
+
+// NOT_FOR_REVIEWS are the marks, in a model's name, of one that writes no
+// review: a provider lists those along with the others.
+const NOT_FOR_REVIEWS = /embed|rerank|whisper|transcri|(^|[-_/])(tts|stt|asr|ocr|audio|speech|realtime|image|imagen|video|veo|sora|dall-e|moderation|bge|clip|stable-diffusion|flux)([-_.:/]|$)/i;
+
+// aiModels are the models to offer of a provider: those ocr names, those the
+// provider answered with, asked, by name, and those typed before. The ones
+// that write no review are left out, unless ocr names them.
+export function aiModels(p: AIProvider, asked: string[] = [], typed: string[] = []): string[] {
+  const more = asked.filter((m) => !NOT_FOR_REVIEWS.test(m)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }));
+  return [...new Set([...p.models, ...(p.only ? [] : [...more, ...typed])])];
+}
+
+// aiMatch tells whether a model has every word of a search in its name.
+export const aiMatch = (model: string, q: string) => q.toLowerCase().split(/\s+/).every((w) => model.toLowerCase().includes(w));
 
 // NO_MODEL are the marks, in an error of ocr, of a model the provider does
 // not take.

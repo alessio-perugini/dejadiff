@@ -819,15 +819,24 @@ builder that keeps multi-platform images.
   notification too when those are on.
 
   *Model*, over the button that starts it, picks the model: the one set in
-  `ocr`, another of the providers set there, or one you type by its name.
+  `ocr`, any other of the providers set there, or one you type by its name.
   Under it is the provider the code goes to. The choice is for the reviews
   started from this browser, which remembers it, and leaves the settings of
   `ocr` alone; each review says which model did it. The models listed are
-  the ones `ocr` names: it cannot ask a provider of your own for its list,
-  so type the others, or add them with
-  `ocr config set custom_providers.<name>.models`, after which `ocr` takes
-  only those. A new provider, with its key, is set with
-  `ocr config provider`: dejadiff neither shows nor keeps a key.
+  the ones `ocr` knows and the ones each provider says it has: as the tab
+  opens, dejadiff asks every provider set in `ocr` that speaks OpenAI's or
+  Anthropic's API for them, at `/models` beside its endpoint, with the
+  headers set for it in `ocr`. The key goes along only to a provider that
+  refuses to answer without, and only one written in `ocr`'s settings:
+  dejadiff neither shows nor keeps it. Names that say a model writes no
+  review, as an embedding, are left out. For a provider with no such list,
+  search for a name and use it as typed. A provider with a `models` list of
+  its own in `ocr` offers only that one. When a provider
+  lists its models elsewhere, or by another header, say so in
+  `ai-models.json` in the data directory, by its name in `ocr`:
+  `{"my-gateway": {"url": "https://…/models", "headers": {"x-team": "lists"}}}`,
+  either of the two. A new provider is set with
+  `ocr config provider`.
 
   Its findings are listed in the tab, by file: one clicked shows in the
   diff, under its line, or over its file when it has none, and the file

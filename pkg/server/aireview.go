@@ -178,6 +178,28 @@ func (s *Server) aiProviders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
+// aiModelsFile is a file of the user's own, next to the state: how to ask a
+// provider for its models, an ocr.Ask by its name, where ocr's settings do
+// not say it right.
+const aiModelsFile = "ai-models.json"
+
+// aiModels asks a model provider set in ocr which models it has.
+func (s *Server) aiModels(w http.ResponseWriter, r *http.Request) {
+	asks := map[string]ocr.Ask{}
+	if s.store != nil {
+		if err := s.store.ReadFile(aiModelsFile, &asks); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	models, err := ocr.Models(r.Context(), r.PathValue("name"), asks[r.PathValue("name")])
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, models)
+}
+
 func (s *Server) getAIReview(w http.ResponseWriter, r *http.Request) {
 	if pr, ok := s.lookup(w, r); ok {
 		s.aiState(w, pr)

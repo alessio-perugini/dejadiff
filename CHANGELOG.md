@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/alessio-perugini/dejadiff/compare/v0.1.1...v0.2.0) (2026-12-26)
+
+
+### Features
+
+* review a diff with AI ([ffc9547](https://github.com/alessio-perugini/dejadiff/commit/ffc95473b7ee9bcab6bba5562307988abf29f24e))
+
 ## [0.1.1](https://github.com/alessio-perugini/dejadiff/compare/v0.1.0...v0.1.1) (2026-12-26)
 
 

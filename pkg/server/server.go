@@ -120,7 +120,8 @@ func (s *Server) Handler() http.Handler {
 // writes without a JSON content type (cross-site form posts), since the API
 // acts with the user's GitHub token. Names under .localhost count as loopback:
 // browsers resolve them there without asking DNS (RFC 6761), so a page can
-// name dejadiff, say dejadiff.localhost, for tools that group by host.
+// name dejadiff, say dejadiff.localhost, for tools that group by host. No
+// other page may frame it, or it could have the user click its buttons unseen.
 func localOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
@@ -136,6 +137,8 @@ func localOnly(next http.Handler) http.Handler {
 			http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
 			return
 		}
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 		next.ServeHTTP(w, r)
 	})
 }

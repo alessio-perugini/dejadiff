@@ -14,6 +14,7 @@ func TestCheckRuns(t *testing.T) {
 	tests := []struct {
 		name   string
 		rollup string // the statusCheckRollup of the head
+		second string // its next page, by the cursor c1
 		want   []Check
 	}{
 		{
@@ -33,12 +34,22 @@ func TestCheckRuns(t *testing.T) {
 				{Name: "ext", URL: "u4", App: "other", Result: "skip", Detail: "neutral"},
 			},
 		},
+		{
+			name:   "a failing one on the second page",
+			rollup: `{"contexts":{"pageInfo":{"hasNextPage":true,"endCursor":"c1"},"nodes":[{"__typename":"StatusContext","context":"a","state":"SUCCESS"}]}}`,
+			second: `{"contexts":{"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"StatusContext","context":"b","state":"FAILURE"}]}}`,
+			want:   []Check{{Name: "b", Result: "fail", Detail: "failure"}, {Name: "a", Result: "pass", Detail: "success"}},
+		},
 		{name: "no checks", rollup: `null`, want: []Check{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			g := fakeGitHub(t, func(string, map[string]any) string {
-				return `{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"statusCheckRollup":` + tt.rollup + `}}]}}}}}`
+			g := fakeGitHub(t, func(_ string, vars map[string]any) string {
+				rollup := tt.rollup
+				if vars["cursor"] == "c1" {
+					rollup = tt.second
+				}
+				return `{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"statusCheckRollup":` + rollup + `}}]}}}}}`
 			})
 			got, err := g.Checks(context.Background(), PRRef{Owner: "o", Repo: "r", Number: 1})
 			if err != nil {

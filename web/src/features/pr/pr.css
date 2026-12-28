@@ -2009,6 +2009,8 @@ html:has(.pr-page) { scroll-padding-top: calc(var(--topbar-h) + var(--bar-stick)
 :where(.pr-page, .pr-pop) .ai-pick-row:focus-visible { outline: 2px solid var(--o-accent); outline-offset: -2px; }
 :where(.pr-page, .pr-pop) .ai-pick-row.on { background: var(--o-selected-bg); }
 :where(.pr-page, .pr-pop) .ai-pick-row .muted { flex: none; font-size: var(--fs-xs); }
+:where(.pr-page, .pr-pop) .ai-export { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--o-border-muted); border-radius: var(--o-radius-lg); }
+:where(.pr-page, .pr-pop) .ai-export > div { display: flex; flex-wrap: wrap; gap: 8px; }
 :where(.pr-page, .pr-pop) .ai-foot p { flex: 1 1 100%; }
 :where(.pr-page, .pr-pop) .ai-problem { padding: 8px 10px; border-left: 2px solid var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); overflow-wrap: anywhere; }
 :where(.pr-page, .pr-pop) .ai-error { margin: 0; max-height: 16em; overflow: auto; font: var(--fs-xs)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }

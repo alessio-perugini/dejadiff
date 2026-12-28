@@ -871,7 +871,12 @@ builder that keeps multi-platform images.
   change when it replaces those very lines, to edit and post with your
   review; on lines GitHub takes no comment on, it goes on the file.
   *Dismiss* takes it off, and can be undone. Nothing reaches GitHub until
-  you submit the review. A review that failed says why and what to try,
+  you submit the review. *Copy as prompt* hands the findings on to Claude
+  Code or another coding agent: Markdown with the pull request, the commit
+  reviewed and each finding you did not dismiss, with its file, lines, code
+  and suggested change, that asks the agent to check each before fixing it.
+  *Save as .md* downloads the same, and *Copy* on a finding takes that one
+  alone. A review that failed says why and what to try,
   and after a push the tab says which revision it was about and links to
   what changed since. The last review of each pull request is kept across
   restarts; one that dejadiff was stopped in the middle of says it was

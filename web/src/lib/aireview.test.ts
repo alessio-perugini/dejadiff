@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { aiChosen, aiMatch, aiModels, aiWith, aiFix, aiSays, attention, elapsed, problem, stepWords } from './aireview.ts';
+import { aiChosen, aiMatch, aiModels, aiPrompt, aiWith, aiFix, aiSays, attention, elapsed, problem, stepWords } from './aireview.ts';
 
 test('aiSays tells how a review goes', () => {
   for (const [a, want] of [
@@ -59,4 +59,21 @@ test('aiModels offers what can review, by name, once each', () => {
   assert.equal(aiMatch('google/Gemini-3.8-flash', 'gemini 3.8'), true);
   assert.equal(aiMatch('google/Gemini-3.8-flash', 'gemini pro'), false);
   assert.equal(aiMatch('x', ''), true);
+});
+
+test('aiPrompt writes each finding with its place, its code and its change', () => {
+  const pr = { owner: 'o', repo: 'r', number: 7, title: 'Add it', url: 'https://github.com/o/r/pull/7', headRef: 'feat/it' };
+  const text = aiPrompt(pr, { label: 'base → r2', to: 'abc123', model: 'm' }, [
+    { id: '3', path: 'b.go', body: 'No test.' },
+    { id: '2', path: 'a.go', startLine: 9, line: 10, body: 'Wrong sign.\n\n```suggestion\nreturn a + b\n```' },
+    { id: '1', path: 'a.go', line: 2, body: 'Unused.\n\n```suggestion\n```' },
+  ], new Map([['2', ['x := 1', 'return a - b // ```']]]));
+  assert.match(text, /^# AI review of o\/r#7: Add it\n\n- Pull request: https:\/\/github.com\/o\/r\/pull\/7\n- Branch: `feat\/it`\n- Commit reviewed: `abc123` \(base → r2\)\n- Reviewed by: m\n/);
+  assert.match(text, /The 3 findings below come from an automatic review, and may be wrong/);
+  assert.equal(text.slice(text.indexOf('## 1.')), [
+    '## 1. `a.go`, line 2', 'Unused.', 'Suggested: delete those lines.',
+    '## 2. `a.go`, lines 9–10', 'Wrong sign.', 'The code there:', '````\nx := 1\nreturn a - b // ```\n````',
+    'Suggested, in place of those lines:', '```\nreturn a + b\n```',
+    '## 3. `b.go`', 'No test.\n',
+  ].join('\n\n'));
 });

@@ -10,7 +10,7 @@
    says how it goes, as it does for the checks, and so do the list and the
    top bar (features/shell/aireviews.ts), so it needs no waiting for. */
 
-import { aiChosen, aiFix, aiMatch, aiModels, aiSays, aiWith, attention, elapsed, problem, stepWords } from '@/lib/aireview';
+import { aiChosen, aiFix, aiMatch, aiModels, aiPrompt, aiSays, aiWith, attention, elapsed, problem, stepWords } from '@/lib/aireview';
 import { ago, when } from '@/lib/format';
 import { aiKey, aiOnScreen, aiWanted, pollAIReviews } from '@/features/shell/aireviews';
 import { local } from '@/lib/store';
@@ -461,6 +461,7 @@ function donePanel(page) {
     head(open.length ? spark() : mark('✓', 'success'), title), facts(page), scopeNote(page),
     ai.error && el('div', { class: 'warn' }, failed.length ? [el('b', {}, `${plural(failed.length, 'file')} could not be reviewed: `), failed.map((f) => f.path.split('/').pop()).join(', ')] : [el('b', {}, 'Part of it could not be reviewed. '), problem(ai.error)]),
     open.length > 0 && el('p', { class: 'small' }, 'AI gets things wrong: read each on its line, then add it to your review or dismiss it.'),
+    exportRow(page),
     !all.length && el('p', {}, ai.files ? 'That is no approval: it can miss things a reviewer would see.' : skipped?.length ? 'None of the changed files is of a kind it reviews.' : 'This diff changes no file.'),
     [...byFile].sort(([a], [b]) => a.localeCompare(b)).map(([path, found]) => el('section', { class: 'ai-group' }, el('h4', {}, fileLink(page, path)),
       found.sort((a, b) => (a.line || 0) - (b.line || 0)).map((f) => item(page, f)))),
@@ -504,6 +505,60 @@ function stoppedPanel(page) {
   ];
 }
 
+// ---------- the findings, for a coding agent ----------
+
+// exported are the findings to hand on: all but the ones dismissed.
+export const exported = (page) => (page.ai?.status === 'done' ? page.ai.findings || [] : []).filter((f) => f.state !== 'dismissed');
+
+// maxQuote is how many lines a finding quotes: one on more names them only.
+const maxQuote = 60;
+
+// prompt is findings as Markdown for a coding agent, with the code each is
+// on, read at the commit reviewed. Code that cannot be read is left out.
+async function prompt(page, findings) {
+  const { ai, pr } = page;
+  const quotes = new Map();
+  await Promise.all(findings.map(async (f) => {
+    const start = f.startLine || f.line;
+    if (!f.line || f.line - start >= maxQuote) return;
+    const q = new URLSearchParams({ rev: ai.to, path: f.path, start: String(start), count: String(f.line - start + 1) });
+    const got = await api(`${prPath(pr)}/lines?${q}`).catch(() => null);
+    if (got) quotes.set(f.id, got.lines.map((l) => l.replace(/\r$/, '')));
+  }));
+  return aiPrompt(pr, ai, findings, quotes);
+}
+
+// copyPrompt copies findings as a prompt. The clipboard is given the text to
+// come, as a browser may refuse one that comes after the click is over.
+export async function copyPrompt(page, findings) {
+  const text = prompt(page, findings);
+  try {
+    if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })]);
+    else await navigator.clipboard.writeText(await text);
+    say(`Copied ${plural(findings.length, 'finding')}: paste ${findings.length === 1 ? 'it' : 'them'} in Claude Code or another coding agent`);
+  } catch (err) {
+    say(`Could not copy (${err.message}): save it as a file instead`, true);
+  }
+}
+
+// savePrompt downloads the same as a Markdown file.
+async function savePrompt(page, findings) {
+  const { ai, pr } = page;
+  const url = URL.createObjectURL(new Blob([await prompt(page, findings)], { type: 'text/markdown' }));
+  el('a', { href: url, download: `ai-review-${pr.repo}-${pr.number}-${short(ai.to)}.md` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+const exportRow = (page) => {
+  const findings = exported(page);
+  if (!findings.length) return null;
+  return el('div', { class: 'ai-export' },
+    el('span', { class: 'ai-label' }, `Have a coding agent, as Claude Code, work on ${findings.length === 1 ? 'it' : `these ${num(findings.length)}`}`),
+    el('div', {},
+      button('copy', 'Copy as prompt', () => copyPrompt(page, findings), { title: 'Copy every finding you did not dismiss, with its file, lines and code' }),
+      button('save', 'Save as .md', () => savePrompt(page, findings), { title: 'The same, as a Markdown file' })));
+};
+
 // ---------- the findings ----------
 
 const firstWords = (body) => body.replace(/^(`{3,})[\s\S]*?^\1$/gm, '').replace(/\s+/g, ' ').trim();
@@ -518,7 +573,8 @@ function item(page, f) {
       e.preventDefault();
       goFinding(page, f);
     } }, el('span', { class: 'ai-where' }, where(f), hasSuggestion(f.body) && ' · suggests a change'), el('span', { class: 'ai-text' }, withCode(firstWords(f.body)))),
-    el('div', { class: 'ai-acts' }, act('add', 'Add to review', 'Make it a draft of your review, to edit and post with it'), act('dismiss', 'Dismiss', 'Take it off; you can undo it')));
+    el('div', { class: 'ai-acts' }, act('add', 'Add to review', 'Make it a draft of your review, to edit and post with it'), act('dismiss', 'Dismiss', 'Take it off; you can undo it'),
+      el('button', { class: 'btn small ctl', type: 'button', 'data-key': `ai-copy:${f.id}`, title: 'Copy it as a prompt for Claude Code or another coding agent', onclick: () => copyPrompt(page, [f]) }, 'Copy')));
 }
 
 // goFinding shows a finding in the diff, under its line or over its file.

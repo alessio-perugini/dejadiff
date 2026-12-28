@@ -31,7 +31,7 @@ import { hasSuggestion, hunkLines, insertSuggestion, lineDiff, splitSuggestions 
 import { textDiff } from '@/lib/textdiff';
 import { followed, linesWhere, revisionOf, spotNote } from '@/lib/threadspot';
 import { domCrumb } from './crumb-host';
-import { aiAct, aiButton, aiField, aiFindingBox, aiFindings, aiScope, drawAI, loadAI, openAI } from './ai.js';
+import { aiAct, aiButton, aiField, aiFindingBox, aiFindings, aiScope, copyPrompt, drawAI, exported, loadAI, openAI } from './ai.js';
 import { CODEOWNERS_PLACES, ownership as ownershipOf } from '@/lib/owners';
 import { keepSection, queueOf } from '@/features/repo/queue';
 import { cloneDialog, copyCheckout, EDITOR_NOTE, EDITORS, editorLink, launch, loadClone } from '@/lib/editor';
@@ -7674,6 +7674,7 @@ function paletteItemsOf(page) {
     latest && action('checkout', `Copy checkout command of r${latest.n}`, () => copyCheckout(pr.owner, pr.repo, pr.number, latest.sha, `r${latest.n}`),
       { title: `Copies a git command that checks out r${latest.n}, ${short(latest.sha)}, in your clone, from dejadiff's mirror` }),
     !sel?.stack && action('ai-review', 'Review with AI…', () => openAI(page), { title: 'Review the diff shown with Open Code Review', keywords: ['ocr', 'open code review', 'llm'] }),
+    exported(page).length > 0 && action('ai-copy', 'Copy the AI findings as a prompt', () => copyPrompt(page, exported(page)), { title: 'For Claude Code or another coding agent', keywords: ['export', 'claude', 'agent'] }),
     action('clone', 'Local clone…', () => cloneDialog.set({ owner: pr.owner, repo: pr.repo }),
       { title: `The folder of your own clone of ${pr.owner}/${pr.repo}, for Open in editor`, keywords: ['editor'] }),
     ...snoozeChoices(page).choices.map((c) => action(c.key, c.key === 'unsnooze' ? c.text : `Snooze ${c.text.charAt(0).toLowerCase()}${c.text.slice(1)}`, c.run,

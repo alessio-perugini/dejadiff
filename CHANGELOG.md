@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/alessio-perugini/dejadiff/compare/v0.2.0...v0.3.0) (2026-12-28)
+
+
+### Features
+
+* **ai-review:** hand the findings to a coding agent ([e8fa88b](https://github.com/alessio-perugini/dejadiff/commit/e8fa88b4163bc52e844eac1dbfbe4e142fc72f7d))
+* **ai-review:** hand the findings to a coding agent ([2650c34](https://github.com/alessio-perugini/dejadiff/commit/2650c34519a0a6e3bb476b32499f22ada216d91e))
+
 ## [0.2.0](https://github.com/alessio-perugini/dejadiff/compare/v0.1.1...v0.2.0) (2026-12-26)
 
 

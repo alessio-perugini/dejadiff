@@ -153,6 +153,13 @@ const AUTO_OPEN_TOTAL = 100000; // changed lines opened before the rest start cl
 const BODY_CACHE = 64 << 20; // characters of patches kept per pull request page
 const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 const HUNK_RANGE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+const HUNK_TEXT = /^(@@ [^@]* @@)(.*)$/; // a hunk header's ranges, and the function git names after them
+// A line that starts a function, as git finds the one a hunk header names
+// when no pattern is set for the file's language: any that starts with a
+// letter, an underscore or a dollar, which a declaration that is no
+// function does too.
+const FUNC_LINE = /^[A-Za-z_$]/;
+const PIN_LINE = 200; // characters of such a line kept in sight
 const DIFF_CONTEXT = 3; // lines a patch keeps around each change
 const EXPAND_STEP = 20; // lines an expander shows at a time
 const EXPAND_MAX = 2000; // lines one request for a gap asks for, most the server returns
@@ -226,6 +233,12 @@ function nearObserver(page) {
   }, { rootMargin: '1500px 0px' });
   return page.observer;
 }
+
+// headSize tells a file how tall its header is, which wraps on a narrow
+// window: the header of the hunk being read sticks under it (pinRow).
+const headSize = new ResizeObserver((entries) => {
+  for (const e of entries) e.target.parentElement?.style.setProperty('--file-head-h', `${e.target.offsetHeight}px`);
+});
 
 // lazyBox holds drawn HTML only while it is near the screen; away from it
 // the box keeps its height and drops its content.
@@ -1893,6 +1906,7 @@ function fileSection(f, { viewed: marks, autoOpen, conflict, near, loader, previ
     });
     depsBox = f.deps ? el('div', { class: 'file-deps' }) : null;
     section.append(head, notes, ...(depsBox ? [depsBox] : []), body);
+    headSize.observe(head);
     drawComments();
   };
   // drawComments lists, between the header and the body, the review threads
@@ -2161,6 +2175,10 @@ function renderBody(body, f, res, near, moves, fetchLines, comments, gitHubLine)
   const takes = comments.builtin && res.hunks?.length > 0;
   body.classList.toggle('takes-right', takes && comments.right);
   body.classList.toggle('takes-left', takes && comments.left);
+  // Keep the function in sight, of the View menu: the lines pin it (pinRow),
+  // in a body that lets them stick to the window.
+  model.pin = Boolean(prefs.pinFn);
+  body.classList.toggle('pins', model.pin);
   body.innerHTML = notes;
   const boxes = model.chunks.map((chunk) => {
     const draw = () => chunkTable(model, chunk);
@@ -2501,9 +2519,16 @@ function chunkTable(model, chunk) {
   const flush = () => {
     // While Hide comments is on, a changed line that is all comment is dimmed.
     if (model.comments) for (const l of run) l.cm = l.t !== ' ' && commentOnly(l.s, l.tk, model.directive);
-    for (const b of blocks(run)) rows.push(model.split ? splitRows(b, note) : unifiedRows(b, note));
+    for (const b of blocks(run)) rows.push(model.split ? splitRows(b, note, pin) : unifiedRows(b, note, pin));
     run = [];
   };
+  // pin is the copy, to keep in sight, of a line that starts a function,
+  // under the ranges of the hunk it is in; nothing for any other line, and
+  // no pin at all unless the View menu asks for them.
+  const above = model.pin && pinAbove(model, chunk);
+  let range = above?.range || '';
+  const pin = model.pin ? (s) => (FUNC_LINE.test(s) ? pinRow(model, range, fnText(range, s)) : '') : undefined;
+  if (above) rows.push(pinRow(model, above.range, above.fn));
   const nonlAfter = (i) => model.lines[i + 1]?.[0] === '\\';
   // mv is how a moved line is drawn: dimmed, and the first of a move with the link to its other end.
   const mv = (side, no) => {
@@ -2541,8 +2566,12 @@ function chunkTable(model, chunk) {
         case '@': {
           flush();
           const gap = model.gaps.get(String(i));
-          if (gap) rows.push(gapHTML(model, String(i), gap, line));
+          if (gap) rows.push(gapHTML(model, String(i), gap, line, pin));
           else if (!model.whole) rows.push(hunkRow(model, line));
+          // The file of one side draws no header, and pins its functions alone.
+          const [head, fn] = hunkParts(line);
+          range = gap || !model.whole ? head : '';
+          if (model.pin && range) rows.push(pinRow(model, range, fn));
           const m = HUNK.exec(line);
           if (m) [oldNo, newNo] = [Number(m[1]), Number(m[2])];
           states['-'] = states['+'] = null;
@@ -2575,7 +2604,7 @@ function chunkTable(model, chunk) {
   }
   flush();
   // The lines after the last hunk come after the last chunk's rows.
-  if (model.gaps.has('tail') && chunk === model.chunks[model.chunks.length - 1]) rows.push(gapHTML(model, 'tail', model.gaps.get('tail')));
+  if (model.gaps.has('tail') && chunk === model.chunks[model.chunks.length - 1]) rows.push(gapHTML(model, 'tail', model.gaps.get('tail'), '', pin));
   const cols = model.split ? '<col class="c-ln"><col><col class="c-ln"><col>' : '<col class="c-ln"><col class="c-ln"><col>';
   const layout = model.split ? 'split' : model.whole ? `unified whole-side ${model.whole}` : 'unified';
   return `<table class="diff ${layout}"><colgroup>${cols}</colgroup><tbody>${rows.join('')}</tbody></table>`;
@@ -2806,10 +2835,10 @@ function gapsOf(lines) {
 // the hunk's lines, not those. The gap at the top of the file has no hunk
 // above it, but Show all fills it from its top all the same; the end of the
 // file has no end below it to fill up from.
-function gapHTML(model, key, gap, hunk) {
+function gapHTML(model, key, gap, hunk, pin) {
   const rest = gap.hi - gap.lo + 1;
-  const above = gap.lo > gap.first ? revealedRows(model, gap.first, gap.lo - 1, gap.delta) : '';
-  const below = gap.below && gap.hi < gap.last ? revealedRows(model, gap.hi + 1, gap.last, gap.delta) : '';
+  const above = gap.lo > gap.first ? revealedRows(model, gap.first, gap.lo - 1, gap.delta, pin) : '';
+  const below = gap.below && gap.hi < gap.last ? revealedRows(model, gap.hi + 1, gap.last, gap.delta, pin) : '';
   const header = hunk ? hunkRow(model, hunk) : '';
   if (rest <= 0) return above + below + header;
   if (below) return above + expanderRow(model, key, gap, rest) + below + header;
@@ -2819,8 +2848,50 @@ function gapHTML(model, key, gap, hunk) {
 // hunkHTML is the text of a hunk header: its ranges faint, since the numbers
 // in the gutter say the same, and the function git names after them as it is.
 function hunkHTML(line) {
-  const m = /^(@@ [^@]* @@)(.*)$/.exec(line);
+  const m = HUNK_TEXT.exec(line);
   return m ? `<span class="hunk-range">${esc(m[1])}</span>${esc(m[2])}` : esc(line);
+}
+
+// hunkParts are the ranges of a hunk header and the function after them.
+function hunkParts(line) {
+  const m = HUNK_TEXT.exec(line);
+  return m ? [m[1], m[2]] : [line, ''];
+}
+
+// fnText is a line that starts a function as a hunk header would name it,
+// after ranges when it has some to follow; cut, for a line can be a file.
+const fnText = (range, s) => (range ? ' ' : '') + s.slice(0, PIN_LINE).trimEnd();
+
+// pinRow is the line that stays under the file's header while the code
+// under it is read, to say which function that is: the copy of a hunk's
+// header, with the function git names in it, then of each line of the hunk
+// that starts a function, by git's own rule (FUNC_LINE), under the same
+// ranges. It is a row of no height after the row it copies, or first in a
+// chunk that starts under one, pinAbove. The style draws its one line from
+// its attributes, up over the row before it, behind that row while it is
+// there, and sticks it. Drawn, not text, it is in no copy, no search of
+// the browser's, and no screen reader's reading.
+function pinRow(model, range, fn) {
+  return `<tr class="hunk-pin" aria-hidden="true"><td class="ln" colspan="${model.split ? 1 : 2}"></td><td class="code" colspan="${model.split ? 3 : 1}">`
+    + `<div class="pin" data-range="${esc(range)}" data-fn="${esc(fn)}"></div></td></tr>`;
+}
+
+// pinAbove is what the lines before a chunk pinned last, for its own lines
+// to keep it over them: the last line of its hunk before it that starts a
+// function, else the hunk's header; nothing for a chunk that starts with a
+// header, or under none in a file drawn without them.
+function pinAbove(model, chunk) {
+  const first = chunk.slice ? Math.min(chunk.slice.dels[0] ?? Infinity, chunk.slice.adds[0] ?? Infinity) : chunk.from;
+  if (model.lines[first]?.[0] === '@') return null;
+  let line = '';
+  let i = first - 1;
+  for (; i >= 0 && model.lines[i][0] !== '@'; i--) {
+    if (!line && model.lines[i][0] !== '\\' && FUNC_LINE.test(model.lines[i][1] || '')) line = model.lines[i].slice(1);
+  }
+  if (i < 0) return null;
+  const [head, fn] = hunkParts(model.lines[i]);
+  const range = model.whole ? '' : head;
+  return line || range ? { range, fn: line ? fnText(range, line) : fn } : null;
 }
 
 // hunkRow is the header of a hunk with no lines hidden above it.
@@ -2829,7 +2900,7 @@ function hunkRow(model, line) {
 }
 
 // revealedRows draws the shown lines of a gap, numbered from..to on the new side, as context rows.
-function revealedRows(model, from, to, delta) {
+function revealedRows(model, from, to, delta, pin) {
   const ctx = [];
   let state = null;
   for (let n = from; n <= to; n++) {
@@ -2844,7 +2915,7 @@ function revealedRows(model, from, to, delta) {
     }
     ctx.push({ o, n, s, i, tk: tokens, tko: tokens });
   }
-  return model.split ? splitRows({ ctx }, notesUnder(model)) : unifiedRows({ ctx }, notesUnder(model));
+  return model.split ? splitRows({ ctx }, notesUnder(model), pin) : unifiedRows({ ctx }, notesUnder(model), pin);
 }
 
 // expanderRow is the row that shows more of a gap, as GitHub's: in the
@@ -2901,21 +2972,24 @@ function codeCell(l, html) {
 // a line, keyed by its side and number (R12, L12), when the file has any.
 // A line's number says which line a comment on it is about: a removed line
 // is one of the left side (data-o), an added or unchanged one of the right
-// (data-n), from either of its numbers.
-function unifiedRows(b, note) {
+// (data-n), from either of its numbers. A line that starts a function is
+// pinned: pin gives the copy that goes under its row (pinRow), which the row
+// is marked to hide while it is there.
+function unifiedRows(b, note, pin) {
   if (b.ctx) {
-    return b.ctx.map((l) => `<tr><td class="ln" data-n="${l.n}">${l.o || ''}</td><td class="ln" data-n="${l.n}">${l.n}</td><td class="code">${lineHTML(l.s, l.i, l.tk)}${nonl(l)}</td></tr>`
+    return b.ctx.map((l) => lineRow(`<td class="ln" data-n="${l.n}">${l.o || ''}</td><td class="ln" data-n="${l.n}">${l.n}</td><td class="code">${lineHTML(l.s, l.i, l.tk)}${nonl(l)}</td>`, pin?.(l.s))
       + (note ? note(`L${l.o}`) + note(`R${l.n}`) : '')).join('');
   }
   const [dels, adds] = highlight(b);
-  return b.dels.map((l, i) => `<tr><td class="ln del" data-o="${l.o}">${l.o}</td><td class="ln del"></td>${codeCell(l, dels[i])}</tr>${note ? note(`L${l.o}`) : ''}`).join('')
-    + b.adds.map((l, i) => `<tr><td class="ln add"></td><td class="ln add" data-n="${l.n}">${l.n}</td>${codeCell(l, adds[i])}</tr>${note ? note(`R${l.n}`) : ''}`).join('');
+  return b.dels.map((l, i) => `${lineRow(`<td class="ln del" data-o="${l.o}">${l.o}</td><td class="ln del"></td>${codeCell(l, dels[i])}`, pin?.(l.s))}${note ? note(`L${l.o}`) : ''}`).join('')
+    + b.adds.map((l, i) => `${lineRow(`<td class="ln add"></td><td class="ln add" data-n="${l.n}">${l.n}</td>${codeCell(l, adds[i])}`, pin?.(l.s))}${note ? note(`R${l.n}`) : ''}`).join('');
 }
 
-function splitRows(b, note) {
+// Split, a row pins the function its new side starts, else its old side's.
+function splitRows(b, note, pin) {
   if (b.ctx) {
-    return b.ctx.map((l) => `<tr><td class="ln" data-n="${l.n}">${l.o || ''}</td><td class="code">${lineHTML(l.s, l.i, l.tko)}${nonl(l)}</td>`
-      + `<td class="ln" data-n="${l.n}">${l.n}</td><td class="code">${lineHTML(l.s, l.i, l.tk)}${nonl(l)}</td></tr>${note ? note(`L${l.o}`) + note(`R${l.n}`) : ''}`).join('');
+    return b.ctx.map((l) => lineRow(`<td class="ln" data-n="${l.n}">${l.o || ''}</td><td class="code">${lineHTML(l.s, l.i, l.tko)}${nonl(l)}</td>`
+      + `<td class="ln" data-n="${l.n}">${l.n}</td><td class="code">${lineHTML(l.s, l.i, l.tk)}${nonl(l)}</td>`, pin?.(l.s)) + (note ? note(`L${l.o}`) + note(`R${l.n}`) : '')).join('');
   }
   const EMPTY = '<td class="ln empty"></td><td class="code empty"></td>';
   const [dels, adds] = highlight(b);
@@ -2923,14 +2997,15 @@ function splitRows(b, note) {
   for (let i = 0; i < Math.max(b.dels.length, b.adds.length); i++) {
     const d = b.dels[i];
     const a = b.adds[i];
-    html += '<tr>'
-      + (d ? `<td class="ln del" data-o="${d.o}">${d.o}</td>${codeCell(d, dels[i])}` : EMPTY)
-      + (a ? `<td class="ln add" data-n="${a.n}">${a.n}</td>${codeCell(a, adds[i])}` : EMPTY)
-      + '</tr>'
+    html += lineRow((d ? `<td class="ln del" data-o="${d.o}">${d.o}</td>${codeCell(d, dels[i])}` : EMPTY)
+      + (a ? `<td class="ln add" data-n="${a.n}">${a.n}</td>${codeCell(a, adds[i])}` : EMPTY), (a && pin?.(a.s)) || (d && pin?.(d.s)))
       + (note ? (d ? note(`L${d.o}`) : '') + (a ? note(`R${a.n}`) : '') : '');
   }
   return html;
 }
+
+// lineRow is the row of a line, of these cells, and its pin under it, if any.
+const lineRow = (cells, pinned) => (pinned ? `<tr class="fn">${cells}</tr>${pinned}` : `<tr>${cells}</tr>`);
 
 // notesUnder draws what goes under a line of the file of model, its review
 // threads and your drafts, the rows under it; null when nothing is on its

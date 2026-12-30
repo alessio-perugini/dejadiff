@@ -2906,6 +2906,7 @@ function viewMenu(page) {
   const layout = seg([['unified', 'Unified', () => setSplit(page, false)], ['split', 'Split', () => setSplit(page, true)]]);
   const ws = el('input', { type: 'checkbox', 'data-key': 'ws', onchange: (e) => setWs(page, e.target.checked) });
   const comments = el('input', { type: 'checkbox', 'data-key': 'nocomments', onchange: (e) => setHideComments(page, e.target.checked) });
+  const pinFn = el('input', { type: 'checkbox', 'data-key': 'pinfn', onchange: (e) => setPinFn(page, e.target.checked) });
   const algo = seg(ALGORITHMS.map(([name, text]) => [`algo:${name}`, text, () => setAlgo(page, name)]));
   const engine = seg(ENGINES.map(([name, text]) => [`engine:${name}`, text, () => setEngine(page, name)]));
   const threads = seg(THREAD_MODES.map(([mode, text]) => [`threads:${mode}`, text, () => setThreads(page, mode)]));
@@ -2947,6 +2948,8 @@ function viewMenu(page) {
     panel: [row('div', 'Layout', 'split', layout),
       row('label', 'Hide whitespace changes', 'ws', ws),
       commentsRow,
+      row('label', 'Keep the function in sight', 'pinfn', pinFn,
+        'Scrolling a file of the built-in view, the header of the hunk being read stays under the file’s, then each line of the hunk that starts a function or another declaration'),
       row('div', 'Review threads', 'threads=all', threads, 'Open shows the open threads, each file counting the resolved ones it leaves out; All shows the resolved ones too, folded to a line; None hides them'),
       row('label', 'Show threads by bots', 'nobots', bots, 'Off, the files leave out the threads only apps wrote, as Copilot’s reviewer'),
       ownersRow,
@@ -2984,6 +2987,7 @@ function viewMenu(page) {
     owners.checked = !prefs.ownersInPlace;
     generated.checked = !prefs.genInPlace;
     autonext.checked = prefs.autonext;
+    pinFn.checked = prefs.pinFn;
     const { codeowners, generated: gen } = page.groupable || {};
     owners.disabled = !codeowners;
     ownersRow.title = codeowners ? `Grouped, the files come by code owner, as ${codeowners} says, yours first, in the tree and in the diff`
@@ -3011,7 +3015,7 @@ function viewMenu(page) {
     }
     templateRow.hidden = prefs.editor !== 'custom';
     dot.hidden = !prefs.split && !prefs.ws && !prefs.hideComments && prefs.algo === 'myers' && prefs.engine === 'builtin' && prefs.threads === 'open' && prefs.bots
-      && !prefs.ownersInPlace && !prefs.genInPlace && !prefs.autonext;
+      && !prefs.ownersInPlace && !prefs.genInPlace && !prefs.autonext && !prefs.pinFn;
   };
   box.update();
   page.viewMenu = box;
@@ -3325,6 +3329,17 @@ function setEngine(page, engine) {
 function setGenInPlace(page, inPlace) {
   prefs.genInPlace = inPlace;
   local.set('dejadiff:generated-in-place', inPlace);
+  if (!page?.sel) return;
+  updateView(page);
+  load(page, true);
+}
+
+// setPinFn keeps the function being read in sight under its file's header,
+// or lets it scroll away: the files are drawn again, with their pins or
+// without.
+function setPinFn(page, on) {
+  if (prefs.pinFn === on) return;
+  prefs.pinFn = on;
   if (!page?.sel) return;
   updateView(page);
   load(page, true);
@@ -7489,6 +7504,7 @@ const OPTIONS = {
   split: { get: () => prefs.split, set: (on) => setSplit(current, on) },
   ws: { get: () => prefs.ws, set: (on) => setWs(current, on) },
   comments: { get: () => !prefs.hideComments, set: (on) => setHideComments(current, !on) },
+  pinfn: { get: () => prefs.pinFn, set: (on) => setPinFn(current, on) },
   threads: { list: THREAD_MODES, get: () => prefs.threads, set: (v) => setThreads(current, v) },
   bots: { get: () => prefs.bots, set: (on) => setBots(current, on) },
   groupowners: { get: () => !prefs.ownersInPlace, set: (on) => setOwnersInPlace(current, !on) },

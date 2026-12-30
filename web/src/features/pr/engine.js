@@ -28,6 +28,7 @@ import { avatarHTML } from '@/components/avatar';
 import { hueOf } from '@/lib/hue';
 import { absolute, dropElement, keepAttribute } from '@/lib/safehtml';
 import { hasSuggestion, hunkLines, insertSuggestion, lineDiff, splitSuggestions } from '@/lib/suggestion';
+import { ABOVE_MAX, ABOVE_STEP, aboveLines, aboveRange, aboveRev, hunkTop } from '@/lib/hunktop';
 import { textDiff } from '@/lib/textdiff';
 import { followed, linesWhere, revisionOf, spotNote } from '@/lib/threadspot';
 import { domCrumb } from './crumb-host';
@@ -5208,7 +5209,7 @@ function roomStep(page, n) {
 // hunkView shows the code a thread is on, as GitHub quotes it: the lines of
 // its hunk up to the last one commented on, numbered on the thread's side,
 // the ones it is on lit, three lines over them, and a button that shows the
-// rest of the hunk.
+// rest of the hunk, then ones that show the file over it, up to its top.
 function hunkView(page, t) {
   const rows = (t.hunk || '').split('\n');
   const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(rows[0]);
@@ -5231,22 +5232,92 @@ function hunkView(page, t) {
   if (first < 0) first = Math.max(0, lines.length - 1);
   // A thread that is not outdated is on the same code still, moved by the
   // pushes since: it is numbered where that code is now, as its line is.
-  const shift = !t.outdated && t.line && t.originalLine ? t.line - t.originalLine : 0;
+  // With the file over it shown, it is numbered as that file, the one it was
+  // written on, for the pushes since may have moved the two apart.
+  const above = page.hunkAbove?.get(t.id);
+  const moved = !t.outdated && t.line && t.originalLine ? t.line - t.originalLine : 0;
+  const shift = above?.lines.length ? 0 : moved;
   const no = (l) => { const x = left ? l.o : l.n; return x === '' ? '' : String(x + shift); };
   const whole = page.hunkWhole?.has(t.id);
   const from = whole ? 0 : Math.max(0, first - 3);
+  const row = (l) => el('div', { class: `cv-line ${l.kind}${hit(l) ? ' hit' : ''}` },
+    el('span', { class: 'no', 'aria-hidden': 'true' }, no(l)),
+    el('span', { class: 'sign', 'aria-hidden': 'true' }, l.sign),
+    el('span', { class: 'text' }, l.text || ' '));
+  const over = (above?.lines || []).map((text, i) => ({ kind: 'ctx', sign: ' ', text, o: above.top + i, n: above.top + i }));
   return el('div', { class: 'cv-code', role: 'figure', 'aria-label': `The code ${threadWhere(t)}, as GitHub quotes it` },
-    from > 0 && el('button', {
+    from > 0 ? el('button', {
       type: 'button', class: 'cv-more', 'data-key': 'cv:hunk',
       onclick: () => {
         (page.hunkWhole ||= new Set()).add(t.id);
         renderReader(page);
       },
-    }, `Show ${plural(from, 'line')} above`),
-    el('div', { class: 'cv-lines' }, lines.slice(from).map((l) => el('div', { class: `cv-line ${l.kind}${hit(l) ? ' hit' : ''}` },
-      el('span', { class: 'no', 'aria-hidden': 'true' }, no(l)),
-      el('span', { class: 'sign', 'aria-hidden': 'true' }, l.sign),
-      el('span', { class: 'text' }, l.text || ' ')))));
+    }, `Show ${plural(from, 'line')} above`) : aboveBar(page, t),
+    above?.error && el('div', { class: 'file-note error' }, `Could not load the lines above: ${above.error}`),
+    moved !== 0 && over.length > 0 && el('div', { class: 'file-note' }, `Numbered as in commit ${short(t.commit)}, which it was written on.`),
+    el('div', { class: 'cv-lines' }, over.map(row), lines.slice(from).map(row)));
+}
+
+// aboveBar is the buttons that show more of the file over the hunk of a
+// thread, a step or all of it; none at the top of the file, or when no
+// revision has the commit the thread was written on.
+function aboveBar(page, t) {
+  const above = page.hunkAbove?.get(t.id);
+  const left = (above?.top ?? hunkTop(t.hunk, t.side)?.line ?? 1) - 1;
+  if (left < 1 || !aboveRev(t, page.pr.revisions || [])) return null;
+  const button = (key, n, label) => el('button', {
+    type: 'button', class: 'cv-more', 'data-key': key, 'aria-busy': above?.busy ? 'true' : null, onclick: () => showAbove(page, t, n),
+  }, label);
+  const most = Math.min(left, ABOVE_MAX - 1);
+  return el('div', { class: 'cv-above' },
+    button('cv:hunk', ABOVE_STEP, `Show ${plural(Math.min(left, ABOVE_STEP), 'more line')} above`),
+    left > ABOVE_STEP && button('cv:above', most, most < left ? `Show ${num(most)}` : `Show all ${num(left)}`));
+}
+
+// showAbove shows count more lines of the file over the hunk of a thread,
+// as they were at the commit the hunk quotes.
+async function showAbove(page, t, count) {
+  const all = (page.hunkAbove ||= new Map());
+  const first = hunkTop(t.hunk, t.side);
+  const above = all.get(t.id) || { top: first.line, text: first.text, lines: [] };
+  if (above.busy) return;
+  all.set(t.id, above);
+  Object.assign(above, { busy: true, error: '' });
+  renderAbove(page, t);
+  const rev = aboveRev(t, page.pr.revisions || []);
+  const ask = aboveRange(above.top, count);
+  const read = async (path) => {
+    const got = await api(`${prPath(page.pr)}/lines?${new URLSearchParams({ rev, path, ...ask })}`);
+    const lines = aboveLines(got.lines, ask.count, above.text);
+    if (!lines) throw new Error('the file is not the one the thread quotes');
+    return lines;
+  };
+  try {
+    const lines = await read(above.path || t.path).catch(async (err) => {
+      // The thread names the file as its commit does; the left side may
+      // have it under the name it was renamed from.
+      if (t.side !== 'LEFT' || above.path) throw err;
+      const { n } = revisionOf(page.pr.revisions, t.commit);
+      const d = await api(`${prPath(page.pr)}/diff?${new URLSearchParams({ from: 'base', to: n })}`).catch(() => null);
+      const old = d?.files?.find((f) => f.new === t.path)?.old;
+      if (!old || old === t.path) throw err;
+      const found = await read(old);
+      above.path = old;
+      return found;
+    });
+    Object.assign(above, { top: ask.start, text: lines[0], lines: [...lines, ...above.lines] });
+  } catch (err) {
+    above.error = err.message;
+  }
+  above.busy = false;
+  renderAbove(page, t);
+}
+
+// renderAbove draws the code of a thread again, while it is the one read.
+// It alone, not the thread under it, where a reply may be being written.
+function renderAbove(page, t) {
+  const code = page.threadPicked === t.id && page.roomOpen && page.reader?.querySelector('.cv-code');
+  if (code) keepFocus(page.reader, () => code.replaceWith(hunkView(page, t)));
 }
 
 // renderReader draws the thread picked, whole: where it is, what it is on,

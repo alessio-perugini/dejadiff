@@ -792,6 +792,9 @@
 :where(.pr-page, .pr-pop) .cv-line:not(.add, .del).hit { background: color-mix(in srgb, var(--o-accent) 9%, transparent); }
 :where(.pr-page, .pr-pop) .cv-more { display: block; width: 100%; padding: 4px 12px; border: 0; border-bottom: 1px solid var(--o-border-muted); background: var(--o-bg-subtle); color: var(--o-muted); font: var(--fs-xs) var(--sans); text-align: left; cursor: pointer; }
 :where(.pr-page, .pr-pop) .cv-more:hover { color: var(--o-accent); }
+/* The file over the hunk: a step of it, or all, side by side in one bar. */
+:where(.pr-page, .pr-pop) .cv-above { display: flex; border-bottom: 1px solid var(--o-border-muted); background: var(--o-bg-subtle); }
+:where(.pr-page, .pr-pop) .cv-above .cv-more { width: auto; border: 0; }
 /* The conversation: no card around it, its head left to the reader's; each
    comment a turn of it, its author's face beside its words, at reading
    size; a resolved thread's words stay as readable as an open one's. */

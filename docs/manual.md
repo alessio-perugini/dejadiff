@@ -742,7 +742,8 @@ builder that keeps multi-platform images.
   does. At the right the thread picked is read whole: its file, whether
   it is open, its lines, the code it is on as GitHub quotes it with the
   lines commented on lit (*Show lines above* shows the rest of the
-  hunk), then every comment at reading size, your drafts, *Write a
+  hunk, then the file over it as it was at the commit commented on, 20
+  lines at a time or all at once, up to its top), then every comment at reading size, your drafts, *Write a
   reply…*, *Resolve* and *GitHub ↗*. *Previous* and *Next*, or `j` and
   `k`, step through the Discussion and the threads in the list's order; a thread you
   resolve stays read until you move on, even when the list hides

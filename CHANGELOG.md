@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/alessio-perugini/dejadiff/compare/v0.3.0...v0.4.0) (2026-12-30)
+
+
+### Features
+
+* **diff:** keep the function being read in sight ([390e496](https://github.com/alessio-perugini/dejadiff/commit/390e496751ad3950aef07ea26b6fc0e8264bf18b))
+* **diff:** keep the function being read in sight ([e608a45](https://github.com/alessio-perugini/dejadiff/commit/e608a459dff851c94fb6ac679a9030cc499da08b))
+
 ## [0.3.0](https://github.com/alessio-perugini/dejadiff/compare/v0.2.0...v0.3.0) (2026-12-28)
 
 

@@ -89,7 +89,7 @@ export const COMMANDS: [string, string][] = [
   [':e owner/repo#123', 'Open a pull request or a repository; :e alone syncs this one, :e! rebuilds every revision'],
   [':filter name, name', 'Turn those saved file filters on, the repository\'s before the global one of that name: a file shows only when every filter on and the filter box keep it; :filter alone turns every one off'],
   [':12', 'Item 12'],
-  [':set', 'split, nosplit, ws, nows (hide whitespace), nocomments, comments (hide the changes made only to comments), threads=all|open|none, nobots, nogroupowners, nogroupgen (leave the files in place), mine (only the files you own as code owner), autonext (Viewed goes on to the next file not viewed), idle=7 (days without activity that make a pull request idle on the list, 0 for never), engine=delta, algo=histogram, theme=dark, difftheme=dracula; alone, list them'],
+  [':set', 'split, nosplit, ws, nows (hide whitespace), nocomments, comments (hide the changes made only to comments), pinfn (keep the function being read in sight), threads=all|open|none, nobots, nogroupowners, nogroupgen (leave the files in place), mine (only the files you own as code owner), autonext (Viewed goes on to the next file not viewed), idle=7 (days without activity that make a pull request idle on the list, 0 for never), engine=delta, algo=histogram, theme=dark, difftheme=dracula; alone, list them'],
   [':colo dracula', 'The diff theme'],
   [':h', 'These keys'],
 ];
@@ -451,6 +451,7 @@ const OPTIONS: Record<string, Option> = {
   split: { get: () => prefs.get().split, set: (on) => setPref('split', Boolean(on)) },
   ws: { get: () => prefs.get().ws, set: (on) => setPref('ws', Boolean(on)) },
   comments: { get: () => !prefs.get().hideComments, set: (on) => setPref('hideComments', !on) },
+  pinfn: { get: () => prefs.get().pinFn, set: (on) => setPref('pinFn', Boolean(on)) },
   threads: { list: THREAD_MODES, get: () => prefs.get().threads, set: (v) => setPref('threads', v as 'open') },
   bots: { get: () => !prefs.get().botsHidden, set: (on) => setPref('botsHidden', !on) },
   groupowners: { get: () => !prefs.get().ownersInPlace, set: (on) => setPref('ownersInPlace', !on) },

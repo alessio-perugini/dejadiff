@@ -458,6 +458,9 @@
   /* What the bar takes at the top of a pull request: one row of --bar-h,
      or more when it wraps, as app.js measures. */
   --bar-stick: var(--bar-h);
+  /* A file's header, of one row: each file is told its own, which may
+     wrap, as diff.js measures. */
+  --file-head-h: 39px;
   --cmdline-h: 26px;
   /* The list: the nav, the rows, the column header and the section headers,
      and the columns of a fixed width, which fit the widest of their texts. */
@@ -645,6 +648,30 @@
    root's --o-fg-faint does not know; high contrast keeps them muted. */
 :where(.pr-page, .pr-pop, .diff-scope) table.diff .hunk-range { color: color-mix(in srgb, var(--o-muted) 72%, var(--o-bg)); }
 :root[data-diff-theme$="-hc"] .diff-scope table.diff .hunk-range { color: inherit; }
+/* The function being read stays in sight, under its file's header: the
+   header of the hunk, which names it, then each line of the hunk that
+   starts one (tr.fn). Not the row itself, as tall as its arrows and its
+   wrapped text make it, but a copy on one line (pinRow), a row of no
+   height under it, whose cells stick a line below the file's header and
+   draw up from there. Where the row is, the copy is behind it, so the row
+   lets nothing through; once the row scrolls under the file's header, the
+   copy stays, until the next such row covers it and leaves its own. In a
+   chunk that starts under one the copy comes first and draws over the
+   chunk's top, which cuts it until it sticks. The body is no scroller for
+   any of this: its lines wrap, so it has nothing to scroll sideways, and
+   it cuts at its corners. All of it is Keep the function in sight, of the
+   View menu, which marks the bodies it draws so (.pins). */
+:where(.pr-page, .pr-pop, .diff-scope) .file-body.pins { overflow: clip; }
+:where(.pr-page, .pr-pop, .diff-scope) .file-body.pins > .chunk:has(tr.hunk-pin:first-child) { overflow-y: clip; }
+:where(.pr-page, .pr-pop, .diff-scope) .file-body.pins table.diff :is(tr.hunk, tr.fn) td { position: relative; z-index: 3; }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff tr.fn td.code:not(.add, .del, .empty) { background: var(--o-bg); }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff tr.hunk-pin td { position: sticky; top: calc(var(--topbar-h) + var(--bar-stick) + var(--file-head-h) + var(--code-lh)); z-index: 2; padding: 0; }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff tr.hunk-pin td.ln::before,
+:where(.pr-page, .pr-pop, .diff-scope) table.diff tr.hunk-pin .pin { content: ""; position: absolute; inset: auto 0 0; box-sizing: border-box; height: var(--code-lh); border-bottom: 1px solid var(--o-border-muted); background: var(--o-bg-subtle); }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff tr.hunk-pin .pin { padding: 0 10px; overflow: hidden; color: var(--o-muted); white-space: pre; text-overflow: ellipsis; -webkit-user-select: none; user-select: none; }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff tr.hunk-pin .pin::before { content: attr(data-range); color: color-mix(in srgb, var(--o-muted) 72%, var(--o-bg)); }
+:where(.pr-page, .pr-pop, .diff-scope) table.diff tr.hunk-pin .pin::after { content: attr(data-fn); }
+:root[data-diff-theme$="-hc"] .diff-scope table.diff tr.hunk-pin .pin::before { color: inherit; }
 :where(.pr-page, .pr-pop, .diff-scope) .expand-btn { width: 28px; height: 22px; padding: 0; border: 0; border-radius: var(--o-radius-sm); background: none; color: var(--o-muted); font: 600 var(--fs-md) var(--sans); line-height: 22px; cursor: pointer; }
 :where(.pr-page, .pr-pop, .diff-scope) .expand-btn:hover { background: var(--o-border-muted); color: var(--o-fg); }
 :where(.pr-page, .pr-pop, .diff-scope) .expand-btn:disabled { color: var(--o-muted); background: none; cursor: default; }

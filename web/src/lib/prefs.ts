@@ -10,6 +10,9 @@ export interface Prefs {
   // Hide comments: the server leaves out the changes made only to comments
   // (lib/comments.ts), unless difftastic draws the files.
   hideComments: boolean;
+  // Keep the function in sight: the built-in view pins, under a file's
+  // header, the function the code being read is in.
+  pinFn: boolean;
   algo: 'myers' | 'histogram';
   engine: 'builtin' | 'difftastic' | 'delta';
   theme: 'system' | 'light' | 'dark';
@@ -49,6 +52,7 @@ const KEYS: Record<keyof Prefs, [string, unknown]> = {
   split: ['dejadiff:split', false],
   ws: ['dejadiff:ws', false],
   hideComments: ['dejadiff:hide-comments', false],
+  pinFn: ['dejadiff:pin-fn', false],
   algo: ['dejadiff:algo', 'myers'],
   engine: ['dejadiff:engine', 'builtin'],
   theme: ['dejadiff:theme', 'system'],

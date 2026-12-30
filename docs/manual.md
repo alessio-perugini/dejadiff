@@ -1077,6 +1077,18 @@ builder that keeps multi-platform images.
   every kept line marked moved. The diff of a revision from its base keeps
   them apart, as GitHub lists them, so that review threads, line comments
   and *Viewed* go by GitHub's paths there.
+- **Keep the function in sight**: *Keep the function in sight* in the
+  *View* menu, or `:set pinfn` (`:set nopinfn` lets it go again), keeps
+  one line under a file's header while you scroll the file, to say which
+  function the code under it is in: first the header of the hunk, with the
+  function git names in it, then each line of the hunk that starts a
+  function, found as git finds the one a hunk header names, by a letter,
+  an underscore or a dollar in its first column. So a declaration that is
+  no function is kept in sight too, an `import` or a `const`, and a method
+  indented in its class is not: the line above it that starts in the first
+  column stays. An added or deleted file, which has no hunk header, keeps
+  its functions alone. Only the built-in view does it; it is off until you
+  turn it on, and the browser remembers it.
 - **Hide comments**: *Hide comment changes* in the *View* menu, or
   `:set nocomments` (`:set comments` shows them again), leaves out the
   changes made only to comments, as `git diff -I` does: a change whose
@@ -1343,7 +1355,7 @@ A key typed matches its action first, in its case: `K` is not `k`.
   every revision. `:filter name, name` turns those saved file filters on,
   chained with the others on and the file tree's filter box, and
   `:filter` alone turns every one off (see *Saved file filters*). `:12` goes to item 12. `:set split`, `nosplit`, `ws`
-  (`iwhite`), `nows`, `nocomments`, `comments`, `threads=all` (or `open`,
+  (`iwhite`), `nows`, `nocomments`, `comments`, `pinfn`, `threads=all` (or `open`,
   `none`), `nobots`,
   `nogroupowners`, `nogroupgen`, `mine`, `autonext`, `idle=14`, `engine=delta`, `algo=histogram`, `theme=dark`, `difftheme=dracula`
   change the options, `:set` alone lists them, and
